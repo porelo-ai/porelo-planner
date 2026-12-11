@@ -1,0 +1,2 @@
+title: The plan places each issue on the lane of the agent responsible for its repository, as the work rules' plan.owners name it, with a row for each sub-agent that works only the issues of the agent's task.
+type: changed

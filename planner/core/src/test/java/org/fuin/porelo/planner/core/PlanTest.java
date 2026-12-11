@@ -162,10 +162,12 @@ class PlanTest {
         assertThat(plan.scope().stories()).as("the plan's scope").containsOnlyKeys("ST1");
         assertThat(offered).as("the offers").isNotEmpty();
         assertThat(plan.placements())
-                .as("one placement per story and repository, its task starting now, ending last")
+                .as("one placement per issue, its task starting now, ending last")
                 .containsExactly(
                         new Placement(
-                                "ST1:alpha",
+                                "ST1:AA1",
+                                "alpha",
+                                null,
                                 "alpha",
                                 Placement.GROUP,
                                 1,
@@ -588,13 +590,12 @@ class PlanTest {
         assertThat(set.placements().getFirst())
                 .as("the story now first starts now")
                 .extracting(Placement::group, Placement::startsNow)
-                .containsExactly("ST2:alpha", true);
+                .containsExactly("ST2:AA3", true);
         assertThat(set.placements())
-                .as("the other waits")
-                .filteredOn(placement -> placement.group().equals("ST1:alpha"))
-                .singleElement()
-                .extracting(Placement::startsNow)
-                .isEqualTo(false);
+                .as("the other story's issue waits")
+                .filteredOn(placement -> placement.group().startsWith("ST1:"))
+                .extracting(Placement::group, Placement::startsNow)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("ST1:AA1", false));
         assertThat(p.plan()).as("the plan read").isEqualTo(set);
         assertThat(p.f.store.saves).as("no save of the board").isEqualTo(saves);
     }
@@ -617,6 +618,9 @@ class PlanTest {
                 .isEqualTo("InvalidInput");
         assertThat(refused(p, seen, null, java.util.Map.of("alpha", 5)))
                 .as("more sub-agents than the most")
+                .isEqualTo("InvalidInput");
+        assertThat(refused(p, seen, null, java.util.Map.of("Nobody", 1)))
+                .as("a lane the plan does not know")
                 .isEqualTo("InvalidInput");
         assertThat(p.events(EventKind.INPUT_CHANGED)).as("nothing set").isEmpty();
     }
@@ -654,7 +658,7 @@ class PlanTest {
         assertThat(preview.moved())
                 .as("what the order moved")
                 .extracting(org.fuin.porelo.planner.core.plan.PlanPreview.Moved::group)
-                .contains("ST1:alpha");
+                .contains("ST1:AA1");
 
         final Plan set = p.plans().setInputs(seen.revision(), change, "project");
 
@@ -687,11 +691,11 @@ class PlanTest {
         assertThat(preview.plan().placements())
                 .as("the further story's issues placed")
                 .extracting(Placement::group)
-                .contains("ST2:alpha");
+                .contains("ST2:AA3");
         assertThat(seen.placements())
                 .as("the running plan, without them")
                 .extracting(Placement::group)
-                .doesNotContain("ST2:alpha");
+                .doesNotContain("ST2:AA3");
         assertThat(p.plan()).as("the plan read after").isEqualTo(seen);
         assertThat(p.events(EventKind.SCOPE_CHANGED)).as("no story joined").isEmpty();
     }
@@ -734,6 +738,18 @@ class PlanTest {
             return refusal.name();
         }
         return "previewed";
+    }
+
+    @Test
+    void beforeAnyAnalysisALaneTakesThreeSubAgents() {
+        // Harm: the person cannot give a lane the sub-agents its work needs.
+        final Planned p = new Planned();
+        p.order("ST1");
+
+        assertThat(refused(p, p.plan().revision(), null, java.util.Map.of("alpha", 3)))
+                .as("three sub-agents on a lane the plan places on")
+                .isEqualTo("set");
+        assertThat(p.plan().inputs().subAgents()).as("kept").containsEntry("alpha", 3);
     }
 
     private static String refused(

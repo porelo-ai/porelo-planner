@@ -19,6 +19,15 @@ public final class PlanFold {
     /** The member of a change that names a removal. */
     public static final String REMOVED = "removed";
 
+    /** The member of a plan's start that names the agent of each repository. */
+    public static final String OWNERS = "owners";
+
+    /** The member of a placement that names the repository whose task works it. */
+    public static final String REPOSITORY = "repository";
+
+    /** The member of a placement that names its sub-agent's row, absent for the agent's own. */
+    public static final String SUB_LANE = "subLane";
+
     /** The member of a story's PLACED event that names its end by the estimates. */
     public static final String END_BY_ESTIMATES = "endByEstimates";
 
@@ -155,7 +164,7 @@ public final class PlanFold {
                 event.revision(),
                 event.at(),
                 Scope.EMPTY.with(story, issues),
-                Bounds.of(end, tokens),
+                new Bounds(end, tokens, Map.of(), Map.of(), owners(change.get(OWNERS))),
                 Inputs.EMPTY,
                 List.of(),
                 Map.of(story, new Baseline(event.at(), end)),
@@ -200,7 +209,8 @@ public final class PlanFold {
                         end == null ? plan.bounds().end() : Instant.parse(end),
                         tokens == null ? plan.bounds().tokens() : Long.parseLong(tokens),
                         plan.bounds().perModel(),
-                        plan.bounds().storyBounds());
+                        plan.bounds().storyBounds(),
+                        plan.bounds().owners());
         return copy(
                 plan,
                 plan.state(),
@@ -262,6 +272,8 @@ public final class PlanFold {
                     new Placement(
                             event.subject(),
                             required(event.change(), "lane"),
+                            event.change().get(SUB_LANE),
+                            event.change().get(REPOSITORY),
                             required(event.change(), "kind"),
                             Integer.parseInt(required(event.change(), "order")),
                             event.reason(),
@@ -393,6 +405,34 @@ public final class PlanFold {
     private static List<String> issues(final Map<String, String> change) {
         final String issues = change.get("issues");
         return issues == null || issues.isEmpty() ? List.of() : Arrays.asList(issues.split(","));
+    }
+
+    /**
+     * A map of repository to agent as an event carries it, {@code <repository>=<agent>} joined by
+     * commas.
+     *
+     * @param owners the owners
+     * @return the text
+     */
+    static String pairs(final Map<String, String> owners) {
+        final List<String> pairs = new ArrayList<>();
+        owners.forEach((repository, agent) -> pairs.add(repository + "=" + agent));
+        return String.join(",", pairs);
+    }
+
+    /** The owners an event names, empty where it names none. */
+    private static Map<String, String> owners(final @Nullable String text) {
+        final Map<String, String> owners = new LinkedHashMap<>();
+        if (text == null || text.isEmpty()) {
+            return owners;
+        }
+        for (final String pair : text.split(",")) {
+            final int equals = pair.indexOf('=');
+            if (equals > 0) {
+                owners.put(pair.substring(0, equals), pair.substring(equals + 1));
+            }
+        }
+        return owners;
     }
 
     private static String required(final Map<String, String> change, final String member) {

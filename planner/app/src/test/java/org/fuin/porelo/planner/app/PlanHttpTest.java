@@ -167,6 +167,7 @@ class PlanHttpTest {
                 .isEqualTo("[\"JOINED\"]");
         assertThat(plan.has("placements")).as("placements unasked").isFalse();
         assertThat(plan.has("ended")).as("no end of a running plan").isFalse();
+        assertThat(plan.has("lanes")).as("no lanes before an analysis").isFalse();
 
         final JsonNode placed = json(read(PLAN + "?placements=true"), 200);
         assertThat(placed.path("placements").size()).as("the placements").isPositive();
@@ -175,8 +176,8 @@ class PlanHttpTest {
                     .as("a placement's reason code")
                     .isEqualTo("LANE_FREE");
             assertThat(placement.path("group").asString())
-                    .as("its group, by story and repository")
-                    .isEqualTo("ST1:alpha");
+                    .as("its group, by story and issue")
+                    .isEqualTo("ST1:AA1");
             assertThat(placement.path("startsNow").asBoolean())
                     .as("whether it starts now")
                     .isTrue();
@@ -184,6 +185,13 @@ class PlanHttpTest {
                     .as("a placement's reason text")
                     .isNotBlank();
             assertThat(placement.path("kind").asString()).as("its kind").isEqualTo("GROUP");
+            assertThat(placement.path("lane").asString())
+                    .as("its lane, the repository, as the project names no owners")
+                    .isEqualTo("alpha");
+            assertThat(placement.path("repository").asString())
+                    .as("its repository")
+                    .isEqualTo("alpha");
+            assertThat(placement.has("subLane")).as("on the agent's own row").isFalse();
         }
     }
 
@@ -230,7 +238,7 @@ class PlanHttpTest {
         assertThat(step).as("the step's placement").isNotNull();
         assertThat(step.path("group").asString()).as("its group").isEqualTo("ST1:AA1:AA1.1");
         assertThat(step.path("step").asString()).as("the sub-issue it is").isEqualTo("AA1.1");
-        assertThat(step.path("parent").asString()).as("its issue's group").isEqualTo("ST1:alpha");
+        assertThat(step.path("parent").asString()).as("its issue's group").isEqualTo("ST1:AA1");
         assertThat(critical).as("the groups on the critical path").isPositive();
     }
 
@@ -308,7 +316,7 @@ class PlanHttpTest {
                 .isGreaterThan(seen);
         assertThat(placed.path("placements").get(0).path("group").asString())
                 .as("the group placed")
-                .isEqualTo("ST1:alpha");
+                .isEqualTo("ST1:AA1");
         final JsonNode plan = json(read(PLAN + "?placements=true"), 200);
         assertThat(plan.path("revision").asLong())
                 .as("the plan read at the answer's revision")
@@ -389,7 +397,7 @@ class PlanHttpTest {
                 .containsExactly("ST1", "ST2");
         assertThat(preview.path("placements").findValuesAsString("group"))
                 .as("the further story's issues placed")
-                .contains("ST2:alpha");
+                .contains("ST2:AA2");
         assertThat(preview.path("moved").isArray()).as("what moved").isTrue();
         final List<JsonNode> flagged = new java.util.ArrayList<>();
         preview.path("placements")

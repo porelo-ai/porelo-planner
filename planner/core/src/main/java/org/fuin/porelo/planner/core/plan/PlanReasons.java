@@ -100,7 +100,8 @@ public final class PlanReasons {
 
     /** A group whose lane works another group. */
     public static final Reason LANE_BUSY =
-            new Reason("LANE_BUSY", "Waits for its repository's lane, which works another group.");
+            new Reason(
+                    "LANE_BUSY", "Waits for its agent's lane, which works another issue or task.");
 
     /** A group held back by a blocker or a wait. */
     public static final Reason BLOCKED_BY =

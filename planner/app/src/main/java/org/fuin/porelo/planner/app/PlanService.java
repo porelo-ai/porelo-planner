@@ -369,8 +369,8 @@ public class PlanService {
         return new PlanPlacement(
                 placed.group(),
                 placed.lane(),
-                null,
-                null,
+                placed.subLane(),
+                placed.repository(),
                 placed.kind(),
                 // Absent where it says nothing, as the contract writes no null.
                 placed.needs().isEmpty() ? null : placed.needs(),

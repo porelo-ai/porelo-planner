@@ -238,7 +238,9 @@ public final class WorkAnswers {
                             offer.offer(),
                             new PlacedOffers.HeldGroup(
                                     offer.offer(),
-                                    story + ":" + offer.task().repository(),
+                                    offer.task().issues().isEmpty()
+                                            ? story + ":" + offer.task().repository()
+                                            : story + ":" + offer.task().issues().getFirst(),
                                     offer.task().repository(),
                                     PlacedOffers.NOT_PLACED,
                                     "The plan does not place the group yet."));
@@ -503,10 +505,12 @@ public final class WorkAnswers {
             if (!placement.group().startsWith(run.story() + ":")) {
                 continue;
             }
-            // A group's sub-agents are those the order chose for its lane's repository.
+            // A group's sub-agents are those the order chose for its repository.
+            final String of =
+                    placement.repository() == null ? placement.lane() : placement.repository();
             final List<String> subAgents =
                     run.repositories().stream()
-                            .filter(repository -> repository.repository().equals(placement.lane()))
+                            .filter(repository -> repository.repository().equals(of))
                             .flatMap(repository -> repository.subAgents().stream())
                             .map(WorkProposal.Assignment::name)
                             .toList();

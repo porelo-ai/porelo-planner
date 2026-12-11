@@ -27,10 +27,12 @@ public record Work(
      *
      * @param hours how long a plan runs, 1 to 168 hours
      * @param tokens its usage bound in tokens, above 0
+     * @param owners the agent responsible for each repository, by the repository's name; a
+     *     repository it does not name is a lane of its own
      */
-    public record PlanBounds(int hours, long tokens) {
+    public record PlanBounds(int hours, long tokens, Map<String, String> owners) {
 
-        /** Refuses hours outside 1 to 168 and tokens below 1. */
+        /** Refuses hours outside 1 to 168 and tokens below 1, and keeps the owners in order. */
         public PlanBounds {
             if (hours < 1 || hours > 168) {
                 throw new IllegalArgumentException("plan: hours is 1 to 168");
@@ -38,6 +40,17 @@ public record Work(
             if (tokens < 1) {
                 throw new IllegalArgumentException("plan: tokens is above 0");
             }
+            owners = Collections.unmodifiableMap(new LinkedHashMap<>(owners));
+        }
+
+        /**
+         * Bounds without owners: each repository is a lane of its own.
+         *
+         * @param hours how long a plan runs
+         * @param tokens its usage bound in tokens
+         */
+        public PlanBounds(final int hours, final long tokens) {
+            this(hours, tokens, Map.of());
         }
     }
 

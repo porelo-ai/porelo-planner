@@ -395,3 +395,16 @@ Placements stand behind one small interface, so the scheduler replaces today's o
 A plan's event that cannot be numbered while the plan is unavailable stays in the work record, unnumbered, and the
 board's write goes on: the plan is a view of the work, and a fault in it never stops the work it shows; the next open
 of a sound plan numbers and appends it, so none is lost.
+
+
+## The plan places issues on agents' lanes, not groups per repository
+
+One agent is responsible for each repository, and one agent often holds several. A lane per repository planned that
+agent on all of its repositories at once, so a story looked done hours before the agent could build it; and a group of
+all of a story's issues in a repository hid which issue a sub-agent works and when. The plan therefore places each
+issue as a group of its own on the lane of the agent the work rules' `plan.owners` name for its repository, with a row
+for the agent and one per sub-agent. Porelo's task still works one story's issues in one repository, so a lane's rows
+work only the issues of the task its agent runs, and its tasks follow one another. A repository no agent is named for
+keeps a lane of its own, so a project without owners places as before. A sub-agent takes a tenth longer than the agent
+itself, a figure not yet measured. A plan keeps the owners it started with, so a change of the rules mid-plan moves no
+lane.

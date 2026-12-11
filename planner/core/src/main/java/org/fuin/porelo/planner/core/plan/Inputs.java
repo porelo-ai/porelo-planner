@@ -13,8 +13,8 @@ import org.jspecify.annotations.Nullable;
  * @param order the stories in the order the person set, empty for the order they joined
  * @param estimates each issue's estimate, by the issue's id
  * @param blockers each issue's blockers, by the issue's id
- * @param subAgents the sub-agents per lane, by the lane's repository
- * @param wip the most groups at work at once, or null for no limit
+ * @param subAgents the sub-agents per lane, by the lane's name
+ * @param wip the most tasks at work at once, or null for no limit
  * @param waits each issue's fixed wait, as its words, by the issue's id
  */
 public record Inputs(

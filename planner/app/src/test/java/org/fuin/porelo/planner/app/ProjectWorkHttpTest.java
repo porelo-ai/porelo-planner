@@ -403,9 +403,7 @@ class ProjectWorkHttpTest {
             assertThat(second.path("starts")).as("so no start is told").isEmpty();
             assertThat(second.path("held")).as("its group is held back").hasSize(1);
             final JsonNode group = second.path("held").get(0);
-            assertThat(group.path("group").asString())
-                    .as("the plan's group")
-                    .isEqualTo("ST2:alpha");
+            assertThat(group.path("group").asString()).as("the plan's group").isEqualTo("ST2:BB1");
             assertThat(group.path("lane").asString()).as("its lane").isEqualTo("alpha");
             assertThat(group.path("reason").asString())
                     .as("waiting for the lane")
@@ -467,7 +465,7 @@ class ProjectWorkHttpTest {
                 final JsonNode group = groups.get(0);
                 assertThat(group.path("group").asString())
                         .as("the plan's group")
-                        .isEqualTo("ST2:alpha");
+                        .isEqualTo("ST2:BB1");
                 assertThat(group.path("lane").asString()).as("its lane").isEqualTo("alpha");
                 assertThat(JSON.convertValue(group.path("subAgents"), List.class))
                         .as("the sub-agents the order chose for it, in its order")
@@ -480,7 +478,7 @@ class ProjectWorkHttpTest {
             final JsonNode first = got("/projects/project/stories/ST1/work").path("work");
             assertThat(first.path("groups").get(0).path("group").asString())
                     .as("the first story's group")
-                    .isEqualTo("ST1:alpha");
+                    .isEqualTo("ST1:AA1");
             assertThat(first.path("groups").get(0).has("reason"))
                     .as("at work, so it waits for nothing")
                     .isFalse();

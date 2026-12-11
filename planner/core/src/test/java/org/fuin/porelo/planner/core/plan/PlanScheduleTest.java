@@ -140,15 +140,15 @@ class PlanScheduleTest {
 
         final Placement step = step(schedule, "DD1.1");
         assertThat(step.group()).as("the step's group").isEqualTo("ST1:DD1:DD1.1");
-        assertThat(step.parent()).as("the step names its issue's group").isEqualTo("ST1:alpha");
+        assertThat(step.parent()).as("the step names its issue's group").isEqualTo("ST1:DD1");
         assertThat(step.lane()).as("the step's lane is its issue's").isEqualTo("alpha");
         assertThat(step.start()).as("the step starts first").isEqualTo(T0);
         assertThat(step.end()).as("the step takes its own minutes").isEqualTo(at(40));
-        final Placement rest = placed(schedule, "ST1:alpha");
+        final Placement rest = placed(schedule, "ST1:DD1");
         assertThat(rest.start()).as("the issue's rest follows its step").isEqualTo(at(40));
         assertThat(rest.end()).as("the issue keeps its whole time").isEqualTo(at(100));
         assertThat(rest.needs()).as("the issue's own step is no need").isEmpty();
-        final Placement waiting = placed(schedule, "ST2:beta");
+        final Placement waiting = placed(schedule, "ST2:RR1");
         assertThat(waiting.start()).as("the receiver starts at the step's end").isEqualTo(at(40));
         assertThat(waiting.needs()).as("the receiver needs the step").containsExactly(step.group());
     }
@@ -167,9 +167,9 @@ class PlanScheduleTest {
                         facts(Map.of(), delivering, contract, receiver),
                         T0);
 
-        final Placement waiting = placed(schedule, "ST2:beta");
+        final Placement waiting = placed(schedule, "ST2:RR1");
         assertThat(waiting.start()).as("the receiver starts at the issue's end").isEqualTo(at(100));
-        assertThat(waiting.needs()).as("the receiver needs the issue").containsExactly("ST1:alpha");
+        assertThat(waiting.needs()).as("the receiver needs the issue").containsExactly("ST1:DD1");
     }
 
     @Test
@@ -189,7 +189,7 @@ class PlanScheduleTest {
                         T0);
 
         assertThat(schedule.placements()).as("one placement, the issue's").hasSize(1);
-        assertThat(placed(schedule, "ST1:alpha").end())
+        assertThat(placed(schedule, "ST1:DD1").end())
                 .as("the issue keeps its whole estimate")
                 .isEqualTo(at(100));
     }
@@ -214,7 +214,7 @@ class PlanScheduleTest {
                                 .map(Placement::group)
                                 .toList())
                 .as("the step and the receiver that ends last, nothing else")
-                .containsExactlyInAnyOrder("ST1:DD1:DD1.1", "ST2:beta");
+                .containsExactlyInAnyOrder("ST1:DD1:DD1.1", "ST2:RR1");
     }
 
     @Test
@@ -251,7 +251,7 @@ class PlanScheduleTest {
         final Plan bare = plan(order("ST1"), scope(a));
         final PlanPlacements.Schedule schedule =
                 PlanSchedule.schedule(bare, facts(Map.of(), a), T0);
-        final Placement now = placed(schedule, "ST1:alpha");
+        final Placement now = placed(schedule, "ST1:AA1");
         final Plan old =
                 new Plan(
                         bare.id(),
@@ -292,8 +292,256 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(order("ST1", "ST2"), scope(a, b)), facts(Map.of(), a, b), T0);
 
-        assertThat(placed(schedule, "ST2:beta").critical()).as("the last end").isTrue();
-        assertThat(placed(schedule, "ST1:alpha").critical()).as("the other").isFalse();
+        assertThat(placed(schedule, "ST2:BB1").critical()).as("the last end").isTrue();
+        assertThat(placed(schedule, "ST1:AA1").critical()).as("the other").isFalse();
+    }
+
+    /** A plan whose bounds name the agent of each repository and whose inputs its sub-agents. */
+    private static Plan owned(
+            final Map<String, String> owners,
+            final Map<String, Integer> subAgents,
+            final Map<String, List<String>> stories) {
+        return new Plan(
+                "plan-1",
+                PlanState.RUNNING,
+                1,
+                T0,
+                new Scope(stories),
+                new Bounds(at(12 * 60), 1, Map.of(), Map.of(), owners),
+                new Inputs(List.of(), Map.of(), Map.of(), subAgents, null, Map.of()),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                null);
+    }
+
+    @Test
+    void oneOwnerOfFiveRepositoriesWorksTheirTasksOneAfterAnotherOnItsLane() {
+        // Harm: one agent is planned on five repositories at once, so every story looks done
+        // hours before the agent can build them.
+        final Map<String, String> owners = new LinkedHashMap<>();
+        final List<PlanSchedule.Item> items = new ArrayList<>();
+        for (int n = 1; n <= 5; n++) {
+            owners.put("repo" + n, "Planner");
+            items.add(open("IS" + n, "ST" + n, "repo" + n, 30.0));
+        }
+        final PlanSchedule.Item[] all = items.toArray(PlanSchedule.Item[]::new);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(owners, Map.of(), scope(all)), facts(Map.of(), all), T0);
+
+        assertThat(schedule.placements())
+                .as("every issue on its owner's lane, on the agent's own row")
+                .allSatisfy(
+                        placement -> {
+                            assertThat(placement.lane()).isEqualTo("Planner");
+                            assertThat(placement.subLane()).isNull();
+                        });
+        assertThat(schedule.placements().stream().filter(Placement::startsNow))
+                .as("one issue starts now")
+                .hasSize(1);
+        assertThat(schedule.placements().stream().map(Placement::start))
+                .as("the others follow one after another")
+                .containsExactly(T0, at(30), at(60), at(90), at(120));
+        assertThat(schedule.ends().get("ST5").byEstimates())
+                .as("the last story ends after their sum")
+                .isEqualTo(at(150));
+    }
+
+    @Test
+    void twoSubAgentsWorkThreeIssuesOfOneTaskAtOnceEachSubAgentATenthLonger() {
+        // Harm: sub-agents shorten nothing, or the plan shows no row for the agent that works it.
+        final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 60.0);
+        final PlanSchedule.Item a2 = open("AA2", "ST1", "alpha", 60.0);
+        final PlanSchedule.Item a3 = open("AA3", "ST1", "alpha", 60.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(Map.of("alpha", "Planner"), Map.of("Planner", 2), scope(a1, a2, a3)),
+                        facts(Map.of(), a1, a2, a3),
+                        T0);
+
+        assertThat(placed(schedule, "ST1:AA1"))
+                .as("the first issue, on the agent's own row")
+                .extracting(
+                        Placement::lane,
+                        Placement::subLane,
+                        Placement::repository,
+                        Placement::startsNow,
+                        Placement::start,
+                        Placement::end)
+                .containsExactly("Planner", null, "alpha", true, T0, at(60));
+        assertThat(placed(schedule, "ST1:AA2"))
+                .as("the second, on the first sub-agent's row, a tenth longer")
+                .extracting(
+                        Placement::subLane, Placement::startsNow, Placement::start, Placement::end)
+                .containsExactly("sub-agent 1", true, T0, at(66));
+        assertThat(placed(schedule, "ST1:AA3"))
+                .as("the third, on the second sub-agent's row")
+                .extracting(Placement::subLane, Placement::start, Placement::end)
+                .containsExactly("sub-agent 2", T0, at(66));
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("the story ends with its last issue")
+                .isEqualTo(at(66));
+    }
+
+    private static PlanSchedule.Item running(final String issue, final double minutes) {
+        return withState(open(issue, "ST1", "alpha", minutes), PlanSchedule.State.RUNNING, T0);
+    }
+
+    @Test
+    void twoIssuesAtWorkOnALaneWithoutSubAgentsStandEachOnARowOfItsOwn() {
+        // Harm: two issues a task really works are drawn over each other on one row, and the
+        // lane's extra row is then handed to work not yet started.
+        final PlanSchedule.Item a1 = running("AA1", 60.0);
+        final PlanSchedule.Item a2 = running("AA2", 30.0);
+        final PlanSchedule.Item a3 = open("AA3", "ST1", "alpha", 30.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(Map.of("alpha", "Planner"), Map.of(), scope(a1, a2, a3)),
+                        facts(Map.of(), a1, a2, a3),
+                        T0);
+
+        assertThat(placed(schedule, "ST1:AA1"))
+                .as("the first at work, on the agent's own row")
+                .extracting(Placement::subLane, Placement::start, Placement::end)
+                .containsExactly(null, T0, at(60));
+        assertThat(placed(schedule, "ST1:AA2"))
+                .as("the second at work, on a row beyond the lane's")
+                .extracting(Placement::subLane, Placement::start, Placement::end)
+                .containsExactly("sub-agent 1", T0, at(30));
+        assertThat(placed(schedule, "ST1:AA3"))
+                .as("work not yet started takes only the lane's own rows")
+                .extracting(Placement::subLane, Placement::start)
+                .containsExactly(null, at(60));
+    }
+
+    @Test
+    void threeIssuesAtWorkOnALaneOfOneSubAgentStandOnThreeRows() {
+        // Harm: issues at work beyond the lane's rows overlap on one row.
+        final PlanSchedule.Item a1 = running("AA1", 60.0);
+        final PlanSchedule.Item a2 = running("AA2", 60.0);
+        final PlanSchedule.Item a3 = running("AA3", 60.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(Map.of("alpha", "Planner"), Map.of("Planner", 1), scope(a1, a2, a3)),
+                        facts(Map.of(), a1, a2, a3),
+                        T0);
+
+        assertThat(schedule.placements().stream().map(Placement::subLane))
+                .as("each at work on a row of its own")
+                .containsExactlyInAnyOrder(null, "sub-agent 1", "sub-agent 2");
+    }
+
+    @Test
+    void aStoryListingOnlySubIssuesPlacesEachAsAGroupOfItsOwn() {
+        // Harm: sub-issues the person planned vanish from the plan because their issue is not in
+        // it.
+        final PlanSchedule.Item parent = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item first = subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1");
+        final PlanSchedule.Item second = subIssue("DD1.2", "ST1", "alpha", 20.0, "DD1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(first, second)),
+                        facts(Map.of(), parent, first, second),
+                        T0);
+
+        assertThat(schedule.placements().stream().map(Placement::group))
+                .as("each listed sub-issue, as a group of its own")
+                .containsExactlyInAnyOrder("ST1:DD1.1", "ST1:DD1.2");
+    }
+
+    @Test
+    void aStepInAnotherRepositoryIsWorkedByItsIssuesTaskAndNamesItsIssuesRepository() {
+        // Harm: a step of another repository is offered to that repository's task, which never
+        // runs it, while the plan draws it on the issue's lane.
+        final PlanSchedule.Item parent = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract = subIssue("DD1.1", "ST1", "beta", 40.0, "DD1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(Map.of("alpha", "Planner", "beta", "Core"), Map.of(), scope(parent)),
+                        facts(Map.of(), parent, contract),
+                        T0);
+
+        assertThat(step(schedule, "DD1.1"))
+                .as("the step, on its issue's lane and in its issue's repository")
+                .extracting(Placement::lane, Placement::repository)
+                .containsExactly("Planner", "alpha");
+    }
+
+    @Test
+    void anIssuesRestOnTheSubAgentRowOfItsStepTakesATenthLonger() {
+        // Harm: the rest of an issue a sub-agent goes on with is planned at the agent's own pace.
+        final PlanSchedule.Item other = open("AA1", "ST1", "alpha", 200.0);
+        final PlanSchedule.Item parent = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract = subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(
+                                Map.of("alpha", "Planner"),
+                                Map.of("Planner", 1),
+                                scope(other, parent)),
+                        facts(Map.of(), other, parent, contract),
+                        T0);
+
+        assertThat(step(schedule, "DD1.1"))
+                .as("the step, on the sub-agent while the agent works the longer issue")
+                .extracting(Placement::subLane, Placement::start, Placement::end)
+                .containsExactly("sub-agent 1", T0, at(44));
+        assertThat(placed(schedule, "ST1:DD1"))
+                .as("the rest of 60 minutes on the step's row, a tenth longer")
+                .extracting(Placement::subLane, Placement::start, Placement::end)
+                .containsExactly("sub-agent 1", at(44), at(110));
+    }
+
+    @Test
+    void anIssueOfAnotherStoryInTheSameRepositoryWaitsUntilTheLanesTaskIsDone() {
+        // Harm: a sub-agent is planned on another story's task, which Porelo does not run beside
+        // the agent's own.
+        final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 60.0);
+        final PlanSchedule.Item a2 = open("AA2", "ST1", "alpha", 30.0);
+        final PlanSchedule.Item b1 = open("BB1", "ST2", "alpha", 30.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        owned(Map.of("alpha", "Planner"), Map.of("Planner", 2), scope(a1, a2, b1)),
+                        facts(Map.of(), a1, a2, b1),
+                        T0);
+
+        assertThat(placed(schedule, "ST1:AA2").start())
+                .as("the task's second issue on a sub-agent at once")
+                .isEqualTo(T0);
+        assertThat(placed(schedule, "ST2:BB1"))
+                .as("the other story's issue, once the lane's task is done")
+                .extracting(Placement::startsNow, Placement::start)
+                .containsExactly(false, at(60));
+    }
+
+    @Test
+    void withoutOwnersEachRepositoryIsALaneAndEachIssueAGroupOfItsOwn() {
+        // Harm: a project without owners loses its plan, or its groups keep the old names.
+        final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 60.0);
+        final PlanSchedule.Item b1 = open("BB1", "ST1", "beta", 30.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan(order(), scope(a1, b1)), facts(Map.of(), a1, b1), T0);
+
+        assertThat(schedule.placements())
+                .as("one placement per issue, on its repository's lane")
+                .extracting(Placement::group, Placement::lane, Placement::repository)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ST1:AA1", "alpha", "alpha"),
+                        org.assertj.core.groups.Tuple.tuple("ST1:BB1", "beta", "beta"));
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("the story ends with its longer issue")
+                .isEqualTo(at(60));
     }
 
     @Test
@@ -319,23 +567,42 @@ class PlanScheduleTest {
                 .as("the placements in order")
                 .containsExactly(
                         new Placement(
-                                "ST1:alpha",
+                                "ST1:AA1",
+                                "alpha",
+                                null,
                                 "alpha",
                                 Placement.GROUP,
                                 1,
                                 PlanReasons.STORY_ORDER,
                                 true,
                                 T0,
+                                at(60),
+                                null,
+                                null,
+                                List.of(),
+                                true),
+                        new Placement(
+                                "ST1:AA2",
+                                "alpha",
+                                null,
+                                "alpha",
+                                Placement.GROUP,
+                                2,
+                                PlanReasons.LANE_BUSY,
+                                false,
+                                at(60),
                                 at(120),
                                 null,
                                 null,
                                 List.of(),
                                 true),
                         new Placement(
-                                "ST2:alpha",
+                                "ST2:BB1",
+                                "alpha",
+                                null,
                                 "alpha",
                                 Placement.GROUP,
-                                2,
+                                3,
                                 PlanReasons.STORY_ORDER,
                                 false,
                                 at(120),
@@ -358,22 +625,22 @@ class PlanScheduleTest {
         final PlanPlacements.Schedule byOrder =
                 PlanSchedule.schedule(plan(order("ST1", "ST2"), scope(a1, b1)), facts, T0);
 
-        assertThat(placed(byPriority, "ST2:alpha"))
+        assertThat(placed(byPriority, "ST2:BB1"))
                 .as("the higher priority starts now")
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(true, PlanReasons.PRIORITY);
-        assertThat(placed(byPriority, "ST1:alpha"))
+        assertThat(placed(byPriority, "ST1:AA1"))
                 .as("the lower one waits by priority")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.PRIORITY, at(30));
-        assertThat(placed(byOrder, "ST1:alpha"))
+        assertThat(placed(byOrder, "ST1:AA1"))
                 .as("the person's order comes before the priority")
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(true, PlanReasons.STORY_ORDER);
     }
 
     @Test
-    void aBlockerComesBeforeAnyOrderAndTheBlockedIssueFormsALaterGroup() {
+    void aBlockerComesBeforeAnyOrderAndTheBlockedIssueWaitsForIt() {
         // Harm: an issue starts before the issue it waits on, because its story stands first.
         final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 30.0, "BB1");
         final PlanSchedule.Item a2 = open("AA2", "ST1", "alpha", 20.0);
@@ -385,20 +652,20 @@ class PlanScheduleTest {
                         facts(Map.of(), a1, a2, b1),
                         T0);
 
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:AA2"))
                 .as("the free issue of the story starts now")
                 .extracting(Placement::startsNow, Placement::start, Placement::end)
                 .containsExactly(true, T0, at(20));
-        assertThat(placed(schedule, "ST2:beta"))
+        assertThat(placed(schedule, "ST2:BB1"))
                 .as("the blocker starts now in its own lane")
                 .extracting(Placement::startsNow, Placement::end)
                 .containsExactly(true, at(60));
-        assertThat(placed(schedule, "ST1:alpha:2"))
+        assertThat(placed(schedule, "ST1:AA1"))
                 .as("the blocked issue waits for its blocker's end")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.BLOCKED_BY, at(60));
         assertThat(schedule.ends().get("ST1").byEstimates())
-                .as("the story ends with its later group")
+                .as("the story ends with its blocked issue")
                 .isEqualTo(at(90));
     }
 
@@ -413,18 +680,18 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(order("ST1", "ST2"), scope(a1, b1)), facts(Map.of(), a1, b1), T0);
 
-        assertThat(placed(schedule, "ST2:alpha"))
+        assertThat(placed(schedule, "ST2:BB1"))
                 .as("the group at work")
                 .extracting(Placement::startsNow, Placement::reason, Placement::end)
                 .containsExactly(true, PlanReasons.AT_WORK, at(50));
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:AA1"))
                 .as("the first story waits for the busy lane")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.LANE_BUSY, at(50));
     }
 
     @Test
-    void subAgentsShortenAGroupAsItsIssuesAreSharedOutInStoryOrder() {
+    void aSubAgentShortensATaskAsItsIssuesAreSharedOutEachATenthLongerOnTheSubAgent() {
         // Harm: a lane's sub-agents change nothing in the forecast, or more than they can.
         final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 60.0);
         final PlanSchedule.Item a2 = open("AA2", "ST1", "alpha", 30.0);
@@ -447,12 +714,16 @@ class PlanScheduleTest {
                         facts,
                         T0);
 
-        assertThat(placed(alone, "ST1:alpha").end())
-                .as("one worker takes every issue in turn")
+        assertThat(alone.ends().get("ST1").byEstimates())
+                .as("the agent alone takes every issue in turn")
                 .isEqualTo(at(120));
-        assertThat(placed(withOne, "ST1:alpha").end())
-                .as("two workers: 60 on one, 30 and 30 on the other")
-                .isEqualTo(at(60));
+        assertThat(placed(withOne, "ST1:AA3"))
+                .as("the third issue on the sub-agent, once its first is done")
+                .extracting(Placement::subLane, Placement::start, Placement::end)
+                .containsExactly("sub-agent 1", at(33), at(66));
+        assertThat(withOne.ends().get("ST1").byEstimates())
+                .as("with a sub-agent: 60 on the agent, 33 and 33 on the sub-agent")
+                .isEqualTo(at(66));
     }
 
     @Test
@@ -479,7 +750,7 @@ class PlanScheduleTest {
         assertThat(schedule.placements().stream().filter(Placement::startsNow).count())
                 .as("groups starting now")
                 .isEqualTo(2);
-        assertThat(placed(schedule, "ST3:gamma"))
+        assertThat(placed(schedule, "ST3:CC1"))
                 .as("the third waits for the limit, then starts when one ends")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.WIP_LIMIT, at(30));
@@ -500,7 +771,7 @@ class PlanScheduleTest {
         assertThat(one).as("the same schedule").isEqualTo(other);
         assertThat(one.placements().getFirst().group())
                 .as("the tie goes to the lower issue id")
-                .isEqualTo("ST2:alpha");
+                .isEqualTo("ST2:AA1");
     }
 
     @Test
@@ -515,7 +786,7 @@ class PlanScheduleTest {
         final PlanPlacements.Schedule now = PlanSchedule.schedule(plan, facts, T0);
         final PlanPlacements.Schedule later = PlanSchedule.schedule(plan, facts, at(30));
 
-        assertThat(placed(now, "ST2:alpha").end())
+        assertThat(placed(now, "ST2:BB1").end())
                 .as("the late task is taken to end now")
                 .isEqualTo(T0);
         assertThat(now.ends().get("ST1").byEstimates())
@@ -524,7 +795,7 @@ class PlanScheduleTest {
         assertThat(later.ends().get("ST1").byEstimates())
                 .as("half an hour later the waiting story ends half an hour later")
                 .isEqualTo(at(61));
-        assertThat(placed(later, "ST1:alpha").reason())
+        assertThat(placed(later, "ST1:AA1").reason())
                 .as("it still waits for the lane")
                 .isEqualTo(PlanReasons.LANE_BUSY);
     }
@@ -539,7 +810,7 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(order("ST2", "ST1"), scope(a1, b1)), facts(Map.of(), a1, b1), T0);
 
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:AA1"))
                 .as("the unestimated group")
                 .extracting(
                         Placement::startsNow, Placement::reason, Placement::start, Placement::end)
@@ -557,7 +828,7 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(order("ST1", "ST2"), scope(a1, b1)), facts(Map.of(), a1, b1), T0);
 
-        assertThat(placed(schedule, "ST2:alpha"))
+        assertThat(placed(schedule, "ST2:BB1"))
                 .as("the unestimated group behind the task at work")
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(false, PlanReasons.LANE_BUSY);
@@ -574,12 +845,12 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(order("ST1", "ST2"), scope(a1, b1)), facts(Map.of(), a1, b1), T0);
 
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:AA1"))
                 .as("the group at its gate")
                 .extracting(
                         Placement::startsNow, Placement::reason, Placement::start, Placement::end)
                 .containsExactly(false, PlanReasons.WAITS_AT_GATE, null, null);
-        assertThat(placed(schedule, "ST2:alpha"))
+        assertThat(placed(schedule, "ST2:BB1"))
                 .as("the lane is free for the next")
                 .extracting(Placement::startsNow, Placement::start)
                 .containsExactly(true, T0);
@@ -612,20 +883,20 @@ class PlanScheduleTest {
                         facts(Map.of(), a1, b1, c1, d1),
                         T0);
 
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:AA1"))
                 .as("the group no run works")
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(false, PlanReasons.ELSEWHERE);
-        assertThat(placed(schedule, "ST2:beta"))
+        assertThat(placed(schedule, "ST2:BB1"))
                 .as("the group a fixed wait holds")
                 .extracting(
                         Placement::startsNow, Placement::reason, Placement::start, Placement::end)
                 .containsExactly(false, PlanReasons.BLOCKED_BY, null, null);
-        assertThat(placed(schedule, "ST3:beta"))
+        assertThat(placed(schedule, "ST3:CC1"))
                 .as("what waits on it")
                 .extracting(Placement::reason, Placement::start)
                 .containsExactly(PlanReasons.BLOCKED_BY, null);
-        assertThat(placed(schedule, "ST4:beta"))
+        assertThat(placed(schedule, "ST4:DD1"))
                 .as("the held group keeps no lane")
                 .extracting(Placement::startsNow, Placement::start)
                 .containsExactly(true, T0);
@@ -645,11 +916,11 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(Inputs.EMPTY, scope(a1, b1, c1)), facts(Map.of(), a1, b1, c1), T0);
 
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:BB1"))
                 .as("the group the longer chain waits for")
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(true, PlanReasons.CRITICAL_PATH);
-        assertThat(placed(schedule, "ST2:alpha"))
+        assertThat(placed(schedule, "ST2:AA1"))
                 .as("the other waits by the critical path")
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(false, PlanReasons.CRITICAL_PATH);
@@ -806,8 +1077,8 @@ class PlanScheduleTest {
                 PlanWrites.placements(plan, PlanSchedule.schedule(plan, facts, at(75)), 0, at(75));
         assertThat(late.stream().map(PlanEvent::subject).toList())
                 .as("the late group moves, and the story whose end it moved")
-                .contains("ST3:beta", "ST3")
-                .doesNotContain("ST1:alpha", "ST2:alpha");
+                .contains("ST3:CC1", "ST3")
+                .doesNotContain("ST1:AA1", "ST2:BB1");
         assertThat(late)
                 .as("a recompute no event of its own caused names none")
                 .allSatisfy(
@@ -852,7 +1123,7 @@ class PlanScheduleTest {
 
         assertThat(late.stream().map(PlanEvent::subject).toList())
                 .as("the late group and its story move, the measured story's ends stay")
-                .contains("ST3:beta", "ST3")
+                .contains("ST3:CC1", "ST3")
                 .doesNotContain("ST1");
     }
 
@@ -904,7 +1175,7 @@ class PlanScheduleTest {
                         Maker.PLANNER,
                         PlanReasons.STORY_ORDER,
                         null,
-                        "ST1:alpha",
+                        "ST1:AA1",
                         Map.of());
         final PlanEvent started =
                 new PlanEvent(
@@ -947,10 +1218,10 @@ class PlanScheduleTest {
                         facts(Map.of(), left, whole),
                         T0);
 
-        assertThat(placed(schedule, "ST1:alpha").end())
+        assertThat(placed(schedule, "ST1:AA1").end())
                 .as("what is left, from now")
                 .isEqualTo(at(30));
-        assertThat(placed(schedule, "ST2:beta").end())
+        assertThat(placed(schedule, "ST2:BB1").end())
                 .as("the whole estimate, from the task's start")
                 .isEqualTo(at(50));
     }
@@ -966,14 +1237,14 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(order("ST1", "ST2"), scope(a1, b1)), facts(Map.of(), a1, b1), T0);
 
-        assertThat(placed(schedule, "ST2:beta"))
+        assertThat(placed(schedule, "ST2:BB1"))
                 .as("the group waiting on the gate")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.BLOCKED_BY, null);
     }
 
     @Test
-    void aLaterGroupKeepsItsIdOnceTheGroupBeforeItIsDone() {
+    void anIssueKeepsItsGroupOnceTheIssueBeforeItIsDone() {
         // Harm: a group changes its name mid-plan, so its history and its offer lose it.
         final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 30.0);
         final PlanSchedule.Item a2 = open("AA2", "ST1", "alpha", 30.0, "AA1");
@@ -989,14 +1260,14 @@ class PlanScheduleTest {
 
         assertThat(before.placements().stream().map(Placement::group).toList())
                 .as("the groups before")
-                .containsExactly("ST1:alpha", "ST1:alpha:2");
+                .containsExactly("ST1:AA1", "ST1:AA2");
         assertThat(after.placements().stream().map(Placement::group).toList())
-                .as("the later group once the first is done")
-                .containsExactly("ST1:alpha:2");
+                .as("the later issue's group once the first is done")
+                .containsExactly("ST1:AA2");
     }
 
     @Test
-    void issuesOfOneStoryAndRepositoryInDifferentStatesFormGroupsOfTheirOwn() {
+    void issuesOfOneTaskInDifferentStatesArePlacedEachByItsOwnState() {
         // Harm: open issues beside one at the gate are never scheduled, or run from a task's start.
         final PlanSchedule.Item gate =
                 withState(open("AA1", "ST1", "alpha", 30.0), PlanSchedule.State.AT_GATE, null);
@@ -1011,18 +1282,16 @@ class PlanScheduleTest {
                         facts(Map.of(), gate, open, running, more),
                         T0);
 
-        assertThat(placed(schedule, "ST1:alpha:gate").reason())
+        assertThat(placed(schedule, "ST1:AA1").reason())
                 .as("the issue at the gate")
                 .isEqualTo(PlanReasons.WAITS_AT_GATE);
-        assertThat(placed(schedule, "ST1:alpha"))
+        assertThat(placed(schedule, "ST1:AA2"))
                 .as("the open issue beside it starts now")
                 .extracting(Placement::startsNow, Placement::start, Placement::end)
                 .containsExactly(true, T0, at(20));
-        assertThat(placed(schedule, "ST2:beta:work").end())
-                .as("the issue at work")
-                .isEqualTo(at(50));
-        assertThat(placed(schedule, "ST2:beta"))
-                .as("the open issue beside it waits for the lane")
+        assertThat(placed(schedule, "ST2:BB1").end()).as("the issue at work").isEqualTo(at(50));
+        assertThat(placed(schedule, "ST2:BB2"))
+                .as("the open issue beside it waits for the lane's one row")
                 .extracting(Placement::reason, Placement::start, Placement::end)
                 .containsExactly(PlanReasons.LANE_BUSY, at(50), at(80));
     }
@@ -1038,13 +1307,13 @@ class PlanScheduleTest {
                 PlanSchedule.schedule(
                         plan(Inputs.EMPTY, scope(a1, b1, b2)), facts(Map.of(), a1, b1, b2), T0);
 
-        assertThat(placed(schedule, "ST1:alpha").reason())
+        assertThat(placed(schedule, "ST1:AA1").reason())
                 .as("alone in its lane")
                 .isEqualTo(PlanReasons.LANE_FREE);
-        assertThat(placed(schedule, "ST2:beta").reason())
+        assertThat(placed(schedule, "ST2:BB1").reason())
                 .as("first by its issue id alone")
                 .isEqualTo(PlanReasons.ISSUE_ID);
-        assertThat(placed(schedule, "ST3:beta").reason())
+        assertThat(placed(schedule, "ST3:BB2").reason())
                 .as("second by its issue id alone")
                 .isEqualTo(PlanReasons.ISSUE_ID);
     }
@@ -1071,16 +1340,121 @@ class PlanScheduleTest {
         final PlanPlacements.Schedule withZero =
                 PlanSchedule.schedule(plan(one, scope(c1, d1)), facts(Map.of(), c1, d1), T0);
 
-        assertThat(placed(withLate, "ST2:beta"))
+        assertThat(placed(withLate, "ST2:BB1"))
                 .as("beside the late task")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.WIP_LIMIT, at(1));
-        assertThat(placed(withZero, "ST3:gamma").startsNow())
+        assertThat(placed(withZero, "ST3:CC1").startsNow())
                 .as("the unestimated group starts now")
                 .isTrue();
-        assertThat(placed(withZero, "ST4:delta"))
+        assertThat(placed(withZero, "ST4:DD1"))
                 .as("beside it")
                 .extracting(Placement::startsNow, Placement::reason, Placement::start)
                 .containsExactly(false, PlanReasons.WIP_LIMIT, at(1));
+    }
+
+    @Test
+    void aPlanOfGroupsPerRepositoryTakesItsIssuePlacementsOnceAtItsNextRecompute() {
+        // Harm: a plan written before issues were placed one by one fails to load, keeps its old
+        // groups beside the new ones, or writes them anew at every recompute.
+        final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 30.0);
+        final PlanSchedule.Item a2 = open("AA2", "ST1", "alpha", 30.0);
+        final PlanSchedule.Facts facts = facts(Map.of(), a1, a2);
+        final Plan bare = plan(order("ST1"), scope(a1, a2));
+        final Plan old =
+                new Plan(
+                        bare.id(),
+                        bare.state(),
+                        bare.revision(),
+                        bare.started(),
+                        bare.scope(),
+                        bare.bounds(),
+                        bare.inputs(),
+                        List.of(
+                                new Placement(
+                                        "ST1:alpha",
+                                        "alpha",
+                                        null,
+                                        null,
+                                        Placement.GROUP,
+                                        1,
+                                        PlanReasons.LANE_FREE,
+                                        true,
+                                        T0,
+                                        at(60))),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+
+        final List<PlanEvent> first =
+                PlanWrites.placements(old, PlanSchedule.schedule(old, facts, T0), 0, T0);
+        Plan folded = old;
+        for (final PlanEvent event : first) {
+            folded = java.util.Objects.requireNonNull(PlanFold.apply(folded, event));
+        }
+
+        assertThat(first.stream().map(PlanEvent::subject).toList())
+                .as("the issues placed and the old group removed")
+                .containsExactlyInAnyOrder("ST1:AA1", "ST1:AA2", "ST1:alpha");
+        assertThat(folded.placements())
+                .as("the issue placements, each naming its repository")
+                .extracting(Placement::group, Placement::repository)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ST1:AA1", "alpha"),
+                        org.assertj.core.groups.Tuple.tuple("ST1:AA2", "alpha"));
+        assertThat(PlanWrites.placements(folded, PlanSchedule.schedule(folded, facts, T0), 0, T0))
+                .as("the recompute after it writes nothing")
+                .isEmpty();
+    }
+
+    @Test
+    void aPlansStartFreezesTheOwnersItWasStartedWithAndAStartWithoutThemNamesNone() {
+        // Harm: the plan's lanes follow a later change of the work rules mid-plan, or an old
+        // journal without owners does not load.
+        final Map<String, String> change = new LinkedHashMap<>();
+        change.put("end", at(720).toString());
+        change.put("tokens", "1000");
+        change.put(PlanFold.OWNERS, "alpha=Planner,beta=Planner,gamma=Core");
+        change.put("story", "ST1");
+        change.put("issues", "AA1");
+        change.put("run", "run-1");
+        final Map<String, String> old = new LinkedHashMap<>(change);
+        old.remove(PlanFold.OWNERS);
+
+        final @Nullable Plan owned =
+                PlanFold.apply(
+                        null,
+                        new PlanEvent(
+                                1,
+                                T0,
+                                EventKind.PLAN_STARTED,
+                                Maker.PLANNER,
+                                PlanReasons.STARTED_WORK,
+                                null,
+                                "plan-1",
+                                change));
+        final @Nullable Plan plain =
+                PlanFold.apply(
+                        null,
+                        new PlanEvent(
+                                1,
+                                T0,
+                                EventKind.PLAN_STARTED,
+                                Maker.PLANNER,
+                                PlanReasons.STARTED_WORK,
+                                null,
+                                "plan-1",
+                                old));
+
+        assertThat(java.util.Objects.requireNonNull(owned).bounds().owners())
+                .as("the owners the start named")
+                .containsExactly(
+                        Map.entry("alpha", "Planner"),
+                        Map.entry("beta", "Planner"),
+                        Map.entry("gamma", "Core"));
+        assertThat(java.util.Objects.requireNonNull(plain).bounds().laneOf("alpha"))
+                .as("without owners a repository is its own lane")
+                .isEqualTo("alpha");
     }
 }

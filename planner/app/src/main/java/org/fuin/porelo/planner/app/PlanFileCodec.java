@@ -171,12 +171,24 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                         .putObject(story)
                                         .put("issues", bound.issues())
                                         .put("minutes", bound.minutes()));
+        if (!plan.bounds().owners().isEmpty()) {
+            final ObjectNode owners = bounds.putObject("owners");
+            plan.bounds().owners().forEach(owners::put);
+        }
         inputs(node.putObject("inputs"), plan.inputs());
         final ArrayNode placements = node.putArray("placements");
         for (final Placement placement : plan.placements()) {
             final ObjectNode placed = placements.addObject();
             placed.put("group", placement.group());
             placed.put("lane", placement.lane());
+            final @Nullable String subLane = placement.subLane();
+            final @Nullable String repository = placement.repository();
+            if (subLane != null) {
+                placed.put("subLane", subLane);
+            }
+            if (repository != null) {
+                placed.put("repository", repository);
+            }
             placed.put("kind", placement.kind());
             placed.put("order", placement.order());
             reason(placed.putObject("reason"), placement.reason());
@@ -283,12 +295,17 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                         new Bounds.StoryBound(
                                                 e.getValue().required("issues").intValue(),
                                                 e.getValue().required("minutes").intValue())));
+        // A plan written before its lanes were agents names no owners.
+        final Map<String, String> owners = new LinkedHashMap<>();
+        bounds.path("owners").properties().forEach(e -> owners.put(e.getKey(), text(e.getValue())));
         final List<Placement> placements = new ArrayList<>();
         for (final JsonNode placed : node.required("placements")) {
             placements.add(
                     new Placement(
                             text(placed.required("group")),
                             text(placed.required("lane")),
+                            optional(placed, "subLane"),
+                            optional(placed, "repository"),
                             text(placed.required("kind")),
                             placed.required("order").intValue(),
                             reason(placed.required("reason")),
@@ -340,7 +357,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                         Instant.parse(text(bounds.required("end"))),
                         bounds.required("tokens").longValue(),
                         perModel,
-                        storyBounds),
+                        storyBounds,
+                        owners),
                 inputs(node.required("inputs")),
                 placements,
                 baselines,

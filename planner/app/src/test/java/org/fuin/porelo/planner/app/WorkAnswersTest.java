@@ -67,7 +67,7 @@ class WorkAnswersTest {
                 .singleElement()
                 .satisfies(
                         group -> {
-                            assertThat(group.group()).as("its group").isEqualTo("ST1:alpha");
+                            assertThat(group.group()).as("its group").isEqualTo("ST1:AA1");
                             assertThat(group.reason())
                                     .as("not placed yet")
                                     .isEqualTo(

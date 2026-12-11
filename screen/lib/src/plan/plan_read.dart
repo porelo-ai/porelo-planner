@@ -145,7 +145,8 @@ class PlanPlaced {
     );
   }
 
-  /// `<story>:<repository>`, with `:2` and on for a later group of the same.
+  /// `<story>:<issue>` for an issue, and `<story>:<issue>:<sub-issue>` for a sub-issue placed as a step of it; a
+  /// group `<story>:<repository>` of an older plan, with `:2` and on for a later one, still reads.
   final String group;
   final String lane;
   final String? subLane;

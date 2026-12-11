@@ -398,14 +398,25 @@ public final class Plans {
             }
         }
         final java.util.Map<String, Integer> subAgents = change.subAgents();
-        if (subAgents != null
-                && subAgents.values().stream().anyMatch(n -> n > PlanSchedule.MOST_SUB_AGENTS)) {
-            throw WorkRefusal.invalidInput(
-                    project,
-                    "A lane has more sub-agents than the most of "
-                            + PlanSchedule.MOST_SUB_AGENTS
-                            + ".",
-                    null);
+        if (subAgents != null) {
+            // The plan knows the lanes it places on and those of its owners.
+            final java.util.Set<String> lanes = new java.util.HashSet<>();
+            plan.placements().forEach(placement -> lanes.add(placement.lane()));
+            lanes.addAll(plan.bounds().owners().values());
+            for (final java.util.Map.Entry<String, Integer> lane : subAgents.entrySet()) {
+                if (!lanes.contains(lane.getKey())) {
+                    throw WorkRefusal.invalidInput(
+                            project, "The plan has no such lane.", lane.getKey());
+                }
+                if (lane.getValue() > PlanSchedule.MOST_SUB_AGENTS) {
+                    throw WorkRefusal.invalidInput(
+                            project,
+                            "A lane has more sub-agents than the most of "
+                                    + PlanSchedule.MOST_SUB_AGENTS
+                                    + ".",
+                            lane.getKey());
+                }
+            }
         }
     }
 

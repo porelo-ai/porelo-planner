@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * replaces the plan's whole member.
  *
  * @param storyOrder the plan's stories in the order they are placed
- * @param subAgents the sub-agents per lane, by the lane's repository
+ * @param subAgents the sub-agents per lane, by the lane's name
  * @param wip the most groups at work at once
  * @param end when the plan ends at the latest
  * @param tokens the usage bound in tokens in total

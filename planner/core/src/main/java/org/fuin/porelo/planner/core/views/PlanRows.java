@@ -28,8 +28,18 @@ final class PlanRows {
 
     private static final List<Column> PLACEMENTS =
             List.of(
-                    column("groupId", Type.STRING, false, "The group placed."),
-                    column("lane", Type.STRING, false, "The lane, the role whose task works it."),
+                    column("groupId", Type.STRING, false, "The group placed, <story>:<issue>."),
+                    column("lane", Type.STRING, false, "The lane, the agent that works it."),
+                    column(
+                            "subLane",
+                            Type.STRING,
+                            true,
+                            "The sub-agent that works it, or null for the agent itself."),
+                    column(
+                            "repository",
+                            Type.STRING,
+                            true,
+                            "The repository whose task works it, or null where not named."),
                     column("kind", Type.STRING, false, "The placement's kind, GROUP."),
                     column("position", Type.INTEGER, false, "Its place, counted from 1."),
                     column("reasonCode", Type.STRING, false, "Why it is placed there, as a code."),
@@ -94,6 +104,8 @@ final class PlanRows {
                         Rows.row(
                                 placed.group(),
                                 placed.lane(),
+                                placed.subLane(),
+                                placed.repository(),
                                 placed.kind(),
                                 (long) placed.order(),
                                 placed.reason().code(),

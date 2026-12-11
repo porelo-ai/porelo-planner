@@ -138,6 +138,37 @@ class MockModeTest {
     }
 
     @Test
+    void theMockPlanPlacesIssuesOnAgentsLanesEachNamingItsRepository() throws Exception {
+        // Harm: the window's plan picture is tested against groups per repository that no
+        // planner answers any more.
+        final JsonNode plan =
+                json(call(runtime, "GET", "/projects/any/plan?placements=true", null));
+
+        assertThat(plan.path("placements").valueStream().toList())
+                .as("the mock plan's placements")
+                .isNotEmpty()
+                .allSatisfy(
+                        placement -> {
+                            assertThat(placement.path("group").asString())
+                                    .as("a group of a story and an issue")
+                                    .matches("ST\\d+:[A-Z]+\\d+(\\.\\d+)?(:[A-Z]+\\d+(\\.\\d+)?)?");
+                            assertThat(placement.path("repository").asString())
+                                    .as("its repository")
+                                    .isNotBlank();
+                            assertThat(placement.path("lane").asString())
+                                    .as("its lane, an agent and not the repository")
+                                    .isNotEqualTo(placement.path("repository").asString());
+                        });
+        assertThat(
+                        plan.path("placements")
+                                .valueStream()
+                                .map(placement -> placement.path("subLane").asString(""))
+                                .toList())
+                .as("some placed on a sub-agent's row")
+                .anyMatch(subLane -> subLane.startsWith("sub-agent "));
+    }
+
+    @Test
     void theMockListsThreeProjectsOneOpenOneElsewhereAndOneUnknown() throws Exception {
         // Harm: the window's tests of the project switcher see no row to show, or the same state
         // three times, and never meet the states a person meets.

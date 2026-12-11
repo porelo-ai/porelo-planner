@@ -5,12 +5,17 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Where a group is placed: a group is the issues of one story in one repository that one task
- * works. A reader ignores a kind it does not know.
+ * Where a group is placed: a group is one issue of a story, which the task of its story and
+ * repository works on its agent's lane, or one of its sub-issues placed as a step of it. A reader
+ * ignores a kind it does not know.
  *
- * @param group the group, {@code <story>:<repository>}, with {@code :2}, {@code :3} for a later
- *     group of the same story and repository that waits for a blocker
- * @param lane the lane, the repository whose task works it
+ * @param group the group, {@code <story>:<issue>}, or {@code <story>:<issue>:<sub-issue>} for a
+ *     step; a plan written before issues were placed one by one holds {@code <story>:<repository>}
+ *     groups until its next recompute
+ * @param lane the lane, the agent responsible for the issue's repository, else the repository
+ * @param subLane the agent's sub-agent that works it, {@code sub-agent <n>}, or null for the agent
+ * @param repository the repository whose task works it, or null in a plan written before it was
+ *     named
  * @param kind {@link #GROUP}
  * @param order its place, counted from 1
  * @param reason why it stands there: its start reason when it starts now, else its wait reason
@@ -26,6 +31,8 @@ import org.jspecify.annotations.Nullable;
 public record Placement(
         String group,
         String lane,
+        @Nullable String subLane,
+        @Nullable String repository,
         String kind,
         int order,
         Reason reason,
@@ -40,9 +47,12 @@ public record Placement(
     /** The one kind placed now. */
     public static final String GROUP = "GROUP";
 
+    /** The prefix of a sub-agent's sub-lane, which its number follows. */
+    public static final String SUB_AGENT = "sub-agent ";
+
     /**
-     * A placement that is no step, needs no group and is off the critical path, as one written
-     * before those were placed is read.
+     * A placement on its lane's own row that names no repository, is no step, needs no group and is
+     * off the critical path, as one written before those were placed is read.
      *
      * @param group the group
      * @param lane the lane
@@ -62,7 +72,87 @@ public record Placement(
             final boolean startsNow,
             final @Nullable Instant start,
             final @Nullable Instant end) {
-        this(group, lane, kind, order, reason, startsNow, start, end, null, null, List.of(), false);
+        this(
+                group, lane, null, null, kind, order, reason, startsNow, start, end, null, null,
+                List.of(), false);
+    }
+
+    /**
+     * A placement on a row of its lane, of a repository, that is no step, needs no group and is off
+     * the critical path.
+     *
+     * @param group the group
+     * @param lane the lane
+     * @param subLane the sub-agent's row, or null for the agent's own
+     * @param repository the repository, or null
+     * @param kind the kind
+     * @param order its place
+     * @param reason why it stands there
+     * @param startsNow whether it starts now
+     * @param start its start, or null
+     * @param end its end, or null
+     */
+    public Placement(
+            final String group,
+            final String lane,
+            final @Nullable String subLane,
+            final @Nullable String repository,
+            final String kind,
+            final int order,
+            final Reason reason,
+            final boolean startsNow,
+            final @Nullable Instant start,
+            final @Nullable Instant end) {
+        this(
+                group,
+                lane,
+                subLane,
+                repository,
+                kind,
+                order,
+                reason,
+                startsNow,
+                start,
+                end,
+                null,
+                null,
+                List.of(),
+                false);
+    }
+
+    /**
+     * A placement on its lane's own row that names no repository, with its step, needs and critical
+     * mark.
+     *
+     * @param group the group
+     * @param lane the lane
+     * @param kind the kind
+     * @param order its place
+     * @param reason why it stands there
+     * @param startsNow whether it starts now
+     * @param start its start, or null
+     * @param end its end, or null
+     * @param parent the issue's group of a step, or null
+     * @param step the sub-issue of a step, or null
+     * @param needs the groups whose end it waits for
+     * @param critical whether it lies on the critical path
+     */
+    public Placement(
+            final String group,
+            final String lane,
+            final String kind,
+            final int order,
+            final Reason reason,
+            final boolean startsNow,
+            final @Nullable Instant start,
+            final @Nullable Instant end,
+            final @Nullable String parent,
+            final @Nullable String step,
+            final List<String> needs,
+            final boolean critical) {
+        this(
+                group, lane, null, null, kind, order, reason, startsNow, start, end, parent, step,
+                needs, critical);
     }
 
     /** Refuses an order below 1, an empty group and an end before the start; keeps the needs. */

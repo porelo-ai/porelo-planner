@@ -154,6 +154,9 @@ public final class PlanWrites {
             final Map<String, String> change = new LinkedHashMap<>();
             change.put("end", out.now.plus(rules.duration()).toString());
             change.put("tokens", Long.toString(rules.tokens()));
+            if (!rules.owners().isEmpty()) {
+                change.put(PlanFold.OWNERS, PlanFold.pairs(rules.owners()));
+            }
             change.put("story", run.story());
             change.put("issues", String.join(",", issues));
             change.put("run", run.id());
@@ -362,6 +365,14 @@ public final class PlanWrites {
             if (moved(then.remove(placement.group()), placement)) {
                 final Map<String, String> change = new LinkedHashMap<>();
                 change.put("lane", placement.lane());
+                final @Nullable String subLane = placement.subLane();
+                final @Nullable String repository = placement.repository();
+                if (subLane != null) {
+                    change.put(PlanFold.SUB_LANE, subLane);
+                }
+                if (repository != null) {
+                    change.put(PlanFold.REPOSITORY, repository);
+                }
                 change.put("kind", placement.kind());
                 change.put("order", Integer.toString(placement.order()));
                 change.put("startsNow", Boolean.toString(placement.startsNow()));
@@ -425,6 +436,8 @@ public final class PlanWrites {
     private static boolean moved(final @Nullable Placement then, final Placement now) {
         if (then == null
                 || !then.lane().equals(now.lane())
+                || !java.util.Objects.equals(then.subLane(), now.subLane())
+                || !java.util.Objects.equals(then.repository(), now.repository())
                 || !then.kind().equals(now.kind())
                 || then.order() != now.order()
                 || !then.reason().equals(now.reason())

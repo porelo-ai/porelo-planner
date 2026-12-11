@@ -629,6 +629,8 @@ class ModelViewsTest {
                         "plan.tokens:INTEGER:required",
                         "placements.groupId:STRING:required",
                         "placements.lane:STRING:required",
+                        "placements.subLane:STRING:null",
+                        "placements.repository:STRING:null",
                         "placements.kind:STRING:required",
                         "placements.position:INTEGER:required",
                         "placements.reasonCode:STRING:required",

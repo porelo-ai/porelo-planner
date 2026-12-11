@@ -163,13 +163,19 @@ What it answers:
 
 A project's work runs under a plan, an object of the planner's own: its id, its state (DRAFT, RUNNING, ENDED), its
 scope of stories and their issues, its bounds, its inputs, the placements of its groups, a baseline per story and a
-forecast. A group is the issues of one story in one repository that one task works; it is what is placed.
+forecast. A group is one issue of a story, which the task of its story and repository works; it is what is placed,
+on the lane of the agent responsible for its repository.
 
 - **Start work makes or joins the plan.** A Start on a story while no plan runs makes a plan of that story; while one
   runs, the story joins it. A story's baseline is frozen as it joins. There is one running plan per project.
 - **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
   600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
   rules, and the plan takes the built-in bounds.
+- **Each repository has one responsible agent**: `plan: {owners: {<agent>: [<repository>, ...]}}` in
+  `stories/work.yml` names them, and a plan keeps the owners it started with. A repository no agent is named for is a
+  lane of its own, named by the repository, so a project without owners places as before. An owner naming a
+  repository the project does not hold, or a repository under two owners, is a load fault naming both, and the plan
+  takes the built-in bounds.
 - **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends
   it (`POST /projects/{project}/plan/end` with the revision seen); or when its end time passes. Running tasks run on;
   a group not started stays not started and joins a later plan only by the person's Start.
@@ -204,36 +210,37 @@ forecast. A group is the issues of one story in one repository that one task wor
   its end, is committed on its own under the record's lock.
 - **A plan's groups are placed by deterministic list scheduling** at each write of a run of the plan and at each change
   of its inputs, from the board as last read, the work record and the plan's inputs; the caller gives the time, and
-  equal inputs give equal placements. A group is the open issues of one story in one repository in one state, named
-  `<story>:<repository>`. Issues deeper in the plan's blockers form later groups, `:2`, `:3`, numbered by their depth
-  among every issue of the story and repository the plan holds, done ones included, so a group keeps its id as those
-  before it are done. Where issues of one depth stand in several states, those not started keep the id and those at
-  work or at the gate add `:work` or `:gate`. Each repository is one lane that works one group at a time. A group
-  takes its issues' estimates (the person's remaining estimate first, else the board's) in story order on 1 + n
-  workers, n being the lane's sub-agents, each issue to the worker free first; an issue without an estimate counts
-  zero minutes.
-- **An open sub-issue of an issue of the plan is a step of that issue**, its own group
-  `<story>:<issue>:<sub-issue>` on the issue's lane, placed before the issue's remaining work, which follows it on the
-  same row; the issue keeps its estimate less its open steps' minutes, at least zero, so its start to its end is its
-  whole estimate. A closed sub-issue places no step. An early delivery, such as a contract another issue needs before
-  the whole issue is done, is such a sub-issue: an issue blocked by it starts at the step's end, one blocked by the
-  issue at the issue's end. A sub-issue of an issue outside the plan still holds what it blocks without a time.
+  equal inputs give equal placements. A group is one open issue of the plan's scope, named `<story>:<issue>`. Its
+  lane is the agent responsible for its repository, with a row for the agent itself and one per sub-agent the plan's
+  inputs give the lane (`sub-agent 1`, `sub-agent 2`, ...). Each row works one issue at a time, and an issue goes to
+  the row of its lane free first, the agent's own row on a tie. Porelo's task works one story's issues in one
+  repository, so a lane's rows work at any time only the issues of the one task its agent runs: the sub-agents take
+  the task's other issues, and an agent with several repositories, or several stories in one repository, works their
+  tasks one after another, each task's issues together while one of them is ready. An issue takes its estimate (the
+  person's remaining estimate first, else the board's), a tenth longer on a sub-agent's row; one without an estimate
+  counts zero minutes.
+- **An open sub-issue of an issue of the plan is a step of that issue**, its own group `<story>:<issue>:<sub-issue>` in
+  the issue's task on its agent's lane, placed before the issue's remaining work, which follows it on the same row; the
+  issue keeps its estimate less its open steps' minutes, at least zero, so its start to its end is its whole estimate. A
+  closed sub-issue places no step. An early delivery, such as a contract another issue needs before the whole issue is
+  done, is such a sub-issue: an issue blocked by it starts at the step's end, one blocked by the issue at the issue's
+  end. A sub-issue of an issue outside the plan still holds what it blocks without a time.
 - **What decides**: blockers come before any order; then, among the groups a lane could take, the plan's order of the
   stories, the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
-  issue id. A group starts when its blockers ended, its lane is free and the WIP limit, the most groups at work at
-  once, leaves room; the limit counts the same groups when it decides what starts now and in the forecast after. A
-  group at work ends its whole estimate after its task's start, or what the person set as left after now, and a late
-  one is taken to end now, so what waits for it moves with the time. A group at work or started holds its lane and
-  its place under the limit for at least a minute, so a late or unestimated one still counts. A group whose work waits
-  at its gate, or that a fixed wait or an issue outside the plan holds, has no time, takes no lane and starts
-  nothing; what waits on it has no time either, and a story with work of no time has no forecast end. A group no run
-  of this planner works starts nothing but keeps its minutes in the forecast. Readings and reworks are offered at once
-  and never placed.
+  issue id. A group starts when its blockers ended, its lane is free and the WIP limit, the most tasks at work at once,
+  leaves room (an issue of a task already at work counts no further); the limit counts the same groups when it decides
+  what starts now and in the forecast after. A group at work ends its whole estimate after its task's start, or what the
+  person set as left after now, and a late one is taken to end now, so what waits for it moves with the time. A group at
+  work or started holds its lane and its place under the limit for at least a minute, so a late or unestimated one still
+  counts. A group whose work waits at its gate, or that a fixed wait or an issue outside the plan holds, has no time,
+  takes no lane and starts nothing; what waits on it has no time either, and a story with work of no time has no
+  forecast end. A group no run of this planner works starts nothing but keeps its minutes in the forecast. Readings and
+  reworks are offered at once and never placed.
 - **Each placement says why it stands there**, and whether its group starts now (`startsNow`), with its forecast start
   and end where it has a time: AT_WORK for a group at work; for a group starting now, the first of STORY_ORDER,
   PRIORITY and CRITICAL_PATH that decided it over another group of its lane, ISSUE_ID when only the issue id did, and
   LANE_FREE when no other group of its lane could start; for any other what it waits for: BLOCKED_BY, ELSEWHERE,
-  WAITS_AT_GATE, LANE_BUSY while a task of its lane is at work (before UNESTIMATED, as a busy lane is what keeps it
+  WAITS_AT_GATE, LANE_BUSY while its agent's lane works another issue or task (before UNESTIMATED, as a busy lane is what keeps it
   now), UNESTIMATED, WIP_LIMIT while the limit is reached, or
   the STORY_ORDER, PRIORITY, CRITICAL_PATH or ISSUE_ID by which another group of its lane went first. The placements
   stand in an order that reads no clock: at work, starting now, later by their start, then those without a time. A
@@ -243,8 +250,8 @@ forecast. A group is the issues of one story in one repository that one task wor
   blocker or step that ended at its start, else the group before it on its lane. A plan written before these were
   placed reads without them, and its next placement writes them once.
 - **The plan's placements drive its offers**: while a plan runs, an offer of a run in its scope is handed to Porelo's
-  Start only while the plan places the offer's group (`<story>:<repository>`, or the earliest of its later groups
-  `:2`, `:3` placed) to start now. Until then it is held back, unchanged, with its placement's reason, and offered
+  Start only while the plan places one of the issues of the offer's task, of its story in its repository, to start
+  now on its agent's own row; the offer's group is that issue's, else the task's issue placed first. Until then it is held back, unchanged, with its placement's reason, and offered
   by itself, with the settings the person chose, at the first pass after the plan places it: a pass that holds a
   group back comes back by itself every few seconds, and a task's end, another write of a run, a change of the
   plan's inputs or the plan's end wakes the starter at once. An offer not started that the plan no longer places is

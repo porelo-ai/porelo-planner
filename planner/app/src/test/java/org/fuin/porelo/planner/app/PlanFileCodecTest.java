@@ -289,4 +289,64 @@ class PlanFileCodecTest {
                 .doesNotContain("\"needs\":[]")
                 .doesNotContain("\"critical\":false");
     }
+
+    @Test
+    void anIssuePlacementsSubLaneAndRepositoryAndThePlansOwnersReadBackAsWritten() {
+        // Harm: a restart puts every issue back on its agent's own row, or forgets whose lane a
+        // repository is.
+        final Map<String, String> change = new java.util.LinkedHashMap<>(started(1).change());
+        change.put(PlanFold.OWNERS, "alpha=Planner,beta=Planner");
+        final PlanEvent owned =
+                new PlanEvent(
+                        1,
+                        AT,
+                        EventKind.PLAN_STARTED,
+                        Maker.PLANNER,
+                        PlanReasons.STARTED_WORK,
+                        null,
+                        "plan-1",
+                        change);
+        final PlanEvent onSubAgent =
+                new PlanEvent(
+                        2,
+                        AT,
+                        EventKind.PLACED,
+                        Maker.PLANNER,
+                        PlanReasons.LANE_FREE,
+                        null,
+                        "ST1:AA2",
+                        Map.of(
+                                "lane",
+                                "Planner",
+                                PlanFold.SUB_LANE,
+                                "sub-agent 1",
+                                PlanFold.REPOSITORY,
+                                "alpha",
+                                "kind",
+                                "GROUP",
+                                "order",
+                                "1",
+                                "startsNow",
+                                "true"));
+        final List<PlanStore.Line> lines =
+                List.of(
+                        new PlanStore.Line(1, codec.line(owned)),
+                        new PlanStore.Line(2, codec.line(onSubAgent)));
+
+        final PlanFile file = codec.file(codec.apply(null, lines, 1));
+
+        assertThat(file.plan().placements())
+                .as("the placement on the sub-agent's row of its repository's task")
+                .extracting(
+                        org.fuin.porelo.planner.core.plan.Placement::lane,
+                        org.fuin.porelo.planner.core.plan.Placement::subLane,
+                        org.fuin.porelo.planner.core.plan.Placement::repository)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("Planner", "sub-agent 1", "alpha"));
+        assertThat(file.plan().bounds().owners())
+                .as("the owners")
+                .containsEntry("alpha", "Planner")
+                .containsEntry("beta", "Planner");
+        assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
+    }
 }

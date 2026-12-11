@@ -129,7 +129,7 @@ public final class WorkReader {
                                 faults.add(FILE + ": " + entry.getKey() + ": " + e.getMessage());
                             }
                         });
-        return new Work(rules, faults, roles, plan(root.get("plan"), faults));
+        return new Work(rules, faults, roles, plan(root.get("plan"), repositories, faults));
     }
 
     /** The built-in hours of a plan, when the rules name tokens alone. */
@@ -139,21 +139,23 @@ public final class WorkReader {
     private static final long PLAN_TOKENS = 600_000_000L;
 
     /**
-     * The bounds of a new plan: {@code plan: {hours, tokens}}, either of them optional; a wrong one
-     * is a fault and the plan takes the built-in bounds.
+     * The bounds of a new plan: {@code plan: {hours, tokens, owners}}, each of them optional; a
+     * wrong one is a fault and the plan takes the built-in bounds.
      */
     private static Work.@Nullable PlanBounds plan(
-            final @Nullable JsonNode plan, final List<String> faults) {
+            final @Nullable JsonNode plan,
+            final List<String> repositories,
+            final List<String> faults) {
         if (plan == null || plan.isNull()) {
             return null;
         }
         if (!plan.isObject()) {
-            faults.add(FILE + ": plan is no mapping of hours and tokens");
+            faults.add(FILE + ": plan is no mapping of hours, tokens and owners");
             return null;
         }
         for (final var names = plan.fieldNames(); names.hasNext(); ) {
             final String key = names.next();
-            if (!Set.of("hours", "tokens").contains(key)) {
+            if (!Set.of("hours", "tokens", "owners").contains(key)) {
                 faults.add(FILE + ": plan: unknown key '" + key + "'");
                 return null;
             }
@@ -175,9 +177,73 @@ public final class WorkReader {
             faults.add(FILE + ": plan: tokens is a whole number above 0");
             return null;
         }
+        final @Nullable Map<String, String> owners =
+                owners(plan.get("owners"), repositories, faults);
+        if (owners == null) {
+            return null;
+        }
         return new Work.PlanBounds(
                 hours == null ? PLAN_HOURS : hours.asInt(),
-                tokens == null ? PLAN_TOKENS : tokens.asLong());
+                tokens == null ? PLAN_TOKENS : tokens.asLong(),
+                owners);
+    }
+
+    /**
+     * The agent responsible for each repository, from {@code owners: {<agent>: [<repository>]}}, by
+     * the repository; null with a fault where a repository is not the project's or under two
+     * agents.
+     */
+    private static @Nullable Map<String, String> owners(
+            final @Nullable JsonNode node,
+            final List<String> repositories,
+            final List<String> faults) {
+        final Map<String, String> owners = new LinkedHashMap<>();
+        if (node == null || node.isNull()) {
+            return owners;
+        }
+        if (!node.isObject()) {
+            faults.add(FILE + ": plan: owners is no mapping of agents to their repositories");
+            return null;
+        }
+        for (final var entries = node.fields(); entries.hasNext(); ) {
+            final var entry = entries.next();
+            final String agent = entry.getKey();
+            if (agent.isBlank()
+                    || agent.contains(",")
+                    || agent.contains("=")
+                    || !entry.getValue().isArray()) {
+                faults.add(FILE + ": plan: owners: '" + agent + "' names no list of repositories");
+                return null;
+            }
+            for (final JsonNode each : entry.getValue()) {
+                final String repository = each.isTextual() ? each.asText() : "";
+                if (repository.isBlank()
+                        || !repositories.isEmpty() && !repositories.contains(repository)) {
+                    faults.add(
+                            FILE
+                                    + ": plan: owners: '"
+                                    + agent
+                                    + "' names '"
+                                    + (each.isTextual() ? repository : each.toString())
+                                    + "', which is no repository of the project");
+                    return null;
+                }
+                final @Nullable String other = owners.putIfAbsent(repository, agent);
+                if (other != null) {
+                    faults.add(
+                            FILE
+                                    + ": plan: owners: '"
+                                    + repository
+                                    + "' stands under both '"
+                                    + other
+                                    + "' and '"
+                                    + agent
+                                    + "'");
+                    return null;
+                }
+            }
+        }
+        return owners;
     }
 
     /**

@@ -61,6 +61,10 @@ class PlanStartsTest {
     private final Map<String, PlanSchedule.Item> items = new LinkedHashMap<>();
 
     private List<String> order = new ArrayList<>(List.of("S1", "S2"));
+
+    /** The agent of each repository, empty where each repository is a lane of its own. */
+    private Map<String, String> owners = Map.of();
+
     private boolean running = true;
     private PlanStarts.Conditions conditions = PlanStarts.Conditions.FREE;
 
@@ -114,7 +118,7 @@ class PlanStartsTest {
                         1,
                         T0,
                         new Scope(stories),
-                        Bounds.of(T0.plus(Duration.ofHours(12)), 1),
+                        new Bounds(T0.plus(Duration.ofHours(12)), 1, Map.of(), Map.of(), owners),
                         new Inputs(
                                 List.copyOf(order), Map.of(), Map.of(), Map.of(), null, Map.of()),
                         List.of(),
@@ -144,12 +148,20 @@ class PlanStartsTest {
     }
 
     private void issue(final String issue, final String story, final PlanSchedule.State state) {
+        issue(issue, story, "alpha", state);
+    }
+
+    private void issue(
+            final String issue,
+            final String story,
+            final String repository,
+            final PlanSchedule.State state) {
         items.put(
                 issue,
                 new PlanSchedule.Item(
                         issue,
                         story,
-                        "alpha",
+                        repository,
                         60.0,
                         false,
                         null,
@@ -161,11 +173,17 @@ class PlanStartsTest {
 
     /** The offer of a story's run, its run named {@code r<story>}. */
     private static OfferStarts.Candidate offer(final String offer, final String story) {
+        return offer(offer, story, "alpha");
+    }
+
+    /** The offer of a story's run in a repository. */
+    private static OfferStarts.Candidate offer(
+            final String offer, final String story, final String repository) {
         return new OfferStarts.Candidate(
                 new Offered(
                         offer,
                         new WorkOrder.Task(
-                                "alpha",
+                                repository,
                                 List.of(offer.toUpperCase(java.util.Locale.ROOT)),
                                 AUTHOR,
                                 "claude",
@@ -673,5 +691,46 @@ class PlanStartsTest {
                 .as("the offer waits as its later group")
                 .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("o2", "LANE_BUSY"));
+    }
+
+    @Test
+    void a_task_in_another_repository_of_the_same_agent_waits_on_its_lane_until_the_first_ended() {
+        // Harm: one agent is started in two repositories at once, as if each were a lane of its
+        // own.
+        owners = Map.of("alpha", "Planner", "beta", "Planner");
+        issue("O1", "S1", "alpha", PlanSchedule.State.RUNNING);
+        issue("O2", "S2", "beta", PlanSchedule.State.OPEN);
+
+        pass(offer("o2", "S2", "beta"));
+
+        assertThat(started()).as("no Start while the agent works its other task").isEmpty();
+        assertThat(placed().held())
+                .as("the offer waits as its issue's group on the agent's lane")
+                .extracting(
+                        PlacedOffers.HeldGroup::offer,
+                        PlacedOffers.HeldGroup::group,
+                        PlacedOffers.HeldGroup::lane,
+                        PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("o2", "S2:O2", "Planner", "LANE_BUSY"));
+
+        issue("O1", "S1", "alpha", PlanSchedule.State.DONE);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(offer("o2", "S2", "beta"));
+
+        assertThat(started()).as("started once the agent's lane is free").containsExactly("o2");
+    }
+
+    @Test
+    void a_task_of_several_issues_starts_once_one_of_them_starts_now_on_the_agents_own_row() {
+        // Harm: the task waits for the issue placed first while another of its issues could start.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S1", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("the task's offer started").containsExactly("o1");
+        assertThat(placed().grouped()).as("as a group of the plan").containsExactly("o1");
     }
 }

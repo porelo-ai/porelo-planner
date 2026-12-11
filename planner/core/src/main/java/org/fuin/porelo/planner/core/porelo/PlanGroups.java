@@ -73,12 +73,14 @@ public final class PlanGroups implements Supplier<List<Placement>> {
     }
 
     /**
-     * The group an offer belongs to under the plan last read.
+     * The group an offer belongs to under the plan last read: of its task's issues, the one the
+     * plan places to start now on its agent's own row, else the first placed. A task's offer starts
+     * as soon as the agent itself takes up one of its issues; its sub-agents follow inside the
+     * task.
      *
      * @param candidate the offer
-     * @return the group, {@code <story>:<repository>} with its rank where a later group, or null
-     *     where no running plan places it: no plan runs, the story is not in its scope, or the
-     *     group is done or waits at its gate
+     * @return the group, or null where no running plan places it: no plan runs, the story is not in
+     *     its scope, or each issue of its task is done or waits at its gate
      */
     public synchronized @Nullable String group(final OfferStarts.Candidate candidate) {
         final @Nullable Plan now = read;
@@ -89,52 +91,40 @@ public final class PlanGroups implements Supplier<List<Placement>> {
         if (story == null || !now.scope().holds(story)) {
             return null;
         }
-        final String base = story + ":" + candidate.offered().task().repository();
-        // A later group of the same story and repository is named with its rank; the earliest
-        // group placed is the one whose work is next.
+        final String repository = candidate.offered().task().repository();
         @Nullable Placement first = null;
-        int firstRank = Integer.MAX_VALUE;
         for (final Placement placement : now.placements()) {
-            final int rank = rank(base, placement.group());
-            if (rank > 0 && rank < firstRank) {
+            if (!ofTask(placement, story, repository)
+                    // The work at its gate is the gate's person's; what it asks for goes on.
+                    || placement.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())) {
+                continue;
+            }
+            if (placement.startsNow() && placement.subLane() == null) {
+                return placement.group();
+            }
+            if (first == null || placement.order() < first.order()) {
                 first = placement;
-                firstRank = rank;
             }
         }
-        if (first != null) {
-            // The work at its gate is the gate's person's; what it asks for goes on.
-            return first.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())
-                    ? null
-                    : first.group();
-        }
-        // The plan counts the group's work done: what follows it, a reading or a rework, goes on.
-        return null;
+        // Without one, the plan counts the task's work done: a reading or a rework goes on.
+        return first == null ? null : first.group();
     }
 
     /**
-     * The rank of a group of the story and repository: 1 for the base itself, its number for a
-     * later group, 0 for a group of another story or repository or of work at its gate.
+     * Whether a placement is of a task's issues: one of its story in its repository, or, in a plan
+     * written before it named a repository, the group {@code <story>:<repository>} or a later one.
      */
-    private static int rank(final String base, final String group) {
-        if (!group.startsWith(base)) {
-            return 0;
+    private static boolean ofTask(
+            final Placement placement, final String story, final String repository) {
+        final String group = placement.group();
+        if (!group.startsWith(story + ":")) {
+            return false;
         }
-        String rest = group.substring(base.length());
-        if (rest.endsWith(":work")) {
-            rest = rest.substring(0, rest.length() - ":work".length());
+        final @Nullable String named = placement.repository();
+        if (named != null) {
+            return named.equals(repository);
         }
-        if (rest.isEmpty()) {
-            return 1;
-        }
-        if (rest.length() > 1
-                && rest.charAt(0) == ':'
-                && rest.substring(1).chars().allMatch(Character::isDigit)) {
-            try {
-                return Integer.parseInt(rest.substring(1));
-            } catch (final NumberFormatException tooLong) {
-                return 0;
-            }
-        }
-        return 0;
+        final String base = story + ":" + repository;
+        return group.equals(base) || group.startsWith(base + ":");
     }
 }

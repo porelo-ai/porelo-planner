@@ -16,11 +16,18 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
 
-/** Places a plan's groups by deterministic list scheduling. */
+/**
+ * Places a plan's issues by deterministic list scheduling on the lanes of the agents responsible
+ * for their repositories, each lane a row for its agent and one per sub-agent, and a further row
+ * for each issue at work beyond those, so no two issues stand on one row at once.
+ */
 public final class PlanSchedule implements PlanPlacements {
 
     /** The most sub-agents a lane may be given. */
     public static final int MOST_SUB_AGENTS = 4;
+
+    /** How much longer a sub-agent takes for an issue than the agent itself. */
+    static final double SUB_AGENT_FACTOR = 1.1;
 
     private final Supplier<Board> board;
     private final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples;
@@ -57,7 +64,7 @@ public final class PlanSchedule implements PlanPlacements {
      *
      * @param issue its id
      * @param story its story's id
-     * @param repository its repository, the lane
+     * @param repository its repository, whose task works it
      * @param minutes its minutes, or null when it has no estimate
      * @param remaining whether the minutes are what is left from now on, as the person set them,
      *     rather than the whole estimate, counted from its task's start
@@ -169,7 +176,7 @@ public final class PlanSchedule implements PlanPlacements {
     }
 
     /**
-     * The schedule of a plan: its groups placed by list scheduling, one task per lane at a time,
+     * The schedule of a plan: its issues placed by list scheduling, one task per lane at a time,
      * blockers first, then the plan's order of the stories, the board's priority, the longest chain
      * of work that waits, and the lower issue id; the groups at work and those starting now first.
      *
@@ -196,12 +203,15 @@ public final class PlanSchedule implements PlanPlacements {
         final Set<String> critical = critical(groups, byEstimates);
         final List<Placement> placements = new ArrayList<>();
         for (final Group group : placed) {
+            final @Nullable Integer row = byEstimates.row.get(group.id);
             final List<String> needs = new ArrayList<>(group.blockers);
             needs.removeAll(group.steps);
             placements.add(
                     new Placement(
                             group.id,
                             group.lane,
+                            row == null || row == 0 ? null : Placement.SUB_AGENT + row,
+                            group.repository,
                             Placement.GROUP,
                             placements.size() + 1,
                             java.util.Objects.requireNonNull(
@@ -251,10 +261,12 @@ public final class PlanSchedule implements PlanPlacements {
         return out.start.containsKey(group.id) ? 2 : 3;
     }
 
-    /** One group: issues of a story in one repository in one state that one task works. */
+    /** One group: an issue, which the task of its story and repository works on its lane. */
     private static final class Group {
         private final String id;
         private final String story;
+        private final String repository;
+        private final String task;
         private final String lane;
         private final List<Item> items;
         private final State state;
@@ -265,7 +277,7 @@ public final class PlanSchedule implements PlanPlacements {
         private final boolean onlyLeft;
         private final Set<String> blockers = new TreeSet<>();
         private final Set<String> waiting = new TreeSet<>();
-        // The groups of its issues' own steps, which it waits for without needing them.
+        // The groups of its issue's own steps, which it waits for without needing them.
         private final Set<String> steps = new TreeSet<>();
         private @Nullable String parent;
         private @Nullable String step;
@@ -276,41 +288,36 @@ public final class PlanSchedule implements PlanPlacements {
         private double left;
         private double left80;
 
-        Group(
+        Group(final String id, final String lane, final Item item) {
+            this(id, lane, item.repository(), item.story() + ":" + item.repository(), item);
+        }
+
+        /**
+         * A step of an issue's group: its issue's task works it, on its issue's lane and in its
+         * issue's repository, wherever the sub-issue itself lies.
+         */
+        Group(final String id, final Group of, final Item item) {
+            this(id, of.lane, of.repository, of.task, item);
+        }
+
+        private Group(
                 final String id,
-                final String story,
                 final String lane,
-                final State state,
-                final List<Item> items) {
+                final String repository,
+                final String task,
+                final Item item) {
             this.id = id;
-            this.story = story;
+            this.story = item.story();
+            this.repository = repository;
+            this.task = task;
             this.lane = lane;
-            this.state = state;
-            this.items = List.copyOf(items);
-            Instant first = null;
-            boolean anyHeld = false;
-            boolean anyEstimate = false;
-            boolean everyMeasured = true;
-            boolean anyLeft = false;
-            boolean anyWhole = false;
-            for (final Item item : items) {
-                final Instant started = item.since();
-                if (started != null && (first == null || started.isBefore(first))) {
-                    first = started;
-                }
-                anyHeld |= item.held();
-                anyEstimate |= item.minutes() != null;
-                everyMeasured &= item.minutes() == null || item.p80() != null;
-                if (item.minutes() != null) {
-                    anyLeft |= item.remaining();
-                    anyWhole |= !item.remaining();
-                }
-            }
-            this.since = first;
-            this.held = anyHeld;
-            this.estimated = anyEstimate;
-            this.measured = everyMeasured;
-            this.onlyLeft = anyLeft && !anyWhole;
+            this.state = item.state();
+            this.items = List.of(item);
+            this.since = item.since();
+            this.held = item.held();
+            this.estimated = item.minutes() != null;
+            this.measured = item.minutes() == null || item.p80() != null;
+            this.onlyLeft = item.minutes() != null && item.remaining();
         }
 
         String firstIssue() {
@@ -318,23 +325,11 @@ public final class PlanSchedule implements PlanPlacements {
         }
     }
 
-    /** The class of a state a group is formed by: at work, at the gate, or the rest. */
-    private static String stateClass(final State state) {
-        return switch (state) {
-            case RUNNING -> "work";
-            case AT_GATE -> "gate";
-            default -> "";
-        };
-    }
-
     /**
-     * The groups: the open issues of each story and repository, split by how deep they stand in the
-     * plan's blockers, so an issue whose blocker ends later forms a later group, and by state, so
-     * issues at work or at the gate stand apart from those not started. A later group's suffix is
-     * the rank of its depth among every issue of its story and repository the plan holds, done ones
-     * included, so it keeps its id as the groups before it are done; issues of one depth in several
-     * states keep the plain id for those not started and add {@code :work} or {@code :gate} for the
-     * others.
+     * The groups: each open issue of the plan's scope, {@code <story>:<issue>}, on the lane of the
+     * agent responsible for its repository, and each open sub-issue of one as a step of it, {@code
+     * <story>:<issue>:<sub-issue>}, in its issue's task on its issue's lane. A sub-issue whose
+     * issue the story does not list is a group of its own.
      */
     private static List<Group> groups(final Plan plan, final Facts facts) {
         final Map<String, Item> all = new TreeMap<>();
@@ -343,14 +338,26 @@ public final class PlanSchedule implements PlanPlacements {
                 all.put(item.issue(), item);
             }
         }
-        // An open sub-issue of an open issue of the plan is a step of that issue, placed before it;
-        // the issue keeps what is left of its minutes after its steps, so its whole time holds.
+        // The issues each story lists as its own, which alone get a group of their own.
+        final Set<String> listed = new TreeSet<>();
+        for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
+            for (final String issue : story.getValue()) {
+                final Item item = all.get(issue);
+                if (item != null && item.story().equals(story.getKey())) {
+                    listed.add(issue);
+                }
+            }
+        }
+        // An open sub-issue of an open issue its story lists is a step of that issue, placed
+        // before it; the issue keeps what is left of its minutes after its steps, so its whole
+        // time holds.
         final Map<String, List<Item>> stepsOf = new TreeMap<>();
         for (final Item item : all.values()) {
             final @Nullable String parent = item.parent();
             final @Nullable Item of = parent == null ? null : all.get(parent);
             if (parent != null
                     && of != null
+                    && listed.contains(parent)
                     && item.state() != State.DONE
                     && of.state() != State.DONE
                     && of.parent() == null) {
@@ -377,16 +384,8 @@ public final class PlanSchedule implements PlanPlacements {
                             minutes == null ? null : Math.max(0, minutes - less),
                             minutes80 == null ? null : Math.max(0, minutes80 - less80)));
         }
-        final Map<String, Integer> levels = new TreeMap<>();
-        for (final String issue : all.keySet()) {
-            level(issue, all, levels, new java.util.HashSet<>());
-        }
-        final Map<String, TreeSet<Integer>> depths = new TreeMap<>();
-        for (final Item item : all.values()) {
-            depths.computeIfAbsent(item.story() + ":" + item.repository(), k -> new TreeSet<>())
-                    .add(levels.getOrDefault(item.issue(), 0));
-        }
-        final Map<String, Map<String, List<Item>>> byBase = new LinkedHashMap<>();
+        final List<Group> groups = new ArrayList<>();
+        final Map<String, Group> byIssue = new TreeMap<>();
         for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
             for (final String issue : story.getValue()) {
                 final Item item = all.get(issue);
@@ -396,36 +395,13 @@ public final class PlanSchedule implements PlanPlacements {
                         || asSteps.contains(issue)) {
                     continue;
                 }
-                final String key = item.story() + ":" + item.repository();
-                final int rank =
-                        java.util.Objects.requireNonNull(depths.get(key), key)
-                                        .headSet(levels.getOrDefault(issue, 0))
-                                        .size()
-                                + 1;
-                final String base = rank == 1 ? key : key + ":" + rank;
-                byBase.computeIfAbsent(base, k -> new LinkedHashMap<>())
-                        .computeIfAbsent(stateClass(item.state()), k -> new ArrayList<>())
-                        .add(item);
-            }
-        }
-        final List<Group> groups = new ArrayList<>();
-        final Map<String, Group> byIssue = new TreeMap<>();
-        for (final Map.Entry<String, Map<String, List<Item>>> base : byBase.entrySet()) {
-            final boolean alone = base.getValue().size() == 1;
-            for (final Map.Entry<String, List<Item>> part : base.getValue().entrySet()) {
-                final List<Item> members = part.getValue();
-                final Item one = members.getFirst();
                 final Group group =
                         new Group(
-                                alone || part.getKey().isEmpty()
-                                        ? base.getKey()
-                                        : base.getKey() + ":" + part.getKey(),
-                                one.story(),
-                                one.repository(),
-                                state(members),
-                                members);
+                                item.story() + ":" + issue,
+                                plan.bounds().laneOf(item.repository()),
+                                item);
                 groups.add(group);
-                members.forEach(item -> byIssue.put(item.issue(), group));
+                byIssue.put(issue, group);
             }
         }
         for (final Map.Entry<String, List<Item>> parent : stepsOf.entrySet()) {
@@ -434,13 +410,12 @@ public final class PlanSchedule implements PlanPlacements {
                 continue;
             }
             for (final Item item : parent.getValue()) {
+                // A step works in its issue's task, on its issue's lane.
                 final Group step =
                         new Group(
                                 item.story() + ":" + parent.getKey() + ":" + item.issue(),
-                                item.story(),
-                                of.lane,
-                                item.state(),
-                                List.of(item));
+                                of,
+                                item);
                 step.parent = of.id;
                 step.step = item.issue();
                 groups.add(step);
@@ -461,88 +436,31 @@ public final class PlanSchedule implements PlanPlacements {
                     }
                 }
             }
-            group.minutes = duration(group, group.items, plan, false);
-            group.minutes80 = duration(group, group.items, plan, true);
+            group.minutes = duration(group.items, false);
+            group.minutes80 = duration(group.items, true);
             final List<Item> whole = group.items.stream().filter(i -> !i.remaining()).toList();
             final List<Item> left = group.items.stream().filter(Item::remaining).toList();
-            group.whole = duration(group, whole, plan, false);
-            group.whole80 = duration(group, whole, plan, true);
-            group.left = duration(group, left, plan, false);
-            group.left80 = duration(group, left, plan, true);
+            group.whole = duration(whole, false);
+            group.whole80 = duration(whole, true);
+            group.left = duration(left, false);
+            group.left80 = duration(left, true);
         }
         return groups;
     }
 
-    /** The state of a group's issues, which share one class; no run of this planner before open. */
-    private static State state(final List<Item> items) {
-        State state = items.getFirst().state();
-        for (final Item item : items) {
-            if (item.state() == State.ELSEWHERE) {
-                state = State.ELSEWHERE;
-            }
-        }
-        return state;
-    }
-
-    /**
-     * An issue's depth in the plan's blockers, done ones included: 0 without a blocker of the plan,
-     * else one above its deepest blocker's; a cycle is cut where it closes.
-     */
-    private static int level(
-            final String issue,
-            final Map<String, Item> items,
-            final Map<String, Integer> levels,
-            final Set<String> visiting) {
-        final Integer known = levels.get(issue);
-        if (known != null) {
-            return known;
-        }
-        final Item item = items.get(issue);
-        int level = 0;
-        if (item != null && visiting.add(issue)) {
-            for (final String blocker : item.blockers()) {
-                if (items.containsKey(blocker) && !visiting.contains(blocker)) {
-                    level = Math.max(level, level(blocker, items, levels, visiting) + 1);
-                }
-            }
-            visiting.remove(issue);
-        }
-        levels.put(issue, level);
-        return level;
-    }
-
-    /**
-     * Minutes of some of a group's issues on its lane's 1 + n workers: in story order, each to the
-     * worker free first; an issue without an estimate counts zero.
-     */
-    private static double duration(
-            final Group group, final List<Item> of, final Plan plan, final boolean p80) {
-        final int workers = 1 + Math.max(0, plan.inputs().subAgents().getOrDefault(group.lane, 0));
-        final double[] free = new double[workers];
-        final List<String> order = plan.scope().stories().getOrDefault(group.story, List.of());
-        final List<Item> items = new ArrayList<>(of);
-        items.sort(
-                Comparator.comparingInt(
-                                (Item item) -> {
-                                    final int at = order.indexOf(item.issue());
-                                    return at < 0 ? Integer.MAX_VALUE : at;
-                                })
-                        .thenComparing(Item::issue));
-        for (final Item item : items) {
+    /** An issue's minutes on the agent's own row; one without an estimate counts zero. */
+    private static double duration(final List<Item> of, final boolean p80) {
+        double sum = 0;
+        for (final Item item : of) {
             final Double measured = p80 && item.p80() != null ? item.p80() : item.minutes();
-            int next = 0;
-            for (int at = 1; at < workers; at++) {
-                if (free[at] < free[next]) {
-                    next = at;
-                }
-            }
-            free[next] += measured == null ? 0 : measured;
+            sum += measured == null ? 0 : measured;
         }
-        double most = 0;
-        for (final double end : free) {
-            most = Math.max(most, end);
-        }
-        return most;
+        return sum;
+    }
+
+    /** The rows a lane has: its agent's own and one per sub-agent the plan's inputs give it. */
+    private static int rows(final Plan plan, final String lane) {
+        return 1 + Math.max(0, plan.inputs().subAgents().getOrDefault(lane, 0));
     }
 
     /** Each group's longest chain of work in minutes, itself and what waits on it. */
@@ -626,13 +544,67 @@ public final class PlanSchedule implements PlanPlacements {
         @Nullable Reason decided(Group chosen, Group other);
     }
 
-    /** One run of the scheduler: each group's start, end, hold and reason, those starting now. */
+    /** One run of the scheduler: each group's start, end, hold, row and reason, those now. */
     private static final class Simulation {
         private final Map<String, Instant> start = new TreeMap<>();
         private final Map<String, Instant> end = new TreeMap<>();
         private final Map<String, Instant> hold = new TreeMap<>();
+        private final Map<String, Integer> row = new TreeMap<>();
+        private final Map<String, String> task = new TreeMap<>();
         private final Map<String, Reason> reasons = new TreeMap<>();
         private final Set<String> now = new TreeSet<>();
+    }
+
+    /**
+     * One lane: the task its agent runs and when each of its rows is free. Past the lane's own
+     * rows, its agent's and one per sub-agent, it holds a further row for each issue at work that
+     * finds every row taken by another at work: a task's issues at work cannot be refused, and no
+     * two issues stand on one row at once. Work not yet started takes only the lane's own rows.
+     */
+    private static final class Lane {
+        private @Nullable String task;
+        private final int rows;
+        private Instant[] free;
+
+        Lane(final int rows, final Instant now) {
+            this.rows = rows;
+            free = new Instant[rows];
+            java.util.Arrays.fill(free, now);
+        }
+
+        /** The row an issue at work takes now: its lane's first free, else a further one. */
+        int rowAtWork(final Instant now) {
+            final int row = row(now);
+            if (row >= 0) {
+                return row;
+            }
+            free = java.util.Arrays.copyOf(free, free.length + 1);
+            free[free.length - 1] = now;
+            return free.length - 1;
+        }
+
+        /** Whether every row is free at a time, so the agent may take up another task. */
+        boolean idle(final Instant t) {
+            for (final Instant each : free) {
+                if (each.isAfter(t)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * The lane's own row free at a time that was free first, the agent's own on a tie, or -1.
+         */
+        int row(final Instant t) {
+            int best = -1;
+            for (int at = 0; at < rows; at++) {
+                if (!free[at].isAfter(t) && (best < 0 || free[at].isBefore(free[best]))) {
+                    best = at;
+                }
+            }
+            return best;
+        }
     }
 
     /** The least time a task at work or started holds its lane and a place under the WIP limit. */
@@ -647,7 +619,10 @@ public final class PlanSchedule implements PlanPlacements {
             final boolean p80) {
         final Simulation out = new Simulation();
         final @Nullable Integer wip = plan.inputs().wip();
-        final Map<String, Instant> laneFree = new TreeMap<>();
+        final Map<String, Lane> lanes = new TreeMap<>();
+        for (final Group group : groups) {
+            lanes.computeIfAbsent(group.lane, lane -> new Lane(rows(plan, lane), now));
+        }
         final Set<String> busyNow = new TreeSet<>();
         final List<Group> pending = new ArrayList<>();
         for (final Group group : groups) {
@@ -668,12 +643,19 @@ public final class PlanSchedule implements PlanPlacements {
                     end = end.isBefore(now) ? now : end;
                 }
                 final Instant hold = later(end, now.plus(LEAST_HOLD));
+                final Lane lane = java.util.Objects.requireNonNull(lanes.get(group.lane));
+                // A running issue holds a row of its own: the lane's first free, else a further
+                // one past the lane's rows.
+                final int row = lane.rowAtWork(now);
                 out.start.put(group.id, start);
                 out.end.put(group.id, end);
                 out.hold.put(group.id, hold);
+                out.row.put(group.id, row);
+                out.task.put(group.id, group.task);
                 out.now.add(group.id);
                 out.reasons.put(group.id, PlanReasons.AT_WORK);
-                laneFree.merge(group.lane, hold, PlanSchedule::later);
+                lane.free[row] = hold;
+                lane.task = group.task;
                 busyNow.add(group.lane);
             } else if (group.state == State.AT_GATE) {
                 out.reasons.put(group.id, PlanReasons.WAITS_AT_GATE);
@@ -686,17 +668,16 @@ public final class PlanSchedule implements PlanPlacements {
         }
         pending.sort(first);
         final Map<String, Group> chosenNow = new TreeMap<>();
-        // Now: only a group whose every blocker is done, whose lane holds no task and that no
-        // other planner works starts; the WIP limit counts as in the forecast below.
+        // Now: only an issue whose every blocker is done, whose lane has a row free and runs no
+        // other task, and that no other planner works starts; the WIP limit counts as below.
         final Map<String, Group> beaten = new TreeMap<>();
         for (final Group group : pending) {
-            if (group.state == State.ELSEWHERE
-                    || !group.blockers.isEmpty()
-                    || busyNow.contains(group.lane)) {
+            if (group.state == State.ELSEWHERE || !group.blockers.isEmpty()) {
                 continue;
             }
+            final Lane lane = java.util.Objects.requireNonNull(lanes.get(group.lane));
             final Group chosen = chosenNow.get(group.lane);
-            if (chosen != null) {
+            if (chosen != null && !chosen.task.equals(group.task)) {
                 beaten.putIfAbsent(chosen.id, group);
                 final Reason why = decider.decided(chosen, group);
                 out.reasons.put(
@@ -706,22 +687,28 @@ public final class PlanSchedule implements PlanPlacements {
                                 : PlanReasons.UNESTIMATED);
                 continue;
             }
-            if (wip != null && atWork(out, now) >= wip) {
+            final int row = row(out, lane, group, pending, now);
+            if (row < 0 || !underWip(out, wip, group, now)) {
                 continue;
             }
-            chosenNow.put(group.lane, group);
+            chosenNow.putIfAbsent(group.lane, group);
             out.now.add(group.id);
-            schedule(out, group, now, p80, laneFree);
+            schedule(out, group, lane, row, now, p80);
         }
-        for (final Group chosen : chosenNow.values()) {
+        for (final Group group : pending) {
+            final Group chosen = chosenNow.get(group.lane);
+            if (chosen == null || !out.now.contains(group.id)) {
+                continue;
+            }
             final Group other = beaten.get(chosen.id);
             final Reason why = other == null ? null : decider.decided(chosen, other);
             out.reasons.put(
-                    chosen.id,
+                    group.id,
                     other == null
                             ? PlanReasons.LANE_FREE
                             : why == null ? PlanReasons.ISSUE_ID : why);
         }
+        busyNow.addAll(chosenNow.keySet());
         pending.removeIf(group -> out.start.containsKey(group.id));
         Instant t = now;
         while (!pending.isEmpty()) {
@@ -740,10 +727,13 @@ public final class PlanSchedule implements PlanPlacements {
                                                 ? 0
                                                 : 1));
                 for (final Group group : inTurn) {
-                    if (ready(out, group, t)
-                            && !laneFree.getOrDefault(group.lane, now).isAfter(t)
-                            && (wip == null || atWork(out, t) < wip)) {
-                        schedule(out, group, t, p80, laneFree);
+                    if (!ready(out, group, t) || !underWip(out, wip, group, t)) {
+                        continue;
+                    }
+                    final Lane lane = java.util.Objects.requireNonNull(lanes.get(group.lane));
+                    final int row = row(out, lane, group, pending, t);
+                    if (row >= 0) {
+                        schedule(out, group, lane, row, t, p80);
                         pending.remove(group);
                         placed = true;
                         break;
@@ -768,6 +758,86 @@ public final class PlanSchedule implements PlanPlacements {
             out.reasons.computeIfAbsent(group.id, id -> waits(group, busyNow));
         }
         return out;
+    }
+
+    /**
+     * The row of its lane an issue takes at a time, or -1: the lane works its task, or is idle and
+     * no ready issue of the task it ran waits, so a task's issues stay together on the lane.
+     */
+    private static int row(
+            final Simulation out,
+            final Lane lane,
+            final Group group,
+            final List<Group> pending,
+            final Instant t) {
+        final @Nullable String task = lane.task;
+        if (task != null && !task.equals(group.task)) {
+            if (!lane.idle(t)) {
+                return -1;
+            }
+            for (final Group other : pending) {
+                if (other != group
+                        && other.task.equals(task)
+                        && !out.start.containsKey(other.id)
+                        && other.state != State.ELSEWHERE
+                        && ready(out, other, t)) {
+                    return -1;
+                }
+            }
+        }
+        // An issue's rest follows its steps on the row the last of them ended on, if that row is
+        // one of the lane's own.
+        int stepRow = -1;
+        @Nullable Instant last = null;
+        for (final String step : group.steps) {
+            final @Nullable Instant end = out.end.get(step);
+            final @Nullable Integer row = out.row.get(step);
+            if (end != null && row != null && (last == null || end.isAfter(last))) {
+                last = end;
+                stepRow = row;
+            }
+        }
+        if (stepRow >= 0 && stepRow < lane.rows && !lane.free[stepRow].isAfter(t)) {
+            return stepRow;
+        }
+        return lane.row(t);
+    }
+
+    /** Whether an issue may start under the WIP limit: its task is at work, or a place is free. */
+    private static boolean underWip(
+            final Simulation out, final @Nullable Integer wip, final Group group, final Instant t) {
+        if (wip == null) {
+            return true;
+        }
+        final Set<String> tasks = atWork(out, t);
+        return tasks.contains(group.task) || tasks.size() < wip;
+    }
+
+    private static Instant later(final Instant one, final Instant other) {
+        return one.isAfter(other) ? one : other;
+    }
+
+    private static Duration minutes(final double minutes) {
+        return Duration.ofSeconds(Math.round(minutes * 60));
+    }
+
+    private static void schedule(
+            final Simulation out,
+            final Group group,
+            final Lane lane,
+            final int row,
+            final Instant at,
+            final boolean p80) {
+        final double factor = row == 0 ? 1 : SUB_AGENT_FACTOR;
+        final Instant end = at.plus(minutes(factor * (p80 ? group.minutes80 : group.minutes)));
+        final Instant hold = later(end, at.plus(LEAST_HOLD));
+        out.start.put(group.id, at);
+        out.end.put(group.id, end);
+        out.hold.put(group.id, hold);
+        out.row.put(group.id, row);
+        out.task.put(group.id, group.task);
+        lane.free[row] = hold;
+        lane.task = group.task;
     }
 
     /**
@@ -815,28 +885,6 @@ public final class PlanSchedule implements PlanPlacements {
         return chain;
     }
 
-    private static Instant later(final Instant one, final Instant other) {
-        return one.isAfter(other) ? one : other;
-    }
-
-    private static Duration minutes(final double minutes) {
-        return Duration.ofSeconds(Math.round(minutes * 60));
-    }
-
-    private static void schedule(
-            final Simulation out,
-            final Group group,
-            final Instant at,
-            final boolean p80,
-            final Map<String, Instant> laneFree) {
-        final Instant end = at.plus(minutes(p80 ? group.minutes80 : group.minutes));
-        final Instant hold = later(end, at.plus(LEAST_HOLD));
-        out.start.put(group.id, at);
-        out.end.put(group.id, end);
-        out.hold.put(group.id, hold);
-        laneFree.put(group.lane, hold);
-    }
-
     /** Whether every blocker of a group has a time and has ended by a time. */
     private static boolean ready(final Simulation out, final Group group, final Instant t) {
         for (final String blocker : group.blockers) {
@@ -848,16 +896,16 @@ public final class PlanSchedule implements PlanPlacements {
         return true;
     }
 
-    /** The groups at work at a time: started by then and still holding their place. */
-    private static int atWork(final Simulation out, final Instant t) {
-        int count = 0;
+    /** The tasks at work at a time: those with an issue started by then and still held. */
+    private static Set<String> atWork(final Simulation out, final Instant t) {
+        final Set<String> tasks = new TreeSet<>();
         for (final Map.Entry<String, Instant> start : out.start.entrySet()) {
             final Instant hold = out.hold.get(start.getKey());
             if (!start.getValue().isAfter(t) && hold != null && hold.isAfter(t)) {
-                count++;
+                tasks.add(java.util.Objects.requireNonNull(out.task.get(start.getKey())));
             }
         }
-        return count;
+        return tasks;
     }
 
     /** Why a group that no group of its lane beat now does not start now: what holds it. */

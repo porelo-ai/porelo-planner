@@ -7295,10 +7295,10 @@ components:
       properties:
         group:
           type: string
-          description: The plan's name of the group.
+          description: The plan's name of the group, `<story>:<issue>` for an issue of the run's story.
         lane:
           type: string
-          description: The lane the group runs in.
+          description: The lane the group runs in, the agent responsible for its repository, else the repository.
         subAgents:
           type: array
           description: The names of the group's sub-agents, as the order kept them.
@@ -9160,14 +9160,13 @@ components:
           type: string
           description: >-
             The group, which it keeps over the plan's life: `<story>:<issue>` for an issue, and
-            `<story>:<issue>:<sub-issue>` for a sub-issue placed as a step of its issue. The mock mode answers these
-            names; a planner that is not in the mock mode still answers `<story>:<repository>`, with `:2`, `:3`,
-            `:work` or `:gate` added to a later group of the same story and repository.
+            `<story>:<issue>:<sub-issue>` for a sub-issue placed as a step of its issue.
         lane:
           type: string
           description: >-
-            The lane, the agent that works the group, by its name, such as `Planner`. The mock mode answers agent
-            lanes; a planner that is not in the mock mode still answers the repository whose task works the group.
+            The lane, the agent responsible for the repository whose task works the group, by its name, such as
+            `Planner`, as the work rules' `plan.owners` name it; a repository no agent is named for is a lane of its
+            own, named by the repository.
         subLane:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
@@ -9175,7 +9174,9 @@ components:
           maxLength: 64
           description: >-
             The sub-lane, the agent's sub-agent that works the group, such as `sub-agent 1`; absent when the agent
-            works it itself.
+            works it itself. No two groups stand on one sub-lane at once: an issue at work that finds the agent's row
+            and every sub-agent's taken by others at work stands on a further sub-lane of its own, numbered on past
+            the lane's sub-agents.
         repository:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
@@ -9358,13 +9359,15 @@ components:
           items:
             $ref: '#/components/schemas/StoryId'
         subAgents:
-          description: The sub-agents per lane, by the lane's repository, at most 4 each.
+          description: >-
+            The sub-agents per lane, by the lane as the placements name it, at most 4 each. A lane the plan does not
+            know is refused.
           type: object
           additionalProperties:
             type: integer
             minimum: 0
         wip:
-          description: The most groups at work at once.
+          description: The most tasks at work at once; an issue of a task already at work counts no further.
           type: integer
           minimum: 1
         end:

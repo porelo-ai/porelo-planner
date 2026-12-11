@@ -75,4 +75,58 @@ class WorkReaderPlanTest {
             assertThat(work.rules()).as("the rules beside %s", wrong).containsKey("Implementing");
         }
     }
+
+    @Test
+    void thePlansOwnersNameTheAgentOfEachRepository() {
+        // Harm: every repository stays a lane of its own, so one agent is planned twice at once.
+        final Work work =
+                WorkReader.read(
+                        RULES
+                                + "plan: {owners: {Planner: [porelo-planner, porelo-mcp], Core:"
+                                + " [porelo]}}\n",
+                        java.util.List.of("porelo-planner", "porelo-mcp", "porelo"));
+
+        assertThat(work.faults()).as("the faults").isEmpty();
+        assertThat(work.plan())
+                .as("the plan's bounds")
+                .isEqualTo(
+                        new Work.PlanBounds(
+                                12,
+                                600_000_000L,
+                                java.util.Map.of(
+                                        "porelo-planner", "Planner",
+                                        "porelo-mcp", "Planner",
+                                        "porelo", "Core")));
+    }
+
+    @Test
+    void anOwnerOfAnUnknownRepositoryOrARepositoryUnderTwoOwnersIsAFaultNamingBoth() {
+        // Harm: a misspelt repository or a doubled owner plans its issues on the wrong lane.
+        final java.util.List<String> repositories = java.util.List.of("porelo-planner", "porelo");
+
+        final Work unknown =
+                WorkReader.read(
+                        RULES + "plan: {owners: {Planner: [porelo-plannr]}}\n", repositories);
+        final Work twice =
+                WorkReader.read(
+                        RULES + "plan: {owners: {Planner: [porelo], Core: [porelo]}}\n",
+                        repositories);
+
+        assertThat(unknown.plan()).as("the bounds with an unknown repository").isNull();
+        assertThat(unknown.faults())
+                .as("the fault of an unknown repository")
+                .singleElement()
+                .asString()
+                .contains("Planner")
+                .contains("porelo-plannr");
+        assertThat(twice.plan()).as("the bounds with a repository twice").isNull();
+        assertThat(twice.faults())
+                .as("the fault of a repository under two owners")
+                .singleElement()
+                .asString()
+                .contains("porelo")
+                .contains("Planner")
+                .contains("Core");
+        assertThat(twice.rules()).as("the rules beside it").containsKey("Implementing");
+    }
 }

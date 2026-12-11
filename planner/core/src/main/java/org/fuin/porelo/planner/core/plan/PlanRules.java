@@ -1,6 +1,9 @@
 package org.fuin.porelo.planner.core.plan;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -8,8 +11,9 @@ import org.jspecify.annotations.Nullable;
  *
  * @param hours how long a plan runs, 1 to 168 hours
  * @param tokens the usage bound in tokens, cache reads included, above 0
+ * @param owners the agent responsible for each repository, by the repository's name
  */
-public record PlanRules(int hours, long tokens) {
+public record PlanRules(int hours, long tokens, Map<String, String> owners) {
 
     /** The built-in end: 12 hours. */
     public static final int HOURS = 12;
@@ -31,6 +35,17 @@ public record PlanRules(int hours, long tokens) {
         if (tokens < 1) {
             throw new IllegalArgumentException("A plan's usage bound is above 0 tokens");
         }
+        owners = Collections.unmodifiableMap(new LinkedHashMap<>(owners));
+    }
+
+    /**
+     * Rules without owners: each repository is a lane of its own.
+     *
+     * @param hours how long a plan runs
+     * @param tokens the usage bound in tokens
+     */
+    public PlanRules(final int hours, final long tokens) {
+        this(hours, tokens, Map.of());
     }
 
     /**
@@ -40,7 +55,7 @@ public record PlanRules(int hours, long tokens) {
      * @return the rules
      */
     public static PlanRules of(final org.fuin.porelo.planner.store.Work.@Nullable PlanBounds plan) {
-        return plan == null ? DEFAULT : new PlanRules(plan.hours(), plan.tokens());
+        return plan == null ? DEFAULT : new PlanRules(plan.hours(), plan.tokens(), plan.owners());
     }
 
     /**
