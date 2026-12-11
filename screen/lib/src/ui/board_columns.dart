@@ -52,9 +52,19 @@ class PhaseColumn extends StatelessWidget {
             SliverToBoxAdapter(
               child: Row(
                 children: [
+                  // A folded column's narrow width shrinks a long name to fit rather than cutting it.
                   Expanded(
-                    child: Text(planningLine(phase.name).toUpperCase(), style: Theme.of(context).textTheme.labelLarge),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        planningLine(phase.name).toUpperCase(),
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
                   ),
+                  // A gap of its own, so a name that fills a folded column never runs into its count.
+                  const SizedBox(width: Space.tight),
                   Text('$count'),
                   IconButton(
                     key: Key('planning-fold-phase $id'),

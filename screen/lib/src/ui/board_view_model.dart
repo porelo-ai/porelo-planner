@@ -320,6 +320,18 @@ class BoardViewModel {
             story.id == drag.story && board.displayedState(story) != state.name && board.storyMayEnter(story, state),
       );
 
+  /// Whether the Reopen box takes [drag]'s story: a closed one, as [BoardViewing.reopens] says.
+  bool acceptsReopen(CardDrag drag) =>
+      !board.waitsOnItsSave(drag.story) &&
+      board.takesMoves &&
+      board.stories.any((story) => story.id == drag.story && board.reopens(story));
+
+  /// Reopens [drag]'s story into the first state, whatever that state's kind.
+  void droppedReopen(CardDrag drag) {
+    hovered.value = null;
+    unawaited(board.reopen(drag.story, revision: drag.revision));
+  }
+
   void dropped(PlanState state, CardDrag drag) {
     hovered.value = null;
     final story = board.stories.where((story) => story.id == drag.story).firstOrNull;

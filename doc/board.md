@@ -37,6 +37,7 @@ Drag its card onto a yellow box at the top of a column, or onto a working state'
 move straight back to the project's tracker, such as its GitHub project, so the tracker always shows the same.
 
 - **Accept** takes a new story to Accepted.
+- **Straight to Backlog** takes a story from any earlier state to Backlog, without the readiness check.
 - **Prepare finished** and **Prepare rejection** close a story as Finished or Rejected.
 - **Reopen** takes a closed story back to New.
 - **A working state's heading**, such as In analysis, starts the story's work there.

@@ -547,7 +547,7 @@ class WorkReaderTest {
                 roles:
                   analyst: {end: result, workspace: readOnly, rights: [report]}
                 work:
-                  Preparing for Backlog:
+                  Backlog check:
                     from: [Estimated]
                     done: Backlog
                     per: repository
@@ -558,10 +558,7 @@ class WorkReaderTest {
                     result: %s
                 """;
 
-        assertThat(
-                        WorkReader.read(rule.formatted("READINESS"))
-                                .rules()
-                                .get("Preparing for Backlog"))
+        assertThat(WorkReader.read(rule.formatted("READINESS")).rules().get("Backlog check"))
                 .as("the readiness check")
                 .extracting(WorkRule::result)
                 .isEqualTo(WorkRule.Result.READINESS);

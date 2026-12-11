@@ -45,8 +45,13 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
     final target = states.where((state) => state['name'] == to).firstOrNull;
     // An agent's issue no run works enters work by hand as work started elsewhere, as the planner allows it.
     final byHand = !isStory && (issue!['worker'] == 'MANUAL' || !_runHolds(stories, issue));
-    if (target?['kind'] == 'WORKING' && !byHand) refuse('EnteredOnlyByWork', {'item': id, 'to': to});
-    if (target == null || !{'WAITING', 'CLOSED', if (byHand) 'WORKING'}.contains(target['kind'])) {
+    // A closed story's reopen enters the first state whatever its kind, carrying none of its issues.
+    final reopen =
+        isStory &&
+        states.any((state) => state['name'] == from && state['kind'] == 'CLOSED') &&
+        to == states.firstOrNull?['name'];
+    if (target?['kind'] == 'WORKING' && !byHand && !reopen) refuse('EnteredOnlyByWork', {'item': id, 'to': to});
+    if (target == null || !{'WAITING', 'CLOSED', if (byHand || reopen) 'WORKING'}.contains(target['kind'])) {
       refuse('StateNotAllowed', {
         'item': id,
         'from': from,
@@ -59,17 +64,29 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
     }
     if (isStory) {
       bool closed(Object? name) => states.any((state) => state['name'] == name && state['kind'] == 'CLOSED');
-      // An open story follows its issues, as the planner keeps it: it is moved only to close it, or to reopen it.
-      if (!closed(from) && !closed(to)) {
-        invalid('An open story follows its issues; it is moved only to close it, or to reopen it once closed.');
-      }
       final issues = (story!['issues'] as List? ?? []).cast<Map<String, dynamic>>();
+      // An open story follows its issues, as the planner keeps it: it is moved to close it, or through a waiting
+      // state's box from a state before it in the workflow, carrying its issues standing there; a closed story is
+      // reopened only into the first state.
       if (issues.any((item) => !states.any((state) => state['name'] == item['state']))) {
         invalid('An issue of the story stands in a state outside the workflow.');
       }
+      final first = states.firstOrNull?['name'];
+      if (closed(from) && !closed(to) && to != first) invalid('A closed story is reopened only into $first.');
+      var before = const <Object?>[];
+      if (!closed(from) && !closed(to)) {
+        final names = [for (final state in states) state['name']];
+        if (target['box'] == null || !names.contains(from) || names.indexOf(from) >= names.indexOf(to)) {
+          invalid('An open story follows its issues; it is moved only through a box, or reopened once closed.');
+        }
+        before = [
+          for (final name in names.sublist(0, names.indexOf(to)))
+            if (!closed(name)) name,
+        ];
+      }
       // A story moved to a completed state is judged on the shown board, before any other move of the batch, and
-      // finishes its issues in the last done state with it; rejected, it closes every open one; reopened, it carries
-      // none, as the planner does.
+      // finishes its issues in the last done state with it; rejected, it closes every open one; taken by a waiting
+      // box, it carries those standing before it in the workflow; reopened, it carries none, as the planner does.
       final completes = target['kind'] == 'CLOSED' && to != _rejected;
       final done = _lastDone(states, board['work']);
       void checkOpen() {
@@ -98,7 +115,19 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
               for (final item in issues)
                 if (!closed(item['state'])) item,
             ]
-          : const <Map<String, dynamic>>[];
+          : [
+              for (final item in issues)
+                if (before.contains(item['state'])) item,
+            ];
+      // A held issue is never carried past its hold, as the planner refuses it.
+      if (!closed(to) &&
+          least.any(
+            (item) => (item['warnings'] as List? ?? const []).any(
+              (warning) => warning is Map && warning['holdsChange'] == true,
+            ),
+          )) {
+        invalid('An issue it would carry is held.');
+      }
       storyWrites.add(() {
         for (final item in least) {
           item['state'] = to;

@@ -15,7 +15,9 @@ import java.util.Map;
  * @param measured the states moving into which needs a stage record, in the workflow's order; an
  *     open story's state is derived from them
  * @param boxes the label of each waiting or closed state the board takes a story's drop on, by
- *     state, in the workflow's order; a state without one takes no drop but a working state's
+ *     state, in the workflow's order. The board offers a waiting or closed state only through its
+ *     box; the planner itself requires a box only for an open story's move into a waiting state,
+ *     and closes a story into a closed state without one.
  */
 public record Workflow(
         List<String> states,
@@ -73,6 +75,15 @@ public record Workflow(
                 ordered.put(state, box);
             }
         }
+        for (final String box : ordered.values()) {
+            if (box.codePointCount(0, box.length()) > MOST_BOX) {
+                throw new IllegalArgumentException(
+                        "A workflow's box label holds more than "
+                                + MOST_BOX
+                                + " characters: "
+                                + box);
+            }
+        }
         if (ordered.size() != given.size()) {
             throw new IllegalArgumentException(
                     "A workflow names a box on a state it does not name: " + given.keySet());
@@ -103,38 +114,21 @@ public record Workflow(
     }
 
     /**
-     * The phase that groups a state.
-     *
-     * @param state the state
-     * @return its phase, or empty when no phase names it
-     */
-    public java.util.Optional<Phase> phaseOf(final String state) {
-        return phases.stream().filter(phase -> phase.states().contains(state)).findFirst();
-    }
-
-    /**
-     * Whether an open story standing in {@code from} enters {@code to} through its box: a closed
-     * state's box takes any open story; a waiting state's box takes one standing in a state before
-     * it in its phase.
+     * Whether an open story standing in {@code from} enters the waiting state {@code to} through
+     * its box: one standing in a state before it in the workflow's order, in any phase. A closed
+     * state's box, which takes any open story, is the board's alone; the planner closes a story
+     * without one.
      *
      * @param from the state the story stands in
-     * @param to the state whose box it is dropped on
+     * @param to the waiting state whose box it is dropped on
      * @return true when the box takes it
      */
     public boolean boxTakes(final String from, final String to) {
-        if (!boxes.containsKey(to) || closed.contains(from) || !states.contains(from)) {
-            return false;
-        }
-        if (closed.contains(to)) {
-            return true;
-        }
-        return phaseOf(to)
-                .map(Phase::states)
-                .map(
-                        members ->
-                                members.contains(from)
-                                        && members.indexOf(from) < members.indexOf(to))
-                .orElse(false);
+        return boxes.containsKey(to)
+                && !closed.contains(from)
+                && !closed.contains(to)
+                && states.contains(from)
+                && states.indexOf(from) < states.indexOf(to);
     }
 
     /**

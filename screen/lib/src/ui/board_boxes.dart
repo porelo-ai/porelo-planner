@@ -88,6 +88,7 @@ class PhaseBoxes extends StatelessWidget {
         target,
         key: Key('planning-box $id'),
         hover: hover,
+        reopen: id == 'reopen',
         Tooltip(
           message: id == 'reopen'
               ? 'Drop a closed story here to reopen it in ${planningLine(target.name)}'
@@ -107,7 +108,8 @@ class PhaseBoxes extends StatelessWidget {
               child: Text(
                 planningLine(label),
                 style: Theme.of(context).textTheme.labelMedium,
-                maxLines: 1,
+                // A label of up to 40 characters wraps to a second line in a folded column's width.
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),

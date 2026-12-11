@@ -71,6 +71,8 @@ class StateSection extends StatelessWidget {
                     ],
                   ),
                 ),
+              // A gap of its own, so a name faded at a folded column's edge never runs into its count.
+              const SizedBox(width: Space.tight),
               Text('${cards.length}'),
               if (!phaseFolded)
                 IconButton(

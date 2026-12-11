@@ -39,7 +39,7 @@ class StageResultHttpTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static final String READINESS = "Preparing for Backlog";
+    private static final String READINESS = "Backlog check";
 
     private MockMvc mvc;
 

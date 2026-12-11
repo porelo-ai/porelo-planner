@@ -11,7 +11,7 @@ const poreloStates = [
   {'name': 'Analyzed', 'kind': 'WAITING'},
   {'name': 'Under estimation', 'kind': 'WORKING'},
   {'name': 'Estimated', 'kind': 'WAITING'},
-  {'name': 'Backlog', 'kind': 'WAITING'},
+  {'name': 'Backlog', 'kind': 'WAITING', 'box': 'Straight to Backlog'},
   {'name': 'Implementing', 'kind': 'WORKING'},
   {'name': 'Reading', 'kind': 'WORKING'},
   {'name': 'Reworking', 'kind': 'WORKING'},

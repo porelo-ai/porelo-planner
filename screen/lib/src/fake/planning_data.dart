@@ -39,7 +39,8 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "name": "Backlog",
       "kind": "WAITING",
-      "measured": false
+      "measured": false,
+      "box": "Straight to Backlog"
     },
     {
       "name": "Implementing",

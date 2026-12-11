@@ -146,7 +146,114 @@ class MovesTest {
     }
 
     @Test
-    void aWaitingStatesBoxTakesAStoryFromAnEarlierStateOfItsPhaseWithItsIssues() {
+    void aClosedStoryIsReopenedIntoAWorkingFirstStateAndAnOpenOneIsNot() {
+        // Harm: a workflow that starts in a working state leaves a closed story no way back, or an
+        // open story enters that work by hand without its run.
+        final Board working =
+                new Board(
+                        new Revision("r1"),
+                        board.workflow(),
+                        List.of(story("ST1", "Finished", "PL5"), storyOf("ST2", "Backlog")),
+                        List.of(issue("PL5", "Finished", null)),
+                        new Work(Map.of("Idea", rule(null)), List.of()));
+        final Moves.Planned planned = Moves.check(working, List.of(story("ST1", "Idea")), NO_RUNS);
+        assertThat(planned.stories()).containsExactly(entry("ST1", "Idea"));
+        assertThat(planned.issues()).as("its issues stay closed").isEmpty();
+        assertThat(refused(working, List.of(story("ST2", "Idea"))).name())
+                .as("an open story")
+                .isEqualTo("EnteredOnlyByWork");
+    }
+
+    @Test
+    void straightToBacklogTakesAnEstimatedStoryAcrossPhasesWithItsIssuesAndNoCheck() {
+        // Harm: a story the person sends straight to Backlog waits for a readiness check, stays
+        // behind its issues, or a story past Backlog is pulled back by the box.
+        final Board estimated =
+                new Board(
+                        new Revision("r1"),
+                        new Workflow(
+                                List.of(
+                                        "New",
+                                        "Estimated",
+                                        "Backlog check",
+                                        "Backlog",
+                                        "Building",
+                                        "Review",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(
+                                        new Workflow.Phase("Estimation", List.of("Estimated")),
+                                        new Workflow.Phase(
+                                                "Backlog", List.of("Backlog check", "Backlog")),
+                                        new Workflow.Phase("Build", List.of("Building", "Review"))),
+                                CLOSED,
+                                List.of(),
+                                Map.of("Backlog", "Straight to Backlog")),
+                        List.of(story("ST1", "Estimated", "PL1"), story("ST2", "Review", "PL2")),
+                        List.of(
+                                issue("PL1", "Estimated", null),
+                                issue("PL1.1", "New", "PL1"),
+                                issue("PL2", "Review", null)),
+                        new Work(Map.of("Backlog check", rule(null)), List.of()));
+        final Moves.Planned planned =
+                Moves.check(estimated, List.of(story("ST1", "Backlog")), NO_RUNS);
+        assertThat(planned.stories()).containsExactly(entry("ST1", "Backlog"));
+        assertThat(planned.issues())
+                .as("its issues carried past the check, which no move runs")
+                .containsExactly(entry("PL1", "Backlog"), entry("PL1.1", "Backlog"));
+        assertThat(refused(estimated, List.of(story("ST2", "Backlog"))).name())
+                .as("a story already past Backlog")
+                .isEqualTo("MoveNotAllowed");
+    }
+
+    @Test
+    void aStoryWithNoIssueLeftMovedToItsOwnStateCarriesNoIssue() {
+        // Harm: a story moved to its own state writes that state onto open work under a rejected
+        // issue, as if a box had taken it.
+        final Board own =
+                new Board(
+                        new Revision("r1"),
+                        new Workflow(
+                                STATES,
+                                List.of(new Workflow.Phase("Ideas", List.of("Idea", "Backlog"))),
+                                CLOSED,
+                                List.of("Building"),
+                                Map.of("Backlog", "Accept")),
+                        List.of(story("ST1", "Idea", "PL9")),
+                        List.of(issue("PL9", "Rejected", null), issue("PL9.1", "Idea", "PL9")),
+                        WORK);
+        final Moves.Planned planned = Moves.check(own, List.of(story("ST1", "Backlog")), NO_RUNS);
+        assertThat(planned.stories())
+                .as("the story's own state")
+                .containsExactly(entry("ST1", "Backlog"));
+        assertThat(planned.issues()).as("no issue carried").isEmpty();
+    }
+
+    @Test
+    void aWaitingBoxRefusesAStoryWhoseIssueItWouldCarryIsHeld() {
+        // Harm: Accept moves a held issue past its hold unseen.
+        final Board held =
+                new Board(
+                        new Revision("r1"),
+                        new Workflow(
+                                STATES,
+                                List.of(new Workflow.Phase("Ideas", List.of("Idea", "Backlog"))),
+                                CLOSED,
+                                List.of(),
+                                Map.of("Backlog", "Accept")),
+                        List.of(story("ST1", "Idea", "PL1", "PL2")),
+                        List.of(
+                                issue("PL1", "Idea", null),
+                                issue("PL2", "Idea", null)
+                                        .withWarnings(List.of(Warning.stateOutsideWorkflow()))),
+                        WORK);
+        assertThat(refused(held, List.of(story("ST1", "Backlog"))).name())
+                .as("refused, nothing moved")
+                .isEqualTo("MoveNotAllowed");
+    }
+
+    @Test
+    void aWaitingStatesBoxTakesAStoryFromAnEarlierStateWithItsIssues() {
         // Harm: an idea accepted on the board that stays where it was, or a box that moves a story
         // back or across phases.
         final Board boxed =
@@ -181,7 +288,7 @@ class MovesTest {
                 .as("the issue and its sub-issue carried, so the story stands there by them")
                 .containsExactly(entry("PL1", "Backlog"), entry("PL1.1", "Backlog"));
         assertThat(refused(boxed, List.of(story("ST3", "Backlog"))).name())
-                .as("a story from another phase")
+                .as("a story past the box's state")
                 .isEqualTo("MoveNotAllowed");
         assertThat(refused(boxed, List.of(story("ST3", "Idea"))).name())
                 .as("a waiting state without a box")

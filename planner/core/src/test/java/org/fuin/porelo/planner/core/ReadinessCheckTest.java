@@ -36,7 +36,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** The readiness check before the backlog: started, handed in, and saved split by its verdicts. */
 class ReadinessCheckTest {
 
-    private static final String WORKING = "Preparing for Backlog";
+    private static final String WORKING = "Backlog check";
 
     private static final String BACK = "Estimated";
 

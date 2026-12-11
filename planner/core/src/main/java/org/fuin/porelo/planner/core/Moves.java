@@ -32,8 +32,10 @@ public final class Moves {
     private Moves() {}
 
     /**
-     * One move as the window sends it. A story is moved only to close it, or to reopen it once
-     * closed; while open it follows its issues.
+     * One move as the window sends it. An open story follows its issues: it is moved to close it,
+     * through a waiting state's box, which carries its issues standing before that state in the
+     * workflow, or, with no issue left to follow, to its own state before building; a closed story
+     * is reopened only into the first state, carrying none of its issues.
      *
      * @param story whether it moves a story rather than an issue
      * @param id the story's or the issue's id
@@ -312,12 +314,22 @@ public final class Moves {
         for (final Move move : moves) {
             if (move.story()) {
                 // A story reopened carries none: it follows its issues again. Taken by a waiting
-                // state's box, it carries the work standing before that state in its phase, so it
-                // stands there by its issues too. Closed as done, it
-                // finishes the work that reached the person's test; rejected, all its open work.
+                // state's box, it carries the work standing before that state in the workflow, so
+                // it
+                // stands there by its issues too; moved to its own state, it carries none. Closed
+                // as done, it finishes the work that reached the person's test; rejected, all its
+                // open work.
                 final List<String> carried;
                 if (!workflow.closed().contains(move.to())) {
-                    carried = entering(workflow, board, story(board, move.id()), move.to(), states);
+                    carried =
+                            throughBox(board, move)
+                                    ? entering(
+                                            workflow,
+                                            board,
+                                            story(board, move.id()),
+                                            move.to(),
+                                            states)
+                                    : List.of();
                 } else if (completed(workflow, move.to())) {
                     carried = finished(board, story(board, move.id()), move.to(), onBoard, states);
                 } else {
@@ -478,7 +490,13 @@ public final class Moves {
             checkReason(board.workflow(), move, from);
             return;
         }
-        if (working.contains(move.to()) && !manual) {
+        // A closed story's reopen enters the first state whatever its kind, as the Reopen box does;
+        // it carries none of its issues, so no work is entered without its run.
+        final boolean reopen =
+                move.story()
+                        && board.workflow().closed().contains(from)
+                        && move.to().equals(board.workflow().states().get(0));
+        if (working.contains(move.to()) && !manual && !reopen) {
             checkWorkElsewhere(board, move, runs);
         }
         if (!board.workflow().states().contains(move.to())) {
@@ -520,10 +538,6 @@ public final class Moves {
         checkReason(board.workflow(), move, from);
     }
 
-    /**
-     * Whether a story has no issue left whose state it could follow: none, or only rejected ones,
-     * closed but not completed.
-     */
     /**
      * A reason is one plain sentence, kept only with a move that closes its item: never on a move
      * into an open state, or on an issue standing in its target already, so no reason is ever
@@ -784,8 +798,23 @@ public final class Moves {
     }
 
     /**
+     * Whether an open story's move into an open state goes through that state's box rather than to
+     * its own state with no issue left to follow, which carries none.
+     */
+    private static boolean throughBox(final Board board, final Move move) {
+        final Workflow workflow = board.workflow();
+        final String from = story(board, move.id()).state();
+        return !workflow.closed().contains(from)
+                && !(board.noIssueLeft(move.id()) && workflow.beforeBuilding(move.to()))
+                && workflow.boxTakes(from, move.to());
+    }
+
+    /**
      * The issues a story taken by a waiting state's box carries into it: each of its issues and
-     * their sub-issues standing in a state before it in its phase. A story reopened carries none.
+     * their sub-issues standing in an open state before it in the workflow's order.
+     *
+     * @throws Refused {@code MoveNotAllowed} when one of them is held, so none is moved silently
+     *     past its hold
      */
     private static List<String> entering(
             final Workflow workflow,
@@ -793,12 +822,20 @@ public final class Moves {
             final Story story,
             final String to,
             final Map<String, String> states) {
-        if (workflow.closed().contains(story.state())) {
-            return List.of();
+        final List<String> before =
+                workflow.states().subList(0, Math.max(0, workflow.states().indexOf(to))).stream()
+                        .filter(state -> !workflow.closed().contains(state))
+                        .toList();
+        for (final String id : withSubIssues(board, story.issues())) {
+            final Optional<Issue> issue = board.issue(id);
+            final Optional<String> held = board.holdsEdit(id);
+            if (issue.isPresent() && before.contains(issue.get().state()) && held.isPresent()) {
+                throw new Refused(
+                        "MoveNotAllowed",
+                        held.get(),
+                        item(story.id(), story.state(), to, held.get()));
+            }
         }
-        final List<String> members =
-                workflow.phaseOf(to).map(Workflow.Phase::states).orElse(List.of());
-        final List<String> before = members.subList(0, Math.max(0, members.indexOf(to)));
         return known(withSubIssues(board, story.issues()), states).stream()
                 .filter(id -> before.contains(states.get(id)))
                 .toList();

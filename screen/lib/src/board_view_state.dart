@@ -49,14 +49,29 @@ extension BoardViewing on PlanningBoard {
   ///
   /// [revision] is the board's revision when the gesture began; a board that changed during the gesture moves nothing,
   /// since the person chose on items that may stand otherwise now.
-  Future<void> move(String id, String to, {String? revision}) async {
+  Future<void> move(String id, String to, {String? revision}) => _move(id, to, revision: revision);
+
+  /// Reopens a closed story into the workflow's first state, whatever its kind, as the Reopen box does: previewed,
+  /// then saved, or first asked about when the preview warns. An open story is not moved.
+  Future<void> reopen(String id, {String? revision}) async {
+    final story = stories.where((story) => story.id == id).firstOrNull;
+    final first = reopenTo;
+    if (story == null || first == null || !reopens(story)) return;
+    await _move(id, first.name, revision: revision, reopening: true);
+  }
+
+  /// Whether the Reopen box takes [story]: it is shown closed and no warning holds it.
+  bool reopens(PlanStory story) =>
+      !PlanWarning.holdingChange(story.warnings) && state(displayedState(story))?.kind == 'CLOSED';
+
+  Future<void> _move(String id, String to, {String? revision, bool reopening = false}) async {
     if (_disposed || !takesMoves) return;
     _dropCorrection();
     final story = stories.where((story) => story.id == id).firstOrNull;
     final target = state(to);
     if (story == null || target == null) return;
-    if (!{'WAITING', 'CLOSED'}.contains(target.kind)) return;
-    if (!storyMayEnter(story, target)) {
+    if (!reopening && !{'WAITING', 'CLOSED'}.contains(target.kind)) return;
+    if (!reopening && !storyMayEnter(story, target)) {
       // A move the board offers no drop for is not sent; one a warning holds is said.
       if (PlanningBoard.heldBy(story.warnings, change: true) case final held?) return refuseMove(id, held);
       return;
@@ -88,10 +103,12 @@ extension BoardViewing on PlanningBoard {
           : {'WAITING', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
 
   /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
-  /// work, a closed state closes it, and a waiting state's box takes it from a state before it in its phase. A closed
-  /// story is only reopened, into the first state. A story a warning holds may only leave a state the workflow does not
-  /// have, into a closed state, which sets it right; the planner refuses it every other move. The board offers a drop
-  /// only on a working state's heading and on the boxes, so a closed state without a box takes none.
+  /// work, and a waiting state's box takes it from a state before it in the workflow. A closed state closes it: the
+  /// board offers that only on the state's box, since only a working state's heading and the boxes take a drop, and
+  /// the planner closes a story without one. A closed story is only reopened, into the first state when that state is
+  /// a waiting one; the Reopen box goes through [reopen], whatever the first state's kind. A story a warning holds may
+  /// only leave a state the workflow does not have, into a closed state, which sets it right; the planner refuses it
+  /// every other move.
   bool storyMayEnter(PlanStory story, PlanState? target) {
     if (target == null) return false;
     if (PlanWarning.holdingChange(story.warnings)) {
@@ -111,11 +128,11 @@ extension BoardViewing on PlanningBoard {
   /// The state a closed story is reopened into: the workflow's first.
   PlanState? get reopenTo => states.firstOrNull;
 
-  /// Whether [from] stands before [to] in the phase that holds [to].
+  /// Whether [from] stands before [to] in the workflow's order, in any phase.
   bool _before(String from, String to) {
-    final members = phases.where((phase) => phase.states.contains(to)).firstOrNull?.states ?? const <String>[];
-    final at = members.indexOf(from);
-    return at >= 0 && at < members.indexOf(to);
+    final names = [for (final each in states) each.name];
+    final at = names.indexOf(from);
+    return at >= 0 && at < names.indexOf(to);
   }
 
   /// Whether an item standing in [from] that one of its [warnings] holds may still enter [target]: only into a waiting

@@ -135,6 +135,14 @@ Future<void> _dropOnBox(WidgetTester tester, String id, String box) async {
   await settle(tester);
 }
 
+/// Confirms the move's warning when the planner's preview asked one.
+Future<void> _confirmIfAsked(WidgetTester tester) async {
+  if (find.byKey(const Key('planning-move-confirm')).evaluate().isEmpty) return;
+  await tester.tap(find.byKey(const Key('planning-move-confirm')));
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await settle(tester);
+}
+
 /// Gives StoryOne an issue of [repository], waiting in Ready, on a board whose own repository is `own`.
 void _withIssueOf(MockPlanningSource backend, String repository) {
   final data = backend.boards['checkout']!;
@@ -737,8 +745,9 @@ void main() {
   });
 
   // Harm: a card let go over a closed state's heading or over a card closes the story the person only moved past.
-  testWidgets('a drop on a closed state\'s heading or on a card saves nothing', (tester) async {
+  testWidgets('a drop on a closed or waiting state\'s heading or on a card saves nothing', (tester) async {
     final (backend, boards) = await _showBoard(tester);
+    tester.view.physicalSize = const Size(1280, 2400);
     final data = backend.boards['checkout']!;
     data['stories'] = [
       ...data['stories'] as List<dynamic>,
@@ -748,6 +757,7 @@ void main() {
     await settle(tester);
 
     await _drop(tester, 'StoryOne', 'Done');
+    await _drop(tester, 'StoryOne', 'Review');
     final source = find.byKey(const Key('planning-card StoryOne'));
     final drag = await tester.startGesture(tester.getTopLeft(source) + const Offset(20, 20));
     await drag.moveBy(const Offset(0, -20));
@@ -783,11 +793,129 @@ void main() {
     expect(boards.selected!.pending, isEmpty);
   });
 
+  // Harm: Accept moves no idea, moves a story from another phase or one a warning holds, or leaves its issues behind.
+  testWidgets('Accept takes a New story with its issues and no story from another phase or held', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    Map<String, dynamic> story(
+      String id,
+      String state, {
+      List<Map<String, dynamic>> issues = const [],
+      bool held = false,
+    }) => {
+      'id': id,
+      'title': 'A story',
+      'state': state,
+      'issues': issues,
+      if (held)
+        'warnings': [
+          {'kind': 'StateOutsideWorkflow', 'text': 'Held.', 'holds': true, 'holdsChange': true},
+        ],
+    };
+    backend.push('checkout', {
+      ...backend.boards['checkout']!,
+      'revision': 'ideas',
+      'states': [
+        {'name': 'New', 'kind': 'WAITING'},
+        {'name': 'Accepted', 'kind': 'WAITING', 'box': 'Accept'},
+        {'name': 'Analyzed', 'kind': 'WAITING'},
+        {'name': 'Backlog', 'kind': 'WAITING', 'box': 'Straight to Backlog'},
+        {'name': 'Done', 'kind': 'CLOSED', 'box': 'Prepare done'},
+      ],
+      'phases': [
+        {
+          'name': 'Ideas',
+          'states': ['New', 'Accepted'],
+        },
+        {
+          'name': 'Analysis',
+          'states': ['Analyzed'],
+        },
+        {
+          'name': 'Backlog',
+          'states': ['Backlog'],
+        },
+        {
+          'name': 'Done',
+          'states': ['Done'],
+        },
+      ],
+      'stories': [
+        story(
+          'S1',
+          'New',
+          issues: [
+            {'id': 'I1', 'repository': 'own', 'title': 'An issue', 'state': 'New'},
+          ],
+        ),
+        story('S2', 'Analyzed'),
+        story('S3', 'New', held: true),
+      ],
+    });
+    await settle(tester);
+
+    await _dropOnBox(tester, 'S2', 'Accepted');
+    await _dropOnBox(tester, 'S3', 'Accepted');
+    expect(backend.moveCalls, isEmpty, reason: 'neither a story of another phase nor a held one is taken');
+
+    await _dropOnBox(tester, 'S1', 'Accepted');
+    await _confirmIfAsked(tester);
+    expect(backend.moveCalls.single['moves'], [
+      {'story': 'S1', 'to': 'Accepted'},
+    ], reason: 'the New story saved into Accepted');
+    expect(boards.selected!.moveProblem, isNull, reason: 'the planner took it');
+    final saved = boards.selected!.stories.singleWhere((each) => each.id == 'S1');
+    expect(saved.state, 'Accepted');
+    expect(saved.issues.single.state, 'Accepted', reason: 'its issue carried along');
+
+    // Straight to Backlog takes a story from any earlier state, across phases, without the readiness check.
+    await _dropOnBox(tester, 'S2', 'Backlog');
+    await _confirmIfAsked(tester);
+    expect(backend.moveCalls.last['moves'], [
+      {'story': 'S2', 'to': 'Backlog'},
+    ], reason: 'the Analyzed story saved into Backlog');
+    expect(find.byKey(const Key('story-work-dialog')), findsNothing, reason: 'no work is started');
+  });
+
+  // Harm: a workflow whose first state is a working one turns Reopen into a start, or lets an open story in.
+  testWidgets('Reopen saves a closed story into a working first state and takes no open one', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    backend.push('checkout', {
+      ...backend.boards['checkout']!,
+      'revision': 'working-first',
+      'states': [
+        {'name': 'Start', 'kind': 'WORKING'},
+        {'name': 'Done', 'kind': 'CLOSED', 'box': 'Prepare done'},
+      ],
+      'phases': [
+        {
+          'name': 'Work',
+          'states': ['Start', 'Done'],
+        },
+      ],
+      'stories': [
+        {'id': 'S1', 'title': 'Closed', 'state': 'Done', 'issues': <Map<String, dynamic>>[]},
+        {'id': 'S2', 'title': 'Open', 'state': 'Start', 'issues': <Map<String, dynamic>>[]},
+      ],
+    });
+    await settle(tester);
+
+    await _dropOnBox(tester, 'S2', 'reopen');
+    expect(backend.moveCalls, isEmpty, reason: 'an open story is not taken');
+    expect(find.byKey(const Key('story-work-dialog')), findsNothing, reason: 'no start is asked');
+
+    await _dropOnBox(tester, 'S1', 'reopen');
+    expect(find.byKey(const Key('story-work-dialog')), findsNothing, reason: 'no start is asked');
+    expect(backend.moveCalls.single['moves'], [
+      {'story': 'S1', 'to': 'Start'},
+    ], reason: 'saved into the first state');
+    expect(boards.selected!.moveProblem, isNull);
+  });
+
   // Harm: the idea discussion lost with its menu entry, or offered as a place a card is dropped on.
   testWidgets('Start discussion stands in the first state\'s column apart from the boxes, not in the menu', (
     tester,
   ) async {
-    await _showBoard(tester);
+    final (backend, boards) = await _showBoard(tester);
     final button = find.byKey(const Key('planning-discuss-idea'));
     expect(find.descendant(of: button, matching: find.text('Start discussion')), findsOneWidget);
     expect(
@@ -802,6 +930,16 @@ void main() {
       reason: 'not the boxes\' working color',
     );
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull, reason: 'offered while nothing holds it');
+    boards.selected!.unavailableActions['DiscussIdea'] = 'The planner refused the discussion.';
+    backend.push('checkout', {...backend.boards['checkout']!, 'revision': 'refused'});
+    await settle(tester);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull, reason: 'disabled as the menu entry was');
+    expect(
+      find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'The planner refused the discussion.'),
+      findsOneWidget,
+      reason: 'and says why',
+    );
+    boards.selected!.unavailableActions.remove('DiscussIdea');
     await tester.tap(find.byKey(const Key('planning-board-menu')));
     await settle(tester);
     expect(find.text('Discuss an idea…'), findsNothing, reason: 'the menu no longer offers it');

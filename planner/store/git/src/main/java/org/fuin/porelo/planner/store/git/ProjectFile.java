@@ -298,8 +298,8 @@ public final class ProjectFile {
               - {name: Analyzed, closed: false}
               - {name: Under estimation, closed: false}
               - {name: Estimated, closed: false}
-              - {name: Preparing for Backlog, closed: false}
-              - {name: Backlog, closed: false}
+              - {name: Backlog check, closed: false}
+              - {name: Backlog, closed: false, box: Straight to Backlog}
               - {name: Implementing, closed: false, measured: true}
               - {name: Reading, closed: false, measured: true}
               - {name: Reworking, closed: false, measured: true}
@@ -310,7 +310,7 @@ public final class ProjectFile {
               - {name: Ideas, states: [New, Accepted]}
               - {name: Analysis, states: [In analysis, Analyzed]}
               - {name: Estimation, states: [Under estimation, Estimated]}
-              - {name: Backlog, states: [Preparing for Backlog, Backlog]}
+              - {name: Backlog, states: [Backlog check, Backlog]}
               - {name: Build, states: [Implementing, Reading, Reworking, Review]}
               - {name: Done, states: [Finished, Rejected]}
             """;
@@ -349,7 +349,7 @@ public final class ProjectFile {
                   Estimate the issue of {story} given below: read its plan and the code it names, give its size (XS to XL) against
                   the measured velocity, name what makes it uncertain; then end with your outcome.
                 models: {claude: claude-opus-5-5, codex: gpt-6.1-sol}
-              Preparing for Backlog:
+              Backlog check:
                 from: [Estimated]
                 done: Backlog
                 per: repository

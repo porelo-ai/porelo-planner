@@ -531,7 +531,7 @@ class ProjectFileTest {
                 .startsWith("New", "Accepted")
                 .endsWith("Finished", "Rejected")
                 .hasSize(14)
-                .contains("Preparing for Backlog")
+                .contains("Backlog check")
                 .doesNotContain("Rework");
         assertThat(again.current().work().faults())
                 .as("the work rules the planner carries, at a head without stories/work.yml")
@@ -541,7 +541,7 @@ class ProjectFileTest {
                 .containsKeys(
                         "In analysis",
                         "Under estimation",
-                        "Preparing for Backlog",
+                        "Backlog check",
                         "Implementing",
                         "Reading",
                         "Reworking");
@@ -637,7 +637,7 @@ class ProjectFileTest {
     }
 
     @Test
-    void theCarriedTrackedWorkflowServesItsThreeBoxes() throws Exception {
+    void theCarriedTrackedWorkflowServesItsFourBoxes() throws Exception {
         // Harm: a tracked project without its own workflow shows no box, so no story is accepted,
         // finished or rejected on its board.
         final Files remote = tracked(TRACKED);
@@ -649,6 +649,7 @@ class ProjectFileTest {
                 .as("the boxes of the carried workflow, in its order")
                 .containsExactly(
                         Map.entry("Accepted", "Accept"),
+                        Map.entry("Backlog", "Straight to Backlog"),
                         Map.entry("Finished", "Prepare finished"),
                         Map.entry("Rejected", "Prepare rejection"));
     }

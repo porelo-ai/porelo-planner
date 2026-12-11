@@ -2438,10 +2438,11 @@ paths:
       summary: Move many issues and stories to their states, saving what the rules allow
       description: >-
         Moves many issues and stories to their states in one call, by the rules saveMoves keeps: a story enters a
-        working state only by its work, and is otherwise moved only to close it or to reopen it, unless no issue is
-        left to it (none, or only issues closed as not planned): such a story moves to any open state before the first
-        measured state, written as its own state. A story closed as not planned closes its open issues with it; a
-        reopened story moves none of its issues. The completed state (Finished) is the person's to set, in the window:
+        working state only by its work, and is otherwise moved only to close it, through a waiting state's box (a
+        State's `box`) from a state before it in the workflow, carrying its issues standing there, or to reopen it into
+        the workflow's first state, unless no issue is left to it (none, or only issues closed as not planned): such a
+        story moves to any open state before the first measured state, written as its own state, carrying none. A
+        story closed as not planned closes its open issues with it; a reopened story moves none of its issues. The completed state (Finished) is the person's to set, in the window:
         a move of an issue or a story into it is refused (MoveNotAllowed). A task's move into any closed state is
         refused as that item's PersonOnly (403) before it is judged; the batch's other moves go on. The planner previews the batch on the board
         as it stands, drops each move the rules refuse with its refusal, and saves the rest in one save against the
@@ -4472,7 +4473,7 @@ components:
           description: >-
             The label of the box the board shows for a waiting or closed state at the top of its phase's column; a
             story dropped on it moves into the state. A waiting state's box takes an open story from a state before
-            it in its phase, a closed state's box any open story. Absent when the state takes no drop but a working
+            it in the workflow, in any phase, a closed state's box any open story. Absent when the state takes no drop but a working
             state's start, which no box stands on.
     Phase:
       description: One column of the board and its states.
@@ -5265,11 +5266,14 @@ components:
             type: string
     Move:
       description: >-
-        One move, naming exactly one story or one issue. A story is moved only to close it or, once closed, to
-        reopen it: an open story follows its issues, and its move to another open state is refused (MoveNotAllowed).
-        Its move to the workflow's first closed state closes it as completed and closes with it each of its issues
-        in Review; to a later closed state, closes it as not planned and closes with it each of its issues in an open
-        state of the workflow. Its move to an open state reopens it alone.
+        One move, naming exactly one story or one issue. An open story follows its issues: it is moved to close it, or
+        into a waiting state whose State names a `box` from a state before it in the workflow, which carries along each
+        of its issues standing in such a state and is refused (MoveNotAllowed) when one of them is held; with no issue
+        left to it, to its own state before building, carrying none. Its other moves to an open state are refused
+        (MoveNotAllowed). Its move to the workflow's first closed state closes it as completed and closes with it each
+        of its issues in Review; to a later closed state, closes it as not planned and closes with it each of its
+        issues in an open state of the workflow. A closed story is reopened only into the workflow's first state, and
+        alone.
       type: object
       required: [to]
       properties:

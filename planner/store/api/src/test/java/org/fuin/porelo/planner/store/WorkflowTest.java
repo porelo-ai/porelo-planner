@@ -72,4 +72,29 @@ class WorkflowTest {
                 .as("from one open state to another")
                 .isFalse();
     }
+
+    @Test
+    void aBoxLabelLongerThanItsLimitIsRefused() {
+        // Harm: a label too long for its box, built by any store, clips on the board.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                new Workflow(
+                                        List.of("New", "Done"),
+                                        List.of(),
+                                        List.of("Done"),
+                                        List.of(),
+                                        java.util.Map.of("Done", "x".repeat(41))))
+                .as("refused at 41 characters")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(
+                        new Workflow(
+                                        List.of("New", "Done"),
+                                        List.of(),
+                                        List.of("Done"),
+                                        List.of(),
+                                        java.util.Map.of("Done", "x".repeat(40)))
+                                .boxes())
+                .as("taken at 40")
+                .containsKey("Done");
+    }
 }

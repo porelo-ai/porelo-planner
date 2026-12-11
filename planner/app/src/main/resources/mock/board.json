@@ -78,6 +78,7 @@
     ],
     "boxes": {
       "Accepted": "Accept",
+      "Backlog": "Straight to Backlog",
       "Finished": "Prepare finished",
       "Rejected": "Prepare rejection"
     }
