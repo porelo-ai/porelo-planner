@@ -44,6 +44,13 @@ final class BoardMapping {
     private static final byte SOME = 1;
 
     /** The first words of the fault of a repository's issue list that was not read whole. */
+    /**
+     * The Status options the planner's workflow renamed, by the state's name now: a tracked board
+     * keeps its option under the old name until the person renames it there.
+     */
+    private static final Map<String, String> RENAMED_STATES =
+            Map.of("Backlog check", "Preparing for Backlog");
+
     static final String CUT_SHORT = "The issues outside the project were not all read";
 
     private BoardMapping() {}
@@ -456,14 +463,39 @@ final class BoardMapping {
             // No single select, or none at all: the fault its read gave the field says so.
             return faults;
         }
-        final List<String> all = new ArrayList<>(faults);
+        // The copy's own Status faults are named anew, so one written before a rename hint gains
+        // it.
+        final List<String> all =
+                new ArrayList<>(
+                        faults.stream()
+                                .filter(
+                                        fault ->
+                                                !fault.startsWith(
+                                                        missingOption(FieldNames.STATUS, "")))
+                                .toList());
         for (final String state : config.workflow().states()) {
-            final String fault = missingOption(FieldNames.STATUS, state);
-            if (!held.containsKey(state) && !all.contains(fault)) {
-                all.add(fault);
+            if (!held.containsKey(state)) {
+                all.add(missingStatus(state, held, config));
             }
         }
         return all;
+    }
+
+    /**
+     * The fault for a state the Status field lacks, naming the option to rename and its new name
+     * when the field still holds the state under the name it had before the workflow renamed it and
+     * the project's workflow does not hold that old name as a state of its own, whose items a
+     * rename would move.
+     */
+    private static String missingStatus(
+            final String state, final Map<String, String> held, final ProjectConfig config) {
+        final String fault = missingOption(FieldNames.STATUS, state);
+        final String before = RENAMED_STATES.get(state);
+        return before != null
+                        && held.containsKey(before)
+                        && !config.workflow().states().contains(before)
+                ? fault + ": rename the option " + before + " to " + state
+                : fault;
     }
 
     private static String missingOption(final String field, final String option) {
@@ -500,7 +532,10 @@ final class BoardMapping {
             final Map<String, String> held = optionIds.getOrDefault(field.getKey(), Map.of());
             for (final String option : field.getValue()) {
                 if (!held.containsKey(option)) {
-                    faults.add(missingOption(field.getKey(), option));
+                    faults.add(
+                            FieldNames.STATUS.equals(field.getKey())
+                                    ? missingStatus(option, held, config)
+                                    : missingOption(field.getKey(), option));
                 }
             }
         }

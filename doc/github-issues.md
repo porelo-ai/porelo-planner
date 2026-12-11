@@ -298,7 +298,10 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 - **Workflow states:** The planner never sets the `Status` options: they are the workflow's states as the person set
   them on the project, the closed ones included, and an item whose `Status` is an option the workflow does not have is
-  warned. A state the field has no option for is named among the board's faults, and a move into it is refused.
+  warned. A state the field has no option for is named among the board's faults, and a move into it is refused; when
+  the field still holds that state under the name it had before the planner's workflow renamed it (`Preparing for
+  Backlog`, now `Backlog check`), the fault names the option to rename and its new name, since GitHub keeps an
+  option's items only through a rename, never through a second option.
 - **Stage body sections:** A stage's result overwrites the sections of the body its kind writes and no other byte.
 
 ### New issues and ideas

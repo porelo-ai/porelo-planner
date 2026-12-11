@@ -164,6 +164,136 @@ class BoardMappingTest {
                 .containsExactly("The project's field Status has no option Finished");
     }
 
+    private static final Workflow RENAMED =
+            new Workflow(
+                    List.of("Idea", "Backlog check", "Backlog", "Finished"),
+                    List.of(
+                            new Workflow.Phase(
+                                    "All",
+                                    List.of("Idea", "Backlog check", "Backlog", "Finished"))),
+                    List.of("Finished"));
+
+    private static ProjectConfig renamedConfig(final Map<String, Map<String, String>> options) {
+        return new ProjectConfig(
+                CONFIG.forge(),
+                CONFIG.project(),
+                CONFIG.commit(),
+                RENAMED,
+                CONFIG.work(),
+                CONFIG.repositories(),
+                Map.of(),
+                options);
+    }
+
+    private static Map<String, Map<String, String>> statusBeforeTheRename() {
+        final Map<String, Map<String, String>> options = optionIds();
+        options.put(
+                FieldNames.STATUS,
+                ids(List.of("Idea", "Preparing for Backlog", "Backlog", "Finished")));
+        return options;
+    }
+
+    private static final String RENAME_FAULT =
+            "The project's field Status has no option Backlog check:"
+                    + " rename the option Preparing for Backlog to Backlog check";
+
+    @Test
+    void aStatusOptionUnderTheStateNameBeforeItsRenameIsNamedToBeRenamed() {
+        // Harm: a board left out with only the missing option named, so the person adds a second
+        // option beside the old one and the items standing in the old one lose their state.
+        final Map<String, Map<String, String>> options = statusBeforeTheRename();
+        final List<String> faults = new ArrayList<>();
+        BoardMapping.checkFields(renamedConfig(options), dataTypes(), options, faults);
+
+        assertThat(faults)
+                .as("the option to rename and its new name")
+                .containsExactly(RENAME_FAULT);
+    }
+
+    @Test
+    void aCopyNamingTheMissingStateAloneNamesTheOptionToRename() {
+        // Harm: a board copy written before the hint keeps naming the missing option alone after a
+        // restart, or names it twice.
+        final List<String> copied =
+                List.of("The project's field Status has no option Backlog check", "other fault");
+
+        assertThat(BoardMapping.withStatusOptions(copied, renamedConfig(statusBeforeTheRename())))
+                .as("the copy's own fault replaced by the hint, once")
+                .containsExactlyInAnyOrder("other fault", RENAME_FAULT);
+    }
+
+    @Test
+    void noRenameIsNamedWhenTheOldNameIsAStateOfTheProjectsOwnWorkflow() {
+        // Harm: following the hint moves every item of the project's own state into another one.
+        final Workflow both =
+                new Workflow(
+                        List.of("Idea", "Preparing for Backlog", "Backlog check", "Finished"),
+                        List.of(
+                                new Workflow.Phase(
+                                        "All",
+                                        List.of(
+                                                "Idea",
+                                                "Preparing for Backlog",
+                                                "Backlog check",
+                                                "Finished"))),
+                        List.of("Finished"));
+        final Map<String, Map<String, String>> options = optionIds();
+        options.put(FieldNames.STATUS, ids(List.of("Idea", "Preparing for Backlog", "Finished")));
+        final ProjectConfig config =
+                new ProjectConfig(
+                        CONFIG.forge(),
+                        CONFIG.project(),
+                        CONFIG.commit(),
+                        both,
+                        CONFIG.work(),
+                        CONFIG.repositories(),
+                        Map.of(),
+                        options);
+        final List<String> faults = new ArrayList<>();
+        BoardMapping.checkFields(config, dataTypes(), options, faults);
+
+        assertThat(faults)
+                .as("the missing option named alone")
+                .containsExactly("The project's field Status has no option Backlog check");
+        assertThat(
+                        BoardMapping.withStatusOptions(
+                                List.of("The project's field Status has no option Backlog check"),
+                                config))
+                .as("a copy's fault named alone too")
+                .containsExactly("The project's field Status has no option Backlog check");
+    }
+
+    @Test
+    void aCopysStatusFaultForAnOptionAddedSinceIsDropped() {
+        // Harm: a board stays left out for an option the person has added since its copy was
+        // written.
+        final List<String> copied =
+                List.of("The project's field Status has no option Backlog check");
+
+        assertThat(BoardMapping.withStatusOptions(copied, renamedConfig(optionIdsOf(RENAMED))))
+                .as("no fault once the field holds every state")
+                .isEmpty();
+    }
+
+    private static Map<String, Map<String, String>> optionIdsOf(final Workflow workflow) {
+        final Map<String, Map<String, String>> options = optionIds();
+        options.put(FieldNames.STATUS, ids(workflow.states()));
+        return options;
+    }
+
+    @Test
+    void aMissingStatusOptionWithoutItsOldNameIsNamedAlone() {
+        // Harm: a rename named for an option the board never held, which the person cannot find.
+        final Map<String, Map<String, String>> options = optionIds();
+        options.put(FieldNames.STATUS, ids(List.of("Idea", "Backlog", "Finished")));
+        final List<String> faults = new ArrayList<>();
+        BoardMapping.checkFields(renamedConfig(options), dataTypes(), options, faults);
+
+        assertThat(faults)
+                .as("no rename offered for an option the board never held")
+                .containsExactly("The project's field Status has no option Backlog check");
+    }
+
     @Test
     void theIssuePriorityWinsOverAProjectPriority() {
         // Harm: a priority set on the board's own field shown over the one the issue holds, so
