@@ -239,9 +239,9 @@ class _WindowFormState extends State<_WindowForm> {
         TextButton(
           key: const Key('app-plan-open'),
           onPressed: switch (window.source) {
-            final PlanningPlan plans => () => Navigator.of(context).push(
+            final PlanningPlan _ => () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => PlanPage(source: plans, project: _blank(chosen.text) ?? 'any'),
+                builder: (_) => PlanPage(source: window.source, project: _blank(chosen.text) ?? 'any'),
               ),
             ),
             _ => null,

@@ -139,7 +139,7 @@ public class PlanService {
             throw WorkRefusal.noPlan(project, "No plan runs in the project.");
         }
         // Nothing placed and nothing on the board changed, so no window or starter is told.
-        return answer(plan, false);
+        return answer(plan, false, Facts.NONE);
     }
 
     /**
@@ -166,7 +166,61 @@ public class PlanService {
         if (plan == null) {
             throw WorkRefusal.noPlan(project, "The project has no plan.");
         }
-        return answer(plan, placements);
+        return answer(plan, placements, facts(project));
+    }
+
+    /**
+     * The facts of the board the store holds that a plan's answer names: each issue and story by
+     * its id. A store that holds no board yet, or cannot give it, leaves them absent, as the
+     * description allows; the plan is answered all the same.
+     *
+     * @param project the project
+     * @return the facts
+     */
+    private Facts facts(final String project) {
+        final org.fuin.porelo.planner.store.Board board;
+        try {
+            final org.fuin.porelo.planner.store.PlanningStore store = projects.store(project);
+            // A store still reading its first board holds none: the plan is answered at once,
+            // without the facts, rather than after the whole read.
+            if (store.held().isEmpty()) {
+                return Facts.NONE;
+            }
+            board = store.board();
+        } catch (final org.fuin.porelo.planner.store.StoreException unread) {
+            return Facts.NONE;
+        }
+        final Map<String, org.fuin.porelo.planner.store.Issue> issues = new LinkedHashMap<>();
+        board.issues().forEach(issue -> issues.put(issue.id(), issue));
+        final Map<String, org.fuin.porelo.planner.store.Story> stories = new LinkedHashMap<>();
+        board.stories().forEach(story -> stories.put(story.id(), story));
+        return new Facts(issues, stories);
+    }
+
+    /**
+     * The board's issues and stories by their ids, which a plan's answer takes its titles, sizes,
+     * priorities and links from.
+     *
+     * @param issues the issues
+     * @param stories the stories
+     */
+    record Facts(
+            Map<String, org.fuin.porelo.planner.store.Issue> issues,
+            Map<String, org.fuin.porelo.planner.store.Story> stories) {
+
+        /** No facts: every title, size, priority and link absent. */
+        static final Facts NONE = new Facts(Map.of(), Map.of());
+
+        /**
+         * The issue a group names last: its issue, or for a sub-issue's step that sub-issue.
+         *
+         * @param group the group
+         * @return the issue, or null where the board holds none of that id
+         */
+        org.fuin.porelo.planner.store.@Nullable Issue issueOf(final String group) {
+            final int cut = group.lastIndexOf(':');
+            return cut < 0 ? null : issues.get(group.substring(cut + 1));
+        }
     }
 
     /**
@@ -180,7 +234,7 @@ public class PlanService {
      */
     public Plan end(final String project, final long seen) {
         try {
-            final Plan ended = answer(plans(project).end(seen, project), false);
+            final Plan ended = answer(plans(project).end(seen, project), false, Facts.NONE);
             // The board names its running plan, so its windows learn of the end at once.
             changes.saved(project);
             return ended;
@@ -216,8 +270,11 @@ public class PlanService {
         }
         // The new placements start or take back offers, so the starter and the windows look again.
         changes.saved(project);
+        // The answer names no facts: it reads no board, and a reader that draws the plan reads it
+        // anew.
         return new PlanPlacements(
-                plan.revision(), plan.placements().stream().map(PlanService::placement).toList());
+                plan.revision(),
+                plan.placements().stream().map(placed -> placement(placed, null)).toList());
     }
 
     /**
@@ -252,9 +309,12 @@ public class PlanService {
             throw WorkRefusal.noPlan(project, "No plan runs in the project.");
         }
         final org.fuin.porelo.planner.core.plan.Plan plan = preview.plan();
+        // A preview names no facts: it reads no board, as the inputs it weighs are not saved.
         return new PlanPreview(
                 plan.revision(),
-                plan.scope().stories().keySet().stream().map(each -> story(plan, each)).toList(),
+                plan.scope().stories().keySet().stream()
+                        .map(each -> story(plan, each, null))
+                        .toList(),
                 preview.critical(),
                 preview.moved().stream()
                         .map(
@@ -265,7 +325,7 @@ public class PlanService {
                                                 spot(moved.to())))
                         .toList(),
                 placements
-                        ? plan.placements().stream().map(PlanService::placement).toList()
+                        ? plan.placements().stream().map(placed -> placement(placed, null)).toList()
                         : null);
     }
 
@@ -376,10 +436,13 @@ public class PlanService {
      *
      * @param plan the plan
      * @param placements whether to name the placements
+     * @param facts the board's facts the answer names
      * @return the answer
      */
     static Plan answer(
-            final org.fuin.porelo.planner.core.plan.Plan plan, final boolean placements) {
+            final org.fuin.porelo.planner.core.plan.Plan plan,
+            final boolean placements,
+            final Facts facts) {
         final Map<String, PlanStoryBound> storyBounds = new LinkedHashMap<>();
         plan.bounds()
                 .storyBounds()
@@ -389,7 +452,9 @@ public class PlanService {
                                         story,
                                         new PlanStoryBound(bound.issues(), bound.minutes())));
         final List<PlanStory> stories =
-                plan.scope().stories().keySet().stream().map(story -> story(plan, story)).toList();
+                plan.scope().stories().keySet().stream()
+                        .map(story -> story(plan, story, facts.stories().get(story)))
+                        .toList();
         final @Nullable Reason ended = plan.ended();
         return new Plan(
                 plan.id(),
@@ -406,12 +471,19 @@ public class PlanService {
                 plan.held().stream().map(PlanService::reason).toList(),
                 ended == null ? null : reason(ended),
                 stories,
-                placements ? plan.placements().stream().map(PlanService::placement).toList() : null,
+                placements
+                        ? plan.placements().stream()
+                                .map(placed -> placement(placed, facts.issueOf(placed.group())))
+                                .toList()
+                        : null,
                 null);
     }
 
     private static PlanPlacement placement(
-            final org.fuin.porelo.planner.core.plan.Placement placed) {
+            final org.fuin.porelo.planner.core.plan.Placement placed,
+            final org.fuin.porelo.planner.store.@Nullable Issue issue) {
+        final @Nullable String size = issue == null ? null : issue.size();
+        final @Nullable String priority = issue == null ? null : issue.priority();
         final @Nullable Instant start = placed.start();
         final @Nullable Instant end = placed.end();
         return new PlanPlacement(
@@ -423,10 +495,14 @@ public class PlanService {
                 // Absent where it says nothing, as the contract writes no null.
                 placed.needs().isEmpty() ? null : placed.needs(),
                 placed.critical() ? Boolean.TRUE : null,
-                null,
-                null,
-                null,
-                null,
+                issue == null ? null : issue.title(),
+                size == null || !SIZES.contains(size)
+                        ? null
+                        : PlanPlacement.SizeEnum.fromValue(size),
+                priority == null || !PRIORITIES.contains(priority)
+                        ? null
+                        : org.fuin.porelo.planner.app.answers.Priority.fromValue(priority),
+                issue == null ? null : issue.link(),
                 placed.parent(),
                 placed.step(),
                 placed.order(),
@@ -436,8 +512,16 @@ public class PlanService {
                 end == null ? null : end.toString());
     }
 
+    /** The sizes and priorities the description names; another the store holds is left out. */
+    private static final java.util.Set<String> SIZES = java.util.Set.of("XS", "S", "M", "L", "XL");
+
+    private static final java.util.Set<String> PRIORITIES =
+            java.util.Set.of("Highest", "High", "Medium", "Low", "Lowest");
+
     private static PlanStory story(
-            final org.fuin.porelo.planner.core.plan.Plan plan, final String story) {
+            final org.fuin.porelo.planner.core.plan.Plan plan,
+            final String story,
+            final org.fuin.porelo.planner.store.@Nullable Story facts) {
         final Instant end = plan.bounds().end();
         final @Nullable Baseline baseline = plan.baselines().get(story);
         final @Nullable Forecast forecast = plan.forecasts().get(story);
@@ -449,8 +533,8 @@ public class PlanService {
                         : new PlanBaseline(baseline.at().toString(), baseline.end().toString()),
                 (forecast == null ? end : forecast.endByEstimates()).toString(),
                 p80 == null ? null : p80.toString(),
-                null,
-                null,
+                facts == null ? null : facts.title(),
+                facts == null ? null : facts.link(),
                 (forecast == null ? List.<String>of() : forecast.milestones())
                         .stream().map(PlanStory.MilestonesEnum::fromValue).toList());
     }

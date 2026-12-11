@@ -98,6 +98,9 @@ enum PlanningView {
 
   /// The stories by what is left to build of them.
   openWork,
+
+  /// The plan: each agent's lane over time, with the issues placed on it.
+  plan,
 }
 
 /// Which stories the board shows by their open work; each value keeps the stories with at least one issue of it.

@@ -220,7 +220,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     final rows = block.entries('here').value;
-    expect(rows.map((entry) => entry.id), ['planning', 'board', 'openWork'], reason: 'the three rows');
+    expect(rows.map((entry) => entry.id), ['planning', 'board', 'openWork', 'plan'], reason: 'the four rows');
     expect(rows.map((entry) => (entry.count, entry.countWords)), everyElement((null, null)), reason: 'never 0');
     expect(planningPlaceOf(rows.first.place).filter, PlanningFilter.review, reason: 'the row opens the reviews');
     final board = rows.singleWhere((entry) => entry.id == 'board');

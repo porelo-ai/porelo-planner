@@ -190,6 +190,22 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
+  /// Sends `PATCH /projects/{project}/plan/inputs` with the stories' order alone, which answers the placements the
+  /// planner laid; the plan is read anew to draw them.
+  @override
+  Future<void> orderPlan(String project, List<String> stories, int seen) async {
+    await _calls.write(
+      project,
+      ['plan', 'inputs'],
+      {
+        'storyOrder': stories,
+        'seen': {'revision': seen},
+      },
+      revision: false,
+      method: 'PATCH',
+    );
+  }
+
   /// Reads `GET /projects/{project}/work`, which answers no revision; an answer that cannot be read is the planner's
   /// `BadAnswer`.
   @override

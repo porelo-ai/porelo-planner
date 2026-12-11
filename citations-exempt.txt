@@ -32,6 +32,7 @@ planner/app/src/test/java/org/fuin/porelo/planner/app/RealProjectReadTest.java
 planner/app/src/main/resources/mock/board.json
 planner/app/src/main/resources/mock/plan.json
 screen/test/plan_test.dart
+screen/test/plan_view_test.dart
 planner/app/src/test/java/org/fuin/porelo/planner/app/MockModeTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/mock/MockStoreTest.java
 planner/app/src/test/java/org/fuin/porelo/planner/app/EventsStreamTest.java

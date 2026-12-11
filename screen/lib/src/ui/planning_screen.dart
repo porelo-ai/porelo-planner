@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../hooks.dart';
 import '../items_directory.dart';
+import '../plan/plan_view.dart';
 import '../planning_board.dart';
 import '../planning_limits.dart';
 import '../planning_machines.dart';
@@ -257,6 +258,14 @@ class PlanningScreen extends StatelessWidget {
                   chooseDirectory: chooseDirectory,
                   onStory: (story) => open(board, story),
                   onIssue: (story, issue) => open(board, story, issue),
+                ),
+                PlanningView.plan => PlanningPlanView(
+                  key: ObjectKey(board),
+                  board: board,
+                  openLink: host.openLink,
+                  onStartWork: () => host.go(
+                    PlanningPlace(project: board.project, source: boards.sourceOf(board), view: PlanningView.openWork),
+                  ),
                 ),
               },
             ),

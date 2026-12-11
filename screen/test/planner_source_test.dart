@@ -591,6 +591,22 @@ void main() {
     expect((await _refusal(source.refreshProject('../demo'))).name, 'InvalidName', reason: 'checked before it is sent');
   });
 
+  // Harm: a story moved in the plan's table never reaches the planner, or reaches it with more than the order, which
+  // would set the plan's other inputs anew.
+  test('a plan\'s order patches its inputs with the stories and the revision seen alone', () async {
+    final (planner, source) = await _started();
+    planner.routes['PATCH /projects/demo/plan/inputs'] = () => _Reply(200, {'revision': 8, 'placements': <Object>[]});
+    await source.orderPlan('demo', ['ST2', 'ST1'], 7);
+    expect(planner.targets.last, 'PATCH /projects/demo/plan/inputs', reason: 'the contract names this call');
+    expect(jsonDecode(planner.calls.last.body), {
+      'storyOrder': ['ST2', 'ST1'],
+      'seen': {'revision': 7},
+    });
+    planner.routes['PATCH /projects/demo/plan/inputs'] = () =>
+        _Reply.problem('PlanChanged', {}, 'The plan changed since the revision seen.', 409);
+    expect((await _refusal(source.orderPlan('demo', ['ST1'], 7))).name, 'PlanChanged', reason: 'keeps its name');
+  });
+
   // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.
   test('a read anew posts to the item and answers the revision after it', () async {
     final (planner, source) = await _started();

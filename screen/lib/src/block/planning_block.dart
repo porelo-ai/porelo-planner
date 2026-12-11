@@ -266,6 +266,7 @@ class PlanningBlock implements Block {
           icon: switch (view) {
             PlanningView.board => Icons.view_column_outlined,
             PlanningView.openWork => Icons.checklist_outlined,
+            PlanningView.plan => Icons.view_timeline_outlined,
           },
           count: count,
           countWords: words,
@@ -308,6 +309,7 @@ class PlanningBlock implements Block {
   static String _viewName(PlanningView view) => switch (view) {
     PlanningView.board => 'Board',
     PlanningView.openWork => 'Open work',
+    PlanningView.plan => 'Plan',
   };
 
   @override

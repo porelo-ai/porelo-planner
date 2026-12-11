@@ -20,10 +20,11 @@ first and by which agent and model, and starts those tasks in Porelo. As each ta
 issue on in the tracker, for example to Review, with the person's own login, so the tracker always shows where the work
 stands.
 
-The window shows the plan in two views:
+The window shows the plan in three views:
 
 - **[The board](board.md)**: the stories in columns by stage, from the first idea to done.
 - **[Open work](open-work.md)**: the stories by what is left to build, the most first.
+- **[The plan](plan-picture.md)**: each agent's lane over time, with every issue placed where the planner put it.
 
 ## How it is installed
 

@@ -11,6 +11,10 @@ abstract interface class PlanningPlan {
   /// the plan without its placements. A stale [seen] is refused as `PlanChanged`, a name outside its rules as
   /// `InvalidInput`.
   Future<PlanRead> renamePlan(String project, String name, int seen);
+
+  /// Sets the order of the running plan's stories of [project] to [stories], on the plan's revision [seen]; the
+  /// planner places the plan anew, which a read then answers. A stale [seen] is refused as `PlanChanged`.
+  Future<void> orderPlan(String project, List<String> stories, int seen);
 }
 
 /// The plan read: its id, state, stories and placements.
@@ -55,17 +59,16 @@ class PlanRead {
   /// Each lane's most sub-agents from the plan's last analysis; empty before a first one.
   final Map<String, int> subAgentsMost;
 
-  /// This plan with [placements], [stories] or [subAgentsMost] in place of its own.
-  PlanRead copy({List<PlanPlaced>? placements, List<PlanStoryEnd>? stories, Map<String, int>? subAgentsMost}) =>
-      PlanRead(
-        id: id,
-        name: name,
-        revision: revision,
-        state: state,
-        stories: stories ?? this.stories,
-        placements: placements ?? this.placements,
-        subAgentsMost: subAgentsMost ?? this.subAgentsMost,
-      );
+  /// This plan with [name] or [revision] in place of its own, as a rename answers them.
+  PlanRead copy({String? name, int? revision}) => PlanRead(
+    id: id,
+    name: name ?? this.name,
+    revision: revision ?? this.revision,
+    state: state,
+    stories: stories,
+    placements: placements,
+    subAgentsMost: subAgentsMost,
+  );
 
   /// DRAFT, RUNNING or ENDED.
   final String state;

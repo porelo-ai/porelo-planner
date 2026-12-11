@@ -36,6 +36,10 @@ class PlanHttpTest {
 
     private MockMvc mvc;
     private Board board;
+
+    /** Whether the store holds its board; while it does not, a read of the whole board fails. */
+    private volatile boolean boardHeld = true;
+
     private ChangesRegistry changes;
     private final List<String> announced = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -114,7 +118,17 @@ class PlanHttpTest {
                 new PlanningStore() {
                     @Override
                     public Board board() {
+                        if (!boardHeld) {
+                            throw new AssertionError("the whole first board read was waited for");
+                        }
                         return board;
+                    }
+
+                    @Override
+                    public java.util.Optional<org.fuin.porelo.planner.store.Revision> held() {
+                        return boardHeld
+                                ? java.util.Optional.of(board.revision())
+                                : java.util.Optional.empty();
                     }
 
                     @Override
@@ -244,6 +258,87 @@ class PlanHttpTest {
     }
 
     @Test
+    void eachPlacedIssueAndStoryIsNamedByTheBoardsFacts() throws Exception {
+        // Harm: the window shows bare numbers on the plan's bars and stories, or a step shows
+        // its parent's facts.
+        board =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        List.of(
+                                new Story(
+                                        "ST1",
+                                        "Story",
+                                        "Backlog",
+                                        "High",
+                                        null,
+                                        List.of("AA1"),
+                                        "Description",
+                                        java.net.URI.create("https://example.org/ST1"))),
+                        List.of(
+                                new Issue(
+                                        "AA1", "alpha", "Parent", "Backlog", "M", List.of(), null,
+                                        null, ""),
+                                new Issue(
+                                        "AA1.1",
+                                        "alpha",
+                                        "Contract",
+                                        "Backlog",
+                                        "S",
+                                        List.of(),
+                                        "AA1",
+                                        java.net.URI.create("https://example.org/AA1.1"),
+                                        "")),
+                        board.work(),
+                        board.repositories());
+        json(start(), 200);
+
+        final JsonNode plan = json(read(PLAN + "?placements=true"), 200);
+        assertThat(plan.path("stories").get(0).path("title").asString())
+                .as("the story's title")
+                .isEqualTo("Story");
+        assertThat(plan.path("stories").get(0).path("link").asString())
+                .as("the story's link")
+                .isEqualTo("https://example.org/ST1");
+        JsonNode step = null;
+        JsonNode issue = null;
+        for (final JsonNode placement : plan.path("placements")) {
+            if (placement.has("step")) {
+                step = placement;
+            } else {
+                issue = placement;
+            }
+        }
+        assertThat(step).as("the step's placement").isNotNull();
+        assertThat(step.path("title").asString()).as("the step's title").isEqualTo("Contract");
+        assertThat(step.path("size").asString()).as("its size").isEqualTo("S");
+        assertThat(step.path("link").asString())
+                .as("its link")
+                .isEqualTo("https://example.org/AA1.1");
+        assertThat(step.has("priority")).as("no priority the board does not hold").isFalse();
+        assertThat(issue).as("the issue's placement").isNotNull();
+        assertThat(issue.path("group").asString()).as("its group").isEqualTo("ST1:AA1");
+        assertThat(issue.path("title").asString()).as("the issue's title").isEqualTo("Parent");
+        assertThat(issue.path("size").asString()).as("its size").isEqualTo("M");
+        assertThat(issue.has("link")).as("no link the board does not hold").isFalse();
+    }
+
+    @Test
+    void aPlanIsAnsweredWithoutFactsWhileTheStoreHoldsNoBoardYet() throws Exception {
+        // Harm: a read of the plan waits for the whole first read of a large board, or fails,
+        // when the facts it adds are only words on the bars.
+        json(start(), 200);
+        boardHeld = false;
+
+        final JsonNode plan = json(read(PLAN + "?placements=true"), 200);
+        assertThat(plan.path("placements").size()).as("the placements").isPositive();
+        assertThat(plan.path("stories").get(0).has("title")).as("no story title").isFalse();
+        for (final JsonNode placement : plan.path("placements")) {
+            assertThat(placement.has("title")).as("no issue title").isFalse();
+        }
+    }
+
+    @Test
     void aPlacementsValueOtherThanTrueOrFalseIsRefused() throws Exception {
         // Harm: a typo silently answers without placements.
         assertThat(json(read(PLAN + "?placements=yes"), 400).path("title").asString())
@@ -325,9 +420,14 @@ class PlanHttpTest {
         assertThat(plan.path("bounds").path("tokens").asLong())
                 .as("the usage bound set")
                 .isEqualTo(1000);
-        assertThat(plan.path("placements"))
-                .as("the placements read")
-                .isEqualTo(placed.path("placements"));
+        // The answer to the inputs reads no board, so it names no facts; a read adds them.
+        final tools.jackson.databind.node.ArrayNode bare =
+                (tools.jackson.databind.node.ArrayNode) plan.path("placements").deepCopy();
+        bare.forEach(
+                each ->
+                        ((tools.jackson.databind.node.ObjectNode) each)
+                                .remove(List.of("title", "size", "priority", "link")));
+        assertThat(bare).as("the placements read").isEqualTo(placed.path("placements"));
         assertThat(board.revision().value()).as("the board's revision").isEqualTo("board@1");
         // Harm: offers the new placements start or take back wait for another change.
         assertThat(announced)

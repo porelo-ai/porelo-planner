@@ -26,11 +26,43 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// The plan each project answers, as getPlan answers it with its placements; a project without one is refused.
   final Map<String, Map<String, dynamic>> plans = {};
 
+  /// How often a plan was read; while [planUnreachable] a read is refused as the planner's being away, and while
+  /// [planReadError] is set a read throws it.
+  int planReads = 0;
+  bool planUnreachable = false;
+  Object? planReadError;
+
+  /// Each story order sent, in the order sent.
+  final List<List<String>> planOrders = [];
+
   @override
-  Future<PlanRead> readPlan(String project) async => switch (plans[project]) {
-    final answer? => PlanRead.from(answer),
-    null => throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.'),
-  };
+  Future<PlanRead> readPlan(String project) async {
+    planReads++;
+    if (planUnreachable) throw PlanningRefusal('PlannerUnreachable', const {}, 'The planner cannot be reached.');
+    if (planReadError case final error?) throw error;
+    return switch (plans[project]) {
+      final answer? => PlanRead.from(answer),
+      null => throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.'),
+    };
+  }
+
+  /// Takes [stories] as the plan's order as the planner does: a stale [seen] is refused as `PlanChanged`; the plan's
+  /// stories are kept in that order, one revision on. The mock places nothing anew.
+  @override
+  Future<void> orderPlan(String project, List<String> stories, int seen) async {
+    final answer = plans[project];
+    if (answer == null) throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.');
+    if (answer['revision'] != seen) {
+      throw PlanningRefusal('PlanChanged', const {}, 'The plan changed since the revision seen.');
+    }
+    planOrders.add([...stories]);
+    final byId = {
+      for (final story in (answer['stories'] as List).cast<Map<String, dynamic>>()) story['story'] as String: story,
+    };
+    answer
+      ..['stories'] = [for (final id in stories) ?byId[id]]
+      ..['revision'] = seen + 1;
+  }
 
   /// Renames the plan of [project] as the planner does: a stale [seen] is refused as `PlanChanged`, a name outside
   /// its rules as `InvalidInput`; the rename takes the plan one revision on.
