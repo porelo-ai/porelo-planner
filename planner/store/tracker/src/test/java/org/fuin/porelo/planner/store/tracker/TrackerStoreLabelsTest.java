@@ -207,7 +207,9 @@ class TrackerStoreLabelsTest {
                         "build",
                         "dependencies",
                         "performance",
-                        "usability");
+                        "usability",
+                        "windows",
+                        "macos");
         assertThat(warning.differing()).as("differing").containsExactly("tests");
         assertThat(warning.correction()).as("the correction offered").isNotNull();
         assertThat(warning.calls())
@@ -231,7 +233,15 @@ class TrackerStoreLabelsTest {
 
         final List<String> expected = new ArrayList<>();
         TopicLabels.DEFAULTS.forEach(name -> expected.add("delete " + OWN + " " + name));
-        List.of("documentation", "security", "build", "dependencies", "performance", "usability")
+        List.of(
+                        "documentation",
+                        "security",
+                        "build",
+                        "dependencies",
+                        "performance",
+                        "usability",
+                        "windows",
+                        "macos")
                 .forEach(name -> expected.add("create " + OWN + " " + name));
         expected.add("update " + OWN + " tests");
         assertThat(writes()).as("the commands, in the preview's order").isEqualTo(expected);

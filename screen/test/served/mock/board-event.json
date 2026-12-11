@@ -264,7 +264,7 @@
       "attention" : "NONE",
       "warnings" : [ ]
     }, {
-      "version" : "118e046f86a0c9a02e3264387dfddf5ef00d1635a949af84096bd95df1c8cc95",
+      "version" : "7cf53e1b010460ccc0c85eee673d46fbda290dcbac6e32a28bbe12498ee74875",
       "id" : "FC03",
       "repository" : "porelo-forge-clients",
       "title" : "Planning work",
@@ -272,7 +272,7 @@
       "stateSince" : "2026-10-01T23:00:00Z",
       "size" : "M",
       "priority" : "Medium",
-      "labels" : [ ],
+      "labels" : [ "usability", "windows" ],
       "minutesLeft" : null,
       "blockedBy" : [ ],
       "waitsOn" : [ ],
