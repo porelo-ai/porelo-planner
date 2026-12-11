@@ -143,6 +143,43 @@ public final class MemoryTracker implements IssueTracker {
 
     private @Nullable Class<?> laggingKind;
 
+    /** How an execute answers the issues its batches made; as they stand unless a test says. */
+    private Created answersCreated = Created.AS_THEY_STAND;
+
+    /** The issues every read by name fails for while they are named here. */
+    private final Set<IssueRef> unreadable = new LinkedHashSet<>();
+
+    /** The issues execute made, which a look leaves out while {@link #looksLeaveOutMade} holds. */
+    private final Set<IssueRef> madeHere = new LinkedHashSet<>();
+
+    /** Whether a look leaves out the issues execute made, as its caller had them answered. */
+    private boolean looksLeaveOutMade;
+
+    /** The issues made while creates were answered as not yet on the project, still so. */
+    private final Set<IssueRef> offProject = new LinkedHashSet<>();
+
+    /**
+     * How an execute answers the issues its batches made, as the batch contract allows a tracker
+     * to: an issue that could not be read is left out, and the caller reads it by name.
+     */
+    public enum Created {
+
+        /** Each made issue answered as it stands, its reference in the batch's created map. */
+        AS_THEY_STAND,
+
+        /** The created map names each made issue, and the answer's issues leave every one out. */
+        LEFT_OUT,
+
+        /**
+         * Each made issue answered, and read by name, as not yet on the project, without its column
+         * or fields, although the batch put it there; whole reads list it off the project.
+         */
+        NOT_ON_PROJECT,
+
+        /** The created map names no made issue, and the answer's issues leave every one out. */
+        UNNAMED
+    }
+
     /**
      * Makes an empty board.
      *
@@ -417,6 +454,50 @@ public final class MemoryTracker implements IssueTracker {
     }
 
     /**
+     * Makes every later execute answer the issues it made as told, until told otherwise.
+     *
+     * @param how how they are answered
+     */
+    public void answerCreated(final Created how) {
+        lock.lock();
+        try {
+            answersCreated = how;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Makes every later look leave out the issues execute made, or name them again, as a tracker
+     * whose change log counts its caller's own writes as told already would.
+     *
+     * @param leaveOut whether the looks leave them out
+     */
+    public void looksLeaveOutMade(final boolean leaveOut) {
+        lock.lock();
+        try {
+            looksLeaveOutMade = leaveOut;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Makes every later read by name that names the issue fail as unreachable, until {@link
+     * #readable} is called for it.
+     *
+     * @param ref the issue
+     */
+    public void unreadable(final IssueRef ref) {
+        lock.lock();
+        try {
+            unreadable.add(ref);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Makes the next read of the kind given answer an issue as an earlier read held it, once, as a
      * tracker's replica that has not caught up yet does; the issue itself stays as it is.
      *
@@ -433,6 +514,34 @@ public final class MemoryTracker implements IssueTracker {
         }
     }
 
+    /**
+     * Makes the issue readable by name again.
+     *
+     * @param ref the issue
+     */
+    public void readable(final IssueRef ref) {
+        lock.lock();
+        try {
+            unreadable.remove(ref);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * The issues made so far, in the order made, those seeded among them.
+     *
+     * @return their references
+     */
+    public List<IssueRef> refs() {
+        lock.lock();
+        try {
+            return List.copyOf(entries.keySet());
+        } finally {
+            lock.unlock();
+        }
+    }
+
     // ------------------------------------------------------------------ reads
 
     @Override
@@ -444,6 +553,11 @@ public final class MemoryTracker implements IssueTracker {
             if (failure != null) {
                 nextReadFails = null;
                 throw new TrackerException(failure);
+            }
+            if (view instanceof View.Issues named
+                    && named.refs().stream().anyMatch(unreadable::contains)) {
+                throw new TrackerException(
+                        new Failure.Unreachable("The issue could not be read by name."));
             }
             final Entry stale = lagging;
             final Entry current;
@@ -568,6 +682,7 @@ public final class MemoryTracker implements IssueTracker {
         final List<Issue> changed =
                 entries.values().stream()
                         .filter(e -> e.changedAt > from && shown(e))
+                        .filter(e -> !looksLeaveOutMade || !madeHere.contains(e.ref))
                         .map(this::issue)
                         .toList();
         final List<IssueRef> gone = new ArrayList<>();
@@ -627,7 +742,17 @@ public final class MemoryTracker implements IssueTracker {
         }
     }
 
-    private Issue issue(final Entry e) {
+    private Issue issue(final Entry held) {
+        final Entry e;
+        if (offProject.contains(held.ref)) {
+            // As a tracker whose project lags its issues: off the project, with no column or field.
+            e = held.copy();
+            e.onBoard = false;
+            e.column = null;
+            e.fields = new LinkedHashMap<>();
+        } else {
+            e = held;
+        }
         final Instant at = Instant.EPOCH.plusSeconds(e.changedAt);
         final Map<FieldName, Instant> fieldsSet = new HashMap<>();
         e.fields.keySet().forEach(name -> fieldsSet.put(name, at));
@@ -822,9 +947,27 @@ public final class MemoryTracker implements IssueTracker {
             }
             results.add(wrote ? result : new CommandResult.Unchanged(command.id()));
         }
+        madeHere.addAll(created.values());
+        if (answersCreated == Created.NOT_ON_PROJECT) {
+            offProject.addAll(created.values());
+        }
         final List<Issue> issues =
-                named.stream().map(entries::get).filter(e -> e != null).map(this::issue).toList();
-        return new BatchResult.Written(batch.id(), results, created, comments, issues);
+                named.stream()
+                        .filter(
+                                ref ->
+                                        !created.containsValue(ref)
+                                                || answersCreated != Created.LEFT_OUT
+                                                        && answersCreated != Created.UNNAMED)
+                        .map(entries::get)
+                        .filter(e -> e != null)
+                        .map(this::issue)
+                        .toList();
+        return new BatchResult.Written(
+                batch.id(),
+                results,
+                answersCreated == Created.UNNAMED ? Map.of() : created,
+                comments,
+                issues);
     }
 
     /** Whether a failure is one the check before a batch's first write finds. */

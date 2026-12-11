@@ -542,6 +542,52 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aCreatedIdeaAndIssueAreOnTheBoardEachCreateAnswersWithTheirVersions() {
+        // Harm: a story or issue just made answers 404, or a write on it right after is refused
+        // as missing its version, since the board answered lacks it.
+        final LocalDirectoryStore store = store();
+
+        final NewIdea.Added idea =
+                store.createIdea(
+                        store.board().revision(),
+                        new NewIdea(
+                                "An idea",
+                                "A gain",
+                                "A test",
+                                "High",
+                                List.of(new NewIssue("engine", "First", "One.", "S"))));
+        final NewIssue.Added issue =
+                store.createIssue(
+                        idea.board().revision(),
+                        new NewIssue(
+                                "engine",
+                                "Second",
+                                "Two.",
+                                "S",
+                                Worker.AGENT,
+                                null,
+                                null,
+                                idea.story(),
+                                null,
+                                List.of()));
+
+        assertThat(idea.board().story(idea.story()).map(Story::issues))
+                .as("the idea's story on the board it answered, with its issue")
+                .contains(idea.issues());
+        assertThat(idea.issues())
+                .as("each issue of the idea on that board, with its version")
+                .allSatisfy(
+                        id -> assertThat(idea.board().issue(id).map(Issue::version)).isPresent());
+        assertThat(issue.board().issue(issue.id()))
+                .as("the issue on the board its create answered")
+                .isPresent();
+        assertThat(issue.board().story(idea.story()).map(Story::issues))
+                .as("its story lists it")
+                .hasValueSatisfying(ids -> assertThat(ids).contains(issue.id()));
+        assertThat(store().board().issue(issue.id())).as("the board read again").isPresent();
+    }
+
+    @Test
     void topicLabelsAreSavedAndALabelOfTheFilesOwnIsShownKeptAndWarned() throws Exception {
         // Harm: a label written into the file by hand vanishes on the next save, a new issue's
         // labels are lost, or one that hides text reaches the window.

@@ -74,6 +74,13 @@ public final class TrackerStore implements PlanningStore {
     static final String UNREAD_SAVED = "Saved, not read again from the tracker yet: ";
 
     /**
+     * The polls in a row whose read by name of the items saves left unread may fail before a poll
+     * answers the board with them named unread rather than failing: one item the tracker cannot
+     * read by name must not keep the board unconfirmed.
+     */
+    static final int UNREAD_TRIES = 3;
+
+    /**
      * The parts the store is made of; each one left out does nothing or refuses.
      *
      * @param reader reads the project
@@ -362,6 +369,12 @@ public final class TrackerStore implements PlanningStore {
      * list began later read them; one begun earlier did not. Changed under {@code holding}.
      */
     private long unreadFailed;
+
+    /**
+     * The polls in a row whose read by name of what saves left unread failed; changed by the polls,
+     * which run one at a time, and set back by a read that gave them.
+     */
+    private volatile int unreadTries;
 
     /**
      * Held while the board held is replaced, its copy offered with it; nothing under it asks GitHub
@@ -1446,9 +1459,16 @@ public final class TrackerStore implements PlanningStore {
             // it is no refusal before writing.
             final PlanRun.Ran ran = told(now, new PlanRun(reader.tracker()).run(plan));
             refuseLimited(now, ran);
+            // Read before the ids are told, so a made issue is named repository#number and laid
+            // with its version. The read runs outside `holding`, which only marking unread and
+            // laying the answer take after it, never around a call to the tracker.
+            final MadeReads.Completed completed =
+                    MadeReads.of(reader, now, held, ran, commands, this::madeUnread);
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
-            ran.commands().forEach(each -> byId.put(each.command(), told(now, ran.issues(), each)));
+            completed
+                    .commands()
+                    .forEach(each -> byId.put(each.command(), told(now, completed.issues(), each)));
             final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
             for (final Command command : commands) {
                 final org.fuin.porelo.planner.store.CommandWritten each =
@@ -1462,7 +1482,9 @@ public final class TrackerStore implements PlanningStore {
                                                 "The plan left the command out")));
             }
             final Board board =
-                    ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
+                    completed.issues().isEmpty()
+                            ? held.board()
+                            : answered(mark, completed.issues());
             return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
         } catch (final StoreException refusal) {
             throw refusal;
@@ -1887,8 +1909,17 @@ public final class TrackerStore implements PlanningStore {
                 }
             } catch (final RuntimeException e) {
                 // The board and what it names unread are kept, never dropped for a failed read:
-                // the next look or save reads them again.
-                throw refused(e);
+                // the next look or save reads them again. Once the read failed in a row as often
+                // as the bound, the poll goes on and answers the board with them named unread.
+                final int tries = ++unreadTries;
+                if (tries < UNREAD_TRIES) {
+                    throw refused(e);
+                }
+                LOG.info(
+                        "The items saves left unread failed to read by name {} times in a row;"
+                                + " the board is answered with them named unread: {}",
+                        tries,
+                        e.getClass().getSimpleName());
             }
         }
         final ProjectConfig now;
@@ -2730,9 +2761,25 @@ public final class TrackerStore implements PlanningStore {
     /** Forgets as unread what a read by id gave, keeping what saves wrote unread meanwhile. */
     private void clearUnread(final Touched.Ids read) {
         synchronized (holding) {
+            unreadTries = 0;
             if (unread == read) {
                 unread = null;
             }
+        }
+    }
+
+    /**
+     * Names unread the issues a save made that it could not read by name, beside what other saves
+     * named: only a whole read whose list began after this failure, or a read by id begun after it,
+     * forgets them. The mark is taken now, not when the save began, since a list begun between the
+     * two may not show what the save made.
+     *
+     * @param refs the made issues' references
+     */
+    private void madeUnread(final Set<String> refs) {
+        synchronized (holding) {
+            unreadFailed = saves.begin();
+            unread = joined(unread, new Touched.Ids(refs, Set.of(), Set.of(), Set.of()));
         }
     }
 
@@ -2792,6 +2839,11 @@ public final class TrackerStore implements PlanningStore {
                                 names.add(id);
                             }
                         });
+        // A made issue the board does not hold yet is named by the tracker's reference, as its
+        // save's answer named it.
+        final Set<String> onBoard = new java.util.HashSet<>();
+        held.items().values().forEach(item -> onBoard.add(item.issueId()));
+        pending.issues().stream().filter(ref -> !onBoard.contains(ref)).forEach(names::add);
         if (names.isEmpty()) {
             names.addAll(pending.numbered());
         }
@@ -2924,7 +2976,7 @@ public final class TrackerStore implements PlanningStore {
                         default -> each;
                     });
         }
-        return new PlanRun.Ran(commands, ran.issues(), ran.failures());
+        return new PlanRun.Ran(commands, ran.issues(), ran.failures(), ran.made());
     }
 
     /**

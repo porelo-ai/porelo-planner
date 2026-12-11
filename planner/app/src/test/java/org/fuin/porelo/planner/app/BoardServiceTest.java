@@ -148,7 +148,34 @@ class BoardServiceTest {
                     @Override
                     public NewIdea.Added createIdea(final Revision revision, final NewIdea idea) {
                         written.add("idea " + idea.title());
-                        return new NewIdea.Added("ST3", List.of("AB5"), moved());
+                        // As a store answers after a create: the board holds the story and issue.
+                        moved();
+                        current =
+                                new Board(
+                                        current.revision(),
+                                        current.workflow(),
+                                        java.util.stream.Stream.concat(
+                                                        current.stories().stream(),
+                                                        java.util.stream.Stream.of(
+                                                                new Story(
+                                                                        "ST3",
+                                                                        idea.title(),
+                                                                        "Idea",
+                                                                        "High",
+                                                                        null,
+                                                                        List.of("AB5"),
+                                                                        "",
+                                                                        null)))
+                                                .toList(),
+                                        java.util.stream.Stream.concat(
+                                                        current.issues().stream(),
+                                                        java.util.stream.Stream.of(
+                                                                BoardServiceTest.issue(
+                                                                        "AB5", List.of())))
+                                                .toList(),
+                                        current.work(),
+                                        current.repositories());
+                        return new NewIdea.Added("ST3", List.of("AB5"), current);
                     }
                 };
         final Projects projects = new Projects((project, repository, branch) -> store);
@@ -306,6 +333,23 @@ class BoardServiceTest {
                 .isEqualTo("ST3");
         edits.comment("alpha", "AB1", "A note.");
         assertThat(written).as("the writes").containsExactly("idea A story", "comment AB1");
+    }
+
+    @Test
+    void aStoryMadeAnswersTheVersionsOfItAndItsIssueAndAWriteOnThemIsAccepted() {
+        // Harm: the caller's next write on a story it just made is refused as missing a version.
+        final BoardService.Added added =
+                edits.createStory("alpha", seen(), idea(), List.of(), false);
+
+        assertThat(added.versions())
+                .as("the versions answered for the next write")
+                .containsKeys("ST3", "AB5");
+        final Map<String, Version> next = new java.util.HashMap<>();
+        added.versions().forEach((id, version) -> next.put(id, new Version(version)));
+        edits.setFields("alpha", "AB5", new Basis(next), size());
+        assertThat(written)
+                .as("the writes on the made items, judged on the versions answered")
+                .containsExactly("idea A story", "fields AB5");
     }
 
     @Test

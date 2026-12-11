@@ -1,0 +1,414 @@
+package org.fuin.porelo.planner.store.tracker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.issues.api.Failure;
+import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandWritten;
+import org.fuin.porelo.planner.store.GroupWritten;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.NewIdea;
+import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Writes;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What the tracker store holds right after it made a story or an issue, when the tracker's answer
+ * to the batch leaves the made issue out, shows it not yet on the project, or names nothing made:
+ * the batch contract allows each, and tells the caller to read the issue by name.
+ */
+class TrackerStoreCreatesTest {
+
+    private final TrackerBoards boards = new TrackerBoards();
+
+    private final TrackerStore store = (TrackerStore) boards.store();
+
+    /** The tracker's reference of the next issue made: the seeded story and issue are 1 and 2. */
+    private static final IssueRef NEXT = new IssueRef("example-org/example-project#3");
+
+    /** The planner's id of that issue. */
+    private static final String NEXT_ID = "example-project#3";
+
+    private GroupWritten save(final Command... commands) {
+        final List<Command> all = List.of(commands);
+        return store.write(store.judgment(new CommandGroup("group", all)), all);
+    }
+
+    private static Command.CreateIdea idea(final String id) {
+        return new Command.CreateIdea(
+                id,
+                new NewIdea(
+                        "An idea",
+                        "A gain",
+                        "A test",
+                        "High",
+                        List.of(
+                                new NewIssue(
+                                        "example-project", "First", "One.", "S", Worker.AGENT))),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    private static Command.CreateIssue issueUnderStory(final String id) {
+        return new Command.CreateIssue(
+                id,
+                new NewIssue(
+                        "example-project",
+                        "Make it",
+                        "It works.",
+                        "M",
+                        Worker.AGENT,
+                        null,
+                        "High",
+                        TrackerBoards.STORY_ID,
+                        "Backlog",
+                        List.of(),
+                        30),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    private static CommandOutcome.Created made(final GroupWritten written) {
+        final CommandWritten only = written.commands().getFirst();
+        assertThat(only).as("what became of the create").isInstanceOf(CommandWritten.Done.class);
+        final CommandOutcome.Created created = ((CommandWritten.Done) only).created();
+        assertThat(created).as("what the create made").isNotNull();
+        return created;
+    }
+
+    private static Command.Write move(final String id, final String state, final Basis seen) {
+        return new Command.Write(
+                "move-" + id,
+                id,
+                new Writes(Map.of(id, state), Map.of(), Map.of(), Map.of()),
+                seen,
+                Recheck.none());
+    }
+
+    @Test
+    void anIdeaWhoseIssuesTheAnswerLeftOutIsOnTheBoardWithItsVersions() {
+        // Harm: a story made answers 404 at once, and a write on it right after is refused as
+        // missing its version, since the store laid only what the tracker's answer carried.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+
+        final GroupWritten written = save(idea("idea"));
+
+        final CommandOutcome.Created created = made(written);
+        assertThat(created.item()).as("the story named as the planner names it").isEqualTo(NEXT_ID);
+        assertThat(created.issues())
+                .as("the issue named as the planner names it")
+                .containsExactly("example-project#4");
+        final Board board = written.board();
+        assertThat(board).as("the board answered").isNotNull();
+        assertThat(board.story(NEXT_ID).map(Story::issues))
+                .as("the story on the board answered, with its issue")
+                .contains(List.of("example-project#4"));
+        assertThat(board.issue("example-project#4")).as("the issue on it").isPresent();
+        final Set<String> made = Set.of(NEXT_ID, "example-project#4");
+        assertThatCode(() -> Basis.of(board).unchanged(store.board(), made))
+                .as("the made items judged on the versions the board answered")
+                .doesNotThrowAnyException();
+        assertThat(store.refreshItem(NEXT_ID).story(NEXT_ID))
+                .as("the story read again by its id")
+                .isPresent();
+        final GroupWritten after =
+                save(
+                        move(
+                                "example-project#4",
+                                "Backlog",
+                                new Basis(
+                                        Map.of(
+                                                "example-project#4",
+                                                board.issue("example-project#4")
+                                                        .orElseThrow()
+                                                        .version()))));
+        assertThat(after.commands())
+                .as("a move of the new issue on the versions answered")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void anIssueAnsweredNotOnTheProjectAlthoughPlacedIsOnTheBoardInTheStateItWasSavedIn() {
+        // Harm: a made issue vanishes from the items, or shows without a state, because the
+        // tracker's project had not caught up when it answered.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
+
+        final GroupWritten written = save(issueUnderStory("new"));
+
+        assertThat(made(written).item()).as("the issue made").isEqualTo(NEXT_ID);
+        for (final Board board : List.of(written.board(), store.board())) {
+            final Issue issue = board.issue(NEXT_ID).orElseThrow();
+            assertThat(issue.state()).as("the state the save wrote").isEqualTo("Backlog");
+            assertThat(issue.priority()).as("the priority the save wrote").isEqualTo("High");
+            assertThat(board.story(TrackerBoards.STORY_ID).map(Story::issues))
+                    .as("under its story")
+                    .hasValueSatisfying(issues -> assertThat(issues).contains(NEXT_ID));
+        }
+    }
+
+    @Test
+    void aCreateWhoseReadByNameFailsStandsDoneAndTheNextPollReadsIt() {
+        // Harm: a create the tracker stored is answered as failed, so the caller makes it twice;
+        // or the made issue is never read until a whole read.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+        boards.memory.unreadable(NEXT);
+
+        final GroupWritten written = save(issueUnderStory("new"));
+
+        assertThat(written.commands())
+                .as("the create, which stands at the tracker")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(made(written).item()).as("the item named by the tracker").isNotBlank();
+        assertThat(store.board().faults())
+                .as("the board names the made issue unread")
+                .anySatisfy(
+                        fault ->
+                                assertThat(fault)
+                                        .startsWith(TrackerStore.UNREAD_SAVED)
+                                        .contains(NEXT.value()));
+        boards.memory.readable(NEXT);
+
+        final Board polled = store.poll();
+
+        assertThat(polled.issue(NEXT_ID)).as("the made issue after the poll").isPresent();
+        assertThat(polled.faults())
+                .as("faults after the poll")
+                .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
+    }
+
+    @Test
+    void anIssueTheSaveCouldNotLayIsFoundByTheNextPollThoughNoLookNamesIt() {
+        // Harm: a made issue the save's answer and its read by name did not give never reaches
+        // the board, since the tracker's change log counts the planner's own write as told and
+        // every poll answers the board unchanged.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+        boards.memory.looksLeaveOutMade(true);
+        boards.executeAnswered.set(
+                results -> {
+                    boards.memory.failNextRead(new Failure.Unreachable("Not now."));
+                    return results;
+                });
+
+        final GroupWritten written = save(issueUnderStory("new"));
+        final Board polled = store.poll();
+
+        assertThat(written.board().issue(NEXT_ID)).as("on the board the save answered").isEmpty();
+        assertThat(polled.issue(NEXT_ID)).as("the made issue after the next poll").isPresent();
+        assertThat(polled.story(TrackerBoards.STORY_ID).map(Story::issues))
+                .as("under its story")
+                .hasValueSatisfying(issues -> assertThat(issues).contains(NEXT_ID));
+    }
+
+    @Test
+    void anIssueMadeWhileAWholeReadIsUnderWayStaysOnTheBoardWhenTheReadLands() {
+        // Harm: a whole read that listed the board before the create takes the new issue off
+        // the board again.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+        final GroupWritten[] during = new GroupWritten[1];
+        boards.afterWholeRead.set(() -> during[0] = save(issueUnderStory("new")));
+
+        final Board reloaded = store.refresh();
+
+        assertThat(during[0]).as("the create during the read").isNotNull();
+        for (final Board board : List.of(reloaded, store.board())) {
+            assertThat(board.issue(NEXT_ID)).as("the made issue on the board").isPresent();
+        }
+    }
+
+    @Test
+    void anUnreadMadeIssueStaysNamedOverAWholeReadBegunBeforeAndAnotherSave() {
+        // Harm: a whole read begun before a save's read failed, or a second save, forgets the
+        // made issue as unread, so no poll reads it and it stays off the board.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+        boards.memory.unreadable(NEXT);
+        final GroupWritten[] during = new GroupWritten[1];
+        boards.afterWholeRead.set(() -> during[0] = save(issueUnderStory("first")));
+
+        store.refresh();
+        // Under no story: one under the same story is refused as changed, since the story's
+        // children at the tracker hold the unread issue the board does not show yet.
+        final GroupWritten second =
+                save(
+                        new Command.CreateIssue(
+                                "second",
+                                new NewIssue("example-project", "Other", "Two.", "S", Worker.AGENT),
+                                Basis.none(),
+                                Recheck.none()));
+
+        assertThat(during[0]).as("the first create, during the whole read").isNotNull();
+        assertThat(made(second).item()).as("the second issue made").isEqualTo("example-project#4");
+        assertThat(store.board().faults())
+                .as("the first issue still named unread")
+                .anySatisfy(fault -> assertThat(fault).contains(NEXT.value()));
+        boards.memory.readable(NEXT);
+
+        final Board polled = store.poll();
+
+        assertThat(polled.issue(NEXT_ID)).as("the first issue after the poll").isPresent();
+        assertThat(polled.issue("example-project#4")).as("the second issue").isPresent();
+        assertThat(polled.faults())
+                .as("faults after the poll")
+                .noneMatch(fault -> fault.startsWith(TrackerStore.UNREAD_SAVED));
+    }
+
+    @Test
+    void anIssueThatStaysUnreadableByNameNeverFailsEveryPoll() {
+        // Harm: one made issue the tracker cannot read by name refuses every poll, so the board
+        // is never confirmed again.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.LEFT_OUT);
+        boards.memory.unreadable(NEXT);
+        save(issueUnderStory("new"));
+        final List<Object> polls = new ArrayList<>();
+
+        for (int i = 0; i < TrackerStore.UNREAD_TRIES + 2; i++) {
+            try {
+                polls.add(store.poll());
+            } catch (final RuntimeException refused) {
+                polls.add(refused);
+            }
+        }
+
+        assertThat(polls.subList(0, TrackerStore.UNREAD_TRIES - 1))
+                .as("polls while the read by name is tried again")
+                .allSatisfy(poll -> assertThat(poll).isInstanceOf(RuntimeException.class));
+        assertThat(polls.subList(TrackerStore.UNREAD_TRIES - 1, polls.size()))
+                .as("polls after the tries")
+                .allSatisfy(
+                        poll ->
+                                assertThat(((Board) poll).faults())
+                                        .anyMatch(
+                                                fault ->
+                                                        fault.startsWith(TrackerStore.UNREAD_SAVED)
+                                                                && (fault.contains(NEXT_ID)
+                                                                        || fault.contains(
+                                                                                NEXT.value()))));
+    }
+
+    @Test
+    void anIssueMadeWithTheCreatedMapEmptyIsFoundUnderItsStory() {
+        // Harm: a create that stood is answered with nothing made, the window's call fails with
+        // an internal error and the person makes the issue twice.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.UNNAMED);
+
+        final GroupWritten written = save(issueUnderStory("new"));
+
+        assertThat(made(written).item()).as("the issue found under its story").isEqualTo(NEXT_ID);
+        assertThat(written.board().issue(NEXT_ID)).as("on the board answered").isPresent();
+    }
+
+    @Test
+    void aStoryMadeWithTheCreatedMapEmptyIsFoundOverItsIssues() {
+        // Harm: a story made over issues that stand is answered with nothing made, so the call
+        // fails and the person makes it again.
+        final IssueRef other = boards.memory.seed("Alone", "Idea");
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.UNNAMED);
+        final String otherId = "example-project#3";
+        final Command.CreateStory create =
+                new Command.CreateStory(
+                        "story",
+                        new StoryFromIssues(
+                                "A story", "A gain", "A test", "High", List.of(otherId)),
+                        new Basis(
+                                Map.of(
+                                        otherId,
+                                        store.board().issue(otherId).orElseThrow().version())),
+                        Recheck.none());
+
+        final GroupWritten written = save(create);
+
+        assertThat(other.value()).as("the issue seeded").endsWith("#3");
+        assertThat(made(written).item())
+                .as("the story found over its issue")
+                .isEqualTo("example-project#4");
+        assertThat(written.board().story("example-project#4").map(Story::issues))
+                .as("on the board answered, with its issue")
+                .contains(List.of(otherId));
+    }
+
+    @Test
+    void aStoryAnEarlierTryMadeIsNamedWhenTheRetryTakesIt() {
+        // Harm: the retry after a create that stopped part way takes the story the earlier try
+        // made and stands, yet names nothing, so the call fails and the person makes it again.
+        final IssueRef alone = boards.memory.seed("Alone", "Idea");
+        final String aloneId = "example-project#3";
+        final StoryFromIssues from =
+                new StoryFromIssues("A story", "A gain", "A test", "High", List.of(aloneId));
+        final IssueRef earlier = boards.memory.seed("A story", "Idea");
+        boards.memory.asPerson(
+                earlier,
+                entry -> {
+                    entry.type = org.fuin.porelo.planner.store.issues.IssueMapping.STORY_TYPE;
+                    entry.body = "The earlier try's story.\n" + from.marker() + "\n";
+                });
+        store.board();
+
+        final GroupWritten written =
+                save(
+                        new Command.CreateStory(
+                                "story",
+                                from,
+                                new Basis(
+                                        Map.of(
+                                                aloneId,
+                                                store.board()
+                                                        .issue(aloneId)
+                                                        .orElseThrow()
+                                                        .version(),
+                                                "example-project#4",
+                                                store.board()
+                                                        .story("example-project#4")
+                                                        .orElseThrow()
+                                                        .version())),
+                                Recheck.none()));
+
+        assertThat(alone.value()).as("the issue seeded").endsWith("#3");
+        assertThat(made(written).item())
+                .as("the story the earlier try made")
+                .isEqualTo("example-project#4");
+        assertThat(boards.memory.refs()).as("no story made again").hasSize(4);
+    }
+
+    @Test
+    void anIdeaMadeWithTheCreatedMapEmptyStandsDoneWithNothingNamed() {
+        // Harm: a create that stood throws in the store, so the save is told as failed and made
+        // again; nothing on the board tells an idea's story from another, so it stays unnamed.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.UNNAMED);
+
+        final GroupWritten written = save(idea("idea"));
+
+        assertThat(written.commands())
+                .as("the create, which stands")
+                .singleElement()
+                .isInstanceOfSatisfying(
+                        CommandWritten.Done.class,
+                        done -> assertThat(done.created()).as("nothing named").isNull());
+        assertThat(new LinkedHashSet<>(boards.memory.refs())).as("made once").hasSize(4);
+    }
+}

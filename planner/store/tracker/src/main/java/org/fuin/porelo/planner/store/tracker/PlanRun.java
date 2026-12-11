@@ -91,14 +91,21 @@ final class PlanRun {
      *     to lay on its board; each once
      * @param failures why each command answered NotSent was not sent, by its planner id, where the
      *     tracker named a failure
+     * @param made each issue the batches made, by the reference the tracker named it with, with
+     *     what the batch wrote of its place on the project
      */
-    record Ran(List<CommandWritten> commands, List<Issue> issues, Map<String, Failure> failures) {
+    record Ran(
+            List<CommandWritten> commands,
+            List<Issue> issues,
+            Map<String, Failure> failures,
+            Map<IssueRef, Made> made) {
 
         /** Copies the collections. */
         Ran {
             commands = List.copyOf(commands);
             issues = List.copyOf(issues);
             failures = Map.copyOf(failures);
+            made = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(made));
         }
 
         /**
@@ -111,6 +118,29 @@ final class PlanRun {
                     .filter(Failure.RateLimited.class::isInstance)
                     .map(failure -> ((Failure.RateLimited) failure).retryAfter())
                     .max(Duration::compareTo);
+        }
+    }
+
+    /**
+     * An issue a batch made, with what the batch wrote of its place on the project: the tracker may
+     * answer it, or show it read by name, before its project holds it, so the store lays it with
+     * what the save itself wrote.
+     *
+     * @param placed whether the batch put it on the project and the tracker answered that done
+     * @param column the column the batch moved it to, or null when it moved it to none
+     * @param fields the project's fields the batch set on it
+     */
+    record Made(
+            boolean placed,
+            @Nullable String column,
+            Map<
+                            org.fuin.porelo.issues.api.model.FieldName,
+                            org.fuin.porelo.issues.api.model.FieldValue>
+                    fields) {
+
+        /** Copies the fields. */
+        Made {
+            fields = Map.copyOf(fields);
         }
     }
 
@@ -135,6 +165,7 @@ final class PlanRun {
         final Map<String, CommandWritten> outcomes = new LinkedHashMap<>();
         final Map<IssueRef, Issue> issues = new LinkedHashMap<>();
         final Map<String, Failure> failures = new LinkedHashMap<>();
+        final Map<IssueRef, Made> made = new LinkedHashMap<>();
         if (!plan.batches().isEmpty()) {
             final List<Batch> batches =
                     plan.batches().stream().map(Batches.Planned::batch).toList();
@@ -163,6 +194,9 @@ final class PlanRun {
                     each = all(planned, id -> new CommandWritten.Unknown(id, thrown));
                 } else {
                     each = outcome(planned, results.get(i), issues, failures);
+                    if (results.get(i) instanceof BatchResult.Written written) {
+                        made.putAll(made(planned, written));
+                    }
                 }
                 each.forEach((id, written) -> outcomes.merge(id, written, PlanRun::worse));
             }
@@ -180,7 +214,56 @@ final class PlanRun {
                 .filter(id -> !(outcomes.get(id) instanceof CommandWritten.NotSent))
                 .toList()
                 .forEach(failures::remove);
-        return new Ran(List.copyOf(outcomes.values()), List.copyOf(issues.values()), failures);
+        return new Ran(
+                List.copyOf(outcomes.values()), List.copyOf(issues.values()), failures, made);
+    }
+
+    /**
+     * The issues a written batch made, each with what the batch wrote of its place on the project;
+     * one the answer's created map does not name is left out, since nothing tells its reference.
+     */
+    private static Map<IssueRef, Made> made(
+            final Batches.Planned planned, final BatchResult.Written written) {
+        final Map<CommandId, CommandResult> results = new LinkedHashMap<>();
+        written.commands().forEach(result -> results.put(result.command(), result));
+        final Map<IssueRef, Made> made = new LinkedHashMap<>();
+        final List<org.fuin.porelo.issues.api.command.Command> commands =
+                planned.batch().commands();
+        for (final org.fuin.porelo.issues.api.command.Command command : commands) {
+            if (!(command
+                    instanceof org.fuin.porelo.issues.api.command.Command.CreateIssue create)) {
+                continue;
+            }
+            final IssueRef ref = written.created().get(create.as());
+            if (ref == null) {
+                continue;
+            }
+            boolean placed = false;
+            String column = null;
+            final Map<
+                            org.fuin.porelo.issues.api.model.FieldName,
+                            org.fuin.porelo.issues.api.model.FieldValue>
+                    fields = new LinkedHashMap<>();
+            for (final org.fuin.porelo.issues.api.command.Command each : commands) {
+                final boolean done =
+                        results.get(each.id()) instanceof CommandResult.Done
+                                || results.get(each.id()) instanceof CommandResult.Unchanged;
+                switch (each) {
+                    case org.fuin.porelo.issues.api.command.Command.PutOnBoard put
+                            when done && create.as().equals(put.issue()) ->
+                            placed = true;
+                    case org.fuin.porelo.issues.api.command.Command.MoveTo move
+                            when done && create.as().equals(move.issue()) ->
+                            column = move.column();
+                    case org.fuin.porelo.issues.api.command.Command.SetField set
+                            when done && create.as().equals(set.issue()) ->
+                            fields.put(set.field(), set.value());
+                    default -> {}
+                }
+            }
+            made.put(ref, new Made(placed, column, fields));
+        }
+        return made;
     }
 
     /** Whether a failure of the whole call is certain to come before anything was sent. */

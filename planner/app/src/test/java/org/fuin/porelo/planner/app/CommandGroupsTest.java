@@ -337,6 +337,35 @@ class CommandGroupsTest {
     }
 
     @Test
+    void aCreateThatStoodWithNothingNamedIsPartlySavedNeverAnInternalError() {
+        // Harm: a create the tracker stored without naming what it made answers 500, so the
+        // caller takes it for failed and makes the item twice.
+        final org.fuin.porelo.planner.store.CommandQueue queue =
+                group -> new CommandOutcome.Done(BOARD, Map.of());
+
+        final CommandGroups.Written written =
+                CommandGroups.one(
+                        queue,
+                        STORE,
+                        id ->
+                                new Command.CreateIssue(
+                                        id,
+                                        new org.fuin.porelo.planner.store.NewIssue(
+                                                "porelo-store", "New", "It holds.", "S"),
+                                        Basis.none(),
+                                        Recheck.none()));
+
+        assertThatThrownBy(written::made)
+                .as("what the create made, asked of a create that named nothing")
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        e ->
+                                assertThat(e.getMessage())
+                                        .as("the caller told the create stood")
+                                        .contains("read the board again"));
+    }
+
+    @Test
     void aGroupWrittenWithoutABoardAnswersTheBoardTheStoreHolds() {
         // Harm: a group written whole answered as failed because its last command gave no board.
         assertThat(CommandGroups.saved(new CommandOutcome.Done(null, Map.of()), STORE))

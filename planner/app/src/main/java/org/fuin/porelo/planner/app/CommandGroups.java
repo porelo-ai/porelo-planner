@@ -177,11 +177,17 @@ final class CommandGroups {
          * Answers what the create made.
          *
          * @return what it made
-         * @throws IllegalStateException when the queue answers nothing made
+         * @throws StoreException.PartlySaved when the create stood and the tracker named nothing it
+         *     made, which the batch contract allows: the caller reads the board again rather than
+         *     making it twice, as an internal error would lead it to
          */
         CommandOutcome.Created made() {
             if (created == null) {
-                throw new IllegalStateException("The queue answered no item made by the create.");
+                throw new StoreException.PartlySaved(
+                        "",
+                        List.of(),
+                        "The item was added, and the tracker did not name it; read the board"
+                                + " again.");
             }
             return created;
         }

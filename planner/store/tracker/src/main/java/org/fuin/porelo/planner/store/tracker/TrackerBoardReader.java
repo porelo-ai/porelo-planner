@@ -752,6 +752,18 @@ public final class TrackerBoardReader implements BoardReader {
         return delta(held, new LinkedHashSet<>(named.keySet()), named, Map.of());
     }
 
+    /**
+     * Reads issues by name, with their parents and children, as the tracker holds them now; a
+     * failure refuses as any read does.
+     *
+     * @param config the project's files
+     * @param refs the issues
+     * @return what the tracker answered
+     */
+    IssueSet named(final ProjectConfig config, final List<IssueRef> refs) {
+        return asked(config, new View.Issues(refs, EnumSet.of(Related.PARENT, Related.CHILDREN)));
+    }
+
     // ------------------------------------------------------------------ the poll
 
     /**
