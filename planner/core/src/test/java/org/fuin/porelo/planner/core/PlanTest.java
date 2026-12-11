@@ -162,7 +162,7 @@ class PlanTest {
         assertThat(plan.scope().stories()).as("the plan's scope").containsOnlyKeys("ST1");
         assertThat(offered).as("the offers").isNotEmpty();
         assertThat(plan.placements())
-                .as("one placement per story and repository, its task starting now")
+                .as("one placement per story and repository, its task starting now, ending last")
                 .containsExactly(
                         new Placement(
                                 "ST1:alpha",
@@ -172,7 +172,11 @@ class PlanTest {
                                 PlanReasons.LANE_FREE,
                                 true,
                                 T0,
-                                T0));
+                                T0,
+                                null,
+                                null,
+                                java.util.List.of(),
+                                true));
     }
 
     @Test

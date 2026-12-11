@@ -97,6 +97,205 @@ class PlanScheduleTest {
                 .orElseThrow(() -> new AssertionError("no placement of " + group));
     }
 
+    private static PlanSchedule.Item subIssue(
+            final String issue,
+            final String story,
+            final String repository,
+            final @Nullable Double minutes,
+            final String parent) {
+        return new PlanSchedule.Item(
+                issue,
+                story,
+                repository,
+                minutes,
+                false,
+                null,
+                List.of(),
+                PlanSchedule.State.OPEN,
+                null,
+                false,
+                parent);
+    }
+
+    private static Placement step(final PlanPlacements.Schedule schedule, final String step) {
+        return schedule.placements().stream()
+                .filter(placement -> step.equals(placement.step()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no step " + step));
+    }
+
+    @Test
+    void aBlockerThatIsASubIssueStartsItsReceiverAtTheStepsEnd() {
+        // Harm: an early contract is modelled as a wait for the whole delivering issue, or as a
+        // hold without a time, so the receiver's start is either too late or unknown.
+        final PlanSchedule.Item delivering = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract = subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1");
+        final PlanSchedule.Item receiver = open("RR1", "ST2", "beta", 30.0, "DD1.1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1", "ST2"), scope(delivering, receiver)),
+                        facts(Map.of(), delivering, contract, receiver),
+                        T0);
+
+        final Placement step = step(schedule, "DD1.1");
+        assertThat(step.group()).as("the step's group").isEqualTo("ST1:DD1:DD1.1");
+        assertThat(step.parent()).as("the step names its issue's group").isEqualTo("ST1:alpha");
+        assertThat(step.lane()).as("the step's lane is its issue's").isEqualTo("alpha");
+        assertThat(step.start()).as("the step starts first").isEqualTo(T0);
+        assertThat(step.end()).as("the step takes its own minutes").isEqualTo(at(40));
+        final Placement rest = placed(schedule, "ST1:alpha");
+        assertThat(rest.start()).as("the issue's rest follows its step").isEqualTo(at(40));
+        assertThat(rest.end()).as("the issue keeps its whole time").isEqualTo(at(100));
+        assertThat(rest.needs()).as("the issue's own step is no need").isEmpty();
+        final Placement waiting = placed(schedule, "ST2:beta");
+        assertThat(waiting.start()).as("the receiver starts at the step's end").isEqualTo(at(40));
+        assertThat(waiting.needs()).as("the receiver needs the step").containsExactly(step.group());
+    }
+
+    @Test
+    void aReceiverOfTheWholeIssueStartsAtItsEndAndNeedsItsGroup() {
+        // Harm: a receiver of the whole issue is started at its step's end, before the issue is
+        // built.
+        final PlanSchedule.Item delivering = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract = subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1");
+        final PlanSchedule.Item receiver = open("RR1", "ST2", "beta", 30.0, "DD1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1", "ST2"), scope(delivering, receiver)),
+                        facts(Map.of(), delivering, contract, receiver),
+                        T0);
+
+        final Placement waiting = placed(schedule, "ST2:beta");
+        assertThat(waiting.start()).as("the receiver starts at the issue's end").isEqualTo(at(100));
+        assertThat(waiting.needs()).as("the receiver needs the issue").containsExactly("ST1:alpha");
+    }
+
+    @Test
+    void aClosedSubIssuePlacesNoStepAndItsIssueKeepsItsEstimate() {
+        // Harm: work already done is placed again, or taken off the issue's time.
+        final PlanSchedule.Item delivering = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract =
+                withState(
+                        subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1"),
+                        PlanSchedule.State.DONE,
+                        null);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(delivering)),
+                        facts(Map.of(), delivering, contract),
+                        T0);
+
+        assertThat(schedule.placements()).as("one placement, the issue's").hasSize(1);
+        assertThat(placed(schedule, "ST1:alpha").end())
+                .as("the issue keeps its whole estimate")
+                .isEqualTo(at(100));
+    }
+
+    @Test
+    void theCriticalPathIsTheChainOfWaitsBackFromTheLastEnd() {
+        // Harm: the person shortens work that does not set the plan's end.
+        final PlanSchedule.Item delivering = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract = subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1");
+        final PlanSchedule.Item receiver = open("RR1", "ST2", "beta", 90.0, "DD1.1");
+        final PlanSchedule.Item aside = open("GG1", "ST3", "gamma", 20.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1", "ST2", "ST3"), scope(delivering, receiver, aside)),
+                        facts(Map.of(), delivering, contract, receiver, aside),
+                        T0);
+
+        assertThat(
+                        schedule.placements().stream()
+                                .filter(Placement::critical)
+                                .map(Placement::group)
+                                .toList())
+                .as("the step and the receiver that ends last, nothing else")
+                .containsExactlyInAnyOrder("ST1:DD1:DD1.1", "ST2:beta");
+    }
+
+    @Test
+    void aStepItsNeedsAndTheCriticalPathAreJournaledAndFoldBackAsPlaced() {
+        // Harm: a restart forgets which group is a step, what a receiver needs or the critical
+        // path.
+        final PlanSchedule.Item delivering = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item contract = subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1");
+        final PlanSchedule.Item receiver = open("RR1", "ST2", "beta", 90.0, "DD1.1");
+        final Plan plan = plan(order("ST1", "ST2"), scope(delivering, receiver));
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan, facts(Map.of(), delivering, contract, receiver), T0);
+
+        Plan folded = plan;
+        long revision = 2;
+        for (final PlanEvent event : PlanWrites.placements(plan, schedule, 0, T0)) {
+            folded =
+                    java.util.Objects.requireNonNull(
+                            PlanFold.apply(folded, event.withRevision(revision++)));
+        }
+
+        assertThat(folded.placements())
+                .as("the placements read back")
+                .isEqualTo(schedule.placements());
+        assertThat(PlanWrites.placements(folded, schedule, 0, T0))
+                .as("nothing moved once they are kept")
+                .isEmpty();
+    }
+
+    @Test
+    void aPlacementWrittenBeforeStepsChangesOnceWhenItGainsItsCriticalMark() {
+        // Harm: an old journal is refused, or its placements are never brought up to date.
+        final PlanSchedule.Item a = open("AA1", "ST1", "alpha", 30.0);
+        final Plan bare = plan(order("ST1"), scope(a));
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(bare, facts(Map.of(), a), T0);
+        final Placement now = placed(schedule, "ST1:alpha");
+        final Plan old =
+                new Plan(
+                        bare.id(),
+                        bare.state(),
+                        bare.revision(),
+                        bare.started(),
+                        bare.scope(),
+                        bare.bounds(),
+                        bare.inputs(),
+                        List.of(
+                                new Placement(
+                                        now.group(),
+                                        now.lane(),
+                                        now.kind(),
+                                        now.order(),
+                                        now.reason(),
+                                        now.startsNow(),
+                                        now.start(),
+                                        now.end())),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+
+        assertThat(PlanWrites.placements(old, schedule, 0, T0))
+                .as("one event, carrying the mark")
+                .singleElement()
+                .satisfies(event -> assertThat(event.change()).containsEntry("critical", "true"));
+    }
+
+    @Test
+    void aPlanWithoutBlockersMarksTheGroupThatEndsLast() {
+        // Harm: no group, or every group, is shown as setting the plan's end.
+        final PlanSchedule.Item a = open("AA1", "ST1", "alpha", 30.0);
+        final PlanSchedule.Item b = open("BB1", "ST2", "beta", 50.0);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1", "ST2"), scope(a, b)), facts(Map.of(), a, b), T0);
+
+        assertThat(placed(schedule, "ST2:beta").critical()).as("the last end").isTrue();
+        assertThat(placed(schedule, "ST1:alpha").critical()).as("the other").isFalse();
+    }
+
     @Test
     void aHigherStoryWithLongerIssuesInOneRepositoryEndsFirstAndEveryPlacementSaysWhy() {
         // Harm: the shortest work goes first, so the story the person put first ends last.
@@ -127,7 +326,11 @@ class PlanScheduleTest {
                                 PlanReasons.STORY_ORDER,
                                 true,
                                 T0,
-                                at(120)),
+                                at(120),
+                                null,
+                                null,
+                                List.of(),
+                                true),
                         new Placement(
                                 "ST2:alpha",
                                 "alpha",
@@ -136,7 +339,11 @@ class PlanScheduleTest {
                                 PlanReasons.STORY_ORDER,
                                 false,
                                 at(120),
-                                at(150)));
+                                at(150),
+                                null,
+                                null,
+                                List.of(),
+                                true));
     }
 
     @Test

@@ -213,6 +213,47 @@ public final class PlanFold {
                 plan.ended());
     }
 
+    /** A placed event's member naming the group of the issue a step is of. */
+    static final String PARENT = "parent";
+
+    /** A placed event's member naming the sub-issue a step is. */
+    static final String STEP = "step";
+
+    /** A placed event's member naming the groups a placement needs, joined by commas. */
+    static final String NEEDS = "needs";
+
+    /** A placed event's member saying that a placement is on the critical path. */
+    static final String CRITICAL = "critical";
+
+    /**
+     * Writes a placement's step, needs and critical path into a placed event's change, each only
+     * when it says something, so an event of a plain placement stays as before.
+     *
+     * @param placement the placement
+     * @param change the change being written
+     */
+    static void steps(final Placement placement, final Map<String, String> change) {
+        final @Nullable String parent = placement.parent();
+        final @Nullable String step = placement.step();
+        if (parent != null) {
+            change.put(PARENT, parent);
+        }
+        if (step != null) {
+            change.put(STEP, step);
+        }
+        if (!placement.needs().isEmpty()) {
+            change.put(NEEDS, String.join(",", placement.needs()));
+        }
+        if (placement.critical()) {
+            change.put(CRITICAL, "true");
+        }
+    }
+
+    /** The groups a placed event names as needed; none where it names none, as an old one. */
+    static List<String> needs(final @Nullable String joined) {
+        return joined == null || joined.isEmpty() ? List.of() : List.of(joined.split(","));
+    }
+
     private static Plan placed(final Plan plan, final PlanEvent event) {
         final List<Placement> placements = new ArrayList<>(plan.placements());
         placements.removeIf(placement -> placement.group().equals(event.subject()));
@@ -226,7 +267,11 @@ public final class PlanFold {
                             event.reason(),
                             "true".equals(event.change().get("startsNow")),
                             instant(event.change().get("start")),
-                            instant(event.change().get("end"))));
+                            instant(event.change().get("end")),
+                            event.change().get(PARENT),
+                            event.change().get(STEP),
+                            needs(event.change().get(NEEDS)),
+                            "true".equals(event.change().get(CRITICAL))));
         }
         placements.sort(Comparator.comparingInt(Placement::order));
         return copy(

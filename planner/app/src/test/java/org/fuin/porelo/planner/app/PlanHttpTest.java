@@ -154,6 +154,53 @@ class PlanHttpTest {
     }
 
     @Test
+    void anOpenSubIssueIsPlacedAsAStepOfItsIssueAndThePlanNamesItsCriticalPath() throws Exception {
+        // Harm: the window draws no step, or a group's needs and the critical path are missing.
+        board =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        board.stories(),
+                        List.of(
+                                new Issue(
+                                        "AA1", "alpha", "Parent", "Backlog", "M", List.of(), null,
+                                        null, ""),
+                                new Issue(
+                                        "AA1.1",
+                                        "alpha",
+                                        "Contract",
+                                        "Backlog",
+                                        "S",
+                                        List.of(),
+                                        "AA1",
+                                        null,
+                                        "")),
+                        board.work(),
+                        board.repositories());
+        json(start(), 200);
+
+        final JsonNode placed = json(read(PLAN + "?placements=true"), 200);
+        JsonNode step = null;
+        int critical = 0;
+        for (final JsonNode placement : placed.path("placements")) {
+            if (placement.has("step")) {
+                step = placement;
+            }
+            if (placement.path("critical").asBoolean(false)) {
+                critical++;
+            }
+            assertThat(placement.has("needs") && placement.path("needs").isEmpty())
+                    .as("no empty needs written")
+                    .isFalse();
+        }
+        assertThat(step).as("the step's placement").isNotNull();
+        assertThat(step.path("group").asString()).as("its group").isEqualTo("ST1:AA1:AA1.1");
+        assertThat(step.path("step").asString()).as("the sub-issue it is").isEqualTo("AA1.1");
+        assertThat(step.path("parent").asString()).as("its issue's group").isEqualTo("ST1:alpha");
+        assertThat(critical).as("the groups on the critical path").isPositive();
+    }
+
+    @Test
     void aPlacementsValueOtherThanTrueOrFalseIsRefused() throws Exception {
         // Harm: a typo silently answers without placements.
         assertThat(json(read(PLAN + "?placements=yes"), 400).path("title").asString())

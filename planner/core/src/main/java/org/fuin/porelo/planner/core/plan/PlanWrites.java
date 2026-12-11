@@ -373,6 +373,7 @@ public final class PlanWrites {
                 if (end != null) {
                     change.put("end", end.toString());
                 }
+                PlanFold.steps(placement, change);
                 events.add(placed(now, placement.reason(), placement.group(), change));
             }
         }
@@ -427,7 +428,11 @@ public final class PlanWrites {
                 || !then.kind().equals(now.kind())
                 || then.order() != now.order()
                 || !then.reason().equals(now.reason())
-                || then.startsNow() != now.startsNow()) {
+                || then.startsNow() != now.startsNow()
+                || !java.util.Objects.equals(then.parent(), now.parent())
+                || !java.util.Objects.equals(then.step(), now.step())
+                || !then.needs().equals(now.needs())
+                || then.critical() != now.critical()) {
             return true;
         }
         final @Nullable Instant start = now.start();

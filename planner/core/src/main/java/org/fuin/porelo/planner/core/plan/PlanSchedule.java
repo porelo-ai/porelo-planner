@@ -66,6 +66,8 @@ public final class PlanSchedule implements PlanPlacements {
      * @param state where its work stands
      * @param since when its task started, for a running one
      * @param held whether a fixed wait or an issue outside the plan holds it
+     * @param parent for a sub-issue of an issue of the plan, that issue's id; it is placed as a
+     *     step of that issue, before the issue's remaining work; null for any other issue
      */
     public record Item(
             String issue,
@@ -77,11 +79,67 @@ public final class PlanSchedule implements PlanPlacements {
             List<String> blockers,
             State state,
             @Nullable Instant since,
-            boolean held) {
+            boolean held,
+            @Nullable String parent) {
+
+        /**
+         * An issue that is no sub-issue of the plan's.
+         *
+         * @param issue its id
+         * @param story its story's id
+         * @param repository its repository
+         * @param minutes its minutes, or null
+         * @param remaining whether the minutes are what is left
+         * @param p80 its minutes at the 80th percentile, or null
+         * @param blockers the issues of the plan it waits on
+         * @param state where its work stands
+         * @param since when its task started, or null
+         * @param held whether something outside the plan holds it
+         */
+        public Item(
+                final String issue,
+                final String story,
+                final String repository,
+                final @Nullable Double minutes,
+                final boolean remaining,
+                final @Nullable Double p80,
+                final List<String> blockers,
+                final State state,
+                final @Nullable Instant since,
+                final boolean held) {
+            this(
+                    issue,
+                    story,
+                    repository,
+                    minutes,
+                    remaining,
+                    p80,
+                    blockers,
+                    state,
+                    since,
+                    held,
+                    null);
+        }
 
         /** Keeps the blockers. */
         public Item {
             blockers = List.copyOf(blockers);
+        }
+
+        /** This issue with its minutes, and its minutes at p80, as given. */
+        Item withMinutes(final @Nullable Double left, final @Nullable Double left80) {
+            return new Item(
+                    issue,
+                    story,
+                    repository,
+                    left,
+                    remaining,
+                    left80,
+                    blockers,
+                    state,
+                    since,
+                    held,
+                    parent);
         }
     }
 
@@ -135,8 +193,11 @@ public final class PlanSchedule implements PlanPlacements {
                                 group -> byEstimates.start.get(group.id),
                                 Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(first));
+        final Set<String> critical = critical(groups, byEstimates);
         final List<Placement> placements = new ArrayList<>();
         for (final Group group : placed) {
+            final List<String> needs = new ArrayList<>(group.blockers);
+            needs.removeAll(group.steps);
             placements.add(
                     new Placement(
                             group.id,
@@ -147,7 +208,11 @@ public final class PlanSchedule implements PlanPlacements {
                                     byEstimates.reasons.get(group.id), group.id),
                             byEstimates.now.contains(group.id),
                             byEstimates.start.get(group.id),
-                            byEstimates.end.get(group.id)));
+                            byEstimates.end.get(group.id),
+                            group.parent,
+                            group.step,
+                            needs,
+                            critical.contains(group.id)));
         }
         final Map<String, Ends> ends = new LinkedHashMap<>();
         for (final String story : plan.scope().stories().keySet()) {
@@ -200,6 +265,10 @@ public final class PlanSchedule implements PlanPlacements {
         private final boolean onlyLeft;
         private final Set<String> blockers = new TreeSet<>();
         private final Set<String> waiting = new TreeSet<>();
+        // The groups of its issues' own steps, which it waits for without needing them.
+        private final Set<String> steps = new TreeSet<>();
+        private @Nullable String parent;
+        private @Nullable String step;
         private double minutes;
         private double minutes80;
         private double whole;
@@ -274,6 +343,40 @@ public final class PlanSchedule implements PlanPlacements {
                 all.put(item.issue(), item);
             }
         }
+        // An open sub-issue of an open issue of the plan is a step of that issue, placed before it;
+        // the issue keeps what is left of its minutes after its steps, so its whole time holds.
+        final Map<String, List<Item>> stepsOf = new TreeMap<>();
+        for (final Item item : all.values()) {
+            final @Nullable String parent = item.parent();
+            final @Nullable Item of = parent == null ? null : all.get(parent);
+            if (parent != null
+                    && of != null
+                    && item.state() != State.DONE
+                    && of.state() != State.DONE
+                    && of.parent() == null) {
+                stepsOf.computeIfAbsent(parent, k -> new ArrayList<>()).add(item);
+            }
+        }
+        final Set<String> asSteps = new TreeSet<>();
+        for (final Map.Entry<String, List<Item>> parent : stepsOf.entrySet()) {
+            final Item of = java.util.Objects.requireNonNull(all.get(parent.getKey()));
+            double less = 0;
+            double less80 = 0;
+            for (final Item step : parent.getValue()) {
+                asSteps.add(step.issue());
+                final @Nullable Double minutes = step.minutes();
+                final @Nullable Double minutes80 = step.p80() != null ? step.p80() : minutes;
+                less += minutes == null ? 0 : minutes;
+                less80 += minutes80 == null ? 0 : minutes80;
+            }
+            final @Nullable Double minutes = of.minutes();
+            final @Nullable Double minutes80 = of.p80();
+            all.put(
+                    of.issue(),
+                    of.withMinutes(
+                            minutes == null ? null : Math.max(0, minutes - less),
+                            minutes80 == null ? null : Math.max(0, minutes80 - less80)));
+        }
         final Map<String, Integer> levels = new TreeMap<>();
         for (final String issue : all.keySet()) {
             level(issue, all, levels, new java.util.HashSet<>());
@@ -289,7 +392,8 @@ public final class PlanSchedule implements PlanPlacements {
                 final Item item = all.get(issue);
                 if (item == null
                         || !item.story().equals(story.getKey())
-                        || item.state() == State.DONE) {
+                        || item.state() == State.DONE
+                        || asSteps.contains(issue)) {
                     continue;
                 }
                 final String key = item.story() + ":" + item.repository();
@@ -322,6 +426,29 @@ public final class PlanSchedule implements PlanPlacements {
                                 members);
                 groups.add(group);
                 members.forEach(item -> byIssue.put(item.issue(), group));
+            }
+        }
+        for (final Map.Entry<String, List<Item>> parent : stepsOf.entrySet()) {
+            final @Nullable Group of = byIssue.get(parent.getKey());
+            if (of == null) {
+                continue;
+            }
+            for (final Item item : parent.getValue()) {
+                final Group step =
+                        new Group(
+                                item.story() + ":" + parent.getKey() + ":" + item.issue(),
+                                item.story(),
+                                of.lane,
+                                item.state(),
+                                List.of(item));
+                step.parent = of.id;
+                step.step = item.issue();
+                groups.add(step);
+                byIssue.put(item.issue(), step);
+                // The issue waits for its own steps, which are a part of it, not a need.
+                of.blockers.add(step.id);
+                of.steps.add(step.id);
+                step.waiting.add(of.id);
             }
         }
         for (final Group group : groups) {
@@ -601,7 +728,18 @@ public final class PlanSchedule implements PlanPlacements {
             boolean placed = true;
             while (placed) {
                 placed = false;
-                for (final Group group : pending) {
+                // An issue whose steps have ended goes on with its rest before any other group of
+                // its lane, so it stands on its steps' row and keeps its whole time.
+                final List<Group> inTurn = new ArrayList<>(pending);
+                inTurn.sort(
+                        Comparator.comparingInt(
+                                (Group group) ->
+                                        !group.steps.isEmpty()
+                                                        && group.steps.stream()
+                                                                .allMatch(out.end::containsKey)
+                                                ? 0
+                                                : 1));
+                for (final Group group : inTurn) {
                     if (ready(out, group, t)
                             && !laneFree.getOrDefault(group.lane, now).isAfter(t)
                             && (wip == null || atWork(out, t) < wip)) {
@@ -630,6 +768,51 @@ public final class PlanSchedule implements PlanPlacements {
             out.reasons.computeIfAbsent(group.id, id -> waits(group, busyNow));
         }
         return out;
+    }
+
+    /**
+     * The groups on the chain of waits that sets the plan's last end: from the group that ends
+     * last, back through what each waited for at its start, the blocker or step that ended then,
+     * else the group before it on its lane.
+     */
+    private static Set<String> critical(final List<Group> groups, final Simulation out) {
+        final Map<String, Group> byId = new TreeMap<>();
+        groups.forEach(group -> byId.put(group.id, group));
+        String last = null;
+        for (final Map.Entry<String, Instant> end : out.end.entrySet()) {
+            if (last == null
+                    || end.getValue()
+                            .isAfter(java.util.Objects.requireNonNull(out.end.get(last)))) {
+                last = end.getKey();
+            }
+        }
+        final Set<String> chain = new TreeSet<>();
+        String at = last;
+        while (at != null && chain.add(at)) {
+            final Group group = java.util.Objects.requireNonNull(byId.get(at));
+            final @Nullable Instant start = out.start.get(at);
+            String before = null;
+            if (start != null && group.state != State.RUNNING) {
+                for (final String blocker : group.blockers) {
+                    if (start.equals(out.end.get(blocker))) {
+                        before = blocker;
+                    }
+                }
+                if (before == null) {
+                    for (final Group other : groups) {
+                        final @Nullable Instant hold = out.hold.get(other.id);
+                        if (other != group
+                                && other.lane.equals(group.lane)
+                                && hold != null
+                                && start.equals(hold)) {
+                            before = other.id;
+                        }
+                    }
+                }
+            }
+            at = before;
+        }
+        return chain;
     }
 
     private static Instant later(final Instant one, final Instant other) {

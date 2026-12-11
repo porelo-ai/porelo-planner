@@ -212,6 +212,12 @@ forecast. A group is the issues of one story in one repository that one task wor
   takes its issues' estimates (the person's remaining estimate first, else the board's) in story order on 1 + n
   workers, n being the lane's sub-agents, each issue to the worker free first; an issue without an estimate counts
   zero minutes.
+- **An open sub-issue of an issue of the plan is a step of that issue**, its own group
+  `<story>:<issue>:<sub-issue>` on the issue's lane, placed before the issue's remaining work, which follows it on the
+  same row; the issue keeps its estimate less its open steps' minutes, at least zero, so its start to its end is its
+  whole estimate. A closed sub-issue places no step. An early delivery, such as a contract another issue needs before
+  the whole issue is done, is such a sub-issue: an issue blocked by it starts at the step's end, one blocked by the
+  issue at the issue's end. A sub-issue of an issue outside the plan still holds what it blocks without a time.
 - **What decides**: blockers come before any order; then, among the groups a lane could take, the plan's order of the
   stories, the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
   issue id. A group starts when its blockers ended, its lane is free and the WIP limit, the most groups at work at
@@ -231,7 +237,11 @@ forecast. A group is the issues of one story in one repository that one task wor
   now), UNESTIMATED, WIP_LIMIT while the limit is reached, or
   the STORY_ORDER, PRIORITY, CRITICAL_PATH or ISSUE_ID by which another group of its lane went first. The placements
   stand in an order that reads no clock: at work, starting now, later by their start, then those without a time. A
-  reader ignores a placement kind it does not know.
+  reader ignores a placement kind it does not know. A step names its issue's group in `parent` and its sub-issue in
+  `step`. A placement names in `needs` the groups whose end it waits for, never its own steps, and in `critical`
+  whether it lies on the chain of waits that sets the plan's last end: from the group that ends last, back through the
+  blocker or step that ended at its start, else the group before it on its lane. A plan written before these were
+  placed reads without them, and its next placement writes them once.
 - **The plan's placements drive its offers**: while a plan runs, an offer of a run in its scope is handed to Porelo's
   Start only while the plan places the offer's group (`<story>:<repository>`, or the earliest of its later groups
   `:2`, `:3` placed) to start now. Until then it is held back, unchanged, with its placement's reason, and offered

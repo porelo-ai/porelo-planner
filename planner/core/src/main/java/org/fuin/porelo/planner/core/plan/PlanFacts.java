@@ -50,6 +50,16 @@ final class PlanFacts {
             final Map<String, Map<String, List<Double>>> samples) {
         final Set<String> inPlan = new LinkedHashSet<>();
         plan.scope().stories().values().forEach(inPlan::addAll);
+        // An open sub-issue of an issue of the plan is placed as a step of that issue, so a blocker
+        // naming it is timed by its end.
+        final Map<String, List<Issue>> subIssues = new LinkedHashMap<>();
+        for (final Issue sub : board.issues()) {
+            final @Nullable String parent = sub.parent();
+            if (parent != null && inPlan.contains(parent) && !closed(board, sub)) {
+                subIssues.computeIfAbsent(parent, k -> new ArrayList<>()).add(sub);
+            }
+        }
+        subIssues.values().forEach(subs -> subs.forEach(sub -> inPlan.add(sub.id())));
         final List<PlanSchedule.Item> items = new ArrayList<>();
         final Map<String, String> priorities = new LinkedHashMap<>();
         for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
@@ -61,6 +71,11 @@ final class PlanFacts {
                 final Optional<Issue> found = board.issue(id);
                 if (found.isPresent()) {
                     items.add(item(plan, story.getKey(), found.get(), run, board, inPlan, samples));
+                    for (final Issue sub : subIssues.getOrDefault(id, List.of())) {
+                        if (!story.getValue().contains(sub.id())) {
+                            items.add(item(plan, story.getKey(), sub, run, board, inPlan, samples));
+                        }
+                    }
                 }
             }
         }
@@ -103,7 +118,8 @@ final class PlanFacts {
                 blockers,
                 state,
                 since[0],
-                held);
+                held,
+                issue.parent() != null && inPlan.contains(issue.parent()) ? issue.parent() : null);
     }
 
     /** Whether the minutes are what the person set as left, not a whole estimate. */

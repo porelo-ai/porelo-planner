@@ -203,4 +203,90 @@ class PlanFileCodecTest {
         }
         assertThat(plan).as("the plan as folded").isEqualTo(expected);
     }
+
+    @Test
+    void aStepItsNeedsAndTheCriticalMarkReadBackAsWritten() {
+        // Harm: a restart forgets which group is a step, what a receiver needs or the critical
+        // path.
+        final PlanEvent step =
+                new PlanEvent(
+                        2,
+                        AT,
+                        EventKind.PLACED,
+                        Maker.PLANNER,
+                        PlanReasons.STORY_ORDER,
+                        null,
+                        "ST1:AA1:AA1.1",
+                        Map.of(
+                                "lane", "alpha",
+                                "kind", "GROUP",
+                                "order", "1",
+                                "startsNow", "true",
+                                "start", AT.toString(),
+                                "end", AT.plusSeconds(600).toString(),
+                                "parent", "ST1:AA1",
+                                "step", "AA1.1",
+                                "critical", "true"));
+        final PlanEvent receiver =
+                new PlanEvent(
+                        3,
+                        AT,
+                        EventKind.PLACED,
+                        Maker.PLANNER,
+                        PlanReasons.STORY_ORDER,
+                        null,
+                        "ST1:AA2",
+                        Map.of(
+                                "lane", "beta",
+                                "kind", "GROUP",
+                                "order", "2",
+                                "startsNow", "false",
+                                "start", AT.plusSeconds(600).toString(),
+                                "end", AT.plusSeconds(1200).toString(),
+                                "needs", "ST1:AA1:AA1.1,ST0:ZZ1"));
+        final List<PlanStore.Line> lines = new java.util.ArrayList<>();
+        for (final PlanEvent event : List.of(started(1), step, receiver)) {
+            lines.add(new PlanStore.Line(event.revision(), codec.line(event)));
+        }
+
+        final byte[] bytes = codec.apply(null, lines, 1);
+        final Plan plan = codec.file(bytes).plan();
+
+        assertThat(plan.placements())
+                .as("the placements")
+                .containsExactly(
+                        new org.fuin.porelo.planner.core.plan.Placement(
+                                "ST1:AA1:AA1.1",
+                                "alpha",
+                                "GROUP",
+                                1,
+                                PlanReasons.STORY_ORDER,
+                                true,
+                                AT,
+                                AT.plusSeconds(600),
+                                "ST1:AA1",
+                                "AA1.1",
+                                List.of(),
+                                true),
+                        new org.fuin.porelo.planner.core.plan.Placement(
+                                "ST1:AA2",
+                                "beta",
+                                "GROUP",
+                                2,
+                                PlanReasons.STORY_ORDER,
+                                false,
+                                AT.plusSeconds(600),
+                                AT.plusSeconds(1200),
+                                null,
+                                null,
+                                List.of("ST1:AA1:AA1.1", "ST0:ZZ1"),
+                                false));
+        assertThat(codec.file(codec.file(codec.file(bytes))))
+                .as("written again")
+                .isEqualTo(codec.file(bytes));
+        assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .as("a plain placement writes none of them")
+                .doesNotContain("\"needs\":[]")
+                .doesNotContain("\"critical\":false");
+    }
 }

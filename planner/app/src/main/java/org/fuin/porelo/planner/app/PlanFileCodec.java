@@ -39,6 +39,15 @@ import tools.jackson.databind.node.ObjectNode;
  */
 final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
 
+    /** The groups a filed placement needs; none in a file written before they were placed. */
+    private static List<String> needs(final JsonNode needs) {
+        final List<String> named = new ArrayList<>();
+        if (needs.isArray()) {
+            needs.forEach(need -> named.add(text(need)));
+        }
+        return named;
+    }
+
     /** Strict, as the work record is: a duplicate member or trailing text is refused. */
     private static final JsonMapper JSON =
             JsonMapper.builder()
@@ -180,6 +189,22 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
             if (end != null) {
                 placed.put("end", end.toString());
             }
+            // A step, its needs and the critical path, each only where it says something.
+            final @Nullable String parent = placement.parent();
+            final @Nullable String step = placement.step();
+            if (parent != null) {
+                placed.put("parent", parent);
+            }
+            if (step != null) {
+                placed.put("step", step);
+            }
+            if (!placement.needs().isEmpty()) {
+                final ArrayNode needs = placed.putArray("needs");
+                placement.needs().forEach(needs::add);
+            }
+            if (placement.critical()) {
+                placed.put("critical", true);
+            }
         }
         final ObjectNode baselines = node.putObject("baselines");
         plan.baselines()
@@ -271,9 +296,11 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                             placed.has("start")
                                     ? Instant.parse(text(placed.required("start")))
                                     : null,
-                            placed.has("end")
-                                    ? Instant.parse(text(placed.required("end")))
-                                    : null));
+                            placed.has("end") ? Instant.parse(text(placed.required("end"))) : null,
+                            placed.has("parent") ? text(placed.required("parent")) : null,
+                            placed.has("step") ? text(placed.required("step")) : null,
+                            needs(placed.path("needs")),
+                            placed.path("critical").asBoolean(false)));
         }
         final Map<String, Baseline> baselines = new LinkedHashMap<>();
         node.required("baselines")

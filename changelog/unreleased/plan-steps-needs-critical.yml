@@ -1,0 +1,2 @@
+title: The plan places an issue's open sub-issues as steps before its remaining work, starts an issue blocked by a sub-issue at that step's end, and names each placement's needs and whether it is on the critical path.
+type: added
