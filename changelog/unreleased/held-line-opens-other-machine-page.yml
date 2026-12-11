@@ -1,2 +1,2 @@
-title: The held plan's way to lift the hold on another machine's board opens that machine's page in the window instead of saying the window lists no such machine.
+title: The held plan's way to lift the hold names the board's machine and opens that machine's page in the window, also on another machine's board, and says plainly when the window no longer lists that machine.
 type: fixed

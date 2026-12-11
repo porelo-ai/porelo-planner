@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'hooks.dart';
 import 'plan_keys.dart' show planEndWords;
 import 'planning_board.dart';
+import 'planning_machines.dart';
 import 'project_work.dart';
 import 'ui/style.dart';
 
@@ -22,7 +23,8 @@ class PlanHeldLine extends StatefulWidget {
   /// The window; it offers the machine's page only when it is a [PlanningMachinePage].
   final PlanningHost host;
 
-  /// The name of the machine whose planner holds the plan.
+  /// The provider supplying the board, as the window's page is asked for it; named to the person only by a host that
+  /// knows no machine of its own.
   final String provider;
 
   /// The running work shown; null to follow the board's project.
@@ -118,6 +120,12 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
         final host = widget.host;
         final liftable = read.planHeld.expand((reason) => reason.holds).any((hold) => hold.liftable);
         final locked = read.planHeld.any((reason) => reason.code == 'VAULT_LOCKED');
+        // A planner the window reaches is named by its service, never by its machine, so a host that knows the machine
+        // of its board names that one.
+        final machine = switch (host) {
+          PlanningMachineProjects(:final machine) => machine?.name,
+          _ => widget.provider,
+        };
         return Padding(
           key: const Key('plan-held-line'),
           padding: const EdgeInsets.symmetric(vertical: Space.small),
@@ -149,10 +157,13 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
                     FilledButton.tonal(
                       key: const Key('plan-held-open-machine'),
                       onPressed: () => _open(host as PlanningMachinePage),
-                      child: Text('Lift on ${widget.provider}\'s page'),
+                      child: Text(machine == null ? 'Lift on the machine\'s page' : 'Lift on $machine\'s page'),
                     ),
                     if (_notOpened)
-                      Text('The window lists no machine ${widget.provider}.', key: const Key('plan-held-not-opened')),
+                      const Text(
+                        'The window no longer lists this board\'s machine, so its page was not opened.',
+                        key: Key('plan-held-not-opened'),
+                      ),
                   ],
                 ),
             ],

@@ -126,6 +126,11 @@ void main() {
   // Harm: the person sent nowhere, or to another machine's page, when a hold on another machine must be lifted.
   testWidgets('the held line of another machine\'s board opens that machine\'s page', (tester) async {
     final block = await opened(tester);
+    expect(
+      find.text('Lift on Build box\'s page'),
+      findsOne,
+      reason: 'the board\'s machine by its name in the window, never the planner\'s service name',
+    );
 
     await tester.tap(find.byKey(_open));
     await tester.pump();

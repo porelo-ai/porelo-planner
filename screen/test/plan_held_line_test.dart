@@ -144,6 +144,16 @@ void main() {
     await tester.tap(find.byKey(_open));
     await tester.pump();
     expect(find.byKey(const Key('plan-held-not-opened')), findsOne, reason: 'said that nothing was opened');
+    expect(
+      find.text('The window no longer lists this board\'s machine, so its page was not opened.'),
+      findsOne,
+      reason: 'said as the board\'s machine, never by the planner\'s service name',
+    );
+    expect(
+      find.textContaining('lists no machine workstation'),
+      findsNothing,
+      reason: 'no machine named by its provider',
+    );
   });
 
   // Harm: an answer with a held plan in another form read as no hold.
