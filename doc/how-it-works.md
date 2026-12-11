@@ -257,11 +257,19 @@ forecast. A group is the issues of one story in one repository that one task wor
   none, and a refusal for holds none of which can be read names one hold of the kind `unreadable`), VAULT_LOCKED
   (the placements rest on the last read), USAGE_REACHED, NO_DEPUTY and RECORDS_UNREAD. RECORDS_UNREAD stands until
   the planner's Watch of Porelo's task records has had its first answer from porelod, so the plan starts nothing it
-  cannot yet see running; a planner in mock mode reads none and takes them as read. The planner reads no usage limit
-  or deputy state yet, so USAGE_REACHED and NO_DEPUTY never stand. Porelo's restart hold keeps every start back too
-  but is the host's: it is neither shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or
-  the vault refuse its Start anyway; RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's
-  groups, never one the person pressed for or one of no group. After each pass with a running plan the reasons that
+  cannot yet see running; a planner in mock mode reads none and takes them as read. USAGE_REACHED and NO_DEPUTY are
+  read at each pass from the same answer of porelod's List as the holds: USAGE_REACHED stands while `usageReached`
+  names a limit and names each agent with its provider and, where Porelo gives one, the time the limit ends; it keeps
+  only the group offers that start a limited agent, or that name no agent, while other agents' offers start. NO_DEPUTY
+  stands while `deputy.state` is DOWN; NONE, as no deputy is set up, and LIVE hold nothing. An answer without
+  `usageReached` or `deputy`, one in another form, an entry without its agent or provider, a state not known or no
+  answer at all is never read as none: USAGE_REACHED then keeps every agent and NO_DEPUTY stands. A change of
+  either on porelod's Watch wakes every followed plan, whose next pass reads them afresh, so a plan goes on by
+  itself once a limit ends; the planner never ends a limit itself when its time passes, porelod's next answer does.
+  In mock mode neither stands. Porelo's restart hold keeps every start back too but is the host's: it is neither
+  shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
+  RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's groups, never one the person pressed
+  for or one of no group. After each pass with a running plan the reasons that
   stand are written to the plan, outside the pass's locks, and only what differs from those the plan holds becomes a
   PLAN_HELD or PLAN_RESUMED event of the planner, written once against the plan as it stands: a reason a stopped
   planner left behind ends at the first pass after its restart, and a new plan takes the reasons that stand. A write

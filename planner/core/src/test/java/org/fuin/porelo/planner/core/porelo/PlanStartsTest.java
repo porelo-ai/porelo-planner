@@ -337,7 +337,7 @@ class PlanStartsTest {
     void with_a_locked_vault_the_plan_starts_nothing_and_goes_on_after_the_unlock() {
         // Harm: a locked vault is reported as a failure of each start rather than the plan's.
         issue("O1", "S1", PlanSchedule.State.OPEN);
-        conditions = new PlanStarts.Conditions(true, false, true, true);
+        conditions = new PlanStarts.Conditions(true, PlanHolds.Usage.NONE, true, true);
 
         pass(offer("o1", "S1"));
 
@@ -362,7 +362,8 @@ class PlanStartsTest {
         // Harm: the plan stands still and the person cannot tell why.
         issue("O1", "S1", PlanSchedule.State.OPEN);
         holds.script().then(standing(emergency()));
-        conditions = new PlanStarts.Conditions(true, true, false, false);
+        conditions =
+                new PlanStarts.Conditions(true, new PlanHolds.Usage.Unreadable(), false, false);
 
         pass(offer("o1", "S1"));
 
@@ -480,7 +481,7 @@ class PlanStartsTest {
     void a_plan_whose_records_are_not_read_starts_no_group_and_says_so_until_they_are() {
         // Harm: a plan starts a task before the planner knows what Porelo runs for it.
         issue("O1", "S1", PlanSchedule.State.OPEN);
-        conditions = new PlanStarts.Conditions(false, false, true, false);
+        conditions = new PlanStarts.Conditions(false, PlanHolds.Usage.NONE, true, false);
 
         pass(offer("o1", "S1"));
 
@@ -502,7 +503,7 @@ class PlanStartsTest {
         // that is not about them.
         issue("O1", "S1", PlanSchedule.State.OPEN);
         issue("O2", "S2", PlanSchedule.State.OPEN);
-        conditions = new PlanStarts.Conditions(false, false, true, false);
+        conditions = new PlanStarts.Conditions(false, PlanHolds.Usage.NONE, true, false);
 
         pass(offer("o1", "S1"), pressed("p2", "S2"), ungrouped("g1", "S1"));
 
@@ -511,11 +512,63 @@ class PlanStartsTest {
                 .containsExactlyInAnyOrder("p2", "g1");
     }
 
+    /** The offer of a story's run that starts {@code agent}. */
+    private static OfferStarts.Candidate offerOf(
+            final String offer, final String story, final String agent) {
+        final OfferStarts.Candidate plain = offer(offer, story);
+        final WorkOrder.Task task = plain.offered().task();
+        return new OfferStarts.Candidate(
+                new Offered(
+                        offer,
+                        new WorkOrder.Task(
+                                task.repository(),
+                                task.issues(),
+                                task.role(),
+                                agent,
+                                task.model(),
+                                task.effort(),
+                                task.mode(),
+                                task.prompt())),
+                null,
+                plain.run(),
+                false);
+    }
+
+    @Test
+    void a_usage_limit_keeps_its_agents_group_starts_and_the_plan_goes_on_once_it_is_lifted() {
+        // Harm: an agent started against a provider that refuses it, every agent stopped for one
+        // agent's limit, or a limit lifted that never lets its offer start.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        conditions =
+                new PlanStarts.Conditions(
+                        false,
+                        new PlanHolds.Usage.Read(
+                                List.of(new PlanHolds.Limit("claude", "anthropic", null))),
+                        true,
+                        true);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-3"));
+
+        pass(offerOf("o1", "S1", "claude"), pressed("p3", "S1"));
+
+        assertThat(started())
+                .as("the pressed offer starts; the limited agent's group offer waits")
+                .containsExactly("p3");
+        assertThat(written)
+                .as("the limit is the plan's reason")
+                .containsExactly(List.of(PlanHeld.Code.USAGE_REACHED));
+
+        conditions = PlanStarts.Conditions.FREE;
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offerOf("o1", "S1", "claude"));
+
+        assertThat(started()).as("lifted, it starts, and nothing twice").containsOnlyOnce("o1");
+    }
+
     @Test
     void a_locked_vault_holds_the_pressed_offer_too() {
         // Harm: a start the vault refuses anyway is made, and fails.
         issue("O1", "S1", PlanSchedule.State.OPEN);
-        conditions = new PlanStarts.Conditions(true, false, true, true);
+        conditions = new PlanStarts.Conditions(true, PlanHolds.Usage.NONE, true, true);
 
         pass(pressed("p1", "S1"), ungrouped("g1", "S1"));
 

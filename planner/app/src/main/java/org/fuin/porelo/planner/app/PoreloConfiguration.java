@@ -196,7 +196,7 @@ public class PoreloConfiguration {
                         new StartsOverCalls(calls),
                         new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
                         work.stockEnds(),
-                        new StartsHoldsOverCalls(calls),
+                        new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),
                         factors.polling(
                                 StoreConfiguration.positive("planner.poll-interval", pollInterval)),
                         () -> recordsRead(watch, mode));

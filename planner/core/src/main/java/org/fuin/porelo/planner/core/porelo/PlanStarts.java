@@ -20,15 +20,16 @@ public final class PlanStarts implements OfferStarts.Placing {
      * What the plan's starts depend on beside Porelo's starts holds, as read at a pass.
      *
      * @param vaultLocked whether the Porelo-Vault is locked
-     * @param usageReached whether the agents' usage limit is reached
+     * @param usage the agents' usage limits Porelo names
      * @param deputyLive whether the deputy that answers for the person is live
      * @param recordsRead whether Porelo's task records were read
      */
     public record Conditions(
-            boolean vaultLocked, boolean usageReached, boolean deputyLive, boolean recordsRead) {
+            boolean vaultLocked, PlanHolds.Usage usage, boolean deputyLive, boolean recordsRead) {
 
         /** Nothing beside the starts holds keeps the plan. */
-        public static final Conditions FREE = new Conditions(false, false, true, true);
+        public static final Conditions FREE =
+                new Conditions(false, PlanHolds.Usage.NONE, true, true);
     }
 
     private final PlanGroups groups;
@@ -70,7 +71,7 @@ public final class PlanStarts implements OfferStarts.Placing {
                         new PlanHolds.Inputs(
                                 starts,
                                 now.vaultLocked(),
-                                now.usageReached(),
+                                now.usage(),
                                 now.deputyLive(),
                                 now.recordsRead()));
         found = reasons.shown();

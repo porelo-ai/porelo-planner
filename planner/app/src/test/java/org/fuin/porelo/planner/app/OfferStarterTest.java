@@ -627,7 +627,11 @@ class OfferStarterTest {
                                                             "h1",
                                                             "since",
                                                             "2026-12-01T00:00:00Z"))
-                                            : List.of());
+                                            : List.of(),
+                                    "usageReached",
+                                    List.of(),
+                                    "deputy",
+                                    Map.of("state", "NONE"));
                         }
                         throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
                                 "echo marker");
@@ -640,7 +644,16 @@ class OfferStarterTest {
                             final java.util.function.Predicate<Map<String, Object>> reply) {
                         methods.add(method);
                         // One answer, so the planner has read the account's task records.
-                        reply.test(Map.of("tasks", List.of(), "startsHeld", List.of()));
+                        reply.test(
+                                Map.of(
+                                        "tasks",
+                                        List.of(),
+                                        "startsHeld",
+                                        List.of(),
+                                        "usageReached",
+                                        List.of(),
+                                        "deputy",
+                                        Map.of("state", "NONE")));
                         throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
                                 "echo marker");
                     }

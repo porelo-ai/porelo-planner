@@ -551,9 +551,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                         .board()
                                         .faults()
                                         .contains(StoreException.VaultLocked.FAULT),
-                                // The planner reads no usage limit or deputy state yet.
-                                false,
-                                true,
+                                // Read from the same answer as the holds of this pass.
+                                holds.usage(),
+                                holds.deputyLive(),
                                 recordsRead.getAsBoolean()),
                 reasons -> {
                     final @Nullable Plans plans = projects.work(project).plans();

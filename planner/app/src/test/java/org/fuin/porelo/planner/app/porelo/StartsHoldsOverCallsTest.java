@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
+import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
@@ -244,5 +245,101 @@ class StartsHoldsOverCallsTest {
                 .isEqualTo(OfferStarts.Next.AGAIN);
 
         assertThat(calls.asked).as("only the read was tried, no Start").containsExactly("List");
+    }
+
+    private static StartsHoldsOverCalls readFrom(final Map<String, Object> answer) {
+        final StartsHoldsOverCalls holds =
+                new StartsHoldsOverCalls(new FakeCalls(method -> answer));
+        holds.read();
+        return holds;
+    }
+
+    private static Map<String, Object> listed(final Object usage, final Object deputy) {
+        final Map<String, Object> answer = new java.util.HashMap<>();
+        answer.put("tasks", List.of());
+        answer.put("startsHeld", List.of());
+        answer.put("usageReached", usage);
+        answer.put("deputy", deputy);
+        return answer;
+    }
+
+    // Harm: an agent started against a provider that refuses it, its limit not read.
+    @Test
+    void theUsageLimitsAndTheDeputyAreReadFromTheSameListAsTheHolds() {
+        final StartsHoldsOverCalls holds =
+                readFrom(
+                        listed(
+                                List.of(
+                                        Map.of(
+                                                "agent",
+                                                "claude",
+                                                "provider",
+                                                "anthropic",
+                                                "since",
+                                                "2026-12-11T05:00:00Z",
+                                                "until",
+                                                "2026-12-11T09:00:00Z")),
+                                Map.of("state", "NONE")));
+
+        assertThat(holds.usage())
+                .isEqualTo(
+                        new PlanHolds.Usage.Read(
+                                List.of(
+                                        new PlanHolds.Limit(
+                                                "claude",
+                                                "anthropic",
+                                                Instant.parse("2026-12-11T09:00:00Z")))));
+        assertThat(holds.deputyLive()).as("no deputy set up holds nothing").isTrue();
+        assertThat(readFrom(listed(List.of(), Map.of("state", "LIVE"))).usage())
+                .isEqualTo(PlanHolds.Usage.NONE);
+        assertThat(readFrom(listed(List.of(), Map.of("state", "DOWN"))).deputyLive())
+                .as("a deputy that is down")
+                .isFalse();
+    }
+
+    // Harm: a fail-open read: an answer the planner cannot read taken as no limit or a live deputy.
+    @Test
+    void anAnswerInAnotherFormOrNoneHoldsEveryAgentAndTheDeputy() {
+        final Map<String, Object> noAgent = Map.of("provider", "anthropic", "since", "x");
+        final Map<String, Object> numberAgent = Map.of("agent", 3, "provider", "anthropic");
+        final Map<String, Object> numberProvider = Map.of("agent", "claude", "provider", 3);
+        final List<Object> nullEntry = new ArrayList<>();
+        nullEntry.add(null);
+        for (final Object usage :
+                List.of(
+                        "none",
+                        Map.of("agent", "claude"),
+                        List.of(noAgent),
+                        List.of(numberAgent),
+                        List.of(numberProvider),
+                        nullEntry)) {
+            assertThat(readFrom(listed(usage, Map.of("state", "NONE"))).usage())
+                    .as("usageReached %s", usage)
+                    .isInstanceOf(PlanHolds.Usage.Unreadable.class);
+        }
+        for (final Object deputy : List.of("LIVE", Map.of(), Map.of("state", "SLEEPING"))) {
+            assertThat(readFrom(listed(List.of(), deputy)).deputyLive())
+                    .as("deputy %s", deputy)
+                    .isFalse();
+        }
+        final StartsHoldsOverCalls older =
+                readFrom(Map.of("tasks", List.of(), "startsHeld", List.of()));
+        assertThat(older.usage())
+                .as("an older porelod")
+                .isInstanceOf(PlanHolds.Usage.Unreadable.class);
+        assertThat(older.deputyLive()).as("an older porelod").isFalse();
+        final StartsHoldsOverCalls silent = new StartsHoldsOverCalls(FakeCalls.silent());
+        silent.read();
+        assertThat(silent.usage()).as("no answer").isInstanceOf(PlanHolds.Usage.Unreadable.class);
+        assertThat(silent.deputyLive()).as("no answer").isFalse();
+    }
+
+    // Harm: the mock board's planning tests held by a porelod the mock never asks.
+    @Test
+    void theMockModeReadsNoLimitAndNoDeputy() {
+        final StartsHoldsOverCalls mock = new StartsHoldsOverCalls(FakeCalls.silent(), () -> true);
+        mock.read();
+        assertThat(mock.usage()).isEqualTo(PlanHolds.Usage.NONE);
+        assertThat(mock.deputyLive()).isTrue();
     }
 }

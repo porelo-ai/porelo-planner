@@ -186,7 +186,12 @@ final class TaskWatch implements AutoCloseable {
                         answeredOnce = true;
                         LOG.info("porelod's tasks are followed");
                     }
-                    rows.take(now, StartsHoldsOverCalls.held(reply.get("startsHeld")));
+                    rows.take(
+                            now,
+                            new Account(
+                                    StartsHoldsOverCalls.held(reply.get("startsHeld")),
+                                    StartsHoldsOverCalls.usage(reply.get("usageReached")),
+                                    StartsHoldsOverCalls.deputyLive(reply.get("deputy"))));
                     return !closed;
                 });
     }
@@ -212,21 +217,34 @@ final class TaskWatch implements AutoCloseable {
         return rows;
     }
 
+    /**
+     * What a Watch answer says of the whole account, which every plan's starts depend on.
+     *
+     * @param held the holds on its starts
+     * @param usage the agents' usage limits
+     * @param deputyLive whether the deputy holds nothing back
+     */
+    private record Account(
+            StartsHolds.Held held,
+            org.fuin.porelo.planner.core.porelo.PlanHolds.Usage usage,
+            boolean deputyLive) {}
+
     /** The rows of one connection. */
     private final class Rows {
 
         private @Nullable Map<String, Map<String, Object>> last;
 
-        private StartsHolds.@Nullable Held lastHeld;
+        private @Nullable Account lastAccount;
 
-        void take(final Map<String, Map<String, Object>> now, final StartsHolds.Held held) {
+        void take(final Map<String, Map<String, Object>> now, final Account account) {
             final Map<String, Map<String, Object>> before = last;
-            final StartsHolds.@Nullable Held heldBefore = lastHeld;
+            final @Nullable Account accountBefore = lastAccount;
             last = now;
-            lastHeld = held;
+            lastAccount = account;
             final Set<String> projects = new LinkedHashSet<>();
-            // A hold set or lifted changes what every plan may start, so each one looks again.
-            if (before == null || !held.equals(heldBefore)) {
+            // A hold, a usage limit or the deputy set or lifted changes what every plan may start,
+            // so each one looks again; its next pass reads them afresh from porelod's list.
+            if (before == null || !account.equals(accountBefore)) {
                 projects.addAll(followed.get());
                 now.values().forEach(row -> projects.add(project(row)));
             }

@@ -179,6 +179,51 @@ class TaskWatchTest {
     }
 
     @Test
+    void aUsageLimitOrTheDeputyChangedOnTheWatchIsAChangeOfEveryProject() throws Exception {
+        // Harm: a plan held by a usage limit that never goes on by itself once the limit ends.
+        final Map<String, Object> limit =
+                Map.of("agent", "claude", "provider", "anthropic", "since", "");
+        watch.start();
+        replies.add(account(List.of(), "NONE"));
+        assertThat(Set.of(next(), next())).as("the first list").containsOnly("followed", "one");
+
+        replies.add(account(List.of(limit), "NONE"));
+        assertThat(Set.of(next(), next())).as("a limit reached").containsOnly("followed", "one");
+
+        replies.add(account(List.of(), "NONE"));
+        assertThat(Set.of(next(), next())).as("a limit lifted").containsOnly("followed", "one");
+
+        replies.add(account(List.of(), "DOWN"));
+        assertThat(Set.of(next(), next())).as("the deputy down").containsOnly("followed", "one");
+
+        replies.add(account(List.of(), "DOWN"));
+        replies.add(
+                Map.of(
+                        "tasks",
+                        List.of(row("a", "one", "reports", 1)),
+                        "startsHeld",
+                        List.of(),
+                        "usageReached",
+                        List.of(),
+                        "deputy",
+                        Map.of("state", "DOWN")));
+        assertThat(next()).as("what stays is no change").isEqualTo("one");
+        assertThat(told).as("nothing else told").isEmpty();
+    }
+
+    private static Map<String, Object> account(final List<Object> usage, final String deputy) {
+        return Map.of(
+                "tasks",
+                List.of(row("a", "one", "reports", 0)),
+                "startsHeld",
+                List.of(),
+                "usageReached",
+                usage,
+                "deputy",
+                Map.of("state", deputy));
+    }
+
+    @Test
     void aBrokenOrEndedStreamIsFollowedAnewAndTakenAsAChangeOfEverything() throws Exception {
         // Harm: a planner that stops seeing its tasks once porelod was restarted, or shows porelod
         // as answering while it does not.

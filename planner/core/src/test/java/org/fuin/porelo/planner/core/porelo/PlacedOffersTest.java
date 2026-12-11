@@ -142,6 +142,11 @@ class PlacedOffersTest {
     }
 
     private static OfferStarts.Candidate candidate(final String offer, final String run) {
+        return candidate(offer, run, "claude");
+    }
+
+    private static OfferStarts.Candidate candidate(
+            final String offer, final String run, final String agent) {
         return new OfferStarts.Candidate(
                 new Offered(
                         offer,
@@ -149,7 +154,7 @@ class PlacedOffersTest {
                                 "repo",
                                 List.of("repo#1"),
                                 AUTHOR,
-                                "claude",
+                                agent,
                                 "opus",
                                 null,
                                 "UNATTENDED",
@@ -160,7 +165,7 @@ class PlacedOffersTest {
     }
 
     private static PlanHolds.Inputs free(final StartsHolds.Held starts) {
-        return new PlanHolds.Inputs(starts, false, false, true, true);
+        return new PlanHolds.Inputs(starts, false, PlanHolds.Usage.NONE, true, true);
     }
 
     private static PlanHolds.Inputs free() {
@@ -398,7 +403,13 @@ class PlacedOffersTest {
     @Test
     void every_reason_why_nothing_starts_is_shown_in_its_order() {
         final PlanHolds.Reasons reasons =
-                PlanHolds.of(new PlanHolds.Inputs(held(emergency()), true, true, false, false));
+                PlanHolds.of(
+                        new PlanHolds.Inputs(
+                                held(emergency()),
+                                true,
+                                new PlanHolds.Usage.Unreadable(),
+                                false,
+                                false));
 
         assertThat(reasons.shown())
                 .as("each reason by its code")
@@ -425,7 +436,11 @@ class PlacedOffersTest {
                         Set.of(),
                         PlanHolds.of(
                                 new PlanHolds.Inputs(
-                                        new StartsHolds.Held.None(), true, false, true, true)));
+                                        new StartsHolds.Held.None(),
+                                        true,
+                                        PlanHolds.Usage.NONE,
+                                        true,
+                                        true)));
 
         assertThat(placements.reads).as("the board is not read while locked").isEqualTo(reads);
         assertThat(locked.stale()).as("the placements are the last read's").isTrue();
@@ -440,5 +455,94 @@ class PlacedOffersTest {
 
         assertThat(unlocked.stale()).as("read anew after the unlock").isFalse();
         assertThat(offers(unlocked)).as("and the group goes on").containsExactly("o1");
+    }
+
+    private static PlanHolds.Inputs usage(final PlanHolds.Usage usage) {
+        return new PlanHolds.Inputs(new StartsHolds.Held.None(), false, usage, true, true);
+    }
+
+    @Test
+    void a_usage_limit_keeps_the_offers_of_its_agent_and_starts_those_of_another() {
+        // Harm: an agent started against a provider that refuses it, or every agent stopped for
+        // one agent's limit.
+        placements.add("s1/repo", "repo");
+        placements.add("s2/repo", "other");
+        final Instant until = Instant.parse("2030-01-01T12:00:00Z");
+
+        final PlacedOffers.Decision decision =
+                placed.decide(
+                        List.of(candidate("o1", "s1", "claude"), candidate("o2", "s2", "codex")),
+                        Set.of(),
+                        PlanHolds.of(
+                                usage(
+                                        new PlanHolds.Usage.Read(
+                                                List.of(
+                                                        new PlanHolds.Limit(
+                                                                "claude", "anthropic", until))))));
+
+        assertThat(offers(decision)).as("the other agent's offer starts").containsExactly("o2");
+        assertThat(decision.held()).extracting(PlacedOffers.HeldGroup::offer).containsExactly("o1");
+        assertThat(decision.plan().startsNothing()).as("no plan-wide reason").isFalse();
+        assertThat(decision.plan().shown())
+                .singleElement()
+                .satisfies(
+                        held -> {
+                            assertThat(held.code()).isEqualTo(PlanHeld.Code.USAGE_REACHED);
+                            assertThat(held.text())
+                                    .contains("claude")
+                                    .contains("anthropic")
+                                    .contains(until.toString());
+                        });
+    }
+
+    @Test
+    void
+            an_unreadable_usage_answer_keeps_every_group_offer_and_a_blank_agent_is_kept_by_any_limit() {
+        // Harm: a fail-open read starts agents whose limit Porelo could not say; an offer naming
+        // no agent slips past a limit.
+        placements.add("s1/repo", "repo");
+        placements.add("s2/repo", "repo");
+
+        final PlacedOffers.Decision unread =
+                placed.decide(
+                        List.of(candidate("o1", "s1", "claude"), candidate("o2", "s2", "codex")),
+                        Set.of(),
+                        PlanHolds.of(usage(new PlanHolds.Usage.Unreadable())));
+        assertThat(offers(unread)).as("nothing of a group starts").isEmpty();
+        assertThat(codes(unread)).containsExactly(PlanHeld.Code.USAGE_REACHED);
+
+        final PlacedOffers.Decision blank =
+                placed.decide(
+                        List.of(candidate("o1", "s1", " ")),
+                        Set.of(),
+                        PlanHolds.of(
+                                usage(
+                                        new PlanHolds.Usage.Read(
+                                                List.of(
+                                                        new PlanHolds.Limit(
+                                                                "codex", "openai", null))))));
+        assertThat(offers(blank)).as("an offer naming no agent is kept").isEmpty();
+    }
+
+    @Test
+    void a_deputy_that_is_not_live_keeps_every_group_offer() {
+        // Harm: unattended work started while nobody answers for the person.
+        placements.add("s1/repo", "repo");
+
+        final PlacedOffers.Decision down =
+                placed.decide(
+                        List.of(candidate("o1", "s1")),
+                        Set.of(),
+                        PlanHolds.of(
+                                new PlanHolds.Inputs(
+                                        new StartsHolds.Held.None(),
+                                        false,
+                                        PlanHolds.Usage.NONE,
+                                        false,
+                                        true)));
+
+        assertThat(offers(down)).isEmpty();
+        assertThat(codes(down)).containsExactly(PlanHeld.Code.NO_DEPUTY);
+        assertThat(down.plan().startsNothing()).isTrue();
     }
 }

@@ -536,10 +536,17 @@ public final class OfferStarts {
                 if (settled.contains(key) || back.contains(key(candidate))) {
                     continue;
                 }
-                final boolean grouped =
-                        decision != null && decision.grouped().contains(key(candidate));
-                // A pressed offer or one of no group waits only for what Porelo refuses anyway.
-                final boolean held = read.blocksStarts() || (grouped ? planWide : vault);
+                final PlanHolds.@Nullable Reasons plan =
+                        decision != null && decision.grouped().contains(key(candidate))
+                                ? decision.plan()
+                                : null;
+                // A pressed offer or one of no group waits only for what Porelo refuses anyway; a
+                // usage limit keeps only the offers that start its agents.
+                final boolean held =
+                        read.blocksStarts()
+                                || (plan != null
+                                        ? plan.startsNothing(candidate.offered().task().agent())
+                                        : vault);
                 try {
                     if (!handle(project, candidate, held, on, wanted)) {
                         next = Next.AGAIN;

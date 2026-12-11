@@ -131,7 +131,13 @@ public final class PlacedOffers {
                 nowOffered.add(offer);
                 continue;
             }
-            final HeldGroup waits = waits(offer, group, byGroup.get(group), plan);
+            final HeldGroup waits =
+                    waits(
+                            offer,
+                            group,
+                            byGroup.get(group),
+                            plan,
+                            candidate.offered().task().agent());
             if (waits == null) {
                 handed.add(candidate);
                 nowOffered.add(offer);
@@ -152,7 +158,8 @@ public final class PlacedOffers {
             final String offer,
             final String group,
             final @Nullable Placement placement,
-            final PlanHolds.Reasons plan) {
+            final PlanHolds.Reasons plan,
+            final String agent) {
         if (placement == null) {
             return new HeldGroup(
                     offer, group, "", NOT_PLACED, "The plan does not place the group yet.");
@@ -165,8 +172,9 @@ public final class PlacedOffers {
                     placement.reason().code(),
                     placement.reason().text());
         }
-        // The plan's own reasons are shown once for the plan, and the restart's not at all.
-        return plan.startsNothing()
+        // The plan's own reasons are shown once for the plan, and the restart's not at all; a
+        // usage limit keeps only the offers that start its agents.
+        return plan.startsNothing(agent)
                 ? new HeldGroup(offer, group, placement.lane(), null, null)
                 : null;
     }

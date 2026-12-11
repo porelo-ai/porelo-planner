@@ -1,8 +1,11 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Judges why a plan starts nothing now. Porelo's restart hold keeps the starts back too, but it is
@@ -13,32 +16,106 @@ public final class PlanHolds {
     private PlanHolds() {}
 
     /**
+     * One agent's usage limit as Porelo names it.
+     *
+     * @param agent the agent whose starts the limit keeps, as an offer names it
+     * @param provider the provider whose limit it is
+     * @param until when the provider lifts it, or null where Porelo gives no time
+     */
+    public record Limit(String agent, String provider, @Nullable Instant until) {}
+
+    /** What Porelo says of the agents' usage limits. */
+    public sealed interface Usage {
+
+        /** No agent's limit is reached. */
+        Usage NONE = new Read(List.of());
+
+        /**
+         * Whether the limits keep the starts of an agent.
+         *
+         * @param agent the agent an offer starts, blank where it names none
+         * @return whether they keep it
+         */
+        boolean keeps(String agent);
+
+        /**
+         * The limits Porelo named.
+         *
+         * @param limits each reached limit, in Porelo's order
+         */
+        record Read(List<Limit> limits) implements Usage {
+            /** Keeps the limits. */
+            public Read {
+                limits = List.copyOf(limits);
+            }
+
+            @Override
+            public boolean keeps(final String agent) {
+                // An offer naming no agent cannot be told apart from the one limited.
+                return !limits.isEmpty()
+                        && (agent.isBlank()
+                                || limits.stream().anyMatch(each -> each.agent().equals(agent)));
+            }
+        }
+
+        /** Porelo's answer could not be read: every agent's limit is taken as reached. */
+        record Unreadable() implements Usage {
+            @Override
+            public boolean keeps(final String agent) {
+                return true;
+            }
+        }
+    }
+
+    /**
      * What the plan's starts depend on, as last read.
      *
      * @param starts what Porelo says of the account's starts holds
      * @param vaultLocked whether the Porelo-Vault is locked
-     * @param usageReached whether the agents' usage limit is reached
+     * @param usage the agents' usage limits Porelo names
      * @param deputyLive whether the deputy that answers for the person is live
      * @param recordsRead whether Porelo's task records were read
      */
     public record Inputs(
             StartsHolds.Held starts,
             boolean vaultLocked,
-            boolean usageReached,
+            Usage usage,
             boolean deputyLive,
             boolean recordsRead) {}
 
     /**
-     * Why the plan starts nothing.
+     * Why the plan starts nothing, or nothing of an agent.
      *
      * @param shown the reasons the plan shows, in the codes' order
-     * @param startsNothing whether the plan starts nothing: a reason is shown, or Porelo's restart
-     *     holds the starts
+     * @param startsNothing whether the plan starts nothing of any agent: a reason other than a
+     *     usage limit is shown, or Porelo's restart holds the starts
+     * @param usage the usage limits, which keep only the starts of their agents
      */
-    public record Reasons(List<PlanHeld> shown, boolean startsNothing) {
+    public record Reasons(List<PlanHeld> shown, boolean startsNothing, Usage usage) {
         /** Keeps the reasons. */
         public Reasons {
             shown = List.copyOf(shown);
+        }
+
+        /**
+         * Reasons without a usage limit.
+         *
+         * @param shown the reasons the plan shows
+         * @param startsNothing whether the plan starts nothing
+         */
+        public Reasons(final List<PlanHeld> shown, final boolean startsNothing) {
+            this(shown, startsNothing, Usage.NONE);
+        }
+
+        /**
+         * Whether the plan starts nothing of an agent now: nothing at all, or its usage limit is
+         * reached.
+         *
+         * @param agent the agent an offer starts, blank where it names none
+         * @return whether an offer starting it is kept
+         */
+        public boolean startsNothing(final String agent) {
+            return startsNothing || usage.keeps(agent);
         }
 
         /**
@@ -96,8 +173,9 @@ public final class PlanHolds {
         if (inputs.vaultLocked()) {
             shown.add(new PlanHeld(PlanHeld.Code.VAULT_LOCKED));
         }
-        if (inputs.usageReached()) {
-            shown.add(new PlanHeld(PlanHeld.Code.USAGE_REACHED));
+        final @Nullable PlanHeld usage = usage(inputs.usage());
+        if (usage != null) {
+            shown.add(usage);
         }
         if (!inputs.deputyLive()) {
             shown.add(new PlanHeld(PlanHeld.Code.NO_DEPUTY));
@@ -105,6 +183,37 @@ public final class PlanHolds {
         if (!inputs.recordsRead()) {
             shown.add(new PlanHeld(PlanHeld.Code.RECORDS_UNREAD));
         }
-        return new Reasons(shown, restart || !shown.isEmpty());
+        // A usage limit keeps its agents' starts alone, so it does not stop the plan as a whole.
+        final boolean planWide =
+                shown.stream().anyMatch(each -> each.code() != PlanHeld.Code.USAGE_REACHED);
+        return new Reasons(shown, restart || planWide, inputs.usage());
+    }
+
+    /** The usage reason the plan shows, naming each agent, or null where no limit is reached. */
+    private static @Nullable PlanHeld usage(final Usage usage) {
+        return switch (usage) {
+            case Usage.Unreadable unread ->
+                    new PlanHeld(
+                            PlanHeld.Code.USAGE_REACHED,
+                            "Porelo did not say whether the agents' usage limits are reached.",
+                            List.of());
+            case Usage.Read read when read.limits().isEmpty() -> null;
+            case Usage.Read read ->
+                    new PlanHeld(
+                            PlanHeld.Code.USAGE_REACHED,
+                            "The usage limit is reached for "
+                                    + read.limits().stream()
+                                            .map(PlanHolds::named)
+                                            .collect(Collectors.joining("; "))
+                                    + ".",
+                            List.of());
+        };
+    }
+
+    private static String named(final Limit limit) {
+        return limit.agent()
+                + " at "
+                + limit.provider()
+                + (limit.until() == null ? "" : " until " + limit.until());
     }
 }

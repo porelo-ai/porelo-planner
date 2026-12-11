@@ -1,0 +1,2 @@
+title: The plan reads the agents' usage limits and the deputy's state from porelod's list and watch, keeps only the group offers of a limited agent while others start, shows USAGE_REACHED naming each agent, provider and reset time and NO_DEPUTY while the deputy is down, holds on an answer it cannot read, and goes on by itself once they end.
+type: added
