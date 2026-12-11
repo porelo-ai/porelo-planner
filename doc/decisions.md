@@ -338,9 +338,11 @@ which stands at the tracker: its id is told as the board names it, from the repo
 number its reference ends in, and the issue is named unread on the board. Each poll reads it by name before its look
 until a read lays it on the project, since the tracker's change log may count the planner's own write as told and never
 name it; a read that shows it off the project, or a whole list that lacks it, leaves it named, and a poll that cannot
-read it a few times in a row answers the board with it named rather than failing. A create whose item stays unnamed, or
-whose id cannot be told as the board names it, answers PartlySaved, so the caller reads the board again rather than
-making it twice.
+read it a few times in a row answers the board with it named rather than failing. An issue the save laid is read by
+name once more by the next poll too, since the tracker may give a made story as it stood at its create, before the batch
+hung its issues under it, and a version taken from that is one no later write is judged on. A create whose item stays
+unnamed, or whose id cannot be told as the board names it, answers PartlySaved, so the caller reads the board again
+rather than making it twice.
 The board answered tells the person when the tracker last confirmed it and, while a look fails, why and when the
 planner looks again: a rate limit keeps the board and is waited out from the moment it was told, for the poll and every
 look, while what the person asks for, a reload or a start, is asked at once.

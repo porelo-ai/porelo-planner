@@ -146,6 +146,67 @@ class TrackerStoreCreatesTest {
     }
 
     @Test
+    void anIssueHungIntoAStoryMadeFromAnIdeaIsWrittenThoughItsReadAfterTheSaveLagged() {
+        // Harm: a story the planner made refuses the next change of its issue list, though nobody
+        // touched it, since the board keeps it as the tracker gave it right after its create,
+        // before its issues were hung under it, and so a version a write is never judged on.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.READ_AS_MADE);
+        boards.memory.looksLeaveOutMade(true);
+        save(idea("idea"));
+        store.poll();
+
+        final GroupWritten hung =
+                save(
+                        new Command.SetStoryIssues(
+                                "hang",
+                                NEXT_ID,
+                                List.of("example-project#4", TrackerBoards.ISSUE_ID),
+                                Basis.of(store.board()),
+                                Recheck.none()));
+
+        assertThat(hung.commands())
+                .as("the issue hung into the story made")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(store.board().story(NEXT_ID).map(Story::issues))
+                .as("the story's issues after it")
+                .contains(List.of("example-project#4", TrackerBoards.ISSUE_ID));
+    }
+
+    @Test
+    void anIssueHungIntoAStoryMadeFromIssuesIsWrittenThoughItsReadAfterTheSaveLagged() {
+        // Harm: as above, for a story made over issues that stand.
+        boards.memory.seed("Alone", "Idea");
+        final String aloneId = "example-project#3";
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.READ_AS_MADE);
+        boards.memory.looksLeaveOutMade(true);
+        save(
+                new Command.CreateStory(
+                        "story",
+                        new StoryFromIssues(
+                                "A story", "A gain", "A test", "High", List.of(aloneId)),
+                        Basis.of(store.board()),
+                        Recheck.none()));
+        store.poll();
+
+        final GroupWritten hung =
+                save(
+                        new Command.SetStoryIssues(
+                                "hang",
+                                "example-project#4",
+                                List.of(aloneId, TrackerBoards.ISSUE_ID),
+                                Basis.of(store.board()),
+                                Recheck.none()));
+
+        assertThat(hung.commands())
+                .as("the issue hung into the story made")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
     void anIssueAnsweredNotOnTheProjectAlthoughPlacedIsOnTheBoardInTheStateItWasSavedIn() {
         // Harm: a made issue vanishes from the items, or shows without a state, because the
         // tracker's project had not caught up when it answered.

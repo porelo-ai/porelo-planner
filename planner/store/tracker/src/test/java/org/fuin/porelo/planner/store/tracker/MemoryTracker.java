@@ -188,8 +188,18 @@ public final class MemoryTracker implements IssueTracker {
         ON_PROJECT_WITHOUT_FIELDS,
 
         /** The created map names no made issue, and the answer's issues leave every one out. */
-        UNNAMED
+        UNNAMED,
+
+        /**
+         * The answer's issues leave every made issue out, and the first read by name of each story
+         * made answers it as it stood right after its create, before the batch hung its issues
+         * under it: a cache that took the create in and not yet the sub-issues.
+         */
+        READ_AS_MADE
     }
+
+    /** Each made issue as it stood right after its create, which its next read by name answers. */
+    private final Map<IssueRef, Issue> asMade = new LinkedHashMap<>();
 
     /**
      * Makes an empty board.
@@ -676,7 +686,8 @@ public final class MemoryTracker implements IssueTracker {
                 missing.add(ref);
                 continue;
             }
-            found.put(ref, issue(entry));
+            final Issue stale = asMade.remove(ref);
+            found.put(ref, stale != null ? stale : issue(entry));
             for (final Related related : view.with()) {
                 for (final IssueRef around : around(entry, related)) {
                     final Entry other = entries.get(around);
@@ -944,6 +955,14 @@ public final class MemoryTracker implements IssueTracker {
         for (final Command command : batch.commands()) {
             final Map<IssueRef, String> before = versions();
             final CommandResult result = apply(command, created, comments);
+            if (answersCreated == Created.READ_AS_MADE
+                    && command instanceof Command.CreateIssue create
+                    && created.get(create.as()) instanceof IssueRef made
+                    && entries.get(made) instanceof Entry entry
+                    && org.fuin.porelo.planner.store.issues.IssueMapping.STORY_TYPE.equals(
+                            entry.type)) {
+                asMade.putIfAbsent(made, issue(entry));
+            }
             if (result instanceof CommandResult.Failed failed && !foundInCheck(failed.why())) {
                 touchChanged(before);
                 results.add(result);
@@ -996,7 +1015,8 @@ public final class MemoryTracker implements IssueTracker {
                                 ref ->
                                         !created.containsValue(ref)
                                                 || answersCreated != Created.LEFT_OUT
-                                                        && answersCreated != Created.UNNAMED)
+                                                        && answersCreated != Created.UNNAMED
+                                                        && answersCreated != Created.READ_AS_MADE)
                         .map(entries::get)
                         .filter(e -> e != null)
                         .map(this::issue)
