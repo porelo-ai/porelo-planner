@@ -1005,6 +1005,45 @@ final class WritePaths {
                                                     text -> idea());
                         }));
         all.add(
+                each(
+                        "setIssueFields, of an issue read off the project right after it was made",
+                        "setIssueFields",
+                        "WorkRecordGate.aloneBeside",
+                        (rig, n) -> {
+                            // As a project that holds a made issue a moment after: the board shows
+                            // it with what its save wrote, under a version that holds none of it,
+                            // so the write reads it first.
+                            rig.tracker.giveMadeOffProjectOnce();
+                            final List<String> ids = new ArrayList<>();
+                            final List<String> bodies = new ArrayList<>();
+                            for (int at = 0; at < n; at++) {
+                                final String id =
+                                        rig.call(
+                                                        "POST",
+                                                        "/issues",
+                                                        List.of(),
+                                                        "{\"repository\":\"example-app\",\"title\":"
+                                                                + "\"Made "
+                                                                + at
+                                                                + "\",\"mustBeTrue\":\"It works.\","
+                                                                + "\"size\":\"S\",\"seen\":{}}")
+                                                .path("id")
+                                                .asText();
+                                ids.add(id);
+                                bodies.add(
+                                        "{\"size\":\"L\",\"seen\":" + rig.seen(List.of(id)) + "}");
+                            }
+                            return () -> {
+                                for (int at = 0; at < n; at++) {
+                                    rig.call(
+                                            "PUT",
+                                            "/issues/{id}/fields",
+                                            List.of(ids.get(at)),
+                                            bodies.get(at));
+                                }
+                            };
+                        }));
+        all.add(
                 path(
                         "setIssueFields, its look runs inside the save",
                         "setIssueFields",

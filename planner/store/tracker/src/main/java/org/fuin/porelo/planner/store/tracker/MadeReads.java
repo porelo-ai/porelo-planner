@@ -38,13 +38,32 @@ final class MadeReads {
      * @param commands each planner command's outcome, a create the tracker left unnamed named by
      *     what the read found where it could tell
      * @param issues the issues to lay on the board, the answer's and those read by name
+     * @param filled each issue laid with the place on the project, column or fields the save wrote
+     *     that the tracker's read did not carry yet, as {@link #key} names it with the version
+     *     read, which holds none of them
      */
-    record Completed(List<CommandWritten> commands, List<Issue> issues) {
+    record Completed(List<CommandWritten> commands, List<Issue> issues, Set<String> filled) {
 
         /** Copies the lists. */
         Completed {
             commands = List.copyOf(commands);
             issues = List.copyOf(issues);
+            filled = Set.copyOf(filled);
+        }
+
+        /**
+         * Names an issue at a version.
+         *
+         * @param issue the issue
+         * @return its reference and version, apart by a character neither holds
+         */
+        static String key(final Issue issue) {
+            return issue.ref().value() + "\u0000" + issue.version().value();
+        }
+
+        /** The outcomes and issues, none of them filled in. */
+        Completed(final List<CommandWritten> commands, final List<Issue> issues) {
+            this(commands, issues, Set.of());
         }
     }
 
@@ -92,7 +111,7 @@ final class MadeReads {
         final List<Lookup> lookups = lookups(held, ran, commands);
         lookups.forEach(lookup -> ask.add(lookup.asked()));
         if (ask.isEmpty()) {
-            return new Completed(ran.commands(), placed(ran, ran.issues()));
+            return completed(ran.commands(), ran, ran.issues());
         }
         final IssueSet read;
         try {
@@ -107,7 +126,7 @@ final class MadeReads {
             if (!made.isEmpty()) {
                 unread.accept(made);
             }
-            return new Completed(ran.commands(), placed(ran, ran.issues()));
+            return completed(ran.commands(), ran, ran.issues());
         }
         final Map<String, Issue> byRef = new LinkedHashMap<>();
         read.issues().forEach((ref, issue) -> byRef.put(ref.value(), issue));
@@ -141,7 +160,7 @@ final class MadeReads {
             final CommandOutcome.Created named = found.get(each.command());
             outcomes.add(named == null ? each : new CommandWritten.Done(each.command(), named));
         }
-        return new Completed(outcomes, placed(ran, issues));
+        return completed(outcomes, ran, issues);
     }
 
     /**
@@ -223,9 +242,20 @@ final class MadeReads {
      * The issues with each one the save made and put on the project, still answered off it or
      * without its column or fields, laid as on the project with the column and fields the save
      * wrote where the answer has none: the tracker's project catches up later, and the board never
-     * shows it gone or without a state.
+     * shows it gone or without a state. Each such issue keeps the tracker's version, which holds
+     * none of what is filled in, and is named filled in at that version: a write on it expects no
+     * place on the project, and one that would guard its column or a field reads it by name first
+     * and is refused as changed unless the tracker now gives it as the save left it, so a person's
+     * change made meanwhile is never written over.
      */
-    private static List<Issue> placed(final PlanRun.Ran ran, final List<Issue> issues) {
+    private static Completed completed(
+            final List<CommandWritten> commands, final PlanRun.Ran ran, final List<Issue> issues) {
+        final Set<String> filled = new LinkedHashSet<>();
+        return new Completed(commands, placed(ran, issues, filled), filled);
+    }
+
+    private static List<Issue> placed(
+            final PlanRun.Ran ran, final List<Issue> issues, final Set<String> filled) {
         final List<Issue> laid = new ArrayList<>();
         for (final Issue issue : issues) {
             final PlanRun.Made made = ran.made().get(issue.ref());
@@ -237,6 +267,8 @@ final class MadeReads {
             }
             final Map<FieldName, FieldValue> fields = new LinkedHashMap<>(made.fields());
             fields.putAll(issue.fields());
+            // The version stays the tracker's, which holds none of what is filled in here.
+            filled.add(Completed.key(issue));
             laid.add(
                     new Issue(
                             issue.ref(),

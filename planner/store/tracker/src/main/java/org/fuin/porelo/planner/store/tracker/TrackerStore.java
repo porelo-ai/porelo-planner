@@ -1417,9 +1417,11 @@ public final class TrackerStore implements PlanningStore {
         return saving(apart.readLock(), () -> writtenThrough(reader, commands));
     }
 
-    /** Writes the commands as {@link #write} says, under the save's own lock. */
-    private org.fuin.porelo.planner.store.GroupWritten writtenThrough(
-            final TrackerBoardReader reader, final List<Command> commands) {
+    /** A save's batches as planned on the board held, with what the planning saw. */
+    private record Planned(Snapshot held, Seen seen, Batches.Plan plan) {}
+
+    /** Plans the commands on the board held now. */
+    private Planned planned(final TrackerBoardReader reader, final List<Command> commands) {
         final Snapshot held = current();
         final ProjectConfig now = held.config();
         final Seen seen = reader.seenRead(held);
@@ -1449,6 +1451,92 @@ public final class TrackerStore implements PlanningStore {
         final Batches.Plan plan =
                 batches.plan(
                         commands, held.board(), comments(reader, batches.commentsNeeded(commands)));
+        return new Planned(held, seen, plan);
+    }
+
+    /**
+     * Reads by name the issues a save filled in whose column or fields a write would guard, which
+     * their versions do not hold, and lays each that the tracker now gives with them as its save
+     * left it. One the read still gives without them, or gives otherwise, refuses the write as
+     * changed: a person may have changed what the save wrote, and nothing is written unguarded.
+     */
+    private void confirmFilled(
+            final TrackerBoardReader reader, final Snapshot held, final Seen seen) {
+        final List<org.fuin.porelo.issues.api.model.IssueRef> refs = List.copyOf(seen.toRead());
+        final Map<org.fuin.porelo.issues.api.model.IssueRef, org.fuin.porelo.issues.api.model.Issue>
+                read = reader.named(held.config(), refs).issues();
+        final List<org.fuin.porelo.issues.api.model.Issue> lay = new ArrayList<>();
+        for (final org.fuin.porelo.issues.api.model.IssueRef ref : refs) {
+            final String id = seen.idOf(ref);
+            final org.fuin.porelo.issues.api.model.Issue was = id == null ? null : seen.find(id);
+            final org.fuin.porelo.issues.api.model.Issue fresh = read.get(ref);
+            if (was == null || fresh == null || !asLeft(was, fresh)) {
+                throw new StoreException.Changed(ids(seen, Set.copyOf(refs)));
+            }
+            lay.add(fresh);
+        }
+        final long began = saves.begin();
+        merged(reader.answered(current(), lay), began);
+        for (final org.fuin.porelo.issues.api.model.Issue fresh : lay) {
+            final String id = seen.idOf(fresh.ref());
+            final org.fuin.porelo.issues.api.model.Issue was = id == null ? null : seen.find(id);
+            if (was != null) {
+                reader.confirmed(
+                        fresh.ref(), TrackerBoardReader.shown(was.version()), fresh.version());
+            }
+        }
+    }
+
+    /**
+     * Whether a read gives an issue filled in with the tracker's own project values, and as the
+     * issue was held: on the project, in the column and with the fields the save wrote, every other
+     * part as read before.
+     */
+    private static boolean asLeft(
+            final org.fuin.porelo.issues.api.model.Issue was,
+            final org.fuin.porelo.issues.api.model.Issue fresh) {
+        return fresh.onBoard()
+                && fresh.column() != null
+                && Objects.equals(fresh.column(), was.column())
+                && fresh.fields().equals(was.fields())
+                && Objects.equals(fresh.title(), was.title())
+                && Objects.equals(fresh.body(), was.body())
+                && Objects.equals(fresh.type(), was.type())
+                && fresh.open() == was.open()
+                && Objects.equals(fresh.closeReason(), was.closeReason())
+                && Set.copyOf(fresh.assignees()).equals(Set.copyOf(was.assignees()))
+                && Set.copyOf(fresh.labels()).equals(Set.copyOf(was.labels()))
+                && Objects.equals(fresh.parent(), was.parent())
+                && Set.copyOf(fresh.children()).equals(Set.copyOf(was.children()))
+                && Set.copyOf(fresh.blockedBy()).equals(Set.copyOf(was.blockedBy()));
+    }
+
+    /** The planner's ids of issues seen, or their references where it has none. */
+    private static List<String> ids(
+            final Seen seen, final Set<org.fuin.porelo.issues.api.model.IssueRef> refs) {
+        final List<String> ids = new ArrayList<>();
+        for (final org.fuin.porelo.issues.api.model.IssueRef ref : refs) {
+            final String id = seen.idOf(ref);
+            ids.add(id == null ? ref.value() : id);
+        }
+        return ids;
+    }
+
+    /** Writes the commands as {@link #write} says, under the save's own lock. */
+    private org.fuin.porelo.planner.store.GroupWritten writtenThrough(
+            final TrackerBoardReader reader, final List<Command> commands) {
+        Planned first = planned(reader, commands);
+        if (!first.seen().toRead().isEmpty()) {
+            confirmFilled(reader, first.held(), first.seen());
+            first = planned(reader, commands);
+            if (!first.seen().toRead().isEmpty()) {
+                // Fail closed: a column or field is never written unguarded.
+                throw new StoreException.Changed(ids(first.seen(), first.seen().toRead()));
+            }
+        }
+        final Snapshot held = first.held();
+        final ProjectConfig now = held.config();
+        final Batches.Plan plan = first.plan();
         final SaveMark mark = beginSave();
         try {
             // From here the batches may be sent: a fault of the planner's own in the run or after
@@ -1460,6 +1548,7 @@ public final class TrackerStore implements PlanningStore {
             // laying the answer take after it, never around a call to the tracker.
             final MadeReads.Completed completed =
                     MadeReads.of(reader, now, held, ran, commands, this::madeUnread);
+            reader.filledIn(completed.filled());
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
             completed

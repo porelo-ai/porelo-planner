@@ -66,11 +66,15 @@ class TrackerStoreCreatesTest {
     }
 
     private static Command.CreateIssue issueUnderStory(final String id) {
+        return issueUnderStory(id, "Make it");
+    }
+
+    private static Command.CreateIssue issueUnderStory(final String id, final String title) {
         return new Command.CreateIssue(
                 id,
                 new NewIssue(
                         "example-project",
-                        "Make it",
+                        title,
                         "It works.",
                         "M",
                         Worker.AGENT,
@@ -143,6 +147,183 @@ class TrackerStoreCreatesTest {
                 .as("a move of the new issue on the versions answered")
                 .singleElement()
                 .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    /** Makes an issue whose read gives it off the project, laid with what its save wrote. */
+    private void madeFilledIn() {
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
+        boards.memory.looksLeaveOutMade(true);
+        save(issueUnderStory("new"));
+    }
+
+    /** Whether a save is refused as changed, at the tracker or before it. */
+    private boolean refused(final java.util.function.Supplier<GroupWritten> write) {
+        try {
+            return write.get().commands().stream()
+                    .anyMatch(CommandWritten.Conflict.class::isInstance);
+        } catch (final org.fuin.porelo.planner.store.StoreException.Changed changed) {
+            return true;
+        }
+    }
+
+    @Test
+    void aMoveOfAFilledInIssueWhoseColumnAPersonChangedIsRefused() {
+        // Harm: the planner's move writes over a person's move made on the tracker between the
+        // save that made the issue and the next read that carries its column.
+        madeFilledIn();
+        final Basis seen = Basis.of(store.board());
+        boards.memory.offProject(NEXT, false);
+        boards.memory.asPerson(NEXT, issue -> issue.column = "Idea");
+
+        assertThat(refused(() -> save(move(NEXT_ID, "Finished", seen))))
+                .as("the move over the person's")
+                .isTrue();
+        assertThat(boards.memory.copyOf(NEXT).column).as("the person's column").isEqualTo("Idea");
+    }
+
+    @Test
+    void aMoveOfAFilledInIssueTheTrackerStillGivesOffTheProjectIsRefused() {
+        // Harm: a column is written unguarded, since no read could tell what stands there.
+        madeFilledIn();
+
+        assertThat(refused(() -> save(move(NEXT_ID, "Finished", Basis.of(store.board())))))
+                .as("the move on a version that holds no column")
+                .isTrue();
+    }
+
+    @Test
+    void aFieldOfAFilledInIssueAPersonChangedIsNeverWrittenOver() {
+        // Harm: the planner's priority writes over a person's made on the tracker meanwhile.
+        madeFilledIn();
+        final Basis seen = Basis.of(store.board());
+        final org.fuin.porelo.issues.api.model.FieldName priority =
+                new org.fuin.porelo.issues.api.model.FieldName("Priority");
+        boards.memory.offProject(NEXT, false);
+        boards.memory.asPerson(
+                NEXT,
+                issue ->
+                        issue.fields.put(
+                                priority,
+                                new org.fuin.porelo.issues.api.model.FieldValue.Option("Low")));
+
+        assertThat(
+                        refused(
+                                () ->
+                                        save(
+                                                new Command.SetFields(
+                                                        "priority",
+                                                        NEXT_ID,
+                                                        new org.fuin.porelo.planner.store.Fields(
+                                                                Set.of(
+                                                                        org.fuin.porelo.planner
+                                                                                .store.Fields.Field
+                                                                                .PRIORITY),
+                                                                null,
+                                                                null,
+                                                                "Medium",
+                                                                null),
+                                                        seen,
+                                                        Recheck.none()))))
+                .as("the priority over the person's")
+                .isTrue();
+        assertThat(boards.memory.copyOf(NEXT).fields.get(priority))
+                .as("the person's priority")
+                .isEqualTo(new org.fuin.porelo.issues.api.model.FieldValue.Option("Low"));
+    }
+
+    @Test
+    void aFilledInIssueReadAgainIsWrittenThenGuardedWhole() {
+        // Harm: a move on the version the board showed is refused though nobody touched the
+        // issue; or, once read again, a later person's change is still left unguarded.
+        madeFilledIn();
+        boards.memory.offProject(NEXT, false);
+
+        final GroupWritten moved = save(move(NEXT_ID, "Finished", Basis.of(store.board())));
+
+        assertThat(moved.commands())
+                .as("the move on the version the board showed")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        final Basis seen = Basis.of(store.board());
+        boards.memory.asPerson(NEXT, issue -> issue.column = "Idea");
+        assertThat(refused(() -> save(move(NEXT_ID, "Backlog", seen))))
+                .as("a move over a person's after the issue was read again")
+                .isTrue();
+    }
+
+    @Test
+    void twoMadeIssuesOneFilledInAreMovedInOneSave() {
+        // Harm: the read of one issue filled in drops or misjudges the other in the same save.
+        madeFilledIn();
+        boards.memory.answerCreated(MemoryTracker.Created.AS_THEY_STAND);
+        final String other = made(save(issueUnderStory("other", "Make the other"))).item();
+        boards.memory.offProject(NEXT, false);
+        final Basis seen = Basis.of(store.board());
+        assertThat(store.board().issue(other)).as("the other issue on the board").isPresent();
+
+        final GroupWritten moved =
+                save(move(NEXT_ID, "Finished", seen), move(other, "Finished", seen));
+
+        assertThat(moved.commands())
+                .as("both moves")
+                .hasSize(2)
+                .allMatch(CommandWritten.Done.class::isInstance);
+        assertThat(boards.memory.copyOf(new IssueRef("example-org/" + other)).column)
+                .as("the other issue's column")
+                .isEqualTo("Finished");
+    }
+
+    @Test
+    void aStoryMadeWhoseReadLacksItsProjectValuesTakesAWriteRightAfterTheSave() {
+        // Harm: a story the planner made refuses the next change of its issue list as changed,
+        // though nobody touched it, since the board shows it on the project with the state the
+        // save wrote under a version the tracker took while its project held none of it.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
+        boards.memory.looksLeaveOutMade(true);
+        save(idea("idea"));
+
+        final GroupWritten hung =
+                save(
+                        new Command.SetStoryIssues(
+                                "hang",
+                                NEXT_ID,
+                                List.of("example-project#4", TrackerBoards.ISSUE_ID),
+                                Basis.of(store.board()),
+                                Recheck.none()));
+
+        assertThat(hung.commands())
+                .as("the issue hung into the story made")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void aStoryMadeWhoseReadLacksItsProjectValuesStillRefusesAWriteAfterAnotherChange() {
+        // Harm: a write over a sub-issue someone else hung into the story meanwhile is taken,
+        // since the parts the save filled in are left unguarded and so is all else.
+        store.board();
+        boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
+        boards.memory.looksLeaveOutMade(true);
+        save(idea("idea"));
+        final Basis seen = Basis.of(store.board());
+        boards.memory.asPerson(
+                NEXT, story -> story.children.add(new IssueRef("example-org/example-project#2")));
+
+        final GroupWritten hung =
+                save(
+                        new Command.SetStoryIssues(
+                                "hang",
+                                NEXT_ID,
+                                List.of("example-project#4", TrackerBoards.ISSUE_ID),
+                                seen,
+                                Recheck.none()));
+
+        assertThat(hung.commands())
+                .as("the write over the other change")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Conflict.class);
     }
 
     @Test

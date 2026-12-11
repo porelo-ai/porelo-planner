@@ -295,6 +295,8 @@ final class StandInTracker implements IssueTracker {
     private volatile @Nullable Consumer<Request> gate;
     private volatile boolean comingTwice;
     private volatile boolean leavesMadeOut;
+    private volatile boolean madeOffProject;
+    private final Set<IssueRef> offOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile Predicate<Link> refusedLink = link -> false;
     private volatile @Nullable String refusedIssue;
     private volatile Predicate<String> refusedCommand = command -> false;
@@ -555,6 +557,16 @@ final class StandInTracker implements IssueTracker {
         leavesMadeOut = true;
     }
 
+    /**
+     * Leaves every issue an execute made out of its answer, and gives it at its first read by name
+     * off the project, without its column or fields, as a project that holds it a moment after;
+     * every later read gives it as it stands.
+     */
+    void giveMadeOffProjectOnce() {
+        leavesMadeOut = true;
+        madeOffProject = true;
+    }
+
     /** Runs before each read or call is answered, or nothing with null. */
     void gate(final @Nullable Consumer<Request> each) {
         gate = each;
@@ -736,7 +748,15 @@ final class StandInTracker implements IssueTracker {
                 missing.add(ref);
                 continue;
             }
-            found.put(ref, issue(entry));
+            if (offOnce.remove(ref)) {
+                final Entry off = entry.copy();
+                off.onBoard = false;
+                off.column = null;
+                off.fields = new LinkedHashMap<>();
+                found.put(ref, issue(off));
+            } else {
+                found.put(ref, issue(entry));
+            }
             for (final Related related : view.with()) {
                 for (final IssueRef around : around(entry, related)) {
                     final Entry other = entries.get(around);
@@ -1064,6 +1084,9 @@ final class StandInTracker implements IssueTracker {
                                 ? new CommandResult.Done(command.id())
                                 : new CommandResult.Unchanged(command.id()));
             }
+        }
+        if (madeOffProject) {
+            offOnce.addAll(created.values());
         }
         return new BatchResult.Written(
                 batch.id(),

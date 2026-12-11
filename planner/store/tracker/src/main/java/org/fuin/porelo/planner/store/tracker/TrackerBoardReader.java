@@ -127,6 +127,20 @@ public final class TrackerBoardReader implements BoardReader {
     private final Set<String> unanswered = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
+     * The issues a save laid with the place on the project, column or fields it wrote, which the
+     * tracker's read did not carry yet, each at the version read, as {@link
+     * MadeReads.Completed#key} names it.
+     */
+    private final Set<String> filled = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * For each issue filled in and read since as its save left it: the version the window was shown
+     * before, and the version that read gave, while the issue is held at that one.
+     */
+    private final Map<IssueRef, Map.Entry<String, String>> confirmed =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
      * Makes the reader.
      *
      * @param tracker the board's tracker
@@ -492,7 +506,25 @@ public final class TrackerBoardReader implements BoardReader {
                         seen.putIfAbsent(id, issue);
                     }
                 });
-        return new Seen(seen);
+        final Map<IssueRef, String> stands = new java.util.HashMap<>();
+        if (!filled.isEmpty() || !confirmed.isEmpty()) {
+            // Once a read laid its issue anew, an issue filled in, or confirmed, is held no more.
+            final Set<String> held = new java.util.HashSet<>();
+            byRef.values().forEach(issue -> held.add(MadeReads.Completed.key(issue)));
+            filled.retainAll(held);
+            confirmed
+                    .entrySet()
+                    .removeIf(
+                            each -> {
+                                final Issue now = byRef.get(each.getKey().value());
+                                return now == null
+                                        || !now.version()
+                                                .value()
+                                                .equals(each.getValue().getValue());
+                            });
+            confirmed.forEach((ref, versions) -> stands.put(ref, versions.getKey()));
+        }
+        return new Seen(seen, Set.copyOf(filled), stands);
     }
 
     @Override
@@ -750,6 +782,31 @@ public final class TrackerBoardReader implements BoardReader {
         final Map<String, Issue> named = new LinkedHashMap<>();
         issues.forEach(issue -> named.put(issue.ref().value(), issue));
         return delta(held, new LinkedHashSet<>(named.keySet()), named, Map.of());
+    }
+
+    /**
+     * Notes the issues a save laid with project values its read did not carry, which a write must
+     * not expect on their versions.
+     *
+     * @param keys each issue at its version, as {@link MadeReads.Completed#key} names it
+     */
+    void filledIn(final Set<String> keys) {
+        filled.addAll(keys);
+    }
+
+    /**
+     * Notes an issue filled in that a read gave again as its save left it, with the tracker's
+     * values now: the version the window was shown stands for the new one while it is held.
+     *
+     * @param ref the issue
+     * @param shown the version the window was shown of it, filled in
+     * @param now the tracker's version the read gave
+     */
+    void confirmed(
+            final IssueRef ref,
+            final String shown,
+            final org.fuin.porelo.issues.api.model.Version now) {
+        confirmed.put(ref, Map.entry(shown, now.value()));
     }
 
     /**

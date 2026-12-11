@@ -413,6 +413,7 @@ class WriteBlockingTest {
                     "setBlockedBy",
                     "setFieldsOfMany",
                     "setIssueFields (four: 4 calls)",
+                    "setIssueFields, of an issue read off the project right after it was made (four: 4 calls)",
                     "setIssueFields, its look runs inside the save",
                     "setIssueText (four: 4 calls)",
                     "setPriority (four: 4 calls)",

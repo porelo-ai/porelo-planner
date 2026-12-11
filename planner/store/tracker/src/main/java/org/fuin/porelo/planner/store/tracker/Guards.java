@@ -195,14 +195,37 @@ final class Guards {
                 (ref, parts) -> {
                     final String id = seen.idOf(ref);
                     if (id != null && !parts.isEmpty()) {
-                        expectations.add(
-                                new Expectation(
-                                        ref,
-                                        seen.issue(id).version(),
-                                        parts.contains(WHOLE) ? Set.of() : parts));
+                        final org.fuin.porelo.issues.api.model.Issue issue = seen.issue(id);
+                        if (!seen.filledIn(issue)) {
+                            expectations.add(
+                                    new Expectation(
+                                            ref,
+                                            issue.version(),
+                                            parts.contains(WHOLE) ? Set.of() : parts));
+                        } else {
+                            if (guardsFilled(parts)) {
+                                // Its version holds no column or field: it is read first, and the
+                                // write judged on that read or refused.
+                                seen.readFirst(ref);
+                            }
+                            final Set<Part> expected = new LinkedHashSet<>(parts);
+                            expected.remove(Part.Own.ON_BOARD);
+                            if (!expected.isEmpty()) {
+                                expectations.add(new Expectation(ref, issue.version(), expected));
+                            }
+                        }
                     }
                 });
         return expectations;
+    }
+
+    /**
+     * Whether a guard asks for a column or field, or the whole issue: on an issue a save filled in,
+     * whose version holds none of them, it cannot be expected unread.
+     */
+    private static boolean guardsFilled(final Set<Part> parts) {
+        return parts.stream()
+                .anyMatch(part -> part == Part.Own.COLUMN || part instanceof Part.BoardField);
     }
 
     /**
@@ -226,7 +249,8 @@ final class Guards {
             }
             final Version judged = basis.of(id);
             if (judged != null
-                    && !judged.value().equals(TrackerBoardReader.shown(seen.issue(id).version()))) {
+                    && !judged.value().equals(TrackerBoardReader.shown(seen.issue(id).version()))
+                    && !seen.confirmedAs(ref, judged.value())) {
                 return true;
             }
         }

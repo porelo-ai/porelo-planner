@@ -333,15 +333,20 @@ An issue the save made is the one exception, as the batch contract allows: it is
 batch, before its id is told, and that read is laid over whatever the answer gave of it, which may leave it out, show it
 off the project although the save put it there, or give it as it stood at its create, before the batch hung its issues
 under it; so the board holds it with its version as soon as the save answers, and a placed issue the project shows
-without its column or fields yet is laid with those the save wrote; a read older than the answer never replaces it. A
-create the answer names nothing for is found by the parent its first issue took or the child its story gained. A read
-that fails never fails the save, which stands at the tracker: its id is told as the board names it, from the repository
-the batch made it in and the number its reference ends in, and the issue is named unread on the board. Each poll reads
-it by name before its look until a read lays it on the project, since the tracker's change log may count the planner's
-own write as told and never name it; a read that shows it off the project, or a whole list that lacks it, leaves it
-named, and a poll that cannot read it a few times in a row answers the board with it named rather than failing. A create
-whose item stays unnamed, or whose id cannot be told as the board names it, answers PartlySaved, so the caller reads the
-board again rather than making it twice.
+without its column or fields yet is laid with those the save wrote, under the version the tracker gave, which holds none
+of them. A write on that version expects every part but its place on the project, which no write but one of its column
+or a field could undo; a write or rule that would guard its column or a field first reads the issue by name: one the
+tracker now gives with the column and fields the save wrote, and every other part as held, is laid and the write judged
+on it with every part guarded, while one still without them, or different in any part, refuses the write as changed, so
+a person's change made meanwhile is never written over; a read older than the answer never replaces it. A create the
+answer names nothing for is found by the parent its first issue took or the child its story gained. A read that fails
+never fails the save, which stands at the tracker: its id is told as the board names it, from the repository the batch
+made it in and the number its reference ends in, and the issue is named unread on the board. Each poll reads it by name
+before its look until a read lays it on the project, since the tracker's change log may count the planner's own write as
+told and never name it; a read that shows it off the project, or a whole list that lacks it, leaves it named, and a poll
+that cannot read it a few times in a row answers the board with it named rather than failing. A create whose item stays
+unnamed, or whose id cannot be told as the board names it, answers PartlySaved, so the caller reads the board again
+rather than making it twice.
 The board answered tells the person when the tracker last confirmed it and, while a look fails, why and when the
 planner looks again: a rate limit keeps the board and is waited out from the moment it was told, for the poll and every
 look, while what the person asks for, a reload or a start, is asked at once.

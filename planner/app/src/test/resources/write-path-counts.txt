@@ -261,6 +261,10 @@ the report reader, an idea
   one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
   four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 8 | 3950 ms | looks -
 
+setIssueFields, of an issue read off the project right after it was made (four: 4 calls)
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 8 | 3950 ms | looks -
+
 setIssueFields, its look runs inside the save
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
   four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 4 | 2750 ms | looks -

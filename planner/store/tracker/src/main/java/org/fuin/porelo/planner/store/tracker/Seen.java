@@ -22,14 +22,80 @@ final class Seen {
 
     private final Map<IssueRef, String> idOf = new LinkedHashMap<>();
 
+    private final Set<String> filled;
+
+    private final Map<IssueRef, String> confirmed;
+
+    private final Set<IssueRef> toRead = new java.util.LinkedHashSet<>();
+
     /**
      * Holds the issues seen.
      *
      * @param issues each issue the window saw, by the planner's id for it
      */
     Seen(final Map<String, Issue> issues) {
+        this(issues, Set.of(), Map.of());
+    }
+
+    /**
+     * Holds the issues seen, some laid with project values their version does not hold.
+     *
+     * @param issues each issue the window saw, by the planner's id for it
+     * @param filled those laid with the place on the project, column or fields a save wrote, which
+     *     the tracker's read did not carry, each as {@link MadeReads.Completed#key} names it
+     * @param confirmed for each issue read again since it was filled in, and found as that save
+     *     left it, the version the window was shown of it before, which stands for the one held
+     */
+    Seen(
+            final Map<String, Issue> issues,
+            final Set<String> filled,
+            final Map<IssueRef, String> confirmed) {
         this.byId = new LinkedHashMap<>(issues);
+        this.filled = Set.copyOf(filled);
+        this.confirmed = Map.copyOf(confirmed);
         issues.forEach((id, issue) -> idOf.put(issue.ref(), id));
+    }
+
+    /**
+     * Whether an issue seen shows project values its version does not hold: the save that made it
+     * filled in its place on the project, column and fields, which the tracker's read lacked.
+     *
+     * @param issue the issue seen
+     * @return true when its version holds none of them
+     */
+    boolean filledIn(final Issue issue) {
+        return filled.contains(MadeReads.Completed.key(issue));
+    }
+
+    /**
+     * Notes that a write would guard a column or field of an issue filled in, which its version
+     * does not hold: the issue is read by name before the write is sent.
+     *
+     * @param ref the issue
+     */
+    void readFirst(final IssueRef ref) {
+        toRead.add(ref);
+    }
+
+    /**
+     * The issues filled in whose column or fields a write would guard.
+     *
+     * @return their references
+     */
+    Set<IssueRef> toRead() {
+        return Set.copyOf(toRead);
+    }
+
+    /**
+     * Whether the version the window was shown of an issue stands for the one held: the issue was
+     * filled in under it and read since, as the save left it.
+     *
+     * @param ref the issue
+     * @param shown the version the window was shown
+     * @return true when it does
+     */
+    boolean confirmedAs(final IssueRef ref, final String shown) {
+        return shown.equals(confirmed.get(ref));
     }
 
     /**
