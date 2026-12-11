@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.app.answers.PlanPlacements;
 import org.fuin.porelo.planner.app.answers.PlanReason;
 import org.fuin.porelo.planner.app.answers.PlanStory;
 import org.fuin.porelo.planner.app.answers.PlanStoryBound;
+import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -24,9 +25,13 @@ import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Reads and ends a project's plan and sets its inputs for the controller; a read never waits for a
@@ -44,7 +49,15 @@ public class PlanService {
     private final Projects projects;
     private final ChangesRegistry changes;
 
+    /** The mock mode's fixed plan, its times counted from {@link #MOCK_START}. */
+    static final String MOCK_PLAN = "mock/plan.json";
+
+    /** The start of the mock plan's round, which a read moves to 90 minutes before its own time. */
+    private static final Instant MOCK_START = Instant.parse("2026-01-01T14:00:00Z");
+
     private JsonMapper json = JsonMapper.builder().build();
+
+    private @Nullable ObjectProvider<MockMode> mock;
 
     /**
      * Makes the service.
@@ -69,6 +82,16 @@ public class PlanService {
     }
 
     /**
+     * Takes the mock mode, which answers a fixed plan.
+     *
+     * @param mock present only when the planner was started with {@code --mock}
+     */
+    @Autowired
+    void mock(final ObjectProvider<MockMode> mock) {
+        this.mock = mock;
+    }
+
+    /**
      * The project's plan as last computed.
      *
      * @param project the project's checked name
@@ -78,6 +101,9 @@ public class PlanService {
      *     WorkRecordUnavailable} when the plan's files cannot be read
      */
     public Plan plan(final String project, final boolean placements) {
+        if (mock != null && mock.getIfAvailable() != null) {
+            return mockPlan(placements);
+        }
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
             plan = plans(project).plan();
@@ -230,6 +256,7 @@ public class PlanService {
         final @Nullable Reason ended = plan.ended();
         return new Plan(
                 plan.id(),
+                null,
                 Plan.StateEnum.fromValue(plan.state().name()),
                 plan.revision(),
                 new PlanBounds(
@@ -242,9 +269,8 @@ public class PlanService {
                 plan.held().stream().map(PlanService::reason).toList(),
                 ended == null ? null : reason(ended),
                 stories,
-                placements
-                        ? plan.placements().stream().map(PlanService::placement).toList()
-                        : null);
+                placements ? plan.placements().stream().map(PlanService::placement).toList() : null,
+                null);
     }
 
     private static PlanPlacement placement(
@@ -254,7 +280,17 @@ public class PlanService {
         return new PlanPlacement(
                 placed.group(),
                 placed.lane(),
+                null,
+                null,
                 placed.kind(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 placed.order(),
                 reason(placed.reason()),
                 placed.startsNow(),
@@ -275,11 +311,61 @@ public class PlanService {
                         : new PlanBaseline(baseline.at().toString(), baseline.end().toString()),
                 (forecast == null ? end : forecast.endByEstimates()).toString(),
                 p80 == null ? null : p80.toString(),
+                null,
+                null,
                 (forecast == null ? List.<String>of() : forecast.milestones())
                         .stream().map(PlanStory.MilestonesEnum::fromValue).toList());
     }
 
     private static PlanReason reason(final Reason reason) {
         return new PlanReason(reason.code(), reason.text());
+    }
+
+    /**
+     * The mock mode's fixed plan, its times moved so that its round started 90 minutes before the
+     * read.
+     *
+     * @param placements whether the answer names the placements
+     * @return the plan
+     */
+    private Plan mockPlan(final boolean placements) {
+        final JsonNode tree;
+        try (var in =
+                new org.springframework.core.io.ClassPathResource(MOCK_PLAN).getInputStream()) {
+            tree = json.readTree(in);
+        } catch (final java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException(unreadable);
+        }
+        final java.time.Duration shift =
+                java.time.Duration.between(
+                        MOCK_START, Instant.now().minus(java.time.Duration.ofMinutes(90)));
+        moved(tree, shift);
+        if (!placements && tree instanceof ObjectNode plan) {
+            plan.remove("placements");
+        }
+        return json.treeToValue(tree, Plan.class);
+    }
+
+    /**
+     * Moves every time in a tree by a shift.
+     *
+     * @param node the tree
+     * @param shift how far
+     */
+    private static void moved(final JsonNode node, final java.time.Duration shift) {
+        if (node instanceof ObjectNode object) {
+            for (final String name : List.copyOf(object.propertyNames())) {
+                final JsonNode value = object.get(name);
+                if (value.isString() && value.asString().matches("\\d{4}-\\d{2}-\\d{2}T.*Z")) {
+                    object.put(name, Instant.parse(value.asString()).plus(shift).toString());
+                } else {
+                    moved(value, shift);
+                }
+            }
+        } else if (node instanceof ArrayNode array) {
+            for (final JsonNode element : array) {
+                moved(element, shift);
+            }
+        }
     }
 }

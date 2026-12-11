@@ -89,6 +89,55 @@ class MockModeTest {
     }
 
     @Test
+    void theMockPlanPlacesEachIssueOfItsOwnBoardOnAnAgentsLane() throws Exception {
+        // Harm: the window's plan picture and MCP's fixtures meet no agent lane, sub-lane, step,
+        // need or critical path, or cite issues outside the mock board.
+        final JsonNode plan =
+                json(call(runtime, "GET", "/projects/any/plan?placements=true", null));
+        assertThat(plan.get("name").asString())
+                .as("the mock plan's name")
+                .isEqualTo("The mock round");
+        assertThat(plan.get("lanes").valueStream().map(l -> l.get("lane").asString()).toList())
+                .as("the lanes the analysis answered")
+                .contains("Core", "Frontend");
+        final List<JsonNode> placements = plan.get("placements").valueStream().toList();
+        final JsonNode step =
+                placements.stream().filter(p -> p.has("step")).findFirst().orElseThrow();
+        assertThat(step.get("group").asString())
+                .as("a sub-issue placed as a step of its issue")
+                .isEqualTo("ST291:B540:B540.1");
+        assertThat(step.get("parent").asString()).as("the step's issue").isEqualTo("ST291:B540");
+        assertThat(placements)
+                .as("an issue that waits for the step's end")
+                .anySatisfy(
+                        p ->
+                                assertThat(p.path("needs").valueStream().map(JsonNode::asString))
+                                        .contains("ST291:B540:B540.1"));
+        final List<String> groups =
+                placements.stream().map(p -> p.get("group").asString()).toList();
+        assertThat(
+                        placements.stream()
+                                .flatMap(p -> p.path("needs").valueStream())
+                                .map(JsonNode::asString))
+                .as("every need names a group of the plan")
+                .isNotEmpty()
+                .allMatch(groups::contains);
+        assertThat(placements).as("a placement on a sub-lane").anyMatch(p -> p.has("subLane"));
+        assertThat(placements)
+                .as("the critical path")
+                .anyMatch(p -> p.path("critical").asBoolean(false));
+        assertThat(placements)
+                .as("every placement an issue of the mock board, by its own name")
+                .allSatisfy(
+                        p -> {
+                            assertThat(p.get("group").asString())
+                                    .matches("ST[0-9]+:[A-Z]+[0-9.:A-Z]*");
+                            assertThat(p.path("link").asString(""))
+                                    .startsWith("https://example.org/");
+                        });
+    }
+
+    @Test
     void theMockListsThreeProjectsOneOpenOneElsewhereAndOneUnknown() throws Exception {
         // Harm: the window's tests of the project switcher see no row to show, or the same state
         // three times, and never meet the states a person meets.

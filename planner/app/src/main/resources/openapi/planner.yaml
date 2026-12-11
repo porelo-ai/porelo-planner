@@ -2666,7 +2666,8 @@ paths:
         now, and its forecast start and end where it has a time; a reader ignores a placement kind it does not know. A plan is made by the person's Start work on a story while none runs; a later
         story joins the running plan. A read never waits for a recompute: it answers the plan as last computed. The
         plan names no person and no account: a maker is a kind, and a task is named by its role and its offer.
-        Answers NoPlan (404) while the project has never had a plan.
+        Answers NoPlan (404) while the project has never had a plan. The mock mode answers a fixed plan of agent
+        lanes, its times counted from the read.
       tags: [plan]
       parameters:
         - name: placements
@@ -9076,6 +9077,16 @@ components:
           type: string
           format: date-time
           description: The end with every issue at its 80th percentile; absent where that is not measured.
+        title:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          maxLength: 300
+          description: The story's title as the tracker holds it; absent where the plan does not name it.
+        link:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: uri
+          description: The story on the tracker; absent where the plan does not name it.
         milestones:
           type: array
           description: The milestones the story reached, in the order reached.
@@ -9084,23 +9095,89 @@ components:
             enum: [JOINED, TASK_STARTED, WORK_AT_GATE, WORK_LANDED, BUILT]
     PlanPlacement:
       description: >-
-        Where a group is placed: a group is the issues of one story in one repository that one task works. A reader
-        ignores a placement whose kind it does not know.
+        Where a group is placed: a group is one issue of a story, or one of its sub-issues as a step of it, placed on
+        the lane of the agent that works it and, when one of the agent's sub-agents works it, on that sub-agent's
+        sub-lane. A reader ignores a placement whose kind it does not know.
       type: object
       required: [group, lane, kind, order, reason]
       properties:
         group:
           type: string
           description: >-
-            The group, `<story>:<repository>`, which it keeps over the plan's life; a later group of the same story
-            and repository that waits for a blocker has `:2`, `:3` added, and issues at work or at the gate beside
-            ones not started `:work` or `:gate`.
+            The group, which it keeps over the plan's life: `<story>:<issue>` for an issue, and
+            `<story>:<issue>:<sub-issue>` for a sub-issue placed as a step of its issue. The mock mode answers these
+            names; a planner that is not in the mock mode still answers `<story>:<repository>`, with `:2`, `:3`,
+            `:work` or `:gate` added to a later group of the same story and repository.
         lane:
           type: string
-          description: The lane, the repository whose task works the group.
+          description: >-
+            The lane, the agent that works the group, by its name, such as `Planner`. The mock mode answers agent
+            lanes; a planner that is not in the mock mode still answers the repository whose task works the group.
+        subLane:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >-
+            The sub-lane, the agent's sub-agent that works the group, such as `sub-agent 1`; absent when the agent
+            works it itself.
+        repository:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The repository whose task works the group, by its name; absent where the planner names none.
         kind:
           type: string
           description: GROUP; a reader ignores another kind.
+        needs:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: array
+          maxItems: 100
+          description: >-
+            The groups this one waits for, by their group; it starts once each has ended. An early delivery, such as
+            an agreed contract, is a sub-issue of the delivering issue placed as a group of its own, so a group that
+            needs only the contract names that sub-issue's group, never its parent's. Absent where it needs none.
+          items:
+            type: string
+        critical:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: boolean
+          description: >-
+            Whether the group is on the critical path: the chain from the plan's last end back through what each
+            group waited for, the group before it on its lane or the need released last.
+        title:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          maxLength: 300
+          description: >-
+            The title of the group's issue as the tracker holds it, where the group is one issue; absent otherwise.
+        size:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          enum: [XS, S, M, L, XL]
+          description: The size of the group's issue, where it is one issue and sized; absent otherwise.
+        priority:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The priority of the group's issue, where it is one issue; absent otherwise.
+          allOf:
+            - $ref: '#/components/schemas/Priority'
+        link:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: uri
+          description: The group's issue on the tracker, where it is one issue; absent otherwise.
+        parent:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: >-
+            Where the group is a sub-issue placed as a step of its own: its parent issue's group, on whose row it
+            stands before the parent's remaining work. Absent for an issue's own group.
+        step:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          maxLength: 64
+          description: The sub-issue the step is, by its id, where the group is a sub-issue; absent otherwise.
         order:
           type: integer
           minimum: 1
@@ -9138,6 +9215,11 @@ components:
         id:
           type: string
           pattern: '^[a-z0-9-]{1,64}$'
+        name:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          maxLength: 120
+          description: The plan's name as the person gave it; absent while it has none.
         state:
           type: string
           enum: [DRAFT, RUNNING, ENDED]
@@ -9168,6 +9250,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PlanPlacement'
+        lanes:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: >-
+            Each lane's agent's answer from the plan's last analysis: the most sub-agents that make sense for its work.
+            Absent before a first analysis.
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PlanLane'
+    PlanLane:
+      description: One lane's answer from the plan's analysis.
+      type: object
+      required: [lane, subAgentsMost]
+      properties:
+        lane:
+          type: string
+          description: The lane, as its placements name it.
+        subAgentsMost:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 8
+          description: The most sub-agents that make sense for the lane's work; the person sets as many or fewer.
     PlanSeen:
       description: The plan's revision the person saw.
       type: object

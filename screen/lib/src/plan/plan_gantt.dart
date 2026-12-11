@@ -1,0 +1,2136 @@
+/// The plan as its picture: a line of what it reaches, a Gantt chart of the agents' lanes with their sub-agents, the
+/// stories' ends on top, what each group waits for, the critical path, a legend and the stories in their order.
+///
+/// A bar tells its group on hover and opens it on a click. The time axis zooms with its slider or Ctrl and the wheel
+/// and pans by dragging the empty chart, Shift and the wheel or its scrollbar. In this draft a bar dragged onto a row,
+/// a lane's sub-agents changed with − and +, and a story moved up or down lay the rows again end to end; nothing is
+/// saved and the planner computes nothing anew.
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'plan_pick.dart';
+import 'plan_read.dart';
+import 'plan_schedule.dart';
+
+/// One row of the chart: an agent's lane, or one of its sub-agents' sub-lanes.
+class PlanRow {
+  const PlanRow(this.lane, this.subLane, this.placements, this.repository);
+
+  final String lane;
+  final String? subLane;
+  final List<PlanPlaced> placements;
+
+  /// The repository the lane's main row names below the agent.
+  final String? repository;
+}
+
+/// The most sub-agents a lane has, as the plan's inputs allow.
+const planMostSubAgents = 4;
+
+/// The rows of [plan] in the order its lanes first appear, each lane's own row before its sub-lanes'; [added] names
+/// sub-lanes per lane that are shown even while nothing is placed on them.
+List<PlanRow> planRows(PlanRead plan, {Map<String, List<String>> added = const {}, List<String> order = const []}) {
+  // The lanes of [order] first and in it, so a lane keeps its place while its first bars leave the plan.
+  final lanes = <String, Map<String?, List<PlanPlaced>>>{};
+  final present = {for (final placed in plan.placements) placed.lane};
+  for (final lane in order) {
+    if (present.contains(lane)) lanes[lane] = {null: []};
+  }
+  final repositories = <String, Set<String>>{};
+  for (final placed in plan.placements) {
+    lanes.putIfAbsent(placed.lane, () => {null: []}).putIfAbsent(placed.subLane, () => []).add(placed);
+    if (placed.repository case final repository?) repositories.putIfAbsent(placed.lane, () => {}).add(repository);
+  }
+  for (final MapEntry(key: lane, value: subs) in added.entries) {
+    for (final sub in subs) {
+      lanes.putIfAbsent(lane, () => {null: []}).putIfAbsent(sub, () => []);
+    }
+  }
+  String? named(String lane) => switch (repositories[lane]) {
+    null => null,
+    final Set<String> one when one.length == 1 => one.single,
+    final Set<String> many => '${many.length} repositories',
+  };
+  return [
+    for (final MapEntry(key: lane, value: subs) in lanes.entries)
+      for (final MapEntry(key: sub, value: placed) in subs.entries)
+        if (sub == null || placed.isNotEmpty || (added[lane]?.contains(sub) ?? false))
+          PlanRow(lane, sub, placed, sub == null ? named(lane) : null),
+  ];
+}
+
+/// The sub-lanes [rows] show for [lane].
+List<String> planSubLanes(List<PlanRow> rows, String lane) => [
+  for (final row in rows)
+    if (row.lane == lane && row.subLane != null) row.subLane!,
+];
+
+/// The local time of [at] as `Fri 14:00`.
+String planClock(DateTime at) {
+  final local = at.toLocal();
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '${days[local.weekday - 1]} $hour:$minute';
+}
+
+/// The number a story's id ends in, as its short name.
+String planStoryShort(String story) => story.split('#').last;
+
+const _storyColors = [
+  Color(0xFF2F6FDE),
+  Color(0xFFE0712C),
+  Color(0xFF2A9D6F),
+  Color(0xFFC2417A),
+  Color(0xFF7A5AF0),
+  Color(0xFFB58B00),
+  Color(0xFF1F9BB5),
+  Color(0xFF5F7D2A),
+  Color(0xFF8A6A55),
+  Color(0xFF607080),
+];
+
+/// The agents' colors: the stories' ten and six more, so a round's lanes rarely share one.
+const _laneColors = [
+  ..._storyColors,
+  Color(0xFFD1495B),
+  Color(0xFF3D5A80),
+  Color(0xFF8E7DBE),
+  Color(0xFF2B9348),
+  Color(0xFFC77D2E),
+  Color(0xFF4A4E69),
+];
+const _ghost = Color(0xFF8A93A3);
+const _hatch = Color(0xFFC9CED8);
+const _accent = Color(0xFF2F6FDE);
+const _criticalInk = Color(0xFF1B1B1F);
+const _criticalGlow = Color(0xFFE5383B);
+
+/// Draws [plan] at [now]; [onOpen] is told the group a click opens.
+class PlanGantt extends StatefulWidget {
+  const PlanGantt({
+    super.key,
+    required this.plan,
+    required this.now,
+    this.onOpen,
+    this.onLink,
+    this.onRename,
+    this.candidates = const [],
+    this.onAnalyze,
+  });
+
+  final PlanRead plan;
+  final DateTime now;
+  final ValueChanged<PlanPlaced>? onOpen;
+
+  /// Opens a story's or an issue's page on the tracker; without it no link is offered.
+  final Future<void> Function(Uri link)? onLink;
+
+  /// Gives the plan a new name; without it the name is shown, not edited.
+  final Future<void> Function(String name)? onRename;
+
+  /// The board's stories with issues that can join the plan.
+  final List<PlanCandidateStory> candidates;
+
+  /// Has every agent with a lane analyze the plan anew, and answers each lane's most sub-agents; without it the
+  /// plan offers no analysis.
+  final Future<Map<String, int>> Function(List<String> lanes)? onAnalyze;
+
+  static const double axisHeight = 30;
+
+  /// The height of one story's line in the story timeline.
+  static const double storyLine = 18;
+
+  /// The least height the story timeline is dragged to; below its whole height its lines scroll.
+  static const double storiesLeast = 30;
+
+  /// The height of the story timeline, a line of [line] per story; none where [line] is 0, the timeline hidden.
+  static double storiesHeightFor(int stories, double line) => line == 0 ? 0 : 6 + math.max(2, stories) * line;
+  static const double rowHeight = 38;
+  static const double labelWidth = 210;
+  static double headerHeightFor(int stories, double line) => axisHeight + storiesHeightFor(stories, line);
+  static const double mostZoom = 8;
+
+  @override
+  State<PlanGantt> createState() => _PlanGanttState();
+}
+
+/// What the pointer is over: a bar, a lane's wait or a story's mark.
+sealed class _Hit {}
+
+class _BarHit extends _Hit {
+  _BarHit(this.placed);
+  final PlanPlaced placed;
+}
+
+class _WaitHit extends _Hit {
+  _WaitHit(this.placed, this.from, this.until);
+  final PlanPlaced placed;
+  final DateTime from;
+  final DateTime until;
+}
+
+class _StoryHit extends _Hit {
+  _StoryHit(this.story);
+  final PlanStoryEnd story;
+}
+
+class _PlanGanttState extends State<PlanGantt> {
+  final _across = ScrollController();
+  late PlanRead _plan = widget.plan;
+  late List<String> _rank = _ranked(widget.plan);
+  double _zoom = 1;
+
+  /// The widths of the stories' columns: story, size, priority, duration, issues, start, built, lane; each heading's
+  /// edge drags its own.
+  final List<double> _columns = [520, 56, 80, 90, 60, 100, 100, 420];
+
+  /// The stories opened in the table to show their issues.
+  final Set<String> _open = {};
+
+  /// The height the stories take below the splitter.
+  double _storiesHeight = 260;
+
+  // The story timeline above the lanes and the story details below the plan, each shown on demand; the timeline's
+  // line height, dragged at its lower edge.
+  bool _timeline = false;
+  bool _details = false;
+  double get _line => _timeline ? PlanGantt.storyLine : 0;
+
+  // The timeline's shown height, dragged at its lower edge, null for all its lines; below that its lines scroll.
+  double? _timelineShown;
+  late final ScrollController _timelineScroller = ScrollController()..addListener(() => setState(() {}));
+
+  double get _timelineWhole => PlanGantt.storiesHeightFor(_plan.stories.length, _line);
+
+  double get _timelineHeight =>
+      _timeline ? math.min(_timelineWhole, math.max(PlanGantt.storiesLeast, _timelineShown ?? _timelineWhole)) : 0;
+
+  double get _timelineScroll => _timelineScroller.hasClients ? _timelineScroller.offset : 0;
+  bool _needs = true;
+  bool _critical = false;
+  _Hit? _hovered;
+  Offset _hoveredAt = Offset.zero;
+
+  // The plan's name: shown, and while edited a field of its own; a rename the window has not yet answered stays shown.
+  bool _naming = false;
+  String? _renamed;
+  late final TextEditingController _nameField = TextEditingController();
+
+  static Object? _hitKey(_Hit? hit) => switch (hit) {
+    _BarHit(:final placed) => ('bar', placed.group),
+    _WaitHit(:final placed) => ('wait', placed.group),
+    _StoryHit(:final story) => ('story', story.story),
+    null => null,
+  };
+
+  /// Shows the tip of what the pointer is over, where it first came onto it; nothing over the chart's background.
+  void _hover(_Hit? hit, Offset at) {
+    if (hit == null) {
+      if (_hovered != null) setState(() => _hovered = null);
+      return;
+    }
+    if (_hitKey(hit) == _hitKey(_hovered)) return;
+    setState(() {
+      _hovered = hit;
+      _hoveredAt = at;
+    });
+  }
+
+  String? _story;
+  PlanPlaced? _dragged;
+  Offset _dragAt = Offset.zero;
+
+  /// Each lane's sub-agents, as the plan has them and the person changed them; shown while empty.
+  late Map<String, List<String>> _subs = _subsOf(widget.plan);
+
+  /// Whether the person changed anything in this draft.
+  bool _edited = false;
+
+  static Map<String, List<String>> _subsOf(PlanRead plan) {
+    final subs = <String, List<String>>{};
+    for (final row in planRows(plan)) {
+      if (row.subLane case final sub?) subs.putIfAbsent(row.lane, () => []).add(sub);
+    }
+    return subs;
+  }
+
+  /// Lays the plan again for the sub-agents and the stories' order as they now stand.
+  void _reschedule() => setState(() {
+    _edited = true;
+    _plan = planSchedule(_plan, subLanes: _subs, rank: _rank);
+  });
+
+  static List<String> _ranked(PlanRead plan) => [
+    for (final story in [...plan.stories]..sort((a, b) => a.end.compareTo(b.end))) story.story,
+  ];
+
+  bool get _changed => _edited || !identical(_plan, widget.plan);
+
+  // The groups added since the plan's last analysis, drawn hatched until it ran; whether one runs; the issues the
+  // picker holds picked.
+  Set<String> _unanalyzed = {};
+  bool _analyzing = false;
+  final Set<String> _picked = {};
+
+  /// The minutes a group of [size] takes before an analysis gives its estimate.
+  static int _roughMinutes(String? size) => switch (size) {
+    'XS' => 20,
+    'S' => 45,
+    'M' => 90,
+    'L' => 150,
+    'XL' => 240,
+    _ => 90,
+  };
+
+  /// The candidates not yet in the plan, each story with the issues of it that are not.
+  List<PlanCandidateStory> get _candidatesLeft {
+    final inPlan = {for (final p in _plan.placements) p.group.split(':').last};
+    return [
+      for (final story in widget.candidates)
+        if (story.issues.where((issue) => !inPlan.contains(issue.id)).toList() case final left when left.isNotEmpty)
+          PlanCandidateStory(id: story.id, title: story.title, link: story.link, issues: left),
+    ];
+  }
+
+  Future<void> _pick() async {
+    final chosen = await planPick(context, _candidatesLeft, _picked);
+    if (chosen == null || !mounted) return;
+    _picked
+      ..clear()
+      ..addAll(chosen);
+    _add(chosen);
+    _picked.clear();
+  }
+
+  /// Puts the issues [ids] into the plan as not analyzed, each on its repository's lane, their stories after the
+  /// plan's own, and lays the plan again.
+  void _add(Set<String> ids) {
+    final laneOf = {for (final p in _plan.placements) ?p.repository: p.lane};
+    final begin =
+        [for (final p in _plan.placements) ?p.start]
+            .fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a) ??
+        widget.now;
+    final placements = [..._plan.placements];
+    final stories = [..._plan.stories];
+    final added = <String>{};
+    for (final story in widget.candidates) {
+      for (final issue in story.issues.where((issue) => ids.contains(issue.id))) {
+        final lane =
+            laneOf[issue.repository] ??
+            issue.repository.replaceFirst('porelo-', '').replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase());
+        final group = '${story.id}:${issue.id}';
+        placements.add(
+          PlanPlaced(
+            group: group,
+            lane: lane,
+            subLane: null,
+            repository: issue.repository,
+            kind: 'GROUP',
+            order: placements.length,
+            reasonCode: 'NOT_ANALYZED',
+            reasonText: 'Not analyzed yet: its length is its size\'s rough minutes. ${issue.id}.',
+            start: begin,
+            end: begin.add(Duration(minutes: _roughMinutes(issue.size))),
+            issueTitle: issue.title,
+            size: issue.size,
+            priority: issue.priority,
+            link: issue.link,
+          ),
+        );
+        added.add(group);
+      }
+      if (story.issues.any((issue) => ids.contains(issue.id)) && !stories.any((s) => s.story == story.id)) {
+        stories.add(PlanStoryEnd(story: story.id, end: begin, title: story.title, link: story.link));
+        _rank = [..._rank, story.id];
+      }
+    }
+    _plan = _plan.copy(placements: placements, stories: stories);
+    _unanalyzed = {..._unanalyzed, ...added};
+    _reschedule();
+  }
+
+  /// Takes [groups] out of the plan, with the sub-issue steps of them and every need of them, and a story without
+  /// a group left with them; asks first where a group left in the plan waits for one of them.
+  Future<void> _remove(Set<String> groups, String what) async {
+    final gone = {
+      ...groups,
+      for (final p in _plan.placements)
+        if (p.parent != null && groups.contains(p.parent)) p.group,
+    };
+    final waiting = [
+      for (final p in _plan.placements)
+        if (!gone.contains(p.group) && p.needs.any(gone.contains)) p.title,
+    ];
+    if (waiting.isNotEmpty) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: const Key('plan-remove-ask'),
+          title: Text('Remove $what from the plan?'),
+          content: Text('${waiting.join(', ')} ${waiting.length == 1 ? 'waits' : 'wait'} for it. They will no longer.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep it')),
+            FilledButton(
+              key: const Key('plan-remove-sure'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Remove anyway'),
+            ),
+          ],
+        ),
+      );
+      if (sure != true || !mounted) return;
+    }
+    final placements = [
+      for (final p in _plan.placements)
+        if (!gone.contains(p.group))
+          p.needs.any(gone.contains)
+              ? PlanPlaced(
+                  group: p.group,
+                  lane: p.lane,
+                  subLane: p.subLane,
+                  repository: p.repository,
+                  kind: p.kind,
+                  order: p.order,
+                  reasonCode: p.reasonCode,
+                  reasonText: p.reasonText,
+                  start: p.start,
+                  end: p.end,
+                  needs: [
+                    for (final need in p.needs)
+                      if (!gone.contains(need)) need,
+                  ],
+                  parent: p.parent,
+                  step: p.step,
+                  critical: p.critical,
+                  issueTitle: p.issueTitle,
+                  size: p.size,
+                  priority: p.priority,
+                  link: p.link,
+                )
+              : p,
+    ];
+    final left = {for (final p in placements) p.story};
+    _plan = _plan.copy(
+      placements: placements,
+      stories: [
+        for (final story in _plan.stories)
+          if (left.contains(story.story)) story,
+      ],
+    );
+    _rank = [
+      for (final story in _rank)
+        if (left.contains(story)) story,
+    ];
+    _unanalyzed = {
+      for (final group in _unanalyzed)
+        if (!gone.contains(group)) group,
+    };
+    _reschedule();
+  }
+
+  /// The menu of [placed]'s bar at [at]: takes its issue out of the plan, a sub-issue's step with its issue, since
+  /// a step alone cannot go, or its whole story.
+  Future<void> _barMenu(PlanPlaced placed, Offset at) async {
+    setState(() => _hovered = null);
+    final issue = placed.parent ?? placed.group;
+    final issueTitle = _plan.placements.where((p) => p.group == issue).firstOrNull?.title ?? placed.title;
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final chosen = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        PopupMenuItem(
+          key: const Key('plan-bar-remove-issue'),
+          value: 'issue',
+          enabled: !_analyzing,
+          child: Text(
+            placed.parent == null
+                ? 'Remove issue $issueTitle from plan'
+                : 'Remove issue $issueTitle from plan, with this sub-issue',
+          ),
+        ),
+        PopupMenuItem(
+          key: const Key('plan-bar-remove-story'),
+          value: 'story',
+          enabled: !_analyzing,
+          child: Text('Remove whole story ${planStoryShort(placed.story)} from plan'),
+        ),
+      ],
+    );
+    if (!mounted) return;
+    switch (chosen) {
+      case 'issue':
+        await _remove({issue}, issueTitle);
+      case 'story':
+        await _remove({
+          for (final p in _plan.placements)
+            if (p.story == placed.story) p.group,
+        }, 'story ${planStoryShort(placed.story)}');
+    }
+  }
+
+  /// Has every agent with a lane analyze the plan, then takes its lanes' most sub-agents and lays the plan again.
+  Future<void> _analyze() async {
+    final analyze = widget.onAnalyze;
+    if (analyze == null || _analyzing) return;
+    setState(() => _analyzing = true);
+    final lanes = {for (final p in _plan.placements) p.lane}.toList();
+    final most = await analyze(lanes);
+    if (!mounted) return;
+    // A lane's sub-agents beyond its new most go.
+    _subs = {
+      for (final MapEntry(key: lane, value: subs) in _subs.entries) lane: subs.take(most[lane] ?? subs.length).toList(),
+    };
+    _plan = _plan.copy(subAgentsMost: {..._plan.subAgentsMost, ...most});
+    _unanalyzed = {};
+    _analyzing = false;
+    _reschedule();
+  }
+
+  void _undo() => setState(() {
+    _unanalyzed = {};
+    _plan = widget.plan;
+    _subs = _subsOf(widget.plan);
+    _rank = _ranked(widget.plan);
+    _edited = false;
+  });
+
+  @override
+  void didUpdateWidget(PlanGantt old) {
+    super.didUpdateWidget(old);
+    if (old.plan != widget.plan) {
+      _plan = widget.plan;
+      _rank = _ranked(widget.plan);
+      _subs = _subsOf(widget.plan);
+      _edited = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameField.dispose();
+    _timelineScroller.dispose();
+    _across.dispose();
+    super.dispose();
+  }
+
+  /// The plan's stories in the order of the stories' table.
+  List<PlanStoryEnd> get _storiesInOrder {
+    final byId = {for (final story in _plan.stories) story.story: story};
+    return [
+      for (final id in _rank) ?byId[id],
+      for (final story in _plan.stories)
+        if (!_rank.contains(story.story)) story,
+    ];
+  }
+
+  Color _colorOf(String story) {
+    final first = _ranked(widget.plan).indexOf(story);
+    final index = first >= 0 ? first : _rank.indexOf(story);
+    return _storyColors[(index < 0 ? 0 : index) % _storyColors.length];
+  }
+
+  /// An agent's color, by the order its lane first appears in the plan, so all its rows share it.
+  Color _laneColor(String lane) {
+    final index = planRows(widget.plan).map((row) => row.lane).toSet().toList().indexOf(lane);
+    return _laneColors[(index < 0 ? 0 : index) % _laneColors.length];
+  }
+
+  // ---- The draft's changes: rows laid again end to end ----
+
+  /// [rows] laid again, each in the order it is given: every bar keeps its length; a bar that waits for something
+  /// other than its lane starts no earlier than before; [floors] holds the earliest start of a bar the person moved.
+  void _relay(List<List<PlanPlaced>> rows, {Map<PlanPlaced, DateTime> floors = const {}}) {
+    final laid = <PlanPlaced, PlanPlaced>{};
+    for (final row in rows) {
+      if (row.isEmpty) continue;
+      var cursor = [for (final p in row) floors[p] ?? p.start!].reduce((a, b) => a.isBefore(b) ? a : b);
+      for (final p in row) {
+        final length = p.end!.difference(p.start!);
+        var from = cursor;
+        final floor = floors[p] ?? (p.waits ? p.start! : null);
+        if (floor != null && floor.isAfter(from)) from = floor;
+        laid[p] = p.moved(lane: p.lane, subLane: p.subLane, start: from, end: from.add(length));
+        cursor = from.add(length);
+      }
+    }
+    _apply(laid);
+  }
+
+  /// Takes [laid] into the plan and moves each story's built end to its last bar.
+  void _apply(Map<PlanPlaced, PlanPlaced> laid) {
+    final placements = [for (final p in _plan.placements) laid[p] ?? p];
+    final ends = <String, DateTime>{};
+    for (final p in placements) {
+      if (p.end case final end?) {
+        final known = ends[p.story];
+        if (known == null || end.isAfter(known)) ends[p.story] = end;
+      }
+    }
+    setState(() {
+      _plan = PlanRead(
+        id: _plan.id,
+        name: _plan.name,
+        subAgentsMost: _plan.subAgentsMost,
+        state: _plan.state,
+        stories: [
+          for (final story in _plan.stories)
+            switch (ends[story.story]) {
+              final end? => _shifted(story, end),
+              null => story,
+            },
+        ],
+        placements: placements,
+      );
+    });
+  }
+
+  /// [story] built at [end].
+  static PlanStoryEnd _shifted(PlanStoryEnd story, DateTime end) =>
+      PlanStoryEnd(story: story.story, end: end, title: story.title, link: story.link);
+
+  /// [placements] with each of [replaced]'s keys swapped for its value.
+  void _replace(Map<PlanPlaced, PlanPlaced> replaced) {
+    _plan = PlanRead(
+      id: _plan.id,
+      name: _plan.name,
+      subAgentsMost: _plan.subAgentsMost,
+      state: _plan.state,
+      stories: _plan.stories,
+      placements: [for (final p in _plan.placements) replaced[p] ?? p],
+    );
+  }
+
+  /// Lays [placed], dropped at [point], into the row under it, before the first bar whose middle lies right of it.
+  void _drop(_GanttLayout layout, PlanPlaced placed, Offset point) {
+    final index = layout.rowAt(point.dy);
+    if (index == null) return;
+    final target = layout.rows[index];
+    final source = layout.rows.firstWhere((row) => row.placements.contains(placed));
+    final others = [
+      for (final p in target.placements)
+        if (p != placed) p,
+    ];
+    var at = others.length;
+    for (final (i, p) in others.indexed) {
+      if ((layout.barOf[p]?.center.dx ?? 0) > point.dx) {
+        at = i;
+        break;
+      }
+    }
+    // The moved bar keeps what its own lane waited for: it starts no earlier than that lane's first bar.
+    final floor = [for (final p in source.placements) ?p.start].reduce((a, b) => a.isBefore(b) ? a : b);
+    final copy = placed.moved(lane: target.lane, subLane: target.subLane, start: placed.start!, end: placed.end!);
+    _replace({placed: copy});
+    _relay(
+      [
+        [...others]..insert(at, copy),
+        if (!identical(source, target))
+          [
+            for (final p in source.placements)
+              if (p != placed) p,
+          ],
+      ],
+      floors: {copy: floor},
+    );
+  }
+
+  /// Adds the next sub-agent to [lane] and lays the plan again.
+  void _addSubLane(String lane) {
+    final subs = _subs[lane] ?? const <String>[];
+    final most = _plan.subAgentsMost.isEmpty ? planMostSubAgents : (_plan.subAgentsMost[lane] ?? 0);
+    if (subs.length >= most) return;
+    var number = subs.length + 1;
+    while (subs.contains('sub-agent $number')) {
+      number++;
+    }
+    _subs = {
+      ..._subs,
+      lane: [...subs, 'sub-agent $number'],
+    };
+    _reschedule();
+  }
+
+  /// Takes [lane]'s last sub-agent away and lays the plan again.
+  void _removeSubLane(String lane) {
+    final subs = _subs[lane] ?? const <String>[];
+    if (subs.isEmpty) return;
+    _subs = {..._subs, lane: subs.sublist(0, subs.length - 1)};
+    _reschedule();
+  }
+
+  /// Moves [story] one place up or down in the order and lays the plan again.
+  void _rankStory(String story, int by) {
+    final index = _rank.indexOf(story);
+    final to = index + by;
+    if (index < 0 || to < 0 || to >= _rank.length) return;
+    _rank = [..._rank]
+      ..removeAt(index)
+      ..insert(to, story);
+    _reschedule();
+  }
+
+  // ---- Zoom ----
+
+  void _zoomTo(double zoom, {double? anchor, required double viewport}) {
+    final next = zoom.clamp(1.0, PlanGantt.mostZoom);
+    if (next == _zoom) return;
+    final at = anchor ?? viewport / 2;
+    final offset = _across.hasClients ? _across.offset : 0.0;
+    final share = (offset + at) / (viewport * _zoom);
+    setState(() => _zoom = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_across.hasClients) return;
+      _across.jumpTo((share * viewport * next - at).clamp(0.0, _across.position.maxScrollExtent));
+    });
+  }
+
+  // ---- Build ----
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final rows = planRows(
+      _plan,
+      added: _subs,
+      order: {for (final placed in widget.plan.placements) placed.lane}.toList(),
+    );
+    final height = PlanGantt.axisHeight + _timelineHeight + rows.length * PlanGantt.rowHeight + 8;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final full = constraints.maxWidth.isFinite ? constraints.maxWidth : 1200.0;
+        final viewport = math.max(100.0, full - PlanGantt.labelWidth - 2);
+        final layout = _GanttLayout(
+          _plan,
+          rows,
+          widget.now,
+          viewport * _zoom,
+          _rank,
+          _line,
+          _timelineHeight,
+          _timelineScroll,
+        );
+        final total = constraints.maxHeight.isFinite ? constraints.maxHeight : 1000.0;
+        final stories = _storiesHeight.clamp(60.0, math.max(60.0, total - 160)).toDouble();
+        final plan = ListView(
+          children: [
+            _summary(theme),
+            _toolbar(theme, viewport),
+            const Divider(height: 1),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _labels(theme, rows, height),
+                Container(width: 1, height: height, color: theme.dividerColor),
+                Expanded(child: _chart(theme, layout, height, viewport)),
+              ],
+            ),
+            const Divider(height: 1),
+            _legend(theme),
+          ],
+        );
+        return Column(
+          children: [
+            Expanded(child: plan),
+            if (_details) ...[
+              _splitter(theme, total),
+              SizedBox(
+                height: stories,
+                child: SingleChildScrollView(child: _storiesTable(theme)),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// The story timeline's lower edge, dragged up or down to show fewer or more of its lines.
+  Widget _timelineEdge(ThemeData theme) => MouseRegion(
+    cursor: SystemMouseCursors.resizeRow,
+    child: GestureDetector(
+      key: const Key('plan-timeline-edge'),
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (drag) => setState(
+        () => _timelineShown = (_timelineHeight + drag.delta.dy)
+            .clamp(PlanGantt.storiesLeast, math.max(PlanGantt.storiesLeast, _timelineWhole))
+            .toDouble(),
+      ),
+      child: Center(child: Container(height: 2, color: theme.colorScheme.outlineVariant)),
+    ),
+  );
+
+  /// The bar between the plan and the stories, dragged up or down to give the stories more or less room.
+  Widget _splitter(ThemeData theme, double total) => MouseRegion(
+    cursor: SystemMouseCursors.resizeRow,
+    child: GestureDetector(
+      key: const Key('plan-splitter'),
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (drag) => setState(
+        () => _storiesHeight = (_storiesHeight - drag.delta.dy).clamp(60.0, math.max(60.0, total - 160)).toDouble(),
+      ),
+      child: SizedBox(
+        height: 12,
+        child: Center(
+          child: Container(
+            width: 48,
+            height: 4,
+            decoration: BoxDecoration(color: theme.colorScheme.outlineVariant, borderRadius: BorderRadius.circular(2)),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _toolbar(ThemeData theme, double viewport) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      children: [
+        if (widget.candidates.isNotEmpty)
+          OutlinedButton.icon(
+            key: const Key('plan-add'),
+            onPressed: _analyzing ? null : _pick,
+            icon: const Icon(Icons.playlist_add),
+            label: const Text('Add stories'),
+          ),
+        _check('plan-show-needs', 'Dependencies', _needs, (on) => setState(() => _needs = on)),
+        _check('plan-show-critical', 'Critical path', _critical, (on) => setState(() => _critical = on)),
+        _check('plan-show-timeline', 'Story timeline', _timeline, (on) => setState(() => _timeline = on)),
+        _check('plan-show-details', 'Story details', _details, (on) => setState(() => _details = on)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Zoom'),
+            SizedBox(
+              width: 180,
+              child: Slider(
+                key: const Key('plan-zoom'),
+                min: 1,
+                max: PlanGantt.mostZoom,
+                value: _zoom,
+                // The left edge stays where it is: the chart grows to the right.
+                onChanged: (zoom) => _zoomTo(zoom, anchor: 0, viewport: viewport),
+              ),
+            ),
+          ],
+        ),
+        if (_changed)
+          TextButton(key: const Key('plan-undo-moves'), onPressed: _undo, child: const Text('Undo the changes')),
+        if (_story case final story?)
+          TextButton(
+            key: const Key('plan-story-clear'),
+            onPressed: () => setState(() => _story = null),
+            child: Text('Show all, not only ${planStoryShort(story)}'),
+          ),
+      ],
+    ),
+  );
+
+  Widget _check(String key, String label, bool value, ValueChanged<bool> changed) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Checkbox(key: Key(key), value: value, onChanged: (on) => changed(on ?? false)),
+      Text(label),
+    ],
+  );
+
+  static DateTime? _later(DateTime? a, DateTime b) => a == null || b.isAfter(a) ? b : a;
+
+  Widget _summary(ThemeData theme) {
+    final built = [for (final p in _plan.placements) ?p.end].fold<DateTime?>(null, _later);
+    final steps = _plan.placements.where((p) => p.critical).length;
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    // When the plan is built: its last issue's end, and how many issues set that end.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: Row(
+        children: [
+          _name(theme),
+          const SizedBox(width: 16),
+          // New stories or issues in the plan, or a running analysis: the plan is analyzed anew by every agent with
+          // a lane before its times hold.
+          if (widget.onAnalyze != null && (_unanalyzed.isNotEmpty || _analyzing)) ...[
+            FilledButton.icon(
+              key: const Key('plan-analyze'),
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.tertiary,
+                foregroundColor: theme.colorScheme.onTertiary,
+              ),
+              onPressed: _analyzing ? null : _analyze,
+              icon: _analyzing
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.auto_awesome),
+              label: Text(
+                _analyzing
+                    ? 'Analyzing the plan…'
+                    : 'Analyze Plan · ${_unanalyzed.length} new ${_unanalyzed.length == 1 ? 'issue' : 'issues'}',
+              ),
+            ),
+            const SizedBox(width: 16),
+          ],
+          Expanded(
+            child: Text(
+              [
+                if (built != null) 'all built ${planClock(built)}',
+                'critical path: $steps issues',
+                if (_changed) 'changed in the draft, not computed by the planner',
+              ].join(' · '),
+              key: const Key('plan-summary'),
+              style: muted,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The plan's name, where the window lets it be changed a click to edit: Enter keeps it, Escape leaves it.
+  Widget _name(ThemeData theme) {
+    final name = _renamed ?? _plan.name ?? 'Plan ${_plan.id}';
+    final rename = widget.onRename;
+    if (!_naming || rename == null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(name, key: const Key('plan-name'), style: theme.textTheme.titleMedium),
+          if (rename != null)
+            IconButton(
+              key: const Key('plan-name-edit'),
+              tooltip: 'Rename the plan',
+              iconSize: 16,
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                _nameField.text = name;
+                _naming = true;
+              }),
+              icon: const Icon(Icons.edit_outlined),
+            ),
+        ],
+      );
+    }
+    Future<void> keep() async {
+      final wanted = _nameField.text.trim();
+      if (wanted.isEmpty || wanted == name) {
+        setState(() => _naming = false);
+        return;
+      }
+      setState(() {
+        _renamed = wanted;
+        _naming = false;
+      });
+      await rename(wanted);
+    }
+
+    return SizedBox(
+      width: 320,
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => setState(() => _naming = false)},
+        child: TextField(
+          key: const Key('plan-name-field'),
+          controller: _nameField,
+          autofocus: true,
+          maxLength: 120,
+          style: theme.textTheme.titleMedium,
+          decoration: const InputDecoration(isDense: true, counterText: '', hintText: 'The plan\'s name'),
+          onSubmitted: (_) => keep(),
+          onTapOutside: (_) => keep(),
+        ),
+      ),
+    );
+  }
+
+  Widget _labels(ThemeData theme, List<PlanRow> rows, double height) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final small = theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12);
+    return SizedBox(
+      width: PlanGantt.labelWidth,
+      height: height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: PlanGantt.axisHeight),
+          // A line per story, in the order of the stories' table, its color as its marks', its edge below dragged.
+          if (_timeline)
+            SizedBox(
+              height: _timelineHeight,
+              child: Stack(
+                children: [
+                  Scrollbar(
+                    controller: _timelineScroller,
+                    thumbVisibility: _timelineWhole > _timelineHeight,
+                    child: SingleChildScrollView(
+                      key: const Key('plan-timeline-scroll'),
+                      controller: _timelineScroller,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8, right: 12, top: 3, bottom: 3),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final story in _storiesInOrder)
+                              SizedBox(
+                                height: PlanGantt.storyLine,
+                                child: Row(
+                                  children: [
+                                    Container(width: 8, height: 8, color: _colorOf(story.story)),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        [planStoryShort(story.story), ?story.title].join(' '),
+                                        key: Key('plan-story-line ${story.story}'),
+                                        style: small.copyWith(fontSize: 11),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(left: 0, right: 0, bottom: 0, height: 8, child: _timelineEdge(theme)),
+                ],
+              ),
+            ),
+          for (final row in rows)
+            Container(
+              height: PlanGantt.rowHeight,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                border: Border(top: row.subLane == null ? BorderSide(color: theme.dividerColor) : BorderSide.none),
+              ),
+              child: row.subLane == null
+                  ? _laneLabel(rows, row, small, muted)
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 16, top: 11),
+                      child: Text('${row.subLane}', style: small.copyWith(color: muted)),
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _laneLabel(List<PlanRow> rows, PlanRow row, TextStyle small, Color muted) {
+    final subs = planSubLanes(rows, row.lane).length;
+    // The most sub-agents the lane's agent named at the plan's last analysis, or the screen's own bound before one.
+    final most = _plan.subAgentsMost.isEmpty ? planMostSubAgents : (_plan.subAgentsMost[row.lane] ?? 0);
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(row.lane, style: const TextStyle(fontWeight: FontWeight.bold), maxLines: 1),
+              if (_analyzing)
+                Text(
+                  'analyzing…',
+                  key: Key('plan-lane-analyzing ${row.lane}'),
+                  style: small.copyWith(color: muted, fontSize: 11, fontStyle: FontStyle.italic),
+                )
+              else if (row.repository case final repository?)
+                Text(
+                  repository,
+                  style: small.copyWith(color: muted, fontSize: 11),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+        ),
+        Tooltip(
+          message: "This lane's sub-agents",
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _counter('plan-sub-less ${row.lane}', '−', subs == 0 ? null : () => _removeSubLane(row.lane)),
+              SizedBox(
+                width: 26,
+                child: Text(
+                  _plan.subAgentsMost.isEmpty ? '$subs' : '$subs/$most',
+                  key: Key('plan-sub-count ${row.lane}'),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              _counter('plan-sub-more ${row.lane}', '+', subs >= most ? null : () => _addSubLane(row.lane)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _counter(String key, String sign, VoidCallback? pressed) => SizedBox(
+    width: 22,
+    height: 22,
+    child: OutlinedButton(
+      key: Key(key),
+      onPressed: pressed,
+      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(22, 22)),
+      child: Text(sign),
+    ),
+  );
+
+  Widget _chart(ThemeData theme, _GanttLayout layout, double height, double viewport) => Listener(
+    onPointerSignal: (signal) {
+      // The wheel over the story timeline scrolls its lines, as over their names.
+      final band = signal.localPosition.dy - PlanGantt.axisHeight;
+      if (signal is PointerScrollEvent &&
+          !HardwareKeyboard.instance.isControlPressed &&
+          _timeline &&
+          band >= 0 &&
+          band < _timelineHeight &&
+          _timelineScroller.hasClients) {
+        GestureBinding.instance.pointerSignalResolver.register(signal, (_) {
+          final position = _timelineScroller.position;
+          _timelineScroller.jumpTo(
+            (position.pixels + signal.scrollDelta.dy).clamp(0.0, position.maxScrollExtent).toDouble(),
+          );
+        });
+        return;
+      }
+      if (signal is PointerScrollEvent && HardwareKeyboard.instance.isControlPressed) {
+        GestureBinding.instance.pointerSignalResolver.register(signal, (_) {
+          final offset = _across.hasClients ? _across.offset : 0.0;
+          _zoomTo(
+            _zoom * (signal.scrollDelta.dy < 0 ? 1.25 : 1 / 1.25),
+            anchor: signal.localPosition.dx - offset,
+            viewport: viewport,
+          );
+        });
+      }
+    },
+    child: ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context)
+          .copyWith(dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad}),
+      child: Scrollbar(
+        controller: _across,
+        thumbVisibility: _zoom > 1,
+        child: SingleChildScrollView(
+          controller: _across,
+          scrollDirection: Axis.horizontal,
+          child: MouseRegion(
+            onHover: (event) => _hover(layout.hitAt(event.localPosition), event.localPosition),
+            onExit: (_) => _hover(null, Offset.zero),
+            cursor: switch (_hovered) {
+              _BarHit() => SystemMouseCursors.grab,
+              _StoryHit() => SystemMouseCursors.click,
+              _ => MouseCursor.defer,
+            },
+            child: GestureDetector(
+              onPanStart: (pan) => setState(() {
+                _dragged = switch (layout.hitAt(pan.localPosition)) {
+                  _BarHit(:final placed) => placed,
+                  _ => null,
+                };
+                _dragAt = pan.localPosition;
+                _hovered = null;
+              }),
+              onPanUpdate: (pan) {
+                if (_dragged != null) {
+                  setState(() => _dragAt = pan.localPosition);
+                } else if (_across.hasClients) {
+                  _across.jumpTo((_across.offset - pan.delta.dx).clamp(0.0, _across.position.maxScrollExtent));
+                }
+              },
+              onPanEnd: (_) {
+                if (_dragged case final placed?) _drop(layout, placed, _dragAt);
+                setState(() => _dragged = null);
+              },
+              onPanCancel: () => setState(() => _dragged = null),
+              // A bar's menu: its issue, or its whole story, out of the plan.
+              onSecondaryTapUp: (tap) {
+                if (layout.hitAt(tap.localPosition) case _BarHit(:final placed)) {
+                  unawaited(_barMenu(placed, tap.globalPosition));
+                }
+              },
+              onTapUp: (tap) {
+                switch (layout.hitAt(tap.localPosition)) {
+                  case _BarHit(:final placed):
+                    widget.onOpen?.call(placed);
+                  case _StoryHit(:final story):
+                    setState(() => _story = _story == story.story ? null : story.story);
+                  case _:
+                    if (_story != null) setState(() => _story = null);
+                }
+              },
+              child: SizedBox(
+                width: layout.width,
+                height: height,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    CustomPaint(
+                      key: const Key('plan-gantt'),
+                      size: Size(layout.width, height),
+                      painter: _ChartPainter(
+                        layout,
+                        theme,
+                        story: _story,
+                        unanalyzed: _unanalyzed,
+                        needs: _needs,
+                        critical: _critical,
+                        colorOf: _colorOf,
+                        laneColor: _laneColor,
+                      ),
+                    ),
+                    if (_dragged case final placed?) ..._ghostOf(theme, layout, placed),
+                    if (_timeline)
+                      Positioned(left: 0, right: 0, top: layout.header - 4, height: 8, child: _timelineEdge(theme)),
+                    if (_hovered case final hit?) _tip(theme, hit, layout.width, height),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  List<Widget> _ghostOf(ThemeData theme, _GanttLayout layout, PlanPlaced placed) {
+    final rect = layout.barOf[placed];
+    if (rect == null) return const [];
+    final index = layout.rowAt(_dragAt.dy);
+    return [
+      if (index != null)
+        Positioned(
+          left: 0,
+          width: layout.width,
+          top: layout.rowTop(index),
+          height: PlanGantt.rowHeight,
+          child: IgnorePointer(child: ColoredBox(color: theme.colorScheme.primary.withValues(alpha: 0.08))),
+        ),
+      Positioned(
+        left: _dragAt.dx - rect.width / 2,
+        top: _dragAt.dy - rect.height / 2,
+        width: rect.width,
+        height: rect.height,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            key: const Key('plan-dragged'),
+            decoration: BoxDecoration(
+              color: _laneColor(placed.lane).withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: theme.colorScheme.primary, width: 2),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 5, top: 7),
+              child: Text(
+                placed.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _tip(ThemeData theme, _Hit hit, double width, double height) {
+    const tipWidth = 340.0;
+    final left = math.min(_hoveredAt.dx + 14, width - tipWidth - 4).clamp(0.0, math.max(0.0, width - 40)).toDouble();
+    final top = _hoveredAt.dy + 14;
+    final Widget facts = switch (hit) {
+      _BarHit(:final placed) => PlanPlacedFacts(
+        placed,
+        story: _plan.stories.where((story) => story.story == placed.story).firstOrNull,
+      ),
+      _WaitHit(:final placed, :final from, :final until) => _WaitFacts(placed, from, until, _plan.placements),
+      _StoryHit(:final story) => _StoryFacts(story),
+    };
+    return Positioned(
+      left: left,
+      top: top > height - 160 ? math.max(0.0, _hoveredAt.dy - 160) : top,
+      width: tipWidth,
+      // The tip only tells; a click on the bar opens the issue, where its links are.
+      child: IgnorePointer(
+        child: Material(
+          key: const Key('plan-tip'),
+          elevation: 4,
+          borderRadius: BorderRadius.circular(8),
+          color: theme.colorScheme.surface,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              border: Border.all(color: theme.colorScheme.outlineVariant, width: 0.5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: DefaultTextStyle(style: theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12), child: facts),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _legend(ThemeData theme) {
+    final muted = (theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12)).copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    Widget entry(Widget swatch, String words) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        swatch,
+        const SizedBox(width: 6),
+        Text(words, style: muted),
+      ],
+    );
+    return Padding(
+      key: const Key('plan-legend'),
+      padding: const EdgeInsets.all(8),
+      child: Wrap(
+        spacing: 18,
+        runSpacing: 6,
+        children: [
+          entry(Container(width: 18, height: 10, color: _storyColors.first), 'Issue (color = agent)'),
+          entry(
+            Container(
+              width: 18,
+              height: 10,
+              decoration: BoxDecoration(
+                border: Border.all(color: _criticalInk, width: 2.5),
+                boxShadow: [BoxShadow(color: _criticalGlow.withValues(alpha: 0.5), blurRadius: 4)],
+              ),
+            ),
+            'critical path',
+          ),
+          entry(CustomPaint(size: const Size(18, 10), painter: _HatchSwatch()), 'lane waits (dependency)'),
+          entry(
+            CustomPaint(size: const Size(24, 10), painter: _LineSwatch(dashed: true)),
+            'needs a sub-issue (early delivery)',
+          ),
+          entry(CustomPaint(size: const Size(24, 10), painter: _LineSwatch(dashed: false)), 'needs done'),
+          if (_timeline) entry(CustomPaint(size: const Size(12, 12), painter: _BuiltSwatch()), 'story built'),
+        ],
+      ),
+    );
+  }
+
+  Widget _storiesTable(ThemeData theme) {
+    final byStory = {for (final story in _plan.stories) story.story: story};
+    final issues = <String, List<PlanPlaced>>{};
+    for (final p in _plan.placements) {
+      issues.putIfAbsent(p.story, () => []).add(p);
+    }
+    for (final list in issues.values) {
+      list.sort((a, b) => (a.start ?? b.start ?? DateTime(0)).compareTo(b.start ?? a.start ?? DateTime(0)));
+      // Each sub-issue's step stands right below its parent issue.
+      final steps = [
+        for (final p in list)
+          if (p.parent != null) p,
+      ];
+      final ordered = <PlanPlaced>[];
+      for (final p in list) {
+        if (p.parent != null) continue;
+        ordered
+          ..add(p)
+          ..addAll(steps.where((step) => step.parent == p.group));
+      }
+      ordered.addAll(steps.where((step) => !ordered.contains(step)));
+      list
+        ..clear()
+        ..addAll(ordered);
+    }
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    String clock(DateTime? at) => at == null ? '–' : planClock(at);
+    Widget line(Widget lead, Widget story, List<Widget> rest, {Key? key}) => Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(width: 96, child: lead),
+          for (final (index, cell) in [story, ...rest].indexed)
+            SizedBox(
+              width: _columns[index],
+              child: Padding(padding: const EdgeInsets.only(right: 8), child: cell),
+            ),
+        ],
+      ),
+    );
+    // A heading whose right edge is dragged to make its column wider or narrower.
+    Widget heading(int index, String words) => Row(
+      children: [
+        Expanded(
+          child: Text(words, style: muted, overflow: TextOverflow.ellipsis),
+        ),
+        MouseRegion(
+          cursor: SystemMouseCursors.resizeColumn,
+          child: GestureDetector(
+            key: Key('plan-column-edge $index'),
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragUpdate: (drag) =>
+                setState(() => _columns[index] = (_columns[index] + drag.delta.dx).clamp(40.0, 1200.0)),
+            child: SizedBox(
+              width: 8,
+              height: 20,
+              child: Center(child: Container(width: 1, color: theme.colorScheme.outlineVariant)),
+            ),
+          ),
+        ),
+      ],
+    );
+    return Card(
+      key: const Key('plan-stories'),
+      margin: const EdgeInsets.all(8),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text('Stories', style: theme.textTheme.titleMedium),
+                const Spacer(),
+                Text('Order = priority · times: median', style: muted),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  line(const SizedBox(), heading(0, 'Story, issue'), [
+                    heading(1, 'Size'),
+                    heading(2, 'Priority'),
+                    heading(3, 'Duration'),
+                    heading(4, 'Issues'),
+                    heading(5, 'Start'),
+                    heading(6, 'Built, end'),
+                    heading(7, 'Lane, waits'),
+                  ]),
+                  for (final (index, story) in _rank.indexed)
+                    if (byStory[story] case final end?) ...[
+                      line(
+                        Row(
+                          children: [
+                            _arrow(
+                              'plan-story-up $story',
+                              Icons.arrow_drop_up,
+                              'Higher',
+                              index == 0 ? null : () => _rankStory(story, -1),
+                            ),
+                            _arrow(
+                              'plan-story-down $story',
+                              Icons.arrow_drop_down,
+                              'Lower',
+                              index == _rank.length - 1 ? null : () => _rankStory(story, 1),
+                            ),
+                          ],
+                        ),
+                        InkWell(
+                          key: Key('plan-story-open $story'),
+                          onTap: () => setState(() => _open.contains(story) ? _open.remove(story) : _open.add(story)),
+                          child: Row(
+                            children: [
+                              Icon(_open.contains(story) ? Icons.expand_more : Icons.chevron_right, size: 20),
+                              const SizedBox(width: 4),
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: _colorOf(story),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  end.title == null ? story : '${planStoryShort(story)}  ${end.title}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              _linkButton('plan-story-link $story', end.link),
+                              _removeButton(
+                                'plan-story-remove $story',
+                                () => _remove({
+                                  for (final p in issues[story] ?? const <PlanPlaced>[]) p.group,
+                                }, 'story ${planStoryShort(story)}'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        () {
+                          final starts = [for (final p in issues[story] ?? const <PlanPlaced>[]) ?p.start];
+                          final start = starts.isEmpty ? null : starts.reduce((a, b) => a.isBefore(b) ? a : b);
+                          return <Widget>[
+                            const Text(''),
+                            const Text(''),
+                            // A story's duration: from its first issue's start to its last one's end.
+                            Text(start == null ? '–' : _duration(end.end.difference(start))),
+                            // Issues alone; a sub-issue's step is a part of its issue.
+                            Text('${issues[story]?.where((p) => p.parent == null).length ?? 0}'),
+                            Text(clock(start)),
+                            Text(planClock(end.end)),
+                            const Text(''),
+                          ];
+                        }(),
+                      ),
+                      if (_open.contains(story))
+                        for (final placed in issues[story] ?? const <PlanPlaced>[])
+                          line(
+                            const SizedBox(),
+                            Padding(
+                              padding: EdgeInsets.only(left: 38 + (placed.parent == null ? 0 : 20)),
+                              child: Row(
+                                children: [
+                                  Container(width: 10, height: 10, color: _laneColor(placed.lane)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: placed.title,
+                                            style: placed.critical
+                                                ? const TextStyle(fontWeight: FontWeight.bold)
+                                                : null,
+                                          ),
+                                          TextSpan(text: '  ${placed.issueTitle ?? ''}', style: muted),
+                                        ],
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  _linkButton('plan-issue-link ${placed.group}', placed.link),
+                                  // A sub-issue's step goes with its issue.
+                                  if (placed.parent == null)
+                                    _removeButton(
+                                      'plan-issue-remove ${placed.group}',
+                                      () => _remove({placed.group}, placed.title),
+                                    )
+                                  else
+                                    const SizedBox(width: 28),
+                                ],
+                              ),
+                            ),
+                            [
+                              Text(placed.parent == null ? placed.size ?? '–' : ''),
+                              Text(placed.priority ?? '–'),
+                              Text(
+                                placed.start != null && placed.end != null
+                                    ? _duration(placed.end!.difference(placed.start!))
+                                    : '–',
+                              ),
+                              const Text(''),
+                              Text(clock(placed.start)),
+                              Text(clock(placed.end)),
+                              Text(
+                                [
+                                  placed.subLane == null ? placed.lane : '${placed.lane}, ${placed.subLane}',
+                                  if (placed.waits) 'waits for ${_needsOf(placed)}',
+                                  if (placed.critical) 'critical path',
+                                ].join(' · '),
+                                style: muted,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            key: Key('plan-story-issue ${placed.group}'),
+                          ),
+                    ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A duration as minutes below an hour, else hours and minutes.
+  static String _duration(Duration span) {
+    final minutes = span.inMinutes;
+    return minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h ${(minutes % 60).toString().padLeft(2, '0')} min';
+  }
+
+  /// A small button that takes a story or an issue out of the plan; none while an analysis runs.
+  Widget _removeButton(String key, VoidCallback remove) => IconButton(
+    key: Key(key),
+    tooltip: 'Remove from plan',
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+    iconSize: 16,
+    onPressed: _analyzing ? null : remove,
+    icon: const Icon(Icons.remove_circle_outline),
+  );
+
+  /// A small button that opens [link] on the tracker, or nothing where there is no link or nothing to open it.
+  Widget _linkButton(String key, Uri? link) {
+    final open = widget.onLink;
+    if (link == null || open == null) return const SizedBox(width: 28);
+    return IconButton(
+      key: Key(key),
+      tooltip: 'Open on the tracker',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+      iconSize: 16,
+      onPressed: () => open(link),
+      icon: const Icon(Icons.open_in_new),
+    );
+  }
+
+  /// What [placed] waits for, by the issues it needs.
+  String _needsOf(PlanPlaced placed) => placed.needs.isEmpty
+      ? placed.reasonCode
+      : placed.needs.map((need) => _issueOf(_plan.placements, need)).join(', ');
+
+  Widget _arrow(String key, IconData icon, String tooltip, VoidCallback? pressed) => IconButton(
+    key: Key(key),
+    tooltip: tooltip,
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+    onPressed: pressed,
+    icon: Icon(icon),
+  );
+}
+
+String _issueOf(List<PlanPlaced> groups, String group) =>
+    groups.where((p) => p.group == group).map((p) => p.title).firstOrNull ?? group;
+
+/// What a placed group is, line by line: its issue, story, repository, lane, times, what it waits for and why it
+/// stands there; [groups] names the groups it needs by their issue.
+class PlanPlacedFacts extends StatelessWidget {
+  const PlanPlacedFacts(this.placed, {super.key, this.story});
+
+  final PlanPlaced placed;
+
+  /// The placed group's story, whose title it names.
+  final PlanStoryEnd? story;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    final storyWords = [placed.story.replaceFirst('porelo-project#', 'Story '), ?story?.title].join(' ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(placed.issueTitle ?? placed.title, style: style.copyWith(fontWeight: FontWeight.bold)),
+        if (placed.size != null || placed.priority != null)
+          Text(['Size ${placed.size ?? '–'}', 'priority ${placed.priority ?? '–'}'].join(' · ')),
+        Text(storyWords),
+        if (placed.critical) Text('On the critical path', style: style.copyWith(fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+}
+
+class _WaitFacts extends StatelessWidget {
+  const _WaitFacts(this.placed, this.from, this.until, this.groups);
+
+  final PlanPlaced placed;
+  final DateTime from;
+  final DateTime until;
+  final List<PlanPlaced> groups;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text('Lane waits', style: DefaultTextStyle.of(context).style.copyWith(fontWeight: FontWeight.bold)),
+      if (placed.needs.isEmpty)
+        Text('${placed.title} waits: ${placed.reasonText}')
+      else
+        for (final need in placed.needs) Text('${placed.title} waits for ${_issueOf(groups, need)}'),
+      Text('${planClock(from)} to ${planClock(until)}'),
+    ],
+  );
+}
+
+class _StoryFacts extends StatelessWidget {
+  const _StoryFacts(this.story);
+
+  final PlanStoryEnd story;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Built: ${planClock(story.end)}', style: style.copyWith(fontWeight: FontWeight.bold)),
+        Text([planStoryShort(story.story), ?story.title].join(' ')),
+      ],
+    );
+  }
+}
+
+/// Where everything of the chart stands for a chart [width] wide.
+class _GanttLayout {
+  _GanttLayout(this.plan, this.rows, this.now, this.width, this.order, this.line, this.shown, this.scroll) {
+    final times = [
+      for (final placed in plan.placements) ...[?placed.start, ?placed.end],
+      for (final story in plan.stories) story.end,
+      now,
+    ];
+    final first = times.reduce((a, b) => a.isBefore(b) ? a : b);
+    final last = times.reduce((a, b) => a.isAfter(b) ? a : b);
+    planStart = first;
+    // The chart starts where the plan does, so nothing empty stands before it however far it is zoomed.
+    from = DateTime.utc(first.year, first.month, first.day, first.hour, first.minute);
+    until = DateTime.utc(last.year, last.month, last.day, last.hour).add(const Duration(hours: 1));
+    for (final (index, row) in rows.indexed) {
+      final top = rowTop(index);
+      DateTime? laneFree;
+      for (final placed in row.placements) {
+        final start = placed.start;
+        final end = placed.end;
+        if (start == null || end == null) continue;
+        final left = x(start);
+        final right = x(end);
+        // A gap on each side, so two bars one after the other stand apart.
+        final gap = math.min(1.5, (right - left) / 4);
+        final bar = Rect.fromLTRB(left + gap, top + 5, right - gap, top + PlanGantt.rowHeight - 5);
+        bars.add((placed, bar));
+        barOf[placed] = bar;
+        final waitedFrom = laneFree ?? (row.subLane == null ? planStart : start);
+        if (placed.waits && start.difference(waitedFrom).inMinutes >= 10) {
+          final rect = Rect.fromLTRB(x(waitedFrom), top + 11, left, top + PlanGantt.rowHeight - 11);
+          waits.add((placed, waitedFrom, start, rect));
+        }
+        laneFree = end;
+      }
+    }
+    for (final story in line == 0 ? const <PlanStoryEnd>[] : plan.stories) {
+      final y = storyY(story.story);
+      if (!inTimeline(y)) continue;
+      marks.add((story, Rect.fromLTRB(x(story.end) - 8, y - line / 2, x(story.end) + 8, y + line / 2)));
+    }
+  }
+
+  /// The stories in the order of the stories' table.
+  final List<String> order;
+
+  /// The height of a story's line in the timeline, 0 while it is hidden.
+  final double line;
+
+  /// The timeline's shown height and how far its lines are scrolled.
+  final double shown;
+  final double scroll;
+
+  late final double header = PlanGantt.axisHeight + shown;
+
+  /// Whether [y] lies in the timeline's shown band.
+  bool inTimeline(double y) => y >= PlanGantt.axisHeight && y < header;
+
+  /// The middle of a story's line.
+  double storyY(String story) {
+    final ids = [
+      for (final id in order)
+        if (plan.stories.any((s) => s.story == id)) id,
+      for (final s in plan.stories)
+        if (!order.contains(s.story)) s.story,
+    ];
+    final index = math.max(0, ids.indexOf(story));
+    return PlanGantt.axisHeight + 3 + (index + 0.5) * line - scroll;
+  }
+
+  final PlanRead plan;
+  final List<PlanRow> rows;
+  final DateTime now;
+  final double width;
+  late final DateTime planStart;
+  late final DateTime from;
+  late final DateTime until;
+  final List<(PlanPlaced, Rect)> bars = [];
+  final Map<PlanPlaced, Rect> barOf = {};
+  final List<(PlanPlaced, DateTime, DateTime, Rect)> waits = [];
+  final List<(PlanStoryEnd, Rect)> marks = [];
+
+  double x(DateTime at) => 4 + (width - 12) * at.difference(from).inSeconds / until.difference(from).inSeconds;
+
+  double rowTop(int index) => header + index * PlanGantt.rowHeight;
+
+  int? rowAt(double y) {
+    final index = ((y - header) / PlanGantt.rowHeight).floor();
+    return index >= 0 && index < rows.length ? index : null;
+  }
+
+  _Hit? hitAt(Offset point) {
+    for (final (placed, rect) in bars) {
+      if (rect.inflate(1).contains(point)) return _BarHit(placed);
+    }
+    for (final (placed, from, until, rect) in waits) {
+      if (rect.contains(point)) return _WaitHit(placed, from, until);
+    }
+    // A story's mark.
+    for (final (story, rect) in marks) {
+      if (rect.contains(point)) return _StoryHit(story);
+    }
+    return null;
+  }
+}
+
+/// The axis, the stories' row, the rows' waits, the dependencies, the bars and the now line.
+class _ChartPainter extends CustomPainter {
+  _ChartPainter(
+    this.layout,
+    this.theme, {
+    required this.story,
+    required this.unanalyzed,
+    required this.needs,
+    required this.critical,
+    required this.colorOf,
+    required this.laneColor,
+  });
+
+  /// The groups not analyzed yet, drawn pale and hatched.
+  final Set<String> unanalyzed;
+
+  final _GanttLayout layout;
+  final ThemeData theme;
+  final String? story;
+  final bool needs;
+  final bool critical;
+  final Color Function(String story) colorOf;
+  final Color Function(String lane) laneColor;
+
+  double shown(String of) => story == null || story == of ? 1 : 0.18;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = theme.colorScheme.onSurface;
+    final fine = ink.withValues(alpha: 0.07);
+    final line = ink.withValues(alpha: 0.14);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final small = (theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12)).copyWith(fontSize: 11, color: muted);
+
+    // The axis: a line every hour (half hour when wide), labels where they have room, midnight heavier.
+    final hour = layout.x(layout.from.add(const Duration(hours: 1))) - layout.x(layout.from);
+    final every = hour >= 110 ? 1 : (hour >= 55 ? 2 : (hour >= 30 ? 4 : 6));
+    final gridEvery = hour >= 220 ? const Duration(minutes: 30) : const Duration(hours: 1);
+    // The first line at a whole hour or half hour at or after the chart's start.
+    final step = gridEvery.inMinutes;
+    final first = layout.from.add(Duration(minutes: (step - layout.from.minute % step) % step));
+    for (var at = first; !at.isAfter(layout.until); at = at.add(gridEvery)) {
+      final dx = layout.x(at);
+      final local = at.toLocal();
+      final midnight = local.hour == 0 && local.minute == 0;
+      canvas.drawLine(
+        Offset(dx, 24),
+        Offset(dx, size.height),
+        Paint()
+          ..color = midnight ? line : fine
+          ..strokeWidth = midnight ? 1.5 : 1,
+      );
+      if (local.minute == 0 && local.hour % every == 0 || gridEvery.inMinutes == 30) {
+        _text(canvas, planClock(at), Offset(dx + 3, 6), small, maxWidth: size.width - dx - 3, whole: true);
+      }
+    }
+    canvas.drawLine(Offset(0, layout.header), Offset(size.width, layout.header), Paint()..color = line);
+    for (final (index, row) in layout.rows.indexed) {
+      if (row.subLane == null && index > 0) {
+        final top = layout.rowTop(index);
+        canvas.drawLine(Offset(0, top), Offset(size.width, top), Paint()..color = line);
+      }
+    }
+
+    // The stories' rows, a line per story with a dot where it is built.
+    final timeline = layout.line == 0 ? const <PlanStoryEnd>[] : layout.plan.stories;
+    canvas
+      ..save()
+      ..clipRect(Rect.fromLTWH(0, PlanGantt.axisHeight, size.width, layout.shown));
+    for (final end in timeline) {
+      canvas.drawLine(
+        Offset(0, layout.storyY(end.story)),
+        Offset(size.width, layout.storyY(end.story)),
+        Paint()..color = fine.withValues(alpha: 0.2),
+      );
+    }
+    for (final end in timeline) {
+      final y = layout.storyY(end.story);
+      final alpha = shown(end.story);
+      final built = layout.x(end.end);
+      canvas.drawCircle(
+        Offset(built, y),
+        math.min(3.5, layout.line / 2),
+        Paint()..color = colorOf(end.story).withValues(alpha: alpha),
+      );
+      // The story's number after its mark, so a line is read without looking to the left.
+      _text(
+        canvas,
+        planStoryShort(end.story),
+        Offset(built + 10, y - 7),
+        small.copyWith(fontSize: 10, color: muted.withValues(alpha: alpha)),
+      );
+    }
+
+    canvas.restore();
+
+    // Each lane's waits, hatched.
+    for (final (placed, _, _, rect) in layout.waits) {
+      _hatched(canvas, rect, _hatch.withValues(alpha: shown(placed.story)));
+    }
+
+    // What each group needs, as a curve from the needed group's end to the group's start: dashed where the needed
+    // group is a sub-issue (an early delivery), solid for a whole issue; blue and heavier on the critical path.
+    if (needs) {
+      final byGroup = {for (final (placed, rect) in layout.bars) placed.group: (placed, rect)};
+      for (final (placed, rect) in layout.bars) {
+        for (final need in placed.needs) {
+          final (source, from) = byGroup[need] ?? (null, null);
+          if (source == null || from == null) continue;
+          final early = source.parent != null;
+          final start = Offset(from.right, from.center.dy);
+          final end = Offset(rect.left - 2, rect.center.dy);
+          final carries = critical && placed.critical && source.critical;
+          final alpha = shown(placed.story) * (carries ? 1 : 0.75);
+          final color = (carries ? _accent : _ghost).withValues(alpha: alpha);
+          final control = math.max(start.dx + 12, (start.dx + end.dx) / 2);
+          final path = Path()
+            ..moveTo(start.dx, start.dy)
+            ..cubicTo(control, start.dy, math.min(control, end.dx - 12), end.dy, end.dx, end.dy);
+          final paint = Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = carries ? 2.2 : 1.2;
+          if (early) {
+            _dashedPath(canvas, path, paint);
+          } else {
+            canvas.drawPath(path, paint);
+          }
+          canvas.drawCircle(start, 2.5, Paint()..color = color);
+          final head = Path()
+            ..moveTo(end.dx, end.dy)
+            ..lineTo(end.dx - 7, end.dy - 4)
+            ..lineTo(end.dx - 7, end.dy + 4)
+            ..close();
+          canvas.drawPath(head, Paint()..color = color);
+        }
+      }
+    }
+
+    // The bars: the story's color, the issue in white where it fits, the critical path outlined.
+    for (final (placed, bar) in layout.bars) {
+      // With the critical path shown, the other bars step back a little.
+      final alpha = shown(placed.story) * (critical && !placed.critical ? 0.55 : 1);
+      if (critical && placed.critical) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(bar.inflate(4), const Radius.circular(7)),
+          Paint()
+            ..color = _criticalGlow.withValues(alpha: 0.45 * alpha)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        );
+      }
+      final color = laneColor(placed.lane);
+      if (placed.parent == null) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(bar, const Radius.circular(4)),
+          Paint()..color = color.withValues(alpha: alpha),
+        );
+      } else {
+        // A sub-issue's step: its parent's color, lighter, edged in it, so it reads as a part of the bar after it.
+        final shape = RRect.fromRectAndRadius(bar, const Radius.circular(4));
+        canvas.drawRRect(shape, Paint()..color = Color.lerp(color, Colors.white, 0.45)!.withValues(alpha: alpha));
+        canvas.drawRRect(
+          shape.deflate(0.75),
+          Paint()
+            ..color = color.withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
+      // Not analyzed yet: hatched over its color, its length only its size's rough minutes.
+      if (unanalyzed.contains(placed.group)) {
+        canvas
+          ..save()
+          ..clipRRect(RRect.fromRectAndRadius(bar, const Radius.circular(4)));
+        _hatched(canvas, bar, Colors.white.withValues(alpha: 0.6 * alpha));
+        canvas.restore();
+      }
+      if (critical && placed.critical) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(bar.inflate(1.5), const Radius.circular(5)),
+          Paint()
+            ..color = _criticalInk.withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3,
+        );
+      }
+      // Small marks at the bar's right end: a dot in the priority's color, the size and the planned minutes, each
+      // left out, the minutes first, where the bar is too short to keep room for its name.
+      final onBar = (placed.parent == null ? Colors.white : ink).withValues(alpha: alpha);
+      final marks = small.copyWith(
+        fontSize: (small.fontSize ?? 12) - 2,
+        color: onBar.withValues(alpha: alpha * 0.9),
+      );
+      final minutes = placed.start != null && placed.end != null
+          ? '${placed.end!.difference(placed.start!).inMinutes}m'
+          : null;
+      var right = bar.right - 4;
+      for (final words in [?minutes, ?placed.size]) {
+        final painter = TextPainter(
+          text: TextSpan(text: words, style: marks),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        if (right - painter.width - 6 < bar.left + 60) break;
+        right -= painter.width;
+        painter.paint(canvas, Offset(right, bar.center.dy - painter.height / 2));
+        right -= 5;
+      }
+      if (placed.priority case final priority? when right - 8 >= bar.left + 60) {
+        canvas.drawCircle(
+          Offset(right - 3, bar.center.dy),
+          3.5,
+          Paint()..color = _priorityColor(priority).withValues(alpha: alpha),
+        );
+        canvas.drawCircle(
+          Offset(right - 3, bar.center.dy),
+          3.5,
+          Paint()
+            ..color = onBar
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1,
+        );
+        right -= 10;
+      }
+      // Its number, and its title after it where the bar is long enough; cut with an ellipsis, none on a bar too
+      // short for a few letters.
+      if (bar.width > 34 && right - bar.left - 8 >= 12) {
+        final words = TextPainter(
+          text: TextSpan(
+            style: small.copyWith(color: onBar),
+            children: [
+              TextSpan(
+                text: placed.title,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              if (placed.issueTitle case final title? when title.isNotEmpty) TextSpan(text: '  $title'),
+            ],
+          ),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+          ellipsis: '…',
+        )..layout(maxWidth: right - bar.left - 8);
+        words.paint(canvas, Offset(bar.left + 5, bar.center.dy - words.height / 2));
+      }
+    }
+
+    // The now line.
+    final nowX = layout.x(layout.now);
+    canvas.drawLine(
+      Offset(nowX, 24),
+      Offset(nowX, size.height),
+      Paint()
+        ..color = theme.colorScheme.error
+        ..strokeWidth = 2,
+    );
+  }
+
+  void _dashedPath(Canvas canvas, Path path, Paint paint) {
+    for (final metric in path.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 8) {
+        canvas.drawPath(metric.extractPath(at, math.min(at + 4.5, metric.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ChartPainter old) =>
+      old.layout != layout ||
+      old.theme != theme ||
+      old.story != story ||
+      old.needs != needs ||
+      old.critical != critical;
+}
+
+void _hatched(Canvas canvas, Rect rect, Color color) {
+  canvas.save();
+  canvas.clipRRect(RRect.fromRectAndRadius(rect, const Radius.circular(3)));
+  final paint = Paint()
+    ..color = color
+    ..strokeWidth = 2.5;
+  for (var at = rect.left - rect.height; at < rect.right; at += 6) {
+    canvas.drawLine(Offset(at, rect.bottom), Offset(at + rect.height, rect.top), paint);
+  }
+  canvas.restore();
+}
+
+class _BuiltSwatch extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawCircle(size.center(Offset.zero), 3.5, Paint()..color = _ghost);
+
+  @override
+  bool shouldRepaint(_BuiltSwatch old) => false;
+}
+
+class _HatchSwatch extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) => _hatched(canvas, Offset.zero & size, _hatch);
+
+  @override
+  bool shouldRepaint(_HatchSwatch old) => false;
+}
+
+class _LineSwatch extends CustomPainter {
+  _LineSwatch({required this.dashed});
+
+  final bool dashed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = _ghost
+      ..strokeWidth = 1.2;
+    final y = size.height / 2;
+    if (!dashed) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      return;
+    }
+    for (var at = 0.0; at < size.width; at += 8) {
+      canvas.drawLine(Offset(at, y), Offset(math.min(at + 4.5, size.width), y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LineSwatch old) => old.dashed != dashed;
+}
+
+/// Paints [words] at [at] in one line cut to [maxWidth], or not at all when they do not fit whole and [whole] is set.
+/// A priority's dot color, the highest the strongest.
+Color _priorityColor(String priority) => switch (priority) {
+  'Highest' => const Color(0xFFB71C1C),
+  'High' => const Color(0xFFF4511E),
+  'Medium' => const Color(0xFFFFC107),
+  'Low' => const Color(0xFF8BC34A),
+  _ => const Color(0xFFB0BEC5),
+};
+
+void _text(
+  Canvas canvas,
+  String words,
+  Offset at,
+  TextStyle style, {
+  double maxWidth = double.infinity,
+  bool whole = false,
+}) {
+  if (maxWidth < 12) return;
+  final painter = TextPainter(
+    text: TextSpan(text: words, style: style),
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+    ellipsis: '…',
+  )..layout(maxWidth: maxWidth);
+  if (whole && painter.didExceedMaxLines) return;
+  painter.paint(canvas, at);
+}

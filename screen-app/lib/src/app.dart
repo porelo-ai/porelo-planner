@@ -6,9 +6,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:porelo_planning/planning_fake.dart';
+import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/planning.dart';
 
 import 'mock_address.dart';
+import 'plan_page.dart';
 import 'window_stand_in.dart';
 
 export 'hook_log.dart';
@@ -234,6 +236,18 @@ class _WindowFormState extends State<_WindowForm> {
         ),
         _field('app-mock-directory', 'Runtime directory the --mock planner was started with', directory),
         TextButton(key: const Key('app-mock-connect'), onPressed: _connect, child: const Text('Connect')),
+        TextButton(
+          key: const Key('app-plan-open'),
+          onPressed: switch (window.source) {
+            final PlanningPlan plans => () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => PlanPage(source: plans, project: _blank(chosen.text) ?? 'any'),
+              ),
+            ),
+            _ => null,
+          },
+          child: const Text('Plan'),
+        ),
         if (sourceProblem case final problem?) Text(problem, key: const Key('app-source-problem')),
         _heading('Providers'),
         _field('app-providers', 'One a line: name: project, project (- for one not answering)', providers, lines: 3),

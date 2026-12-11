@@ -8,6 +8,7 @@ import '../models.dart';
 import '../planning_limits.dart';
 import '../project_work.dart';
 import '../planning_machines.dart';
+import '../plan/plan_read.dart';
 import '../story_work_order.dart';
 import '../task_runs.dart';
 import '../work_reply.dart';
@@ -32,7 +33,7 @@ class _Moves extends ChangeNotifier {
 /// after `urn:porelo-planner:`; what the planner does not offer yet - run reads, stops and reading decisions - as
 /// [PlanningUnsupported].
 class HttpPlanningSource extends ChangeNotifier
-    implements PlanningSource, PlanningReconnect, PlanningLimited, PlanningProjectWork {
+    implements PlanningSource, PlanningReconnect, PlanningLimited, PlanningProjectWork, PlanningPlan {
   /// Calls the planner over the sockets [open] gives, such as the window's [BlockConnection.open] to the planner's
   /// socket of [machine].
   ///
@@ -155,6 +156,18 @@ class HttpPlanningSource extends ChangeNotifier
 
   @override
   Future<PlanningSnapshot> stories(String project) => _snapshot(project);
+
+  /// Reads `GET /projects/{project}/plan?placements=true`, which answers no revision; an answer that cannot be read is
+  /// the planner's `BadAnswer`.
+  @override
+  Future<PlanRead> readPlan(String project) async {
+    final answer = await _calls.read(project, ['plan'], query: {'placements': 'true'}, revision: false);
+    try {
+      return PlanRead.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered a plan that cannot be read: ${error.message}');
+    }
+  }
 
   /// Reads `GET /projects/{project}/work`, which answers no revision; an answer that cannot be read is the planner's
   /// `BadAnswer`.
