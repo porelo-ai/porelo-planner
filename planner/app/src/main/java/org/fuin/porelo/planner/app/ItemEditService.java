@@ -202,7 +202,7 @@ public class ItemEditService {
                     LogText.of(added.board().revision().value()));
             return added;
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 
@@ -287,7 +287,7 @@ public class ItemEditService {
                     LogText.of(added.board().revision().value()));
             return added;
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 
@@ -358,7 +358,7 @@ public class ItemEditService {
                                 return saved;
                             });
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 
@@ -444,7 +444,7 @@ public class ItemEditService {
                                 return saved;
                             });
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 
@@ -520,7 +520,7 @@ public class ItemEditService {
                                 return saved;
                             });
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 
@@ -623,7 +623,7 @@ public class ItemEditService {
                                 return saved;
                             });
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 
@@ -691,7 +691,7 @@ public class ItemEditService {
                                 return saved;
                             });
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 

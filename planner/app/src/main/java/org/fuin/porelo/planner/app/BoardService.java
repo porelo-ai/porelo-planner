@@ -593,7 +593,7 @@ public class BoardService {
                     "This planner reads no single item anew; refreshProject reads the project"
                             + " whole.");
         } finally {
-            changes.saved(name);
+            changes.saved(name, given);
         }
     }
 

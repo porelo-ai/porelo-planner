@@ -414,11 +414,6 @@ public final class ChangesRegistry implements AutoCloseable {
     }
 
     /**
-     * Tells a followed project's windows the board the planner's own save made.
-     *
-     * @param project the project's checked name
-     */
-    /**
      * Tells a listener each project the planner's own save changed, or opened to follow, whether a
      * window follows it or not, so what needs no window, such as the start of new offers, runs.
      *
@@ -441,7 +436,29 @@ public final class ChangesRegistry implements AutoCloseable {
         }
     }
 
+    /**
+     * Tells a followed project's windows the board the planner's own save made, judging its held
+     * saves on the project's store now.
+     *
+     * @param project the project's checked name
+     */
     public void saved(final String project) {
+        savedOn(project, null);
+    }
+
+    /**
+     * Tells a followed project's windows the board the planner's own save made, and judges the
+     * project's held saves only on the store the save wrote to: a project given anew meanwhile is
+     * judged at its own store's next read, never read for a save it did not take.
+     *
+     * @param project the project's checked name
+     * @param given the project as the save found it
+     */
+    public void saved(final String project, final Projects.Given given) {
+        savedOn(project, given.store());
+    }
+
+    private void savedOn(final String project, final @Nullable PlanningStore wrote) {
         noteSaved(project);
         announce(project);
         final Followed known;
@@ -449,12 +466,12 @@ public final class ChangesRegistry implements AutoCloseable {
             known = followed.get(project);
         }
         if (known == null) {
-            settle(project, null);
+            settle(project, wrote, null);
             return;
         }
         try {
             known.changes().saved();
-            settle(project, null);
+            settle(project, wrote, null);
         } catch (final StoreException.NoForgeAccess refused) {
             LOG.warn(
                     "Reading project {} after a save was refused, its streams end: {}",
@@ -508,7 +525,7 @@ public final class ChangesRegistry implements AutoCloseable {
                     LogText.of(project),
                     LogText.of(String.valueOf(e.getMessage())));
         }
-        settle(project, board);
+        settle(project, null, board);
         return board;
     }
 
@@ -519,12 +536,24 @@ public final class ChangesRegistry implements AutoCloseable {
      * writes.
      *
      * @param project the project's checked name
-     * @param read the board just read, or null for the one the store holds
+     * @param wrote the store a save wrote to, or null for the project's store now
+     * @param read the board just read, or null for the one the store holds, none while it holds
+     *     none yet
      */
-    private void settle(final String project, final @Nullable Board read) {
+    private void settle(
+            final String project, final @Nullable PlanningStore wrote, final @Nullable Board read) {
         final int dropped;
         try {
             final PlanningStore store = projects.store(project);
+            if (wrote != null && wrote != store) {
+                // Given anew since the save began: the new store's own reads judge its saves.
+                return;
+            }
+            if (read == null && store.held().isEmpty()) {
+                // A save reads no board for its judgment: the store's first read judges them, and
+                // a read here would ask the tracker beside the call that runs, on its time.
+                return;
+            }
             final Board board = read == null ? store.board() : read;
             dropped =
                     HeldSettling.settle(project, held.of(project), board, store.boardReadAt(board));

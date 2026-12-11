@@ -123,7 +123,7 @@ public class CorrectionService {
         } catch (final UnsupportedOperationException e) {
             throw correctionNotOffered(name);
         } finally {
-            changes.saved(name);
+            changes.saved(name, given);
         }
     }
 
@@ -180,7 +180,7 @@ public class CorrectionService {
         } catch (final UnsupportedOperationException e) {
             throw correctionNotOffered(name);
         } finally {
-            changes.saved(name);
+            changes.saved(name, given);
         }
     }
 

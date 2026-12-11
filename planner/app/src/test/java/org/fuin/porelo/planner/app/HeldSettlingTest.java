@@ -83,8 +83,10 @@ class HeldSettlingTest {
 
     private final HeldSaves saves =
             new HeldSaves() {
+                // Each answer and drop is atomic, as the outbox's are: a window's poll settles
+                // beside a save's settling, and only one of them drops a group.
                 @Override
-                public List<CommandOutbox.Group> groups() {
+                public synchronized List<CommandOutbox.Group> groups() {
                     final CommandOutbox.Group then = later;
                     if (++asked == 2 && then != null) {
                         kept.replaceAll(each -> each.id().equals(then.id()) ? then : each);
@@ -98,7 +100,7 @@ class HeldSettlingTest {
                 }
 
                 @Override
-                public void drop(final String group) {
+                public synchronized void drop(final String group) {
                     if (refusing.contains(group)) {
                         throw new StoreException.Busy("porelo-store");
                     }

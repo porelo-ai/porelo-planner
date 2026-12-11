@@ -98,7 +98,7 @@ public class BoardChangeService {
         try {
             return applied(name, given, asked, caller, started);
         } finally {
-            changes.saved(name);
+            changes.saved(name, given);
         }
     }
 

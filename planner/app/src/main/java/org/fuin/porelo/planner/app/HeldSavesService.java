@@ -128,7 +128,7 @@ public class HeldSavesService {
                     line.size() - 1);
             return new EditSaved(board.revision().value(), known);
         } finally {
-            changes.saved(name);
+            changes.saved(name, given);
         }
     }
 

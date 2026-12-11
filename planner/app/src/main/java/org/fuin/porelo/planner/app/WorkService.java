@@ -222,7 +222,7 @@ public class WorkService {
             order = given.work().order(story, request.to(), decision, WorkRequests.start(request));
         } finally {
             // The windows see the run at once, not after the wait for the first pass.
-            changes.saved(project);
+            changes.saved(project, given);
         }
         LOG.info(
                 "Offered {} tasks for story {} of project {} toward {}",
@@ -711,7 +711,7 @@ public class WorkService {
                             stopped,
                             placements(project)));
         } finally {
-            changes.saved(project);
+            changes.saved(project, given);
         }
     }
 

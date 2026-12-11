@@ -61,6 +61,42 @@ class ChangesRegistryTest {
     }
 
     @Test
+    void aSaveNoCallAnswersReadsNoBoardTheStoreDoesNotHoldYet() {
+        // Harm: a save the runner makes on its own thread, as at open, reads the project's board
+        // whole beside a window's call, asking the tracker and the token on the call's time.
+        final AtomicInteger read = new AtomicInteger();
+        final PlanningStore unread =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        read.incrementAndGet();
+                        return boardAt("read");
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return board();
+                    }
+
+                    @Override
+                    public java.util.Optional<Revision> held() {
+                        return java.util.Optional.empty();
+                    }
+                };
+        final Projects opened = new Projects((project, repository, branch) -> unread);
+        opened.put("alpha", "git@example.org:a/porelo-store.git", null);
+        try (ChangesRegistry saves =
+                new ChangesRegistry(
+                        opened,
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor())) {
+            saves.saved("alpha");
+        }
+
+        assertThat(read).as("the board was read for the save").hasValue(0);
+    }
+
+    @Test
     void aHeldPollLeavesAnotherProjectPolledWithinItsInterval() throws Exception {
         // Harm: one project's slow read stops every other project's polls and board updates.
         final CountDownLatch reading = new CountDownLatch(1);
