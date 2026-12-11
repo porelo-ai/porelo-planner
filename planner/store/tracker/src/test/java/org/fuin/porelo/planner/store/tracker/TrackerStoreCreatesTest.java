@@ -146,15 +146,15 @@ class TrackerStoreCreatesTest {
     }
 
     @Test
-    void anIssueHungIntoAStoryMadeFromAnIdeaIsWrittenThoughItsReadAfterTheSaveLagged() {
-        // Harm: a story the planner made refuses the next change of its issue list, though nobody
-        // touched it, since the board keeps it as the tracker gave it right after its create,
-        // before its issues were hung under it, and so a version a write is never judged on.
+    void anIssueHungIntoAStoryMadeFromAnIdeaIsWrittenRightAfterTheSaveThatMadeIt() {
+        // Harm: a story the planner made refuses a change of its issue list sent right after the
+        // save, though nobody touched it, since the board holds it as the save's answer gave it
+        // right after its create, before its issues were hung under it: a version a write is
+        // never judged on.
         store.board();
-        boards.memory.answerCreated(MemoryTracker.Created.READ_AS_MADE);
+        boards.memory.answerCreated(MemoryTracker.Created.ANSWERED_AS_MADE);
         boards.memory.looksLeaveOutMade(true);
         save(idea("idea"));
-        store.poll();
 
         final GroupWritten hung =
                 save(
@@ -175,12 +175,12 @@ class TrackerStoreCreatesTest {
     }
 
     @Test
-    void anIssueHungIntoAStoryMadeFromIssuesIsWrittenThoughItsReadAfterTheSaveLagged() {
+    void anIssueHungIntoAStoryMadeFromIssuesIsWrittenRightAfterTheSaveThatMadeIt() {
         // Harm: as above, for a story made over issues that stand.
         boards.memory.seed("Alone", "Idea");
         final String aloneId = "example-project#3";
         store.board();
-        boards.memory.answerCreated(MemoryTracker.Created.READ_AS_MADE);
+        boards.memory.answerCreated(MemoryTracker.Created.ANSWERED_AS_MADE);
         boards.memory.looksLeaveOutMade(true);
         save(
                 new Command.CreateStory(
@@ -189,7 +189,6 @@ class TrackerStoreCreatesTest {
                                 "A story", "A gain", "A test", "High", List.of(aloneId)),
                         Basis.of(store.board()),
                         Recheck.none()));
-        store.poll();
 
         final GroupWritten hung =
                 save(

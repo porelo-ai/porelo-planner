@@ -22,12 +22,12 @@ moveIssues, one the store cannot hold
   four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
 
 applyBoardChange, creates
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 4 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 8 | 3950 ms | looks -
 
 applyBoardChange, creates of every part in a story, each blocked by the first
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
-  four: saves 5 | before Issues 1 | writes batches 7, execute 5 | after - | helpers files 1, token 1 | in lock 6 | 3550 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 5 | before Issues 1 | writes batches 7, execute 5 | after Issues 4 | helpers files 1, token 1 | in lock 10 | 4750 ms | looks -
 
 applyBoardChange, sizes
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
@@ -54,16 +54,16 @@ setFieldsOfMany
   four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
 
 createIssue (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 4 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 8 | 3950 ms | looks -
 
 createStory, with new issues
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
 
 createStory, from issues
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
 
 createIssue, its issue left out of the answer (four: 4 calls)
   one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
@@ -258,8 +258,8 @@ the place watch, a take given back
   four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
 
 the report reader, an idea
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 4 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 8 | 3950 ms | looks -
 
 setIssueFields, its look runs inside the save
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 1 | 1250 ms | looks -

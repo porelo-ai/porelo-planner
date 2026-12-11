@@ -1460,15 +1460,6 @@ public final class TrackerStore implements PlanningStore {
             // laying the answer take after it, never around a call to the tracker.
             final MadeReads.Completed completed =
                     MadeReads.of(reader, now, held, ran, commands, this::madeUnread);
-            // What the save laid of an issue it made is what the tracker gave right after the
-            // write, which may still miss what the same batch hung under it or set on it; the
-            // next poll reads each made issue by name once more, so the version the board shows
-            // is the one a later write is judged on.
-            final Set<String> made = new LinkedHashSet<>();
-            ran.made().keySet().forEach(ref -> made.add(ref.value()));
-            if (!made.isEmpty()) {
-                madeUnread(made);
-            }
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
             completed

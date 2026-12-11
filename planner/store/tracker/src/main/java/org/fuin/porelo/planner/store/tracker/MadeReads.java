@@ -23,9 +23,10 @@ import org.slf4j.LoggerFactory;
 /**
  * Completes an execute's answer with the issues the save made, so the board holds each of them with
  * its version as soon as the save answers. The batch contract lets a tracker leave a made issue out
- * of its answer, or answer it before its project holds it, and tells the caller to read it by name;
- * it may even leave a creation out of its created map. Such issues are read by name once; a placed
- * issue still answered off the project is laid with what the save wrote of it.
+ * of its answer, or answer it before its project holds it or before the batch hung its issues under
+ * it, and tells the caller to read it by name; it may even leave a creation out of its created map.
+ * Every made issue is read by name once, after the whole batch, and that read is laid over the
+ * answer; a placed issue still read off the project is laid with what the save wrote of it.
  */
 final class MadeReads {
 
@@ -61,10 +62,10 @@ final class MadeReads {
     private MadeReads() {}
 
     /**
-     * Reads by name the issues the save made that its answer left out, or answered off the project
-     * although the save put them there, and the issues that tell a create the tracker left unnamed.
-     * A read that fails never fails the save, which stands at the tracker: the made issues are
-     * handed to {@code unread}, and the outcomes stay as the tracker told them.
+     * Reads by name every issue the save made, whatever its answer gave of it, and the issues that
+     * tell a create the tracker left unnamed. A read that fails never fails the save, which stands
+     * at the tracker: the made issues are handed to {@code unread}, and the outcomes stay as the
+     * tracker told them.
      *
      * @param reader the board's reader
      * @param config the project's files
@@ -84,14 +85,10 @@ final class MadeReads {
         final Map<String, Issue> answered = new LinkedHashMap<>();
         ran.issues().forEach(issue -> answered.put(issue.ref().value(), issue));
         final Set<IssueRef> ask = new LinkedHashSet<>();
-        ran.made()
-                .forEach(
-                        (ref, made) -> {
-                            final Issue now = answered.get(ref.value());
-                            if (now == null || made.placed() && !now.onBoard()) {
-                                ask.add(ref);
-                            }
-                        });
+        // Each made issue is read back after the batch, whatever the answer gave of it: an answer
+        // may give it as it stood at its create, before the batch hung its issues under it or set
+        // its values, and a version taken from that is one no later write is judged on.
+        ask.addAll(ran.made().keySet());
         final List<Lookup> lookups = lookups(held, ran, commands);
         lookups.forEach(lookup -> ask.add(lookup.asked()));
         if (ask.isEmpty()) {
