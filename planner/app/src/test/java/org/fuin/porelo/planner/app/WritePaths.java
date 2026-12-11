@@ -1136,6 +1136,11 @@ final class WritePaths {
                         "It writes the plan's log alone, under the record's lock, reads the board"
                                 + " as last read and asks no store or tracker."));
         all.add(
+                undriven(
+                        "renamePlan",
+                        "It writes one event to the plan's log alone, under the record's lock, reads"
+                                + " no board and asks no store or tracker."));
+        all.add(
                 new Entry(
                         "the start's plan events of saves kept due",
                         Set.of(),

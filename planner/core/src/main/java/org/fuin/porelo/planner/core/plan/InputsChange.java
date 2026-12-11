@@ -147,7 +147,8 @@ public record InputsChange(
                 plan.baselines(),
                 plan.forecasts(),
                 plan.held(),
-                plan.ended());
+                plan.ended(),
+                plan.name());
     }
 
     private static <V> String pairs(final Map<String, V> map, final Function<V, String> text) {

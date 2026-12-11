@@ -752,6 +752,92 @@ class PlanTest {
         assertThat(p.plan().inputs().subAgents()).as("kept").containsEntry("alpha", 3);
     }
 
+    @Test
+    void thePersonRenamesThePlanTheySawAsOneEventWithoutPlacingAnewOrTheBoard() {
+        // Harm: the person's name is lost on the next read, or renaming moves groups or writes the
+        // board.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final Plan seen = p.plan();
+        final int saves = p.f.store.saves;
+        final int placed = p.events(EventKind.PLACED).size();
+        assertThat(seen.name()).as("a plan never named").isNull();
+
+        final Plan renamed = p.plans().rename(seen.revision(), "  The host round ", "project");
+
+        assertThat(p.events(EventKind.PLAN_RENAMED))
+                .as("one event of the rename, the person's")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON);
+                            assertThat(event.reason())
+                                    .as("its reason")
+                                    .isEqualTo(PlanReasons.RENAMED);
+                            assertThat(event.change())
+                                    .as("its change")
+                                    .containsExactly(java.util.Map.entry("name", "The host round"));
+                        });
+        assertThat(renamed.name()).as("the name, its ends' blanks off").isEqualTo("The host round");
+        assertThat(renamed.revision()).as("one revision on").isEqualTo(seen.revision() + 1);
+        assertThat(renamed.placements()).as("nothing placed anew").isEqualTo(seen.placements());
+        assertThat(p.events(EventKind.PLACED)).as("no placement written").hasSize(placed);
+        assertThat(p.plan()).as("the plan read").isEqualTo(renamed);
+        assertThat(p.f.store.saves).as("no save of the board").isEqualTo(saves);
+    }
+
+    @Test
+    void aRenameOnAStaleRevisionOrWithANameOutsideItsRulesIsRefused() {
+        // Harm: a name lands on a plan the person never saw, or one the window cannot show on a
+        // line.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final long seen = p.plan().revision();
+
+        assertThat(renameRefused(p, seen - 1, "Named"))
+                .as("a stale revision")
+                .isEqualTo("PlanChanged");
+        assertThat(renameRefused(p, seen, "")).as("an empty name").isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "   ")).as("only blanks").isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a".repeat(121)))
+                .as("too long")
+                .isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "two\nlines"))
+                .as("a line break")
+                .isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a\ttab")).as("a tab").isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a\u0000b")).as("a NUL").isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a\u0085b")).as("a NEL").isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a\u2028b"))
+                .as("a line separator")
+                .isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a\u2029b"))
+                .as("a paragraph separator")
+                .isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a\uD800b"))
+                .as("a lone surrogate")
+                .isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "\uD83D\uDE00".repeat(121)))
+                .as("121 code points")
+                .isEqualTo("InvalidInput");
+        assertThat(renameRefused(p, seen, "a".repeat(120))).as("the longest").isEqualTo("renamed");
+        assertThat(renameRefused(p, p.plan().revision(), "\uD83D\uDE00".repeat(120)))
+                .as("120 code points, 240 UTF-16 units")
+                .isEqualTo("renamed");
+        assertThat(p.events(EventKind.PLAN_RENAMED))
+                .as("only the longest names renamed")
+                .hasSize(2);
+    }
+
+    private static String renameRefused(final Planned p, final long seen, final String name) {
+        try {
+            p.plans().rename(seen, name, "project");
+        } catch (final WorkRefusal refusal) {
+            return refusal.name();
+        }
+        return "renamed";
+    }
+
     private static String refused(
             final Planned p,
             final long seen,

@@ -2879,6 +2879,47 @@ paths:
           $ref: '#/components/responses/PlanConflict'
         '503':
           $ref: '#/components/responses/RecordUnavailable'
+  /projects/{project}/plan/name:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    put:
+      operationId: renamePlan
+      x-mcp: "false a plan's name is the person's to set"
+      summary: Rename the running plan
+      description: >-
+        Gives the running plan the name the person chose. `seen` names the plan's revision the person saw; another
+        revision is refused as PlanChanged (409), and the person reads the plan again. A name that is empty, only
+        blanks, longer than 120 code points, or holds a control character, a line or paragraph separator or an unpaired
+        surrogate is refused as InvalidInput (400). The change is one
+        PLAN_RENAMED event of the person's in the plan's log, its change naming the new name in `name`; it places
+        nothing anew, writes nothing on the board and reaches no store or tracker. Answers the plan, without its
+        placements, at its revision after the rename. Answers NoPlan (404) when no plan runs.
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanRenameRequest'
+      responses:
+        '200':
+          description: The plan with its new name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          $ref: '#/components/responses/PlanNameRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
 
 components:
   securitySchemes:
@@ -3990,7 +4031,7 @@ components:
     NoPlan:
       description: >-
         The project is not known (NoSuchProject), or it has no plan (NoPlan): getPlan and getPlanEvents while it never
-        had one, endPlan, setPlanInputs and previewPlan while none runs.
+        had one, endPlan, setPlanInputs, previewPlan and renamePlan while none runs.
       content:
         application/problem+json:
           schema:
@@ -4038,6 +4079,26 @@ components:
                 parameters:
                   project: example
                   oldest: 120
+    PlanNameRefused:
+      description: >-
+        InvalidName for an invalid project name; InvalidSettings(detail) for a body that is malformed JSON, lacks
+        `name` or `seen`, or holds another member; InvalidInput(project,detail) for a name that is empty, only blanks,
+        longer than 120 code points, or holds a control character, a line or paragraph separator or an unpaired
+        surrogate.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            InvalidInput:
+              value:
+                type: urn:porelo-planner:InvalidInput
+                title: InvalidInput
+                status: 400
+                detail: A plan's name is 1 to 120 characters on one line.
+                parameters:
+                  project: example
+                  detail: A plan's name is 1 to 120 characters on one line.
     PlanInputRefused:
       description: >-
         InvalidName for an invalid project name or a further story's id of no form; InvalidSettings(detail) for a body
@@ -9274,8 +9335,11 @@ components:
         name:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
+          minLength: 1
           maxLength: 120
-          description: The plan's name as the person gave it; absent while it has none.
+          description: >-
+            The plan's name as the person gave it with renamePlan; absent while it has none, where the window shows
+            `Plan <id>`.
         state:
           type: string
           enum: [DRAFT, RUNNING, ENDED]
@@ -9345,6 +9409,21 @@ components:
       additionalProperties: false
       required: [seen]
       properties:
+        seen:
+          $ref: '#/components/schemas/PlanSeen'
+    PlanRenameRequest:
+      description: The running plan's new name and the plan's revision the person saw.
+      type: object
+      additionalProperties: false
+      required: [name, seen]
+      properties:
+        name:
+          description: >-
+            The new name: 1 to 120 code points, not only blanks, without a control character, a line or paragraph
+            separator or an unpaired surrogate; kept as given, blanks at its ends taken off.
+          type: string
+          minLength: 1
+          maxLength: 120
         seen:
           $ref: '#/components/schemas/PlanSeen'
     PlanInputsRequest:
@@ -9547,6 +9626,7 @@ components:
             - SCOPE_CHANGED
             - BOUND_CHANGED
             - INPUT_CHANGED
+            - PLAN_RENAMED
             - DRAFT_CHANGED
             - PLACED
             - TASK_STARTED

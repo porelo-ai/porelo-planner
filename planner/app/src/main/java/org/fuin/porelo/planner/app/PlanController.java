@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Serves a project's plan as {@code openapi/planner.yaml} describes it. */
@@ -134,6 +135,28 @@ public class PlanController {
         return WorkRefusal.invalidSettings(
                 "A preview names the inputs in their shape, a further story by its id, and the"
                         + " revision seen.");
+    }
+
+    /**
+     * Gives the running plan the name the person chose and answers the plan.
+     *
+     * @param project the project's name
+     * @param request the request, whose body names the new name and the revision seen
+     * @return the plan at its revision after the rename
+     */
+    @PutMapping("/projects/{project}/plan/name")
+    public Plan renamePlan(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        if (!body.isObject()
+                || body.propertyNames().stream()
+                        .anyMatch(m -> !"name".equals(m) && !"seen".equals(m))
+                || body.get("name") == null
+                || !body.get("name").isString()) {
+            throw WorkRefusal.invalidSettings("A plan's rename names name and seen alone.");
+        }
+        return plans.rename(name, revision(body.get("seen")), body.get("name").asString());
     }
 
     /** The inputs a body names; a member it does not know or of the wrong shape is refused. */

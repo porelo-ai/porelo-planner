@@ -151,6 +151,7 @@ PlanRead planSchedule(PlanRead plan, {required Map<String, List<String>> subLane
   return PlanRead(
     id: plan.id,
     name: plan.name,
+    revision: plan.revision,
     subAgentsMost: plan.subAgentsMost,
     state: plan.state,
     stories: [

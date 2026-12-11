@@ -95,6 +95,54 @@ public class PlanService {
     }
 
     /**
+     * Takes the mock store, which keeps a rename of the mock plan until its reset.
+     *
+     * @param mockStore made only when the planner was started with {@code --mock}
+     */
+    @Autowired
+    void mockStore(final ObjectProvider<org.fuin.porelo.planner.app.mock.MockStore> mockStore) {
+        this.mockStore = mockStore;
+    }
+
+    private @Nullable ObjectProvider<org.fuin.porelo.planner.app.mock.MockStore> mockStore;
+
+    /**
+     * Gives the running plan the name the person chose and answers the plan, without its
+     * placements.
+     *
+     * @param project the project's checked name
+     * @param seen the revision the person saw
+     * @param name the new name
+     * @return the plan at its revision after the rename
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
+     *     is not the one seen, {@code InvalidInput} for a name outside its rules, {@code
+     *     WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public Plan rename(final String project, final long seen, final String name) {
+        if (mock != null && mock.getIfAvailable() != null && mockStore != null) {
+            // The mock reaches no store: it checks the name as a planner does and keeps it in
+            // memory until the next reset.
+            final String kept = org.fuin.porelo.planner.core.plan.PlanFold.checkedName(name);
+            if (kept == null) {
+                throw WorkRefusal.invalidInput(
+                        project, "A plan's name is 1 to 120 characters on one line.", null);
+            }
+            mockStore.getObject().planName(kept);
+            return mockPlan(false);
+        }
+        final org.fuin.porelo.planner.core.plan.Plan plan;
+        try {
+            plan = plans(project).rename(seen, name, project);
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+        }
+        // Nothing placed and nothing on the board changed, so no window or starter is told.
+        return answer(plan, false);
+    }
+
+    /**
      * The project's plan as last computed.
      *
      * @param project the project's checked name
@@ -345,7 +393,7 @@ public class PlanService {
         final @Nullable Reason ended = plan.ended();
         return new Plan(
                 plan.id(),
-                null,
+                plan.name(),
                 Plan.StateEnum.fromValue(plan.state().name()),
                 plan.revision(),
                 new PlanBounds(
@@ -430,6 +478,11 @@ public class PlanService {
                 java.time.Duration.between(
                         MOCK_START, Instant.now().minus(java.time.Duration.ofMinutes(90)));
         moved(tree, shift);
+        final @Nullable String renamed =
+                mockStore == null ? null : mockStore.getObject().planName();
+        if (renamed != null && tree instanceof ObjectNode plan) {
+            plan.put("name", renamed);
+        }
         if (!placements && tree instanceof ObjectNode plan) {
             plan.remove("placements");
         }

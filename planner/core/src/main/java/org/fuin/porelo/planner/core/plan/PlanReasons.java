@@ -69,6 +69,9 @@ public final class PlanReasons {
     public static final Reason INPUTS_SET =
             new Reason("INPUTS_SET", "The person set the plan's inputs.");
 
+    /** The person renamed the plan. */
+    public static final Reason RENAMED = new Reason("RENAMED", "The person renamed the plan.");
+
     /** A story's forecast ends moved. */
     public static final Reason ENDS_MOVED =
             new Reason("ENDS_MOVED", "The story's forecast ends moved against its baseline.");

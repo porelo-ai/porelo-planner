@@ -12,6 +12,8 @@ public enum EventKind {
     BOUND_CHANGED,
     /** An input changed. */
     INPUT_CHANGED,
+    /** The person renamed the plan. */
+    PLAN_RENAMED,
     /** The draft changed. */
     DRAFT_CHANGED,
     /** A group was placed, or its placement removed. */

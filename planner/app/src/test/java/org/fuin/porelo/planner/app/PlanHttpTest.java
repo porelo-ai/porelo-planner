@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import java.util.List;
 import java.util.Map;
@@ -481,6 +482,108 @@ class PlanHttpTest {
             throws Exception {
         return mvc.perform(
                         post(PLAN + "/preview" + query)
+                                .contentType("application/json")
+                                .content(body)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    @Test
+    void thePersonRenamesThePlanTheySawAndEveryReadNamesItWithoutTheBoardOrWindowsTold()
+            throws Exception {
+        // Harm: the person's name is lost on the next read, or a rename reads the board or makes
+        // the
+        // windows read it.
+        json(start(), 200);
+        final JsonNode before = json(read(PLAN), 200);
+        assertThat(before.has("name")).as("a plan never named answers none").isFalse();
+        final long seen = before.path("revision").asLong();
+        announced.clear();
+
+        final JsonNode renamed =
+                json(
+                        rename(
+                                "{\"name\":\" The host round \",\"seen\":{\"revision\":"
+                                        + seen
+                                        + "}}"),
+                        200);
+
+        assertThat(renamed.path("name").asString())
+                .as("the name answered")
+                .isEqualTo("The host round");
+        assertThat(renamed.path("revision").asLong()).as("one revision on").isEqualTo(seen + 1);
+        assertThat(renamed.has("placements")).as("no placements answered").isFalse();
+        assertThat(json(read(PLAN), 200).path("name").asString())
+                .as("the name read")
+                .isEqualTo("The host round");
+        assertThat(board.revision().value()).as("the board's revision").isEqualTo("board@1");
+        assertThat(announced).as("no window told").isEmpty();
+    }
+
+    @Test
+    void aRenameOfNoPlanOnAStaleRevisionWithANameOutsideItsRulesOrOfAnotherShapeIsRefused()
+            throws Exception {
+        // Harm: a name lands on a plan the person never saw, on what they never sent, or on no
+        // line.
+        assertThat(title(rename("{\"name\":\"A\",\"seen\":{\"revision\":1}}"), 404))
+                .as("a rename of no plan")
+                .isEqualTo("NoPlan");
+        json(start(), 200);
+        final long seen = json(read(PLAN), 200).path("revision").asLong();
+        final String at = ",\"seen\":{\"revision\":" + seen + "}}";
+
+        assertThat(
+                        title(
+                                rename(
+                                        "{\"name\":\"A\",\"seen\":{\"revision\":"
+                                                + (seen + 5)
+                                                + "}}"),
+                                409))
+                .as("a stale revision")
+                .isEqualTo("PlanChanged");
+        assertThat(title(rename("{\"name\":\"   \"" + at), 400))
+                .as("only blanks")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"" + "a".repeat(121) + "\"" + at), 400))
+                .as("too long")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"two\\nlines\"" + at), 400))
+                .as("a line break")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"a\\tb\"" + at), 400))
+                .as("a tab")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"a\\u2028b\"" + at), 400))
+                .as("a line separator")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"a\\ud800b\"" + at), 400))
+                .as("a lone surrogate")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"" + "\\ud83d\\ude00".repeat(121) + "\"" + at), 400))
+                .as("121 code points")
+                .isEqualTo("InvalidInput");
+        assertThat(title(rename("{\"name\":\"A\",\"more\":1" + at), 400))
+                .as("a member not described")
+                .isEqualTo("InvalidSettings");
+        assertThat(title(rename("{\"seen\":{\"revision\":" + seen + "}}"), 400))
+                .as("no name")
+                .isEqualTo("InvalidSettings");
+        assertThat(json(read(PLAN), 200).path("revision").asLong())
+                .as("nothing renamed")
+                .isEqualTo(seen);
+        assertThat(
+                        json(rename("{\"name\":\"" + "\\ud83d\\ude00".repeat(120) + "\"" + at), 200)
+                                .path("name")
+                                .asString()
+                                .codePointCount(0, 240))
+                .as("120 code points, 240 UTF-16 units, taken")
+                .isEqualTo(120);
+    }
+
+    private MockHttpServletResponse rename(final String body) throws Exception {
+        return mvc.perform(
+                        put(PLAN + "/name")
                                 .contentType("application/json")
                                 .content(body)
                                 .with(PersonCalls.mvc()))

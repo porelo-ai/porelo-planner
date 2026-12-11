@@ -105,6 +105,37 @@ class PlanFileCodecTest {
     }
 
     @Test
+    void aRenamedPlansNameReadsBackAndAFileWithoutOneReadsWithNone() {
+        // Harm: a restart forgets the person's name, or a file written before names were kept no
+        // longer loads.
+        final PlanEvent renamed =
+                new PlanEvent(
+                        2,
+                        AT,
+                        EventKind.PLAN_RENAMED,
+                        Maker.PERSON,
+                        PlanReasons.RENAMED,
+                        null,
+                        "plan-1",
+                        Map.of(PlanFold.NAME, "The host round"));
+        final byte[] bytes =
+                codec.apply(
+                        null,
+                        List.of(
+                                new PlanStore.Line(1, codec.line(started(1))),
+                                new PlanStore.Line(2, codec.line(renamed))),
+                        1);
+
+        assertThat(codec.file(bytes).plan().name()).as("the name read").isEqualTo("The host round");
+        final byte[] before =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(started(1)))), 1);
+        assertThat(new String(before, java.nio.charset.StandardCharsets.UTF_8))
+                .as("a file of a plan never named")
+                .doesNotContain("\"name\"");
+        assertThat(codec.file(before).plan().name()).as("no name read").isNull();
+    }
+
+    @Test
     void aPlacementsTimesAndWhetherItStartsNowAndTheInputsSetReadBackAsWritten() {
         // Harm: a restart forgets which group starts now, its times, or the person's inputs.
         final PlanEvent inputs =

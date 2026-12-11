@@ -331,6 +331,11 @@ on the lane of the agent responsible for its repository.
   two. Nothing is written: no event, no revision, no board, no lock of the work record, and no window is told. A
   task's signed call is answered too, since only setting the inputs is the person's. A stale revision is refused as
   PlanChanged.
+- **The person names the plan** (`PUT /projects/{project}/plan/name` with the revision seen): 1 to 120 code points
+  without a control character, a line or paragraph separator or an unpaired surrogate, blanks at its ends taken off. The rename is one PLAN_RENAMED event of the person's in the plan's log; it
+  places nothing anew, reads no board and tells no window, and getPlan answers the name from then on. A plan file
+  written before names were kept loads without one, and the window then shows `Plan <id>`. A task's signed call is
+  refused, and MCP does not offer it.
 - **`GET /projects/{project}/plan`** answers the plan as last computed and never waits for a writer; with
   `placements=true` it names the placements too. The board names the running plan's id in `plan`; a person who never
   looks at the plan sees the board as before.
@@ -345,8 +350,9 @@ on the lane of the agent responsible for its repository.
 
 `porelo-planner --mock` serves the window's mock board, for the window's planning tests, through the same API and
 Server-Sent Events, with no Git and no network. Each project gets its own board in memory; a move saves into it with a
-new revision and a change event, one fixed story answers `PartlySaved`, and `POST /mock/reset` restores every board and
-forgets the projects given. Only the option turns the mode on, and it refuses to start unless its runtime directory
+new revision and a change event, one fixed story answers `PartlySaved`, the plan is a fixed made-up one whose name a
+rename changes in memory, and `POST /mock/reset` restores every board and the plan's name and forgets the projects
+given. Only the option turns the mode on, and it refuses to start unless its runtime directory
 is set - `XDG_RUNTIME_DIR`, or the property `planner.runtime-directory` - and is not the account's own, so the
 person's window never finds a mock.
 

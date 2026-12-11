@@ -148,6 +148,50 @@ public final class Plans {
     }
 
     /**
+     * Gives the running plan the name the person chose, as one event of the person's; nothing is
+     * placed anew and the board is not written.
+     *
+     * @param seen the plan's revision the person saw
+     * @param name the new name, its blanks at the ends taken off
+     * @param project the project's name, for a refusal
+     * @return the plan with its new name
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
+     *     is not the one seen, {@code InvalidInput} for a name outside the rules of {@link
+     *     PlanFold#checkedName}
+     */
+    public Plan rename(final long seen, final String name, final String project) {
+        final String kept = PlanFold.checkedName(name);
+        if (kept == null) {
+            throw WorkRefusal.invalidInput(
+                    project, "A plan's name is 1 to 120 characters on one line.", null);
+        }
+        final Plan[] renamed = new Plan[1];
+        record.commitPlan(
+                revision -> {
+                    final Plan plan = current(record.latest());
+                    if (plan == null || !plan.running()) {
+                        throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+                    }
+                    if (plan.revision() != seen) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    final PlanEvent event =
+                            new PlanEvent(
+                                    revision,
+                                    clock.instant(),
+                                    EventKind.PLAN_RENAMED,
+                                    Maker.PERSON,
+                                    PlanReasons.RENAMED,
+                                    null,
+                                    plan.id(),
+                                    java.util.Map.of(PlanFold.NAME, kept));
+                    renamed[0] = PlanFold.apply(plan, event);
+                    return setup.codec().line(event);
+                });
+        return java.util.Objects.requireNonNull(renamed[0], "renamed");
+    }
+
+    /**
      * Sets the running plan's inputs the person saw, as one event, then places its groups anew; the
      * board is not written.
      *

@@ -28,6 +28,9 @@ class PlanPage extends StatefulWidget {
 class _PlanPageState extends State<PlanPage> {
   late Future<PlanRead> read = widget.source.readPlan(widget.project);
 
+  /// The plan's revision after the last rename since it was read, which the next rename sends as seen.
+  int? _renamedAt;
+
   /// The group a click opened, shown at the right until closed.
   PlanPlaced? opened;
 
@@ -93,7 +96,21 @@ class _PlanPageState extends State<PlanPage> {
     return {for (final lane in lanes) lane: plan.subAgentsMost[lane] ?? 1};
   }
 
-  /// The tracker's id of a placed group's issue, `<repository>#<number>`, read from its link.
+  /// Renames [plan] on the revision it was read at; a refusal for a changed plan reads the plan again.
+  Future<void> _rename(PlanRead plan, String name) async {
+    try {
+      _renamedAt = (await widget.source.renamePlan(widget.project, name, _renamedAt ?? plan.revision)).revision;
+    } on PlanningRefusal catch (refusal) {
+      if (refusal.name == 'PlanChanged' && mounted) {
+        setState(() {
+          _renamedAt = null;
+          read = widget.source.readPlan(widget.project);
+        });
+      }
+      rethrow;
+    }
+  }
+
   /// Opens a bar's issue, or its sub-issue where the bar is a sub-issue's step: a group names its issue last.
   void _open(PlanPlaced placed, PlanRead plan) {
     _boardFor(plan);
@@ -138,7 +155,10 @@ class _PlanPageState extends State<PlanPage> {
       actions: [
         TextButton(
           key: const Key('app-plan-read'),
-          onPressed: () => setState(() => read = widget.source.readPlan(widget.project)),
+          onPressed: () => setState(() {
+            _renamedAt = null;
+            read = widget.source.readPlan(widget.project);
+          }),
           child: const Text('Read again'),
         ),
         // Clear of the debug build's banner in the corner.
@@ -161,8 +181,8 @@ class _PlanPageState extends State<PlanPage> {
                     onOpen: (placed) => _open(placed, data),
                     candidates: _candidates,
                     onAnalyze: (lanes) => _analyze(data, lanes),
-                    // The planner has no rename yet: the stand-in keeps the name for as long as the page is open.
-                    onRename: (name) async {},
+                    // A rename on a plan changed since it was read reads it again; the chart says why it was refused.
+                    onRename: (name) => _rename(data, name),
                     // The stand-in opens a link in the desktop's browser, as the window opens it beside itself.
                     onLink: (link) async {
                       await Process.run('xdg-open', [link.toString()]);

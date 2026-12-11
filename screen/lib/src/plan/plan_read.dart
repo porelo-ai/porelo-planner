@@ -6,6 +6,11 @@ library;
 abstract interface class PlanningPlan {
   /// The plan of [project] as last computed, with its placements.
   Future<PlanRead> readPlan(String project);
+
+  /// Gives the running plan of [project] the person's [name], on the plan's revision [seen] the person saw; answers
+  /// the plan without its placements. A stale [seen] is refused as `PlanChanged`, a name outside its rules as
+  /// `InvalidInput`.
+  Future<PlanRead> renamePlan(String project, String name, int seen);
 }
 
 /// The plan read: its id, state, stories and placements.
@@ -13,6 +18,7 @@ class PlanRead {
   const PlanRead({
     required this.id,
     this.name,
+    this.revision = 0,
     required this.state,
     required this.stories,
     required this.placements,
@@ -25,6 +31,7 @@ class PlanRead {
     return PlanRead(
       id: _string(json, 'id'),
       name: _optional(json, 'name'),
+      revision: _int(json, 'revision'),
       state: _string(json, 'state'),
       stories: [for (final story in _list(json, 'stories')) PlanStoryEnd.from(_object(story, 'stories[]'))],
       placements: [for (final placement in placements) PlanPlaced.from(_object(placement, 'placements[]'))],
@@ -42,6 +49,9 @@ class PlanRead {
   /// The plan's name as the person gave it, or null while it has none.
   final String? name;
 
+  /// The revision of the plan's last event, which a rename sends back as seen.
+  final int revision;
+
   /// Each lane's most sub-agents from the plan's last analysis; empty before a first one.
   final Map<String, int> subAgentsMost;
 
@@ -50,6 +60,7 @@ class PlanRead {
       PlanRead(
         id: id,
         name: name,
+        revision: revision,
         state: state,
         stories: stories ?? this.stories,
         placements: placements ?? this.placements,

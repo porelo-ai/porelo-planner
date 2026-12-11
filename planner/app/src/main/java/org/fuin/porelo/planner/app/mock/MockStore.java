@@ -1150,8 +1150,30 @@ public final class MockStore implements PlanningStore {
         return prefix + (highest + 1);
     }
 
+    /** The name a rename gave the mock plan until the next reset, or null for its own. */
+    private @org.jspecify.annotations.Nullable String planName;
+
+    /**
+     * The name a rename gave the mock plan.
+     *
+     * @return the name, or null while none was given since the last reset
+     */
+    public synchronized @org.jspecify.annotations.Nullable String planName() {
+        return planName;
+    }
+
+    /**
+     * Gives the mock plan a name until the next reset.
+     *
+     * @param name the name
+     */
+    public synchronized void planName(final String name) {
+        planName = name;
+    }
+
     /** Restores the board the store was made with, so each of the window's tests starts alike. */
     public synchronized void reset() {
+        planName = null;
         current = initial;
         saves = 0;
         kept.clear();

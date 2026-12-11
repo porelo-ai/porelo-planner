@@ -155,6 +155,9 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         node.put("state", plan.state().name());
         node.put("revision", plan.revision());
         node.put("started", plan.started().toString());
+        if (plan.name() != null) {
+            node.put("name", plan.name());
+        }
         final ObjectNode scope = node.putObject("scope");
         plan.scope().stories().forEach((story, issues) -> strings(scope.putArray(story), issues));
         final ObjectNode bounds = node.putObject("bounds");
@@ -364,7 +367,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                 baselines,
                 forecasts,
                 held,
-                ended == null ? null : reason(ended));
+                ended == null ? null : reason(ended),
+                optional(node, "name"));
     }
 
     private static Inputs inputs(final JsonNode node) {

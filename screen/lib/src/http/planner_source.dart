@@ -169,6 +169,27 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
+  /// Sends `PUT /projects/{project}/plan/name`, which answers the plan without its placements and no board revision;
+  /// an answer that cannot be read is the planner's `BadAnswer`.
+  @override
+  Future<PlanRead> renamePlan(String project, String name, int seen) async {
+    final answer = await _calls.write(
+      project,
+      ['plan', 'name'],
+      {
+        'name': name,
+        'seen': {'revision': seen},
+      },
+      revision: false,
+      method: 'PUT',
+    );
+    try {
+      return PlanRead.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered a plan that cannot be read: ${error.message}');
+    }
+  }
+
   /// Reads `GET /projects/{project}/work`, which answers no revision; an answer that cannot be read is the planner's
   /// `BadAnswer`.
   @override

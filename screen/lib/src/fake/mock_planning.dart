@@ -32,6 +32,25 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     null => throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.'),
   };
 
+  /// Renames the plan of [project] as the planner does: a stale [seen] is refused as `PlanChanged`, a name outside
+  /// its rules as `InvalidInput`; the rename takes the plan one revision on.
+  @override
+  Future<PlanRead> renamePlan(String project, String name, int seen) async {
+    final answer = plans[project];
+    if (answer == null) throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.');
+    if (answer['revision'] != seen) {
+      throw PlanningRefusal('PlanChanged', const {}, 'The plan changed since the revision seen.');
+    }
+    final kept = name.trim();
+    if (!planNameAllowed(kept)) {
+      throw PlanningRefusal('InvalidInput', const {}, "A plan's name is 1 to 120 characters on one line.");
+    }
+    answer
+      ..['name'] = kept
+      ..['revision'] = seen + 1;
+    return PlanRead.from({...answer}..remove('placements'));
+  }
+
   @override
   Future<ProjectWorkRead> readProjectWork(String project) async => switch (projectWork[project]) {
     final answer? => ProjectWorkRead.from(answer),
@@ -1099,4 +1118,17 @@ class MockPlanningClient extends ChangeNotifier implements PlanningClient {
 
   @override
   String? get chosenProject => _chosen?.call();
+}
+
+/// Whether [name], its blanks at the ends taken off, is a plan's name as the planner takes it: 1 to 120 code points,
+/// no control character, no line or paragraph separator and no unpaired surrogate.
+bool planNameAllowed(String name) {
+  if (name.isEmpty) return false;
+  var points = 0;
+  for (final point in name.runes) {
+    points++;
+    if (point < 0x20 || (point >= 0x7F && point <= 0x9F) || point == 0x2028 || point == 0x2029) return false;
+    if (point >= 0xD800 && point <= 0xDFFF) return false;
+  }
+  return points <= 120;
 }

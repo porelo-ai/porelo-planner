@@ -169,6 +169,35 @@ class MockModeTest {
     }
 
     @Test
+    void theMockTakesARenameOfItsPlanUntilItsResetAndRefusesANameOutsideItsRules()
+            throws Exception {
+        // Harm: the window's rename test meets no answer, or a name of one test leaks into the
+        // next.
+        final long seen =
+                json(call(runtime, "GET", "/projects/any/plan", null)).get("revision").asLong();
+        final String at = ",\"seen\":{\"revision\":" + seen + "}}";
+
+        final HttpResponse<String> renamed =
+                call(runtime, "PUT", "/projects/any/plan/name", "{\"name\":\"Renamed\"" + at);
+        assertThat(renamed.statusCode()).as("the rename").isEqualTo(200);
+        assertThat(json(renamed).get("name").asString())
+                .as("the name answered")
+                .isEqualTo("Renamed");
+        assertThat(json(call(runtime, "GET", "/projects/any/plan", null)).get("name").asString())
+                .as("the name read")
+                .isEqualTo("Renamed");
+        assertThat(
+                        call(runtime, "PUT", "/projects/any/plan/name", "{\"name\":\" \"" + at)
+                                .statusCode())
+                .as("only blanks")
+                .isEqualTo(400);
+        call(runtime, "POST", "/mock/reset", null);
+        assertThat(json(call(runtime, "GET", "/projects/any/plan", null)).get("name").asString())
+                .as("the mock's own name after a reset")
+                .isEqualTo("The mock round");
+    }
+
+    @Test
     void theMockListsThreeProjectsOneOpenOneElsewhereAndOneUnknown() throws Exception {
         // Harm: the window's tests of the project switcher see no row to show, or the same state
         // three times, and never meet the states a person meets.

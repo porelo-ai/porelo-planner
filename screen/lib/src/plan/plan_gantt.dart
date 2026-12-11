@@ -14,6 +14,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../client.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plan_schedule.dart';
@@ -221,6 +222,9 @@ class _PlanGanttState extends State<PlanGantt> {
   // The plan's name: shown, and while edited a field of its own; a rename the window has not yet answered stays shown.
   bool _naming = false;
   String? _renamed;
+
+  /// Why the last rename was refused, shown under the name's field until the next try.
+  String? _renameRefused;
   late final TextEditingController _nameField = TextEditingController();
 
   static Object? _hitKey(_Hit? hit) => switch (hit) {
@@ -510,6 +514,8 @@ class _PlanGanttState extends State<PlanGantt> {
       _rank = _ranked(widget.plan);
       _subs = _subsOf(widget.plan);
       _edited = false;
+      // A plan read again carries the name the planner keeps, the person's own rename included.
+      _renamed = null;
     }
   }
 
@@ -578,6 +584,7 @@ class _PlanGanttState extends State<PlanGantt> {
       _plan = PlanRead(
         id: _plan.id,
         name: _plan.name,
+        revision: _plan.revision,
         subAgentsMost: _plan.subAgentsMost,
         state: _plan.state,
         stories: [
@@ -601,6 +608,7 @@ class _PlanGanttState extends State<PlanGantt> {
     _plan = PlanRead(
       id: _plan.id,
       name: _plan.name,
+      revision: _plan.revision,
       subAgentsMost: _plan.subAgentsMost,
       state: _plan.state,
       stories: _plan.stories,
@@ -912,6 +920,7 @@ class _PlanGanttState extends State<PlanGantt> {
               onPressed: () => setState(() {
                 _nameField.text = name;
                 _naming = true;
+                _renameRefused = null;
               }),
               icon: const Icon(Icons.edit_outlined),
             ),
@@ -927,21 +936,48 @@ class _PlanGanttState extends State<PlanGantt> {
       setState(() {
         _renamed = wanted;
         _naming = false;
+        _renameRefused = null;
       });
-      await rename(wanted);
+      try {
+        await rename(wanted);
+      } on Object catch (refusal) {
+        // The field opens again with the name typed, saying why, so the person can change it or leave it.
+        if (!mounted) return;
+        setState(() {
+          _renamed = null;
+          _naming = true;
+          _nameField.text = wanted;
+          _renameRefused = switch (refusal) {
+            PlanningRefusal(:final description) when description.isNotEmpty => description,
+            PlanningRefusal(:final name) => 'The planner refused the name: $name.',
+            _ => 'The name was not saved: $refusal',
+          };
+        });
+      }
     }
 
     return SizedBox(
       width: 320,
       child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => setState(() => _naming = false)},
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () => setState(() {
+            _naming = false;
+            _renameRefused = null;
+          }),
+        },
         child: TextField(
           key: const Key('plan-name-field'),
           controller: _nameField,
           autofocus: true,
           maxLength: 120,
           style: theme.textTheme.titleMedium,
-          decoration: const InputDecoration(isDense: true, counterText: '', hintText: 'The plan\'s name'),
+          decoration: InputDecoration(
+            isDense: true,
+            counterText: '',
+            hintText: 'The plan\'s name',
+            errorText: _renameRefused,
+            errorMaxLines: 2,
+          ),
           onSubmitted: (_) => keep(),
           onTapOutside: (_) => keep(),
         ),

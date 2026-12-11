@@ -34,7 +34,43 @@ public final class PlanFold {
     /** The member of a story's PLACED event that names its end with every issue at its p80. */
     public static final String END_AT_P80 = "endWithEveryIssueAtP80";
 
+    /** The member of a PLAN_RENAMED event that names the plan's new name. */
+    public static final String NAME = "name";
+
+    /** The most code points of a plan's name. */
+    public static final int MOST_NAME = 120;
+
     private PlanFold() {}
+
+    /**
+     * A plan's name as the person gave it, its blanks at the ends taken off, when it keeps the
+     * name's rules: 1 to {@link #MOST_NAME} code points, no control character, no line or paragraph
+     * separator and no unpaired surrogate, so it shows on one line wherever it is read.
+     *
+     * @param name the name given
+     * @return the name kept, or {@code null} when it breaks a rule
+     */
+    public static java.lang.@org.jspecify.annotations.Nullable String checkedName(
+            final String name) {
+        final String kept = name.strip();
+        if (kept.isEmpty() || kept.codePointCount(0, kept.length()) > MOST_NAME) {
+            return null;
+        }
+        for (int at = 0; at < kept.length(); at++) {
+            final char unit = kept.charAt(at);
+            if (Character.isHighSurrogate(unit)
+                    && at + 1 < kept.length()
+                    && Character.isLowSurrogate(kept.charAt(at + 1))) {
+                at++;
+            } else if (Character.isSurrogate(unit)
+                    || Character.isISOControl(unit)
+                    || unit == '\u2028'
+                    || unit == '\u2029') {
+                return null;
+            }
+        }
+        return kept;
+    }
 
     /**
      * The plan after an event; an event before the first plan started changes nothing.
@@ -73,6 +109,7 @@ public final class PlanFold {
                                     ? forecast(next, event)
                                     : placed(next, event);
             case INPUT_CHANGED -> next = InputsChange.applied(next, change);
+            case PLAN_RENAMED -> next = named(next, required(change, NAME));
             case TASK_STARTED -> next = reached(next, change, Forecast.TASK_STARTED);
             case WORK_AT_GATE -> next = reached(next, change, Forecast.WORK_AT_GATE);
             case WORK_LANDED -> next = reached(next, change, Forecast.WORK_LANDED);
@@ -374,7 +411,25 @@ public final class PlanFold {
                 plan.baselines(),
                 plan.forecasts(),
                 plan.held(),
-                plan.ended());
+                plan.ended(),
+                plan.name());
+    }
+
+    private static Plan named(final Plan plan, final String name) {
+        return new Plan(
+                plan.id(),
+                plan.state(),
+                plan.revision(),
+                plan.started(),
+                plan.scope(),
+                plan.bounds(),
+                plan.inputs(),
+                plan.placements(),
+                plan.baselines(),
+                plan.forecasts(),
+                plan.held(),
+                plan.ended(),
+                name);
     }
 
     private static Plan copy(
@@ -399,7 +454,8 @@ public final class PlanFold {
                 baselines,
                 forecasts,
                 held,
-                ended);
+                ended,
+                plan.name());
     }
 
     private static List<String> issues(final Map<String, String> change) {
