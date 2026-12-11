@@ -130,7 +130,8 @@ final class OutboxFile {
      * an empty list of them; a try of form 2, which kept no forge's answer, gets none; a command of
      * form 3 or earlier, which kept no caller, is the window's or a run's; a file of form 4 or
      * earlier, which kept no record due, has none; a command of form 5 or earlier, which kept no
-     * wait for the tracker, may be sent at once.
+     * wait for the tracker, may be sent at once; a command of form 6 or earlier, which kept no
+     * plan's events, has none due, and each record due of it names the task alone.
      *
      * @return false when the file holds what its form did not keep, or is not of its form
      */
@@ -141,6 +142,18 @@ final class OutboxFile {
         if (format < 5) {
             // A form before the marks named each task's save in the run that wrote it.
             document.putArray("recordsDue");
+        }
+        final JsonNode marks = document.get("recordsDue");
+        if (marks == null || !marks.isArray()) {
+            return false;
+        }
+        for (final JsonNode mark : marks.values()) {
+            if (!(mark instanceof ObjectNode due) || due.has("name") || due.has("plan")) {
+                return false;
+            }
+            // A form before the plan's events marked only a task's save, to name the task.
+            due.put("name", true);
+            due.put("plan", false);
         }
         final List<JsonNode> lists = new ArrayList<>();
         lists.add(tree.get("entries"));
@@ -153,8 +166,15 @@ final class OutboxFile {
                 return false;
             }
             for (final JsonNode entry : list.values()) {
-                if (!(entry instanceof ObjectNode command) || command.has("notBefore")) {
+                if (!(entry instanceof ObjectNode command)
+                        || command.has("plan")
+                        || command.has("notBefore") != (format >= 6)) {
                     return false;
+                }
+                // A form before the plan's events kept none due.
+                command.set("plan", WorkRecord.JSON.valueToTree(CommandOutbox.PlanDue.NONE));
+                if (format >= 6) {
+                    continue;
                 }
                 // A form before the tracker's wait sent every command waiting at once.
                 command.set("notBefore", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
@@ -249,18 +269,23 @@ final class OutboxFile {
     }
 
     /**
-     * Checks the records due: each of a command of this source's own that stands written and was
-     * made by a task, each once, naming what a create made as item ids, or nothing.
+     * Checks the records due: each of a command of this source's own that stands written, each
+     * once, with a duty left: the record naming the task only of one a task made, the plan's events
+     * only of one that keeps moves the plan tells; naming what a create made as item ids, or
+     * nothing.
      */
     static void marked(final List<RecordDue> due, final List<Entry> entries) {
-        final Set<String> tasks = new HashSet<>();
-        entries.stream()
-                .filter(e -> e.state() == State.DONE && !e.caller().isEmpty())
-                .forEach(e -> tasks.add(e.id()));
+        final java.util.Map<String, Entry> written = new java.util.HashMap<>();
+        entries.stream().filter(e -> e.state() == State.DONE).forEach(e -> written.put(e.id(), e));
         final Set<String> seen = new HashSet<>();
         for (final RecordDue mark : due) {
-            if (!tasks.contains(mark.id()) || !seen.add(mark.id())) {
-                throw new IllegalArgumentException("a record due of no task's written command");
+            final @Nullable Entry entry = written.get(mark.id());
+            if (entry == null
+                    || !seen.add(mark.id())
+                    || !mark.name() && !mark.plan()
+                    || mark.name() && entry.caller().isEmpty()
+                    || mark.plan() && entry.plan().none()) {
+                throw new IllegalArgumentException("a record due of no written command of its own");
             }
             if (mark.made().isEmpty() ? !mark.issues().isEmpty() : !item(mark.made())) {
                 throw new IllegalArgumentException("a record due naming no item");
@@ -322,8 +347,13 @@ final class OutboxFile {
                     .resumed(entry.resumed())
                     .tried(entry.tries())
                     .until(entry.notBefore())
+                    .planned(entry.plan())
                     .equals(entry)) {
                 throw new IllegalArgumentException("changes not of their kind");
+            }
+            if (!entry.plan().sound() || !entry.plan().none() && !entry.story().isEmpty()) {
+                // A run's save is told by its run, never by a plan's events due in the outbox.
+                throw new IllegalArgumentException("plan's events out of place");
             }
             if (entry.waits() && (!runs || entry.state() != State.QUEUED)) {
                 // Only a command of this source put back to wait for the tracker waits for it.

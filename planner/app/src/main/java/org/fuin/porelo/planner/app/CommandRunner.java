@@ -57,6 +57,7 @@ final class CommandRunner implements CommandQueue {
     private final Duration longestWait;
     private final Duration shortestWait;
     private final Runnable waited;
+    private final PlanSaves plans;
     private final Map<String, Claim> claims = new HashMap<>();
     private final Object gate = new Object();
     private final Set<String> running = new HashSet<>();
@@ -79,7 +80,26 @@ final class CommandRunner implements CommandQueue {
      * @param store the project's store
      */
     CommandRunner(final CommandOutbox outbox, final PlanningStore store) {
-        this(outbox, store, LONGEST_WAIT, SHORTEST_WAIT, () -> {});
+        this(outbox, store, LONGEST_WAIT, SHORTEST_WAIT, () -> {}, PlanSaves.NONE);
+    }
+
+    /**
+     * Runs one project's commands, a save the tracker limited sent again once its wait passed, with
+     * no plan told of its moves.
+     *
+     * @param outbox the project's outbox, open
+     * @param store the project's store
+     * @param longestWait the longest wait of the tracker a save waits for
+     * @param shortestWait the shortest wait before a save the tracker limited is sent again
+     * @param waited told each time a group is put back to wait for the tracker
+     */
+    CommandRunner(
+            final CommandOutbox outbox,
+            final PlanningStore store,
+            final Duration longestWait,
+            final Duration shortestWait,
+            final Runnable waited) {
+        this(outbox, store, longestWait, shortestWait, waited, PlanSaves.NONE);
     }
 
     /**
@@ -92,18 +112,64 @@ final class CommandRunner implements CommandQueue {
      * @param shortestWait the shortest wait before a save the tracker limited is sent again
      * @param waited told each time a group is put back to wait for the tracker, so its next run is
      *     set
+     * @param plans the project's plan, told of the moves of a window's and a task's save
      */
     CommandRunner(
             final CommandOutbox outbox,
             final PlanningStore store,
             final Duration longestWait,
             final Duration shortestWait,
-            final Runnable waited) {
+            final Runnable waited,
+            final PlanSaves plans) {
         this.outbox = outbox;
         this.store = store;
         this.longestWait = longestWait;
         this.shortestWait = shortestWait;
         this.waited = waited;
+        this.plans = plans;
+    }
+
+    /**
+     * The project's plan as the runner tells it the moves of a window's and a task's save: read
+     * before the save's write and kept in the outbox with its command, then written to the plan's
+     * log by the command's id once the write stands, at once or at the next start. A run's save is
+     * told by its run and never here.
+     */
+    interface PlanSaves {
+
+        /** No plan: no move is kept or told. */
+        PlanSaves NONE =
+                new PlanSaves() {
+                    @Override
+                    public Map<String, CommandOutbox.PlanDue> moving(final List<Command> commands) {
+                        return Map.of();
+                    }
+
+                    @Override
+                    public @Nullable String record(
+                            final String command, final CommandOutbox.PlanDue due) {
+                        return "no plan is kept";
+                    }
+                };
+
+        /**
+         * The plan's events the commands about to be written make, read before their write.
+         *
+         * @param commands the commands, in their group's order
+         * @return each command's events by its id; a command the plan tells nothing of is left out
+         */
+        Map<String, CommandOutbox.PlanDue> moving(List<Command> commands);
+
+        /**
+         * Writes a written command's events to the plan's log by its id, each once.
+         *
+         * @param command the command's id
+         * @param due its events, as read before its write
+         * @return null when they are in the log, else why they never can be, such as no plan
+         *     running any more
+         * @throws RuntimeException when the log cannot be written now; the events stay due
+         */
+        @Nullable String record(String command, CommandOutbox.PlanDue due);
     }
 
     @Override
@@ -172,6 +238,10 @@ final class CommandRunner implements CommandQueue {
     boolean resume(final java.util.Collection<String> atOpen, final Around around) {
         enter();
         try {
+            // Writes whose plan's events were due at the open were cut off before they were told.
+            for (final CommandOutbox.Unrecorded found : outbox.unrecorded()) {
+                told(found.id(), found.due());
+            }
             // Writes whose record was due at the open were cut off before their run named them.
             for (final CommandOutbox.Unnamed found : outbox.unnamed()) {
                 final CommandOutcome.Created made = found.created();
@@ -526,6 +596,71 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * The plan's events of the commands of a window's or a task's group about to be written; none
+     * for a run's group, whose run tells its own moves, and none when the plan cannot be read, as
+     * the save goes on without them.
+     */
+    private Map<String, CommandOutbox.PlanDue> moving(
+            final String group, final List<Command> left) {
+        if (!outbox.story(group).isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return plans.moving(left);
+        } catch (final RuntimeException unread) {
+            LOG.warn(
+                    "The plan's moves of group {} were not read, so the plan does not tell them: {}",
+                    LogText.of(group),
+                    cause(unread));
+            return Map.of();
+        }
+    }
+
+    /** Tells the plan the moves of the commands of a run that stand now. */
+    private void told(final Run run, final List<Command> stand) {
+        for (final Command command : stand) {
+            final CommandOutbox.@Nullable PlanDue due = run.moving().get(command.id());
+            if (due != null && !due.none()) {
+                told(command.id(), due);
+            }
+        }
+    }
+
+    /**
+     * Writes a written command's moves to the plan's log by its id and clears them due in the
+     * outbox; a write that fails leaves them due for the next start, which writes each once. Moves
+     * the plan can never take are cleared with a line that says why.
+     */
+    private void told(final String id, final CommandOutbox.PlanDue due) {
+        final @Nullable String never;
+        try {
+            never = plans.record(id, due);
+        } catch (final RuntimeException unwritten) {
+            LOG.warn(
+                    "The plan's events of command {} were not written, the next start writes them:"
+                            + " {}",
+                    LogText.of(id),
+                    cause(unwritten));
+            return;
+        }
+        if (never != null) {
+            LOG.info(
+                    "The plan's events of command {} are dropped: {}",
+                    LogText.of(id),
+                    LogText.of(never));
+        }
+        try {
+            outbox.planned(List.of(id));
+        } catch (final RuntimeException unmarked) {
+            LOG.warn(
+                    "The outbox could not clear the plan's events of command {}, so the next start"
+                            + " looks for them in the plan's log again: {}",
+                    LogText.of(id),
+                    cause(unmarked));
+        }
+    }
+
+    /**
      * Marks commands named in the outbox, once their record was written; one the outbox cannot mark
      * keeps its record due, and the next start names it again.
      */
@@ -665,8 +800,9 @@ final class CommandRunner implements CommandQueue {
             if (naming != null) {
                 naming.before(left);
             }
+            final Map<String, CommandOutbox.PlanDue> moving = moving(group, left);
             try {
-                outbox.begin(ids(left));
+                outbox.begin(ids(left), moving);
             } catch (final RuntimeException unbegun) {
                 // Nothing was called: the group is held for the owner account if the outbox
                 // takes it, and waits for the next open otherwise.
@@ -683,7 +819,8 @@ final class CommandRunner implements CommandQueue {
                         Set.of(),
                         "The outbox could not be written; the save waits for the owner account.");
             }
-            return written(new Run(group, judged, left, targets, done, created, naming), read);
+            return written(
+                    new Run(group, judged, left, targets, done, created, naming, moving), read);
         } finally {
             claimed.forEach(this::release);
         }
@@ -699,6 +836,7 @@ final class CommandRunner implements CommandQueue {
      * @param done the commands written, before this run and in it
      * @param created what each create written made, by its command's id
      * @param naming what names a task's group on its items, or null
+     * @param moving the plan's events of each command's moves, by its id
      */
     private record Run(
             String group,
@@ -707,7 +845,8 @@ final class CommandRunner implements CommandQueue {
             Map<String, String> targets,
             List<Command> done,
             Map<String, CommandOutcome.Created> created,
-            @Nullable Naming naming) {
+            @Nullable Naming naming,
+            Map<String, CommandOutbox.PlanDue> moving) {
 
         String target(final Command command) {
             return Objects.requireNonNull(targets.get(command.id()));
@@ -806,6 +945,7 @@ final class CommandRunner implements CommandQueue {
                     }
                     return unkept(run.group(), unkept, run.done(), run.others(null), written);
                 }
+                told(run, stand);
                 final Naming naming = run.naming();
                 if (naming != null) {
                     naming.wrote(stand, run.created());
@@ -900,6 +1040,7 @@ final class CommandRunner implements CommandQueue {
             if (state == CommandOutbox.State.DONE) {
                 run.done().add(command);
                 written.add(run.target(command));
+                told(run, List.of(command));
                 final Naming naming = run.naming();
                 if (naming != null) {
                     // Found standing on the board after its call failed: named as one written.

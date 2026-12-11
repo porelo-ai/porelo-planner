@@ -59,6 +59,11 @@ class PlanEventsHttpTest {
     /** Whether the store's next save is read by a background poll before its call notes it. */
     private boolean pollInSave;
 
+    /** Thrown once by the store's next save right after it wrote, as a planner that dies. */
+    private volatile @org.jspecify.annotations.Nullable Error diesAfterSave;
+
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory;
+
     private Board board;
 
     private Projects projects;
@@ -73,31 +78,44 @@ class PlanEventsHttpTest {
         states.put("AA2", "Backlog");
         states.put("AA3", "Backlog");
         board = board();
-        final PlanningStore store =
-                new PlanningStore() {
-                    @Override
-                    public Board board() {
-                        return board;
-                    }
-
-                    @Override
-                    public Board refresh() {
-                        return board;
-                    }
-
-                    @Override
-                    public Board save(final Revision seen, final Writes writes) {
-                        states.putAll(writes.issues());
-                        board = PlanEventsHttpTest.this.board();
-                        if (pollInSave) {
-                            pollInSave = false;
-                            changes.refresh("project");
-                        }
-                        return board;
-                    }
-                };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects((project, repository, branch) -> store());
         projects.put("project", "https://example.org/p/project.git", null);
+        serve();
+    }
+
+    /** The store over the test's states, as each start of the planner opens it. */
+    private PlanningStore store() {
+        return new PlanningStore() {
+            @Override
+            public Board board() {
+                return board;
+            }
+
+            @Override
+            public Board refresh() {
+                return board;
+            }
+
+            @Override
+            public Board save(final Revision seen, final Writes writes) {
+                states.putAll(writes.issues());
+                board = PlanEventsHttpTest.this.board();
+                final Error dies = diesAfterSave;
+                if (dies != null) {
+                    diesAfterSave = null;
+                    throw dies;
+                }
+                if (pollInSave) {
+                    pollInSave = false;
+                    changes.refresh("project");
+                }
+                return board;
+            }
+        };
+    }
+
+    /** Serves the registry's projects through the real controllers. */
+    private void serve() {
         changes =
                 new ChangesRegistry(
                         projects,
@@ -105,7 +123,13 @@ class PlanEventsHttpTest {
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                // The project's own queue, as the planner's configuration hands it.
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        (project, store) ->
+                                                new CallerQueue(
+                                                        project, projects.queue(project, store))),
                                 new PlanController(new PlanService(projects, changes)),
                                 new QueryController(projects, new TaskHelds(), QueryRecords.none()))
                         .setControllerAdvice(new Problems(projects))
@@ -202,6 +226,59 @@ class PlanEventsHttpTest {
                 .as("the state it moved to")
                 .isEqualTo("Review");
         assertThat(page.has("next")).as("no page follows the last").isFalse();
+    }
+
+    @Test
+    void aWindowsMoveCutOffAtTheStoreIsInThePlansEventsOnceAfterTheRestart() throws Exception {
+        // Harm: a stop between a window's save at the tracker and its plan event loses the move
+        // from the plan's events, or tells it twice once the next start finds it standing. It
+        // guards the outcome over HTTP; that the outbox's mark is what tells it is proven in
+        // CommandRunnerTest, since a restart's read also finds the move here.
+        changes.close();
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final WorkRecord first = new WorkRecord(environment, false);
+        projects = new Projects((project, repository, branch) -> store(), first);
+        projects.put("project", "https://example.org/p/project.git", null);
+        serve();
+        json(call(start()), 200);
+        diesAfterSave = new StackOverflowError();
+
+        // The runner keeps the write begun and the Error goes on, as a planner that dies does.
+        assertThatThrownBy(() -> call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")))
+                .as("the planner dies right after the store wrote, before the save is noted")
+                .hasRootCauseInstanceOf(StackOverflowError.class);
+        assertThat(states).as("the move stands at the tracker").containsEntry("AA2", "Review");
+        changes.close();
+        projects.forgetAll();
+        first.close();
+
+        final WorkRecord second = new WorkRecord(environment, false);
+        try {
+            projects = new Projects((project, repository, branch) -> store(), second);
+            projects.put("project", "https://example.org/p/project.git", null);
+            serve();
+            List<JsonNode> moved = List.of();
+            for (int look = 0; look < 100 && moved.isEmpty(); look++) {
+                // The start's resume writes what was due on a thread of its own.
+                moved = moved(json(call(get(EVENTS + "?since=1")), 200));
+                if (moved.isEmpty()) {
+                    Thread.sleep(50);
+                }
+            }
+            changes.refresh("project");
+            moved = moved(json(call(get(EVENTS + "?since=1")), 200));
+
+            assertThat(moved).as("the window's move, once").hasSize(1);
+            assertThat(moved.getFirst().path("subject").asString()).isEqualTo("AA2");
+            assertThat(moved.getFirst().path("maker").path("kind").asString())
+                    .as("its maker")
+                    .isEqualTo("PERSON");
+            assertThat(moved.getFirst().path("change").path("to").asString()).isEqualTo("Review");
+        } finally {
+            changes.close();
+            projects.forgetAll();
+            second.close();
+        }
     }
 
     @Test

@@ -984,6 +984,16 @@ final class WritePaths {
                         "It writes the plan's log alone, under the record's lock, reads the board"
                                 + " as last read and asks no store or tracker."));
         all.add(
+                new Entry(
+                        "the start's plan events of saves kept due",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No call makes it: at a start, for each save the outbox kept due, it writes"
+                                + " the plan's log alone under the record's lock and asks no store"
+                                + " or tracker; while no plan runs it reads neither the plan nor the"
+                                + " board."));
+        all.add(
                 undriven(
                         "resetMock",
                         "It is served only in the mock mode, which reaches no store."));

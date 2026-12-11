@@ -520,7 +520,7 @@ final class SerializationCheck {
                 // The done command last, a task's: its record due with what a create made.
                 List.of(
                         new CommandOutbox.RecordDue(
-                                entries.getLast().id(), "AA2", List.of("AA3"))));
+                                entries.getLast().id(), "AA2", List.of("AA3"), true, true)));
     }
 
     private static CommandOutbox.Entry entry(
@@ -549,7 +549,25 @@ final class SerializationCheck {
                                         why,
                                         new CommandOutbox.Answer(
                                                 422, "Validation Failed", "C0DE:1234:ABCD")))
-                        : List.of());
+                        : List.of(),
+                CommandOutbox.NOW,
+                // A window's or a task's save keeps the plan's events of its moves; a run's none.
+                number % 2 == 0
+                        ? CommandOutbox.PlanDue.NONE
+                        : new CommandOutbox.PlanDue(
+                                "plan-1",
+                                7,
+                                List.of(
+                                        new CommandOutbox.Move(
+                                                "AA1",
+                                                "ST1",
+                                                "Building",
+                                                "Review",
+                                                "TASK",
+                                                "author",
+                                                "offer-1",
+                                                "MOVED",
+                                                "Moved by its maker."))));
     }
 
     /** A value of a type with every part set, records filled to {@value #DEPTH} deep. */

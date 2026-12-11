@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.plan.SaveMoves;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -55,9 +58,9 @@ final class CommandOutbox implements AutoCloseable {
      * The form of the file this planner writes; a file of form 1 reads with no tries, one of form 2
      * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands,
      * one of form 4 or earlier with no record due, one of form 5 or earlier with no command waiting
-     * for the tracker.
+     * for the tracker, one of form 6 or earlier with no plan's events due.
      */
-    static final int FORMAT = 6;
+    static final int FORMAT = 7;
 
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
@@ -393,6 +396,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param tries the tries of its group that ended at it, oldest first
      * @param notBefore when a command waiting for the tracker's wait may be sent again, in UTC;
      *     {@link #NOW} for one that may be sent at once
+     * @param plan the plan's events of its moves, kept when it was begun, {@link PlanDue#NONE} for
+     *     a command none of whose moves the plan tells
      */
     record Entry(
             String group,
@@ -407,7 +412,8 @@ final class CommandOutbox implements AutoCloseable {
             String story,
             String caller,
             List<Try> tries,
-            Instant notBefore) {
+            Instant notBefore,
+            PlanDue plan) {
 
         /** Copies the tries, keeping the newest {@link #MOST_TRIES} of a longer list. */
         Entry {
@@ -416,6 +422,38 @@ final class CommandOutbox implements AutoCloseable {
                             tries.size() > MOST_TRIES
                                     ? tries.subList(tries.size() - MOST_TRIES, tries.size())
                                     : tries);
+        }
+
+        /** An entry with no plan's events. */
+        Entry(
+                final String group,
+                final String id,
+                final String kind,
+                final String target,
+                final Map<String, String> judged,
+                final Changes changes,
+                final State state,
+                final Why why,
+                final boolean resumed,
+                final String story,
+                final String caller,
+                final List<Try> tries,
+                final Instant notBefore) {
+            this(
+                    group,
+                    id,
+                    kind,
+                    target,
+                    judged,
+                    changes,
+                    state,
+                    why,
+                    resumed,
+                    story,
+                    caller,
+                    tries,
+                    notBefore,
+                    PlanDue.NONE);
         }
 
         /** An entry that may be sent at once. */
@@ -441,26 +479,33 @@ final class CommandOutbox implements AutoCloseable {
         Entry to(final State next, final Why because) {
             return new Entry(
                     group, id, kind, target, judged, changes, next, because, resumed, story, caller,
-                    tries, NOW);
+                    tries, NOW, plan);
         }
 
         Entry resumed(final boolean again) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, again, story, caller,
-                    tries, notBefore);
+                    tries, notBefore, plan);
         }
 
         Entry tried(final List<Try> all) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, story, caller,
-                    all, notBefore);
+                    all, notBefore, plan);
         }
 
         /** The entry waiting, as it stands, until the time given. */
         Entry until(final Instant time) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, story, caller,
-                    tries, time);
+                    tries, time, plan);
+        }
+
+        /** The entry with the plan's events of its moves as read before its write. */
+        Entry planned(final PlanDue due) {
+            return new Entry(
+                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    tries, notBefore, due);
         }
 
         /** Whether it waits for the tracker, its wait passed or not. */
@@ -508,28 +553,51 @@ final class CommandOutbox implements AutoCloseable {
             List<RecordDue> recordsDue) {}
 
     /**
-     * The mark of a command of a task's group that stands written and whose record on the tracker,
-     * naming the task, is not written yet: set in the same write that marks it done, and removed
-     * once its record was written, so a stop between the two leaves the record for the next start
-     * and one written is never written again by the mark. Its group stays in the file while it is
-     * kept.
+     * The mark of a command that stands written and whose records are not all written yet: for a
+     * command of a task's group its record on the tracker naming the task, for one whose moves the
+     * plan tells the plan's events of them. It is set in the same write that marks the command
+     * done, and each of its two duties is cleared on its own once its record was written, so a stop
+     * between the write and a record leaves that record for the next start and one written is never
+     * written again by the mark. Its group stays in the file while it is kept.
      *
      * @param id the command's id
      * @param made the item a create made, empty for none
      * @param issues the issues made with that item
+     * @param name whether the record naming the task is due
+     * @param plan whether the plan's events of its moves are due
      */
-    record RecordDue(String id, String made, List<String> issues) {
+    record RecordDue(String id, String made, List<String> issues, boolean name, boolean plan) {
 
         /** Copies the issues. */
         RecordDue {
             issues = List.copyOf(issues);
         }
 
-        /** The mark of a command written with what a create made, if anything. */
-        static RecordDue of(final String id, final CommandOutcome.@Nullable Created created) {
+        /** The mark of a task's command whose record naming the task alone is due. */
+        RecordDue(final String id, final String made, final List<String> issues) {
+            this(id, made, issues, true, false);
+        }
+
+        /**
+         * The mark of a command written with what a create made, if anything, or null when neither
+         * record is due.
+         */
+        static @Nullable RecordDue of(
+                final Entry entry, final CommandOutcome.@Nullable Created created) {
+            final boolean name = !entry.caller().isEmpty();
+            final boolean plan = !entry.plan().none();
+            if (!name && !plan) {
+                return null;
+            }
             return created == null
-                    ? new RecordDue(id, "", List.of())
-                    : new RecordDue(id, created.item(), created.issues());
+                    ? new RecordDue(entry.id(), "", List.of(), name, plan)
+                    : new RecordDue(entry.id(), created.item(), created.issues(), name, plan);
+        }
+
+        /** The mark with one duty cleared, or null when none is left. */
+        @Nullable RecordDue cleared(final boolean named) {
+            final RecordDue left = new RecordDue(id, made, issues, name && !named, plan && named);
+            return left.name() || left.plan() ? left : null;
         }
 
         /** What a create made, or null for none. */
@@ -537,6 +605,142 @@ final class CommandOutbox implements AutoCloseable {
             return made.isEmpty() ? null : new CommandOutcome.Created(made, issues);
         }
     }
+
+    /**
+     * The plan's events a command's moves are due to write, read when it was begun, before its
+     * write, so a stop after the write still knows where each item came from, who moved it and why:
+     * never read from the record at the next start, which has moved on by then.
+     *
+     * @param plan the id of the plan that ran when it was begun, empty for none
+     * @param since the plan's revision then
+     * @param moves its moves of the plan's items, in order
+     */
+    record PlanDue(String plan, long since, List<Move> moves) {
+
+        /** No plan's events. */
+        static final PlanDue NONE = new PlanDue("", 0, List.of());
+
+        /** Copies the moves. */
+        PlanDue {
+            moves = List.copyOf(moves);
+        }
+
+        /** Whether no event is due. */
+        boolean none() {
+            return moves.isEmpty();
+        }
+
+        /** The plan's events of a save as the file keeps them. */
+        static PlanDue of(final SaveMoves moves) {
+            final List<Move> each = new ArrayList<>();
+            for (final SaveMoves.Move move : moves.moves()) {
+                final Maker maker = move.maker();
+                each.add(
+                        new Move(
+                                move.item(),
+                                move.story(),
+                                move.from(),
+                                move.to(),
+                                maker.kind().name(),
+                                maker.role() == null ? "" : maker.role(),
+                                maker.task() == null ? "" : maker.task(),
+                                move.reason().code(),
+                                move.reason().text()));
+            }
+            return new PlanDue(moves.plan(), moves.since(), each);
+        }
+
+        /**
+         * The moves as the plan takes them.
+         *
+         * @throws IllegalArgumentException for a move the plan could not have made
+         */
+        SaveMoves saveMoves() {
+            final List<SaveMoves.Move> each = new ArrayList<>();
+            for (final Move move : moves) {
+                each.add(
+                        new SaveMoves.Move(
+                                move.item(),
+                                move.story(),
+                                move.from(),
+                                move.to(),
+                                new Maker(
+                                        Maker.Kind.valueOf(move.maker()),
+                                        move.role().isEmpty() ? null : move.role(),
+                                        move.task().isEmpty() ? null : move.task()),
+                                new Reason(move.code(), move.reason())));
+            }
+            return new SaveMoves(plan, since, each);
+        }
+
+        /** Whether the file may keep it: none, or moves the plan could have made, bounded. */
+        boolean sound() {
+            if (none()) {
+                return plan.isEmpty() && since == 0;
+            }
+            if (!OutboxFile.item(plan)
+                    || moves.size() > Written.Conflict.MOST
+                    || moves.stream().anyMatch(move -> !move.bounded())) {
+                return false;
+            }
+            try {
+                final SaveMoves read = saveMoves();
+                return read.moves().stream()
+                        .noneMatch(move -> move.maker().kind() == Maker.Kind.PLANNER);
+            } catch (final IllegalArgumentException unsound) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * One move of a command, as the plan's event of it names it.
+     *
+     * @param item the story's or issue's id
+     * @param story the plan's story it belongs to
+     * @param from the state before
+     * @param to the state it gives
+     * @param maker the maker's kind
+     * @param role a task maker's role, empty for any other
+     * @param task a task maker's offer, empty for any other
+     * @param code the reason's code
+     * @param reason the reason's words
+     */
+    record Move(
+            String item,
+            String story,
+            String from,
+            String to,
+            String maker,
+            String role,
+            String task,
+            String code,
+            String reason) {
+
+        /** Whether its ids and states are ones a store answers, short and without a space. */
+        boolean bounded() {
+            return OutboxFile.item(item)
+                    && OutboxFile.item(story)
+                    && shown(from)
+                    && shown(to)
+                    && (role.isEmpty() || OutboxFile.item(role))
+                    && (task.isEmpty() || OutboxFile.item(task));
+        }
+
+        private static boolean shown(final String state) {
+            return !state.isBlank()
+                    && state.codePointCount(0, state.length()) <= MOST_SUBJECT
+                    && state.codePoints().noneMatch(Character::isISOControl);
+        }
+    }
+
+    /**
+     * A command whose plan's events were due at the open.
+     *
+     * @param id the command's id
+     * @param due its moves
+     */
+    record Unrecorded(String id, PlanDue due) {}
 
     /**
      * A command as the outbox tells it.
@@ -622,6 +826,9 @@ final class CommandOutbox implements AutoCloseable {
 
     /** The commands of tasks' groups whose record was due at the open, not handed on yet. */
     private List<Unnamed> unnamed = List.of();
+
+    /** The commands whose plan's events were due at the open, not handed on yet. */
+    private List<Unrecorded> unrecorded = List.of();
 
     /**
      * A command of a task's group whose record was due at the open, which no run wrote.
@@ -723,17 +930,24 @@ final class CommandOutbox implements AutoCloseable {
         }
         final Map<String, State> settled = new LinkedHashMap<>();
         now = OutboxRecovery.settledAtOpen(now, board, settled, clock);
-        // Each record due from before the stop, then each of a task's command found standing now.
+        // Each record due from before the stop, then each of a command found standing now.
         final Map<String, RecordDue> marks = new LinkedHashMap<>();
         due.forEach(mark -> marks.put(mark.id(), mark));
         final List<Unnamed> found = new ArrayList<>();
+        final List<Unrecorded> toRecord = new ArrayList<>();
         for (final Entry entry : now) {
-            if (!entry.caller().isEmpty() && settled.get(entry.id()) == State.DONE) {
-                marks.putIfAbsent(entry.id(), RecordDue.of(entry.id(), null));
+            if (settled.get(entry.id()) == State.DONE) {
+                final @Nullable RecordDue standing = RecordDue.of(entry, null);
+                if (standing != null) {
+                    marks.putIfAbsent(entry.id(), standing);
+                }
             }
             final RecordDue mark = marks.get(entry.id());
-            if (mark != null) {
+            if (mark != null && mark.name()) {
                 found.add(new Unnamed(entry.caller(), command(entry), mark.created()));
+            }
+            if (mark != null && mark.plan()) {
+                toRecord.add(new Unrecorded(entry.id(), entry.plan()));
             }
         }
         final List<RecordDue> nextDue = List.copyOf(marks.values());
@@ -754,6 +968,7 @@ final class CommandOutbox implements AutoCloseable {
         earlier = next.earlier();
         recordsDue = next.recordsDue();
         unnamed = List.copyOf(found);
+        unrecorded = List.copyOf(toRecord);
         opened = true;
         return settled;
     }
@@ -823,6 +1038,19 @@ final class CommandOutbox implements AutoCloseable {
      *     before it neither written nor begun with it; then none is marked
      */
     synchronized void begin(final List<String> ids) {
+        begin(ids, Map.of());
+    }
+
+    /**
+     * Marks several commands of one group begun in one write of the file, each with the plan's
+     * events of its moves read before its write, as {@link #begin(List)} does.
+     *
+     * @param ids the commands' ids, in their group's order
+     * @param plan the plan's events of each command's moves, by its id; a command not named has
+     *     none
+     * @throws IllegalStateException as {@link #begin(List)} does
+     */
+    synchronized void begin(final List<String> ids, final Map<String, PlanDue> plan) {
         running();
         final Set<String> together = new HashSet<>(ids);
         final Map<Integer, Entry> begun = new LinkedHashMap<>();
@@ -845,7 +1073,10 @@ final class CommandOutbox implements AutoCloseable {
                             "The command " + id + " waits on one before it in its group.");
                 }
             }
-            begun.put(at, entry.to(State.IN_FLIGHT, Why.NONE));
+            begun.put(
+                    at,
+                    entry.to(State.IN_FLIGHT, Why.NONE)
+                            .planned(plan.getOrDefault(id, PlanDue.NONE)));
         }
         replaceEach(begun, false);
     }
@@ -871,7 +1102,8 @@ final class CommandOutbox implements AutoCloseable {
 
     /**
      * Marks several begun commands written in one write of the file, each of a task's group with
-     * its record due, kept with what a create of them made, until {@link #recorded} is told.
+     * its record due, kept with what a create of them made, until {@link #recorded} is told, and
+     * each with moves the plan tells with its events due until {@link #planned} is told.
      *
      * @param ids the commands' ids
      * @param created what each create of them made, by the command's id
@@ -886,8 +1118,9 @@ final class CommandOutbox implements AutoCloseable {
             final int at = inFlight(id);
             final Entry entry = entries.get(at);
             written.put(at, entry.to(State.DONE, Why.NONE));
-            if (!entry.caller().isEmpty()) {
-                due.add(RecordDue.of(id, created.get(id)));
+            final @Nullable RecordDue mark = RecordDue.of(entry, created.get(id));
+            if (mark != null) {
+                due.add(mark);
             }
         }
         replaceEach(written, true, due);
@@ -900,14 +1133,40 @@ final class CommandOutbox implements AutoCloseable {
      * @param ids the commands' ids
      */
     synchronized void recorded(final List<String> ids) {
+        cleared(ids, true);
+    }
+
+    /**
+     * Clears the plan's events due of commands whose events are in the plan's log, or can never be,
+     * in one write of the file; a group written whole with no record left due then leaves it. A
+     * command with no such duty is passed over.
+     *
+     * @param ids the commands' ids
+     */
+    synchronized void planned(final List<String> ids) {
+        cleared(ids, false);
+    }
+
+    /** Clears one duty of the marks of the commands named, those left with none removed. */
+    private void cleared(final List<String> ids, final boolean named) {
         running();
-        final Set<String> named = new HashSet<>(ids);
-        final List<RecordDue> due =
-                recordsDue.stream().filter(mark -> !named.contains(mark.id())).toList();
-        if (due.size() == recordsDue.size()) {
-            return;
+        final Set<String> of = new HashSet<>(ids);
+        final List<RecordDue> due = new ArrayList<>();
+        boolean changed = false;
+        for (final RecordDue mark : recordsDue) {
+            if (!of.contains(mark.id()) || !(named ? mark.name() : mark.plan())) {
+                due.add(mark);
+                continue;
+            }
+            changed = true;
+            final @Nullable RecordDue left = mark.cleared(named);
+            if (left != null) {
+                due.add(left);
+            }
         }
-        replaceEach(Map.of(), true, due);
+        if (changed) {
+            replaceEach(Map.of(), true, due);
+        }
     }
 
     /**
@@ -934,8 +1193,9 @@ final class CommandOutbox implements AutoCloseable {
         final boolean may = mayHaveWritten || entry.resumed();
         if (may && board != null && OutboxRecovery.shows(command(entry), board)) {
             final List<RecordDue> due = new ArrayList<>(recordsDue);
-            if (!entry.caller().isEmpty()) {
-                due.add(RecordDue.of(id, null));
+            final @Nullable RecordDue mark = RecordDue.of(entry, null);
+            if (mark != null) {
+                due.add(mark);
             }
             replaceEach(Map.of(at, entry.to(State.DONE, Why.NONE)), true, due);
             return State.DONE;
@@ -1033,6 +1293,20 @@ final class CommandOutbox implements AutoCloseable {
     synchronized List<Unnamed> unnamed() {
         final List<Unnamed> taken = unnamed;
         unnamed = List.of();
+        return taken;
+    }
+
+    /**
+     * Takes the commands whose plan's events were due at the open: those marked done whose events a
+     * stop cut off, and those in flight at a stop and found standing then. The runner records each
+     * when it resumes and clears it with {@link #planned}; one not cleared is handed on again at
+     * the next open.
+     *
+     * @return each such command with its moves, in the file's order; then none until the next open
+     */
+    synchronized List<Unrecorded> unrecorded() {
+        final List<Unrecorded> taken = unrecorded;
+        unrecorded = List.of();
         return taken;
     }
 

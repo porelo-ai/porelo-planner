@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.plan.SaveMoves;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
@@ -131,6 +132,23 @@ class PlanEventsTest {
                     "Building",
                     new WorkOrder.Decision("AGENT", Basis.of(f.store.board()), null, "", 1, null),
                     Start.NONE);
+        }
+
+        /** The plan's recording as a new start of the planner opens it on the same record. */
+        record Restarted(PlanRecording recording) {
+            Plans plans() {
+                return recording.plans();
+            }
+        }
+
+        Restarted restarted() {
+            return new Restarted(new PlanRecording(record, setup, f.clock, f.store::board));
+        }
+
+        /** The moves a save of one item about to be written makes of the running plan. */
+        SaveMoves due(final String item, final String state) {
+            return Objects.requireNonNull(
+                    plans().moving(List.of(Map.of(item, state))).getFirst(), "moves");
         }
 
         List<PlanEvent> moves() {
@@ -365,6 +383,149 @@ class PlanEventsTest {
         assertThat(p.moves().stream().map(PlanEvent::maker).toList())
                 .as("the hand's move")
                 .containsExactly(Maker.OUTSIDE);
+    }
+
+    @Test
+    void aSaveCutOffBeforeItsPlanEventIsRecordedOnceAfterTheRestart() {
+        // Harm: a stop between a window's save and its plan event loses the move from the plan's
+        // log, as the first read after the restart only notes the board.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final String was = p.f.store.current.issue("AA1").orElseThrow().state();
+        final SaveMoves due = p.due("AA1", "Review");
+
+        p.move("AA1", "Review");
+        final Planned.Restarted after = p.restarted();
+        p.move("AA1", "Finished");
+        assertThat(after.plans().recordSave("C1", due))
+                .as("recorded at the start")
+                .isEqualTo(Plans.Recorded.RECORDED);
+        after.plans().polled(p.f.store.current);
+        p.move("AA1", "Building");
+        after.plans().polled(p.f.store.current);
+
+        final List<PlanEvent> moves = p.moves();
+        assertThat(moves.stream().filter(e -> "C1".equals(e.change().get("save"))).toList())
+                .as("the save's move, once, with its maker and reason")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON);
+                            assertThat(event.reason())
+                                    .as("its reason")
+                                    .isEqualTo(PlanReasons.MOVED);
+                            assertThat(event.change())
+                                    .as("its move")
+                                    .containsEntry("from", was)
+                                    .containsEntry("to", "Review");
+                        });
+        assertThat(
+                        moves.stream()
+                                .filter(e -> e.maker().equals(Maker.OUTSIDE))
+                                .map(e -> e.change().get("to"))
+                                .toList())
+                .as("the moves from outside: none for the save, the one after the first read")
+                .containsExactly("Building");
+    }
+
+    @Test
+    void aSavesEventsRecordedTwiceAreWrittenOnce() {
+        // Harm: a stop between a save's events and the removal of the mark that keeps them due
+        // writes them again at the next start.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final SaveMoves due = p.due("AA1", "Review");
+        p.move("AA1", "Review");
+
+        p.plans().recordSave("C1", due);
+        p.plans().recordSave("C1", due);
+        p.restarted().plans().recordSave("C1", due);
+        p.plans().saved();
+
+        assertThat(p.moves()).as("the save's move, once").hasSize(1);
+        assertThat(p.moves().getFirst().change())
+                .as("named by the save")
+                .containsEntry("save", "C1");
+    }
+
+    @Test
+    void aSaveToldByItsNoteWhoseMarkOutlivedTheStopIsNotToldAgainAtTheStart() {
+        // Harm: a write whose answer was lost is told by the board's note, then told a second
+        // time by its id when the next start finds it standing.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final SaveMoves due = p.due("AA1", "Review");
+        p.move("AA1", "Review");
+        p.plans().saved();
+
+        p.restarted().plans().recordSave("C1", due);
+
+        assertThat(p.moves()).as("the move, once").hasSize(1);
+    }
+
+    @Test
+    void aSaveRecordedLiveIsNotToldAgainByItsNoteOrARead() {
+        // Harm: a save whose event is written by its id is told a second time by the board's
+        // note after it, or by the next read of the tracker as a move from outside.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final Runnable written = p.plans().writing();
+        final SaveMoves due = p.due("AA1", "Review");
+        p.move("AA1", "Review");
+
+        p.plans().recordSave("C1", due);
+        p.plans().polled(p.f.store.current);
+        p.plans().saved();
+        written.run();
+        p.plans().polled(p.f.store.current);
+
+        assertThat(p.moves().stream().map(e -> e.change().get("save")).toList())
+                .as("one event, the save's")
+                .containsExactly("C1");
+    }
+
+    @Test
+    void aSaveDueWhileNoPlanRunsAtTheStartIsDroppedWithoutReadingTheBoard() {
+        // Harm: a save kept due across a restart writes an event into a plan that ended, or every
+        // start reads the board for marks no plan can take.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final SaveMoves due = p.due("AA1", "Review");
+        p.move("AA1", "Review");
+        final Plans plans = p.plans();
+        plans.end(Objects.requireNonNull(plans.plan(), "plan").revision(), "project");
+        final int boards = p.f.store.boardReads;
+
+        final Plans.Recorded recorded = p.restarted().plans().recordSave("C1", due);
+
+        assertThat(recorded).as("why nothing is written").isEqualTo(Plans.Recorded.NO_PLAN_RUNS);
+        assertThat(p.moves()).as("no event").isEmpty();
+        assertThat(p.f.store.boardReads).as("the board's reads").isEqualTo(boards);
+    }
+
+    @Test
+    void noMovesAreKeptDueWhileNoPlanRunsOrForAnItemOutsideItsScope() {
+        // Harm: every save of a project without a running plan keeps a mark and reads the board.
+        final Planned p = new Planned();
+        p.plans().saved();
+        final int boards = p.f.store.boardReads;
+
+        assertThat(p.plans().moving(List.of(Map.of("AA1", "Review"))))
+                .as("no plan runs")
+                .containsExactly((SaveMoves) null);
+        assertThat(p.f.store.boardReads).as("the board's reads").isEqualTo(boards);
+
+        p.order();
+        assertThat(p.plans().moving(List.of(Map.of("ZZ9", "Review"), Map.of("AA1", "Review"))))
+                .as("an item outside the scope, then one in it")
+                .satisfiesExactly(
+                        none -> assertThat(none).as("outside").isNull(),
+                        one -> assertThat(one).as("inside").isNotNull());
     }
 
     /** Marks a save of the run of ST1 in flight, as a run's save does before it writes. */

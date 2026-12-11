@@ -151,7 +151,13 @@ final class RunnerQueues implements ProjectQueues {
                             store,
                             limits.retryPause(CommandRunner.LONGEST_WAIT),
                             limits.retryPause(CommandRunner.SHORTEST_WAIT),
-                            this::set);
+                            this::set,
+                            // Before the resume began no plan is had: those saves are noted after.
+                            new OutboxPlanSaves(
+                                    () -> {
+                                        final @Nullable WorkRun now = work;
+                                        return now == null ? null : now.plans();
+                                    }));
             this.saved = saved;
         }
 

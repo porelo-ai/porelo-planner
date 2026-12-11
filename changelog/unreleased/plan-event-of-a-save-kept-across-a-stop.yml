@@ -1,0 +1,2 @@
+title: A move saved by the window or a task reaches the plan's log once even when the planner stops right after the save, as the outbox keeps it due until it is written.
+type: fixed

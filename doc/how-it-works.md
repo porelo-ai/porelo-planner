@@ -175,6 +175,17 @@ forecast. A group is the issues of one story in one repository that one task wor
   What a read finds moved is what no save of the planner made, the maker OUTSIDE (MOVED_OUTSIDE). A read is held while
   a call that can save writes to the project or a run's save is marked, and told once that ends; a board the store no
   longer holds is not noted. While no plan runs, no save or read reads the plan or the board.
+- **A window's or a task's save is told by its command's id**: its moves - each item's state before, its maker and
+  its reason - are read before its write and kept with the command in the outbox, and once the write stands each is
+  written as one event whose change names the command in `save`, and the mark is cleared; the board's note after it
+  passes over a move so told. A stop between the write and the event leaves the mark, and the next start writes each
+  event the plan's log does not hold for that command and item yet, so none is lost and none is written twice. A
+  task's save keeps its record naming the task and its events as two duties of one mark, each cleared on its own. A
+  mark the plan can never take - no plan runs, or another plan than the one the save began under - is dropped with a
+  log line saying why; an item no longer in the plan's scope is passed over. A run's save is told by its run and keeps
+  no mark. A save of the local directory store writes without the outbox and is told by its board's note alone.
+- **After a restart the first read only notes the board**: a move made on the tracker while the planner was down is
+  absorbed without an event.
 - **A run's events are written with the work record**, which numbers and commits them; a change of the plan alone, as
   its end, is committed on its own under the record's lock.
 - **A plan's groups are placed by deterministic list scheduling** at each write of a run of the plan and at each change
@@ -343,7 +354,8 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   them. **A change of the plan alone is committed by its line**, appended and forced under the record's lock.
   Revisions are given under that lock, right before the write.
 - **A restart** cuts a half last line back, forces the newest segment, appends what the record holds pending and the
-  log does not, and replays the log above `taken` into `plan.json`. Every crash step and every force is proven by a
+  log does not, and replays the log above `taken` into `plan.json`; then the events of each save the outbox keeps
+  due are written, each once. Every crash step and every force is proven by a
   test over a disk that keeps only what was forced.
 - **Damage makes the plan unavailable, with the reason, until the next start**: an unreadable line before the end, a
   gap, a log that ends below `taken` or starts above it. A record whose plan is unavailable still writes as long as

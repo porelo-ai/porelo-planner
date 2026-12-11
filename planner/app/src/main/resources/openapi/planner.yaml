@@ -2717,10 +2717,11 @@ paths:
         an empty page; so does a later page whose `since` was dropped after the page before it. An item of the running
         plan's scope moved by a save of the planner is an event ISSUE_MOVED with its story, `from` and `to`, made by
         the person (reason MOVED), by a task named by its role and its offer (MOVED), or, for a run's own save, by
-        the planner as one event of the save (SAVED); one a read of the tracker finds that no save of the planner made
-        is made by OUTSIDE (MOVED_OUTSIDE). A task's call whose offer the planner's record does not hold is given to
+        the planner as one event of the save (SAVED). A tracker's save by the person or a task names its command in
+        `save` and is written once even when the planner stops right after the save. A move a read of the tracker
+        finds that no save of the planner made is made by OUTSIDE (MOVED_OUTSIDE). A task's call whose offer the planner's record does not hold is given to
         no maker, and its moves are not told. A deputy's or an assistant's write that names no reason code is refused
-        as ReasonMissing (400). Events name ids of runs and offers only, nothing bound to an account. A `since` that
+        as ReasonMissing (400). Events name ids of runs, offers and saves only, nothing bound to an account. A `since` that
         is not one whole number from 1 on answers InvalidName (400).
       tags: [plan]
       parameters:

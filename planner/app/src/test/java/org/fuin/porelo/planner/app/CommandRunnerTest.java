@@ -1879,6 +1879,215 @@ class CommandRunnerTest {
         again.close();
     }
 
+    /** A plan that keeps each write's moves due and records them by the command's id. */
+    private static final class Plan implements CommandRunner.PlanSaves {
+        final List<String> asked = Collections.synchronizedList(new ArrayList<>());
+        final List<String> recorded = Collections.synchronizedList(new ArrayList<>());
+        volatile @Nullable RuntimeException fails;
+        volatile @Nullable Error dies;
+        volatile @Nullable String never;
+
+        @Override
+        public Map<String, CommandOutbox.PlanDue> moving(final List<Command> commands) {
+            final Map<String, CommandOutbox.PlanDue> due = new java.util.LinkedHashMap<>();
+            for (final Command command : commands) {
+                asked.add(command.id());
+                if (command instanceof Command.Write write) {
+                    final Map.Entry<String, String> moved =
+                            write.writes().issues().entrySet().iterator().next();
+                    due.put(
+                            command.id(),
+                            new CommandOutbox.PlanDue(
+                                    "plan-1",
+                                    1,
+                                    List.of(
+                                            new CommandOutbox.Move(
+                                                    moved.getKey(),
+                                                    "ST1",
+                                                    "Ready",
+                                                    moved.getValue(),
+                                                    "PERSON",
+                                                    "",
+                                                    "",
+                                                    "MOVED",
+                                                    "Moved by the person."))));
+                }
+            }
+            return due;
+        }
+
+        @Override
+        public @Nullable String record(final String command, final CommandOutbox.PlanDue due) {
+            final Error died = dies;
+            if (died != null) {
+                dies = null;
+                throw died;
+            }
+            final RuntimeException failed = fails;
+            if (failed != null) {
+                throw failed;
+            }
+            recorded.add(command);
+            return never;
+        }
+    }
+
+    private static CommandRunner runner(
+            final CommandOutbox outbox, final PlanningStore store, final Plan plan) {
+        return new CommandRunner(
+                outbox,
+                store,
+                CommandRunner.LONGEST_WAIT,
+                CommandRunner.SHORTEST_WAIT,
+                () -> {},
+                plan);
+    }
+
+    /** Opens the outbox again, resumes its runner with the plan, and closes it as a stop would. */
+    private void restarted(final Fake store, final Plan plan) {
+        final CommandOutbox again = reopened(store);
+        assertThat(runner(again, store, plan).resume(again.waiting(), NO_LOCK)).isTrue();
+        again.close();
+    }
+
+    @Test
+    void aWindowsSaveTellsThePlanItsMovesOnceAndKeepsNothingDue() {
+        // Harm: a window's move that the plan's log never holds, or one a later start tells again.
+        final Fake store = new Fake();
+        final Plan plan = new Plan();
+        final CommandOutbox first = outbox();
+
+        runner(first, store, plan)
+                .submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.close();
+        restarted(store, plan);
+
+        assertThat(plan.recorded).as("told once, by its command").containsExactly("c1");
+        assertThat(reopened(store).unrecorded()).as("nothing left due").isEmpty();
+    }
+
+    @Test
+    void aWindowsSaveCutOffBeforeItsPlanEventsIsToldOnceAfterTheRestart() {
+        // Harm: a stop between a window's write and its plan events loses the move from the
+        // plan's log, or tells it at every later start.
+        final Fake store = new Fake();
+        final Plan plan = new Plan();
+        plan.dies = new StackOverflowError();
+        final CommandOutbox first = outbox();
+
+        assertThatThrownBy(
+                        () ->
+                                runner(first, store, plan)
+                                        .submit(
+                                                new CommandGroup(
+                                                        "g1",
+                                                        List.of(move("c1", "AA1", "Building")))))
+                .as("the planner dies between the write and the plan's events")
+                .isInstanceOf(StackOverflowError.class);
+        first.close();
+        assertThat(plan.recorded).as("nothing told before the stop").isEmpty();
+
+        restarted(store, plan);
+        restarted(store, plan);
+
+        assertThat(plan.recorded).as("told once after the restart").containsExactly("c1");
+        assertThat(store.calls).as("written once").containsOnlyOnce("write c1");
+    }
+
+    @Test
+    void aPlanThatCannotBeWrittenAtTheStartKeepsTheMovesDueAndSaysWhy() {
+        // Harm: the plan's events of a save dropped because the plan's log could not be written
+        // at one start, or a mark the plan can never take kept for ever without a word.
+        final Fake store = new Fake();
+        final Plan plan = new Plan();
+        plan.dies = new StackOverflowError();
+        final CommandOutbox first = outbox();
+        assertThatThrownBy(
+                        () ->
+                                runner(first, store, plan)
+                                        .submit(
+                                                new CommandGroup(
+                                                        "g1",
+                                                        List.of(move("c1", "AA1", "Building")))))
+                .isInstanceOf(StackOverflowError.class);
+        first.close();
+        plan.fails = new org.fuin.porelo.planner.store.PlanStore.Unavailable("the disk is full");
+
+        final ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(CommandRunner.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        final ch.qos.logback.classic.Level level = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.INFO);
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            restarted(store, plan);
+            assertThat(reopened(store).unrecorded())
+                    .as("still due after a start that could not write it")
+                    .extracting(CommandOutbox.Unrecorded::id)
+                    .containsExactly("c1");
+            plan.fails = null;
+            plan.never = "no plan runs any more";
+            restarted(store, plan);
+        } finally {
+            logger.detachAppender(lines);
+            logger.setLevel(level);
+        }
+
+        assertThat(lines.list)
+                .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .as("why each start left it or dropped it")
+                .anyMatch(line -> line.contains("c1") && line.contains("the disk is full"))
+                .anyMatch(line -> line.contains("c1") && line.contains("no plan runs any more"));
+        assertThat(reopened(store).unrecorded()).as("dropped once it never can be").isEmpty();
+    }
+
+    @Test
+    void aRunsSaveKeepsNoPlanEventsDueAsItsRunTellsItsMoves() {
+        // Harm: a run's save told twice in the plan's log, once by its run and once by its id.
+        final Fake store = new Fake();
+        final Plan plan = new Plan();
+        final CommandOutbox first = outbox();
+
+        runner(first, store, plan)
+                .submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), "ST1"));
+
+        assertThat(plan.asked).as("its moves never read").isEmpty();
+        assertThat(plan.recorded).as("nor told").isEmpty();
+    }
+
+    @Test
+    void aTasksSaveCutOffBeforeItsNameIsNamedOnceAndToldOnce() {
+        // Harm: a stop between a task's plan events and its name repeats the one or drops the
+        // other.
+        final Fake store = new Fake();
+        store.recordDies = new StackOverflowError();
+        final Plan plan = new Plan();
+        final CommandOutbox first = outbox();
+
+        assertThatThrownBy(
+                        () ->
+                                runner(first, store, plan)
+                                        .submit(
+                                                new CommandGroup(
+                                                                "g1",
+                                                                List.of(
+                                                                        move(
+                                                                                "c1",
+                                                                                "AA1",
+                                                                                "Building")))
+                                                        .by("task:walk357:coord")))
+                .isInstanceOf(StackOverflowError.class);
+        first.close();
+        restarted(store, plan);
+        restarted(store, plan);
+
+        assertThat(store.named).as("named once").containsExactly("task:walk357:coord:c1");
+        assertThat(plan.recorded).as("told once").containsExactly("c1");
+    }
+
     @Test
     void aTasksWriteDoneButNotYetNamedAtAStopIsNamedOnceAfterTheRestart() {
         // Harm: a task's move that stands in the tracker reads as the person's own, because the
