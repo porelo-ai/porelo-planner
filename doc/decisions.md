@@ -265,7 +265,9 @@ there looks like a lagging answer, and it is then laid and the item no longer he
 and shown again at the version it had is laid by the same rule. An answer that shows the item changed later is laid
 whatever version it shows. A save's own answer is laid as that save left the item, unless a read begun after the save
 answered the item already. Every answer laid, a look's included, also becomes what a save's expectations are taken
-from, and an item held over a lagging list keeps the issue its read by name gave for them. The versions compared are
+from, and an item held over a lagging list keeps the issue its read by name gave for them; a whole read's issues take
+their place in one step as its board is held, so a save judged while the whole read is taken in is judged on the board
+still held. The versions compared are
 the ones the board shows, the tracker's own, so an edit no field of the board holds moves them too.
 The one file the planner keeps of a tracked board is a picture, so a start shows the board at once, before the adapter
 is asked: the items as shown with the tracker's versions, the time they were shown and the adapter's change token of

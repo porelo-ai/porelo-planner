@@ -375,6 +375,8 @@ class TrackerBoardReaderTest {
                 });
         boards.memory.asPerson(boards.issue, entry -> entry.blockedBy.add(done));
         final Snapshot held = reader.read(config);
+        // Taken in as the store does once it holds the board the whole read gives.
+        reader.takeIn(java.util.Map.of());
         final String id =
                 "example-project#" + done.value().substring(done.value().lastIndexOf('#') + 1);
 

@@ -353,4 +353,46 @@ class LaggingReadTest {
                 .as("the version answered")
                 .isEqualTo(commented);
     }
+
+    @Test
+    void aWriteJudgedWhileALaggingWholeReadIsTakenInIsJudgedOnTheBoardHeld() {
+        // Harm: a save judged between a whole read's answer and the board it gives being held
+        // takes the lagging list's older issue for its expectations, so a write sent with the
+        // version the board shows is refused as changed.
+        final org.fuin.porelo.issues.api.model.IssueRef other = boards.memory.seed("Other", "Idea");
+        store.board();
+        final MemoryTracker.Entry before = now();
+        final Version saved =
+                issue(save(move(TrackerBoards.ISSUE_ID, "Backlog", Basis.none())).board())
+                        .version();
+        final String otherId =
+                "example-project#" + other.value().substring(other.value().lastIndexOf('#') + 1);
+        final GroupWritten[] during = new GroupWritten[1];
+        boards.memory.lagNextRead(before, View.WholeBoard.class);
+        boards.afterWholeRead.set(
+                () -> {
+                    // A read by name during the whole read, which the whole read reads again in a
+                    // round before its board is held; the save is judged right then.
+                    store.refreshItem(otherId);
+                    boards.beforeIssuesRead.set(
+                            () ->
+                                    during[0] =
+                                            save(
+                                                    move(
+                                                            TrackerBoards.ISSUE_ID,
+                                                            "Finished",
+                                                            Basis.none()
+                                                                    .with(
+                                                                            TrackerBoards.ISSUE_ID,
+                                                                            saved))));
+                });
+
+        store.refresh();
+
+        assertThat(during[0]).as("the save judged during the whole read").isNotNull();
+        assertThat(during[0].commands())
+                .as("a write sent with the version the board shows")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
 }

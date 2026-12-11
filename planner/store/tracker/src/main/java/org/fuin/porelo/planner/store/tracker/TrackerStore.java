@@ -2211,7 +2211,7 @@ public final class TrackerStore implements PlanningStore {
                     had,
                     kept);
         }
-        heldOverLists();
+        takenInWhole();
         final Reread over = saves.over(result);
         if (over == null) {
             return result;
@@ -2236,6 +2236,16 @@ public final class TrackerStore implements PlanningStore {
     private void heldOverLists() {
         if (parts.reader() instanceof TrackerBoardReader reader) {
             reader.holdOver(saves.heldIssues());
+        }
+    }
+
+    /**
+     * Takes a whole read's issues in as the ones a save's expectations come from, with those of the
+     * items laid over its list, in one step as its board is held.
+     */
+    private void takenInWhole() {
+        if (parts.reader() instanceof TrackerBoardReader reader) {
+            reader.takeIn(saves.heldIssues());
         }
     }
 
@@ -3130,6 +3140,8 @@ public final class TrackerStore implements PlanningStore {
         // Only the items held keep their times; one gone and back is compared anew.
         listedAt.keySet().retainAll(fresh.raw().keySet());
         if (whole) {
+            // A whole board held without its list taken: its issues come in with it.
+            takenInWhole();
             // A look's cursor from before a whole read does not describe its board.
             fromCopy = false;
             cursor = ChangeCursor.NONE;

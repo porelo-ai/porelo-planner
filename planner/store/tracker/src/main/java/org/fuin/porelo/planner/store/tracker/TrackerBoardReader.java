@@ -108,7 +108,18 @@ public final class TrackerBoardReader implements BoardReader {
      * Each issue as last read or answered, by the planner's id: what a save's expectations are
      * taken from, so a write needs no read of its own before it.
      */
-    private final Map<String, Issue> held = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile Map<String, Issue> held = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The issues a whole read answered, with every read laid since, until the store holds the board
+     * it gives: then they replace {@link #held} in one step, so a save judged meanwhile takes its
+     * expectations from the board still held, never from a list that may lag. Null while no whole
+     * read waits to be taken in.
+     */
+    private @Nullable Map<String, Issue> takenIn;
+
+    /** Guards {@link #takenIn} and each change of {@link #held}. */
+    private final Object heldLock = new Object();
 
     /**
      * The issues a save asked by name that the tracker did not answer, until the next whole read.
@@ -205,8 +216,6 @@ public final class TrackerBoardReader implements BoardReader {
         for (final Issue issue : issues) {
             named.putIfAbsent(issue.ref().value(), issue);
         }
-        // A whole read is all there is: an issue it lacks is no longer held.
-        held.clear();
         unanswered.clear();
         final Set<IssueRef> around = new LinkedHashSet<>();
         for (final Issue issue : issues) {
@@ -232,7 +241,10 @@ public final class TrackerBoardReader implements BoardReader {
                 items.put(item.id(), item);
             }
         }
-        held.putAll(named);
+        synchronized (heldLock) {
+            // A whole read is all there is: an issue it lacks is no longer held, once its board is.
+            takenIn = new java.util.concurrent.ConcurrentHashMap<>(named);
+        }
         return BoardMapping.mappedSnapshot(
                         mapped,
                         faults,
@@ -370,15 +382,26 @@ public final class TrackerBoardReader implements BoardReader {
      * keeps the version the board shows for a save's expectations.
      */
     private void keep(final Set<String> laid, final Map<String, Issue> named) {
+        synchronized (heldLock) {
+            keep(this.held, laid, named);
+            final Map<String, Issue> waiting = takenIn;
+            if (waiting != null) {
+                keep(waiting, laid, named);
+            }
+        }
+    }
+
+    private static void keep(
+            final Map<String, Issue> into, final Set<String> laid, final Map<String, Issue> named) {
         for (final String reference : laid) {
             final Issue now = named.get(reference);
             if (now == null) {
-                this.held.remove(reference);
+                into.remove(reference);
             } else {
-                this.held.put(reference, now);
+                into.put(reference, now);
             }
         }
-        named.forEach(this.held::putIfAbsent);
+        named.forEach(into::putIfAbsent);
     }
 
     /**
@@ -409,7 +432,16 @@ public final class TrackerBoardReader implements BoardReader {
         if (!missing.isEmpty()) {
             final Map<IssueRef, Issue> answered =
                     asked(board.config(), new View.Issues(List.copyOf(missing), Set.of())).issues();
-            answered.forEach((ref, issue) -> held.putIfAbsent(ref.value(), issue));
+            synchronized (heldLock) {
+                final Map<String, Issue> waiting = takenIn;
+                answered.forEach(
+                        (ref, issue) -> {
+                            held.putIfAbsent(ref.value(), issue);
+                            if (waiting != null) {
+                                waiting.putIfAbsent(ref.value(), issue);
+                            }
+                        });
+            }
             // One the tracker does not answer is not asked again on every save; the next look
             // or whole read tells what became of it.
             missing.forEach(
@@ -479,7 +511,29 @@ public final class TrackerBoardReader implements BoardReader {
      * @param issues the issues, by their node ids
      */
     void holdOver(final Map<String, Issue> issues) {
-        held.putAll(issues);
+        synchronized (heldLock) {
+            held.putAll(issues);
+        }
+    }
+
+    /**
+     * Takes in the issues the last whole read answered, with the reads laid since, as the ones a
+     * save's expectations come from, in one step with the issues given over them; without a whole
+     * read waiting, holds those over the issues held.
+     *
+     * @param over the issues the store lays over the whole list, by their node ids
+     */
+    void takeIn(final Map<String, Issue> over) {
+        synchronized (heldLock) {
+            final Map<String, Issue> waiting = takenIn;
+            if (waiting == null) {
+                held.putAll(over);
+                return;
+            }
+            waiting.putAll(over);
+            held = waiting;
+            takenIn = null;
+        }
     }
 
     // ------------------------------------------------------------------ waits off the board
