@@ -25,6 +25,7 @@ import 'seen_marks.dart';
 import 'task_role_field.dart';
 import 'local_planner.dart';
 import 'machine_planner.dart';
+import 'planner_project_list.dart';
 import 'planner_service_page.dart';
 
 /// The planning screen as one building block of the window: its pages, its rows under each watched machine with that
@@ -33,21 +34,32 @@ import 'planner_service_page.dart';
 class PlanningBlock implements Block {
   /// Draws the boards of [client] and asks [host]; [planner] is the provider's name of this computer's planner, the
   /// only one the window unlocks a vault or hands a token on for. Without a [client] the block reaches this account's
-  /// planner itself, and lets go of it in [dispose].
-  PlanningBlock(BlockHost host, {PlanningClient? client, String? planner})
-    : this._(
-        host,
-        client ?? plannerOfMachine(host),
-        own: client == null,
-        planner: planner ?? (client == null ? LocalPlanner.name : null),
-      );
+  /// planner itself, and lets go of it in [dispose]. [othersOf], where given, hands the planner of each other machine
+  /// the block opens, which the block never disposes; without it the block reaches each through the window itself.
+  PlanningBlock(
+    BlockHost host, {
+    PlanningClient? client,
+    String? planner,
+    PlanningClient Function(String machine)? othersOf,
+  }) : this._(
+         host,
+         client ?? plannerOfMachine(host),
+         own: client == null,
+         planner: planner ?? (client == null ? LocalPlanner.name : null),
+         othersOf: othersOf,
+       );
 
-  PlanningBlock._(this.host, this.client, {required this._own, required String? planner})
-    : _planning = BlockPlanningHost(
-        host,
-        planner: planner,
-        listed: client is LocalPlanner ? client.projectList : null,
-      ) {
+  PlanningBlock._(
+    this.host,
+    this.client, {
+    required this._own,
+    required String? planner,
+    required this._othersOf,
+  }) : _planning = BlockPlanningHost(
+         host,
+         planner: planner,
+         listed: client is LocalPlanner ? client.projectList : null,
+       ) {
     boards.addListener(_changed);
     boards.review.addListener(_changed);
     host.machines.addListener(_changed);
@@ -71,6 +83,9 @@ class PlanningBlock implements Block {
 
   /// Whether the block made [client] itself.
   final bool _own;
+
+  /// Hands the planner of another machine, or null where the block reaches each through the window.
+  final PlanningClient Function(String machine)? _othersOf;
 
   /// Whether a planner is reached, so what the boards say can be relied on.
   bool get _reached => switch (client) {
@@ -99,7 +114,7 @@ class PlanningBlock implements Block {
   int? _waitingOn(BlockMachine machine) {
     final rows = machine.isThisComputer
         ? (client is LocalPlanner ? (client as LocalPlanner).projectList.value : null)
-        : _others[machine.id]?.planner.projectList.value;
+        : _others[machine.id]?.projectList?.value;
     return rows?.fold<int>(0, (sum, row) => sum + (row.needsYou ?? 0));
   }
 
@@ -628,9 +643,10 @@ class PlanningBlock implements Block {
 /// preferences stay the block's, so nothing kept is told twice.
 class _MachineBoards {
   _MachineBoards(PlanningBlock block, this.machine)
-    : planner = plannerOfMachine(block.host, machine: machine),
+    : planner = block._othersOf?.call(machine) ?? plannerOfMachine(block.host, machine: machine),
+      _own = block._othersOf == null,
       _block = block {
-    planning = BlockPlanningHost(block.host, planner: null, listed: planner.projectList, machineId: machine);
+    planning = BlockPlanningHost(block.host, planner: null, listed: projectList, machineId: machine);
     agents = BlockPlanningAgents(
       block.host,
       planner,
@@ -648,7 +664,7 @@ class _MachineBoards {
       taskChanges: block.work,
       preferencesOf: block._preferences.of,
     );
-    planner.projectList.addListener(block._changed);
+    projectList?.addListener(block._changed);
     // A board opened or closed on this machine's page changes which works the block follows.
     boards.addListener(block._changed);
     unawaited(_reach());
@@ -659,8 +675,17 @@ class _MachineBoards {
   /// The machine's id in the window.
   final String machine;
 
-  /// Its planner, reached through the window alone.
-  final LocalPlanner planner;
+  /// Its planner, reached through the window alone unless the block was handed it.
+  final PlanningClient planner;
+
+  /// Whether the block made [planner] and so lets go of it.
+  final bool _own;
+
+  /// The planner's list of projects, where it keeps one.
+  PlannerProjectList? get projectList => switch (planner) {
+    final LocalPlanner local => local.projectList,
+    _ => null,
+  };
 
   /// What the screen reads of the window for this machine.
   late final BlockPlanningHost planning;
@@ -672,7 +697,7 @@ class _MachineBoards {
 
   Future<void> _reach() async {
     try {
-      if (planner.notReached != null) await planner.reach();
+      if (planner case final PlanningReach reach when reach.notReached != null) await reach.reach();
     } on Object catch (error) {
       if (!_block._disposed) _block.host.log(BlockLogLevel.error, 'The planner could not be looked for: $error');
     }
@@ -681,7 +706,7 @@ class _MachineBoards {
   void dispose() {
     _unheard();
     boards.dispose();
-    planner.dispose();
+    if (planner case final LocalPlanner local when _own) local.dispose();
   }
 
   /// Lets the machine go once the notification under way ends: the block sees a machine leave from inside a
@@ -690,12 +715,12 @@ class _MachineBoards {
     _unheard();
     scheduleMicrotask(() {
       boards.dispose();
-      planner.dispose();
+      if (planner case final LocalPlanner local when _own) local.dispose();
     });
   }
 
   void _unheard() {
-    planner.projectList.removeListener(_block._changed);
+    projectList?.removeListener(_block._changed);
     boards.removeListener(_block._changed);
   }
 }
