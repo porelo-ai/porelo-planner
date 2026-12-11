@@ -6551,7 +6551,7 @@ components:
           description: What it is written with, the choice picked; empty for a Labels, which its calls say.
         calls:
           type: array
-          maxItems: 15
+          maxItems: 17
           description: >-
             For a Labels, every call it makes on the repository's forge, in the order it makes them: each default
             label deleted, then each missing topic label created, then each differing one updated, each in its

@@ -51,8 +51,8 @@ class RepositoryWarningTest {
         // Harm: the preview answered more calls than the contract allows, and the window refused
         // the whole answer.
         assertThat(warning(TopicLabels.NAMES, TopicLabels.DEFAULTS, List.of()).calls())
-                .hasSizeLessThanOrEqualTo(15);
-        assertThat(TopicLabels.NAMES).hasSize(7).doesNotHaveDuplicates();
+                .hasSizeLessThanOrEqualTo(17);
+        assertThat(TopicLabels.NAMES).hasSize(9).doesNotHaveDuplicates();
         assertThat(TopicLabels.DEFAULTS).doesNotContainAnyElementsOf(TopicLabels.NAMES);
     }
 
