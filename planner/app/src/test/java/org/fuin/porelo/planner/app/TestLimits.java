@@ -22,7 +22,17 @@ final class TestLimits {
      *     default, so a mistyped factor fails the run loudly
      */
     static LimitFactors given() {
-        final String line = System.getProperty(PROPERTY, "").strip();
+        return of(System.getProperty(PROPERTY, ""));
+    }
+
+    /**
+     * The factors a value of the property names.
+     *
+     * @param value the property's value
+     * @return the default factors for a blank value, else the value's factors
+     */
+    static LimitFactors of(final String value) {
+        final String line = value.strip();
         return line.isEmpty() ? LimitFactors.DEFAULT : LimitFactors.parse(line);
     }
 }
