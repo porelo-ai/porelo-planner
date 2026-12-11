@@ -26,9 +26,15 @@ public final class StartsHoldsOverCalls implements StartsHolds {
 
     private final BooleanSupplier mock;
 
-    private volatile PlanHolds.Usage usage = new PlanHolds.Usage.Unreadable();
+    /**
+     * What the last answer said of the agents' limits and the deputy, set as one value, so a pass
+     * never reads one from an answer and the other from the next.
+     */
+    private record Account(PlanHolds.Usage usage, boolean deputyLive) {}
 
-    private volatile boolean deputyLive;
+    private static final Account UNREAD = new Account(new PlanHolds.Usage.Unreadable(), false);
+
+    private volatile Account account = UNREAD;
 
     /**
      * Reads over porelod's socket.
@@ -57,23 +63,21 @@ public final class StartsHoldsOverCalls implements StartsHolds {
             answer = calls.call("List", Map.of(), LIMIT);
         } catch (final RuntimeException unread) {
             // Anything that breaks inside the call is no answer either, so the starter asks again.
-            usage = new PlanHolds.Usage.Unreadable();
-            deputyLive = false;
+            account = UNREAD;
             return new Held.NotReadable();
         }
-        usage = usage(answer.get("usageReached"));
-        deputyLive = deputyLive(answer.get("deputy"));
+        account = new Account(usage(answer.get("usageReached")), deputyLive(answer.get("deputy")));
         return held(answer.get("startsHeld"));
     }
 
     @Override
     public PlanHolds.Usage usage() {
-        return mock.getAsBoolean() ? PlanHolds.Usage.NONE : usage;
+        return mock.getAsBoolean() ? PlanHolds.Usage.NONE : account.usage();
     }
 
     @Override
     public boolean deputyLive() {
-        return mock.getAsBoolean() || deputyLive;
+        return mock.getAsBoolean() || account.deputyLive();
     }
 
     /**

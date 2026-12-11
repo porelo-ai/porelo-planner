@@ -548,7 +548,7 @@ public final class OfferStarts {
                                         ? plan.startsNothing(candidate.offered().task().agent())
                                         : vault);
                 try {
-                    if (!handle(project, candidate, held, on, wanted)) {
+                    if (!handle(project, candidate, held, plan != null, on, wanted)) {
                         next = Next.AGAIN;
                     }
                 } catch (final RuntimeException failed) {
@@ -601,10 +601,16 @@ public final class OfferStarts {
     }
 
     /** One candidate; whether it is settled, false where it must be asked again. */
+    /** Whether the read just made keeps an offer of a group: its agent's limit or the deputy. */
+    private boolean laterKept(final Candidate candidate) {
+        return holds.usage().keeps(candidate.offered().task().agent()) || !holds.deputyLive();
+    }
+
     private boolean handle(
             final String project,
             final Candidate candidate,
             final boolean held,
+            final boolean grouped,
             final StartResult.WaitsOn on,
             final Predicate<Candidate> wanted) {
         final List<String> key = List.of(project, key(candidate));
@@ -634,8 +640,9 @@ public final class OfferStarts {
         if (candidate.pressed()) {
             pressing.add(key);
         }
-        // Read again before each start, so a hold that arrived during the pass keeps this start.
-        if (held || holds.read().blocksStarts()) {
+        // Read again before each start, so a hold that arrived during the pass keeps this start,
+        // and a usage limit of its agent or a deputy gone down keeps an offer of a group.
+        if (held || holds.read().blocksStarts() || grouped && laterKept(candidate)) {
             // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown. A
             // Start in flight keeps its own answer, which may still be a task.
             if (!inFlight.contains(key)) {

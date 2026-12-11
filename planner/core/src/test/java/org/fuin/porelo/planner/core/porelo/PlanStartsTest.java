@@ -565,6 +565,22 @@ class PlanStartsTest {
     }
 
     @Test
+    void a_usage_limit_read_during_the_pass_keeps_its_agents_group_start() {
+        // Harm: a limit that porelod names between the pass's first read and the start lets the
+        // offer start against a provider that refuses it.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        holds.usageOnReads(
+                PlanHolds.Usage.NONE,
+                new PlanHolds.Usage.Read(
+                        List.of(new PlanHolds.Limit("claude", "anthropic", null))));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(offerOf("o1", "S1", "claude"));
+
+        assertThat(started()).as("the read right before the start keeps it").isEmpty();
+    }
+
+    @Test
     void a_locked_vault_holds_the_pressed_offer_too() {
         // Harm: a start the vault refuses anyway is made, and fails.
         issue("O1", "S1", PlanSchedule.State.OPEN);

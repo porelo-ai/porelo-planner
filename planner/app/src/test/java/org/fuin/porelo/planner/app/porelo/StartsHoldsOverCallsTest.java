@@ -342,4 +342,44 @@ class StartsHoldsOverCallsTest {
         assertThat(mock.usage()).isEqualTo(PlanHolds.Usage.NONE);
         assertThat(mock.deputyLive()).isTrue();
     }
+
+    // Harm: a limit or a deputy read as clear once stays clear after porelod stops answering.
+    @Test
+    void aFailedListAfterAGoodOneHoldsAgain() {
+        final java.util.concurrent.atomic.AtomicBoolean answers =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final StartsHoldsOverCalls holds =
+                new StartsHoldsOverCalls(
+                        new FakeCalls(
+                                method -> {
+                                    if (!answers.get()) {
+                                        throw new TaskRecords.Unanswered("echo marker");
+                                    }
+                                    return listed(List.of(), Map.of("state", "LIVE"));
+                                }));
+        holds.read();
+        assertThat(holds.usage()).isEqualTo(PlanHolds.Usage.NONE);
+        assertThat(holds.deputyLive()).isTrue();
+
+        answers.set(false);
+        holds.read();
+
+        assertThat(holds.usage()).isInstanceOf(PlanHolds.Usage.Unreadable.class);
+        assertThat(holds.deputyLive()).isFalse();
+        assertThat(
+                        readFrom(
+                                        listed(
+                                                List.of(
+                                                        Map.of(
+                                                                "agent",
+                                                                "claude",
+                                                                "provider",
+                                                                "anthropic",
+                                                                "until",
+                                                                3)),
+                                                Map.of("state", "NONE")))
+                                .usage())
+                .as("an until that is no text")
+                .isInstanceOf(PlanHolds.Usage.Unreadable.class);
+    }
 }
