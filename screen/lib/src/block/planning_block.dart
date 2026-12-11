@@ -49,17 +49,12 @@ class PlanningBlock implements Block {
          othersOf: othersOf,
        );
 
-  PlanningBlock._(
-    this.host,
-    this.client, {
-    required this._own,
-    required String? planner,
-    required this._othersOf,
-  }) : _planning = BlockPlanningHost(
-         host,
-         planner: planner,
-         listed: client is LocalPlanner ? client.projectList : null,
-       ) {
+  PlanningBlock._(this.host, this.client, {required this._own, required String? planner, required this._othersOf})
+    : _planning = BlockPlanningHost(
+        host,
+        planner: planner,
+        listed: client is LocalPlanner ? client.projectList : null,
+      ) {
     boards.addListener(_changed);
     boards.review.addListener(_changed);
     host.machines.addListener(_changed);
