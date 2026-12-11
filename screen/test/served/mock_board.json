@@ -53,11 +53,6 @@
       "measured": true
     },
     {
-      "name": "Rework",
-      "kind": "WAITING",
-      "measured": false
-    },
-    {
       "name": "Reworking",
       "kind": "WORKING",
       "measured": true
@@ -114,8 +109,7 @@
         "Implementing",
         "Reworking",
         "Reading",
-        "Review",
-        "Rework"
+        "Review"
       ]
     },
     {
@@ -2409,7 +2403,7 @@
               "holdsChange": true,
               "correction": {
                 "kind": "Move",
-                "choices": ["New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework"]
+                "choices": ["New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review"]
               }
             }
           ]
@@ -3194,8 +3188,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3218,8 +3211,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3242,8 +3234,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3266,8 +3257,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3290,8 +3280,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3314,8 +3303,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,

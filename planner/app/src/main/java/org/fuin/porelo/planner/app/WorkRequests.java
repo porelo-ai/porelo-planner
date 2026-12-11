@@ -80,7 +80,39 @@ public final class WorkRequests {
                     @Nullable List<IssueLimit> issueReadingRounds,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> issues,
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String replaces,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable PassOver passOver) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable PassOver passOver,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String findings) {
+
+        /** A body that carries no findings, as every start but a rework from outside a reading. */
+        public Request(
+                final String project,
+                final String story,
+                final String to,
+                final String mode,
+                final Basis seen,
+                final @Nullable List<Repository> repositories,
+                final @Nullable String comment,
+                final @Nullable Number readingRounds,
+                final @Nullable List<IssueLimit> issueReadingRounds,
+                final @Nullable List<String> issues,
+                final @Nullable String replaces,
+                final @Nullable PassOver passOver) {
+            this(
+                    project,
+                    story,
+                    to,
+                    mode,
+                    seen,
+                    repositories,
+                    comment,
+                    readingRounds,
+                    issueReadingRounds,
+                    issues,
+                    replaces,
+                    passOver,
+                    null);
+        }
+    }
 
     /**
      * A stop's body, which may name the run the person saw.
@@ -1025,7 +1057,17 @@ public final class WorkRequests {
                 overrides,
                 chosen(body),
                 body.has("replaces") ? run(body, "replaces") : null,
-                body.has("passOver") ? passOver(body.path("passOver")) : null);
+                body.has("passOver") ? passOver(body.path("passOver")) : null,
+                body.has("findings") ? findings(body) : null);
+    }
+
+    /** Reads the person's findings, refused over the most a rework takes. */
+    private static String findings(final JsonNode body) {
+        final String findings = text(body, "findings");
+        if (findings.codePointCount(0, findings.length()) > WorkOrder.MOST_FINDINGS) {
+            throw WorkRefusal.invalidSettings();
+        }
+        return findings;
     }
 
     /** Reads a run's id, refused unless it has the form the planner draws. */
@@ -1147,7 +1189,8 @@ public final class WorkRequests {
                         : overrides.stream()
                                 .map(limit -> new WorkOrder.Limit(limit.issue(), limit.rounds()))
                                 .toList(),
-                request.issues());
+                request.issues(),
+                request.findings());
     }
 
     /** Validates a start's transport shape, retaining role names for service resolution. */
@@ -1166,7 +1209,8 @@ public final class WorkRequests {
                         "issueReadingRounds",
                         "issues",
                         "replaces",
-                        "passOver"));
+                        "passOver",
+                        "findings"));
         final List<WorkService.RepositoryChoice> repositories;
         if (body.has("repositories")) {
             repositories = new ArrayList<>();

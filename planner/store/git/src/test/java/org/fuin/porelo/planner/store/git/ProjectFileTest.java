@@ -530,8 +530,9 @@ class ProjectFileTest {
                 .as("the workflow the planner carries, at a head without stories/workflow.yml")
                 .startsWith("New", "Accepted")
                 .endsWith("Finished", "Rejected")
-                .hasSize(15)
-                .contains("Preparing for Backlog");
+                .hasSize(14)
+                .contains("Preparing for Backlog")
+                .doesNotContain("Rework");
         assertThat(again.current().work().faults())
                 .as("the work rules the planner carries, at a head without stories/work.yml")
                 .isEmpty();
@@ -544,6 +545,18 @@ class ProjectFileTest {
                         "Implementing",
                         "Reading",
                         "Reworking");
+        assertThat(again.current().work().rules().get("Implementing").from())
+                .as("building starts only from Backlog")
+                .containsExactly("Backlog");
+        assertThat(again.current().work().rules().get("Reworking").from())
+                .as("a rework follows a reading or the person's review")
+                .containsExactly("Reading", "Review");
+        assertThat(
+                        org.fuin.porelo.planner.core.StoryState.of(
+                                        again.current().workflow(), java.util.List.of("Rejected"))
+                                .map(org.fuin.porelo.planner.core.StoryState::review))
+                .as("the carried workflow still gives each story its state, waiting in Review")
+                .hasValue("Review");
 
         remote.commit = "c4";
         remote.files.put("porelo-project@c4:project.yml", "project: [");

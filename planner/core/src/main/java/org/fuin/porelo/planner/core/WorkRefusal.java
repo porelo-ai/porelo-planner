@@ -284,6 +284,17 @@ public final class WorkRefusal extends RuntimeException {
                 Map.of("issue", issue));
     }
 
+    /**
+     * Refuses a rework from outside its reading, such as of work sent back from Review, that
+     * carries no findings of the person's, so nothing says what to fix.
+     */
+    public static WorkRefusal reworkNeedsTheFindings(final String issue) {
+        return new WorkRefusal(
+                "ReworkNeedsFindings",
+                "A rework from outside a reading needs the person's findings to work from.",
+                Map.of("issue", issue));
+    }
+
     /** Refuses a choice based on another completed round. */
     public static WorkRefusal readingRoundChanged(final String issue, final int rounds) {
         return new WorkRefusal(

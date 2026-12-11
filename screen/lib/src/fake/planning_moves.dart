@@ -400,7 +400,7 @@ Map<String, dynamic> applyPlanningLabels(
 /// stays closed; a workflow the rule cannot read derives no state, as the planner then derives none.
 void settleStoryStates(Map<String, dynamic> board) {
   final states = (board['states'] as List).cast<Map<String, dynamic>>();
-  final rule = PlanningStoryRule.of(states);
+  final rule = PlanningStoryRule.of(states, (board['phases'] as List? ?? const []).cast<Map<String, dynamic>>());
   if (rule == null) return;
   bool closed(Object? name) => states.any((state) => state['name'] == name && state['kind'] == 'CLOSED');
   for (final story in (board['stories'] as List).cast<Map<String, dynamic>>()) {
@@ -429,7 +429,7 @@ void settleStoryStates(Map<String, dynamic> board) {
 /// issue in review or later, or closed, asks its story for nothing; a story with no such issue has no least priority.
 void settleStoryPriorities(Map<String, dynamic> board) {
   final states = (board['states'] as List).cast<Map<String, dynamic>>();
-  final rule = PlanningStoryRule.of(states);
+  final rule = PlanningStoryRule.of(states, (board['phases'] as List? ?? const []).cast<Map<String, dynamic>>());
   bool open(Object? state) {
     final known = states.where((each) => each['name'] == state).firstOrNull;
     if (known == null || known['kind'] == 'CLOSED') return false;

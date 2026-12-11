@@ -1055,7 +1055,7 @@ void main() {
       for (final state in states)
         if (state['kind'] == 'CLOSED') state['name'] as String,
     };
-    final rule = PlanningStoryRule.of(states)!;
+    final rule = PlanningStoryRule.of(states, (board['phases'] as List<dynamic>).cast<Map<String, dynamic>>())!;
     final checked = <String>[];
     final breaking = <String>[];
     for (final story in (board['stories'] as List<dynamic>).cast<Map<String, dynamic>>()) {

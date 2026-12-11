@@ -48,10 +48,6 @@
     "kind" : "WAITING",
     "measured" : true
   }, {
-    "name" : "Rework",
-    "kind" : "WAITING",
-    "measured" : false
-  }, {
     "name" : "Reworking",
     "kind" : "WORKING",
     "measured" : true
@@ -84,14 +80,14 @@
     "states" : [ "Backlog" ]
   }, {
     "name" : "Build",
-    "states" : [ "Implementing", "Reworking", "Reading", "Review", "Rework" ]
+    "states" : [ "Implementing", "Reworking", "Reading", "Review" ]
   }, {
     "name" : "Done",
     "states" : [ "Finishing", "Finished", "Rejected" ]
   } ],
   "work" : [ {
     "state" : "In analysis",
-    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ],
+    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ],
     "done" : "Review",
     "then" : null,
     "blocked" : null,
@@ -103,7 +99,7 @@
     }
   }, {
     "state" : "Under estimation",
-    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ],
+    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ],
     "done" : "Review",
     "then" : null,
     "blocked" : null,
@@ -115,7 +111,7 @@
     }
   }, {
     "state" : "Implementing",
-    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ],
+    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ],
     "done" : "Review",
     "then" : null,
     "blocked" : null,
@@ -127,7 +123,7 @@
     }
   }, {
     "state" : "Reading",
-    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ],
+    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ],
     "done" : "Review",
     "then" : null,
     "blocked" : "Reworking",
@@ -139,7 +135,7 @@
     }
   }, {
     "state" : "Reworking",
-    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ],
+    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ],
     "done" : "Review",
     "then" : null,
     "blocked" : null,
@@ -151,7 +147,7 @@
     }
   }, {
     "state" : "Finishing",
-    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ],
+    "from" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ],
     "done" : "Review",
     "then" : null,
     "blocked" : null,
@@ -207,9 +203,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -410,9 +403,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -488,9 +478,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -555,9 +542,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -626,9 +610,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -693,9 +674,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -764,9 +742,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -831,9 +806,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -902,9 +874,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -971,9 +940,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -1038,9 +1004,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -1131,9 +1094,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -1203,9 +1163,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -1270,9 +1227,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -1363,9 +1317,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -1435,9 +1386,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -1502,9 +1450,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -1925,9 +1870,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -2185,9 +2127,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -2264,9 +2203,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -2445,9 +2381,6 @@
         "name" : "Review",
         "issues" : 1
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -2515,9 +2448,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -2606,9 +2536,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -2834,9 +2761,6 @@
         "name" : "Review",
         "issues" : 2
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3038,9 +2962,6 @@
         "name" : "Review",
         "issues" : 3
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3132,9 +3053,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3202,9 +3120,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -3427,9 +3342,6 @@
         "name" : "Review",
         "issues" : 4
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3518,9 +3430,6 @@
         "name" : "Review",
         "issues" : 1
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3608,9 +3517,6 @@
       }, {
         "name" : "Review",
         "issues" : 1
-      }, {
-        "name" : "Rework",
-        "issues" : 0
       }, {
         "name" : "Reworking",
         "issues" : 0
@@ -3744,9 +3650,6 @@
         "name" : "Review",
         "issues" : 3
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3857,9 +3760,6 @@
         "name" : "Review",
         "issues" : 1
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3929,9 +3829,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -3996,9 +3893,6 @@
         "issues" : 0
       }, {
         "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Rework",
         "issues" : 0
       }, {
         "name" : "Reworking",
@@ -4111,9 +4005,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -4174,7 +4065,7 @@
         "holdsChange" : true,
         "correction" : {
           "kind" : "Move",
-          "choices" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework" ]
+          "choices" : [ "New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review" ]
         }
       } ]
     }, {
@@ -4879,9 +4770,6 @@
         "name" : "Review",
         "issues" : 0
       }, {
-        "name" : "Rework",
-        "issues" : 0
-      }, {
         "name" : "Reworking",
         "issues" : 0
       }, {
@@ -4996,9 +4884,6 @@
     }, {
       "name" : "Review",
       "issues" : 16
-    }, {
-      "name" : "Rework",
-      "issues" : 0
     }, {
       "name" : "Reworking",
       "issues" : 0

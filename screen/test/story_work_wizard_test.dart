@@ -71,6 +71,57 @@ Map<String, dynamic> _twoRepositories() {
   return board;
 }
 
+/// The board of [_board] with its story in Review and a Reworking rule that also takes work from there, as the
+/// planner's own rules have it.
+Map<String, dynamic> _reviewed() {
+  final board = _board();
+  const states = ['Backlog', 'Implementing', 'Reading', 'Reworking', 'Review', 'Finished'];
+  board['states'] = [
+    for (final state in states)
+      {
+        'name': state,
+        'kind': state == 'Finished'
+            ? 'CLOSED'
+            : ['Backlog', 'Review'].contains(state)
+            ? 'WAITING'
+            : 'WORKING',
+      },
+  ];
+  board['phases'] = [
+    {'name': 'All', 'states': states},
+  ];
+  Map<String, dynamic> rule(String state, List<String> from, {String? then, String? blocked}) => {
+    'state': state,
+    'from': from,
+    'done': 'Review',
+    'then': ?then,
+    'blocked': ?blocked,
+    'per': 'REPOSITORY',
+    'modes': ['UNATTENDED', 'AGENT'],
+    'order': '',
+  };
+  board['work'] = [
+    rule('Implementing', ['Backlog'], then: 'Reading'),
+    rule('Reading', ['Implementing', 'Reworking'], blocked: 'Reworking'),
+    rule('Reworking', ['Reading', 'Review'], then: 'Reading'),
+  ];
+  final story = (board['stories'] as List).single as Map<String, dynamic>;
+  story['state'] = 'Review';
+  ((story['issues'] as List).single as Map<String, dynamic>)['state'] = 'Review';
+  return board;
+}
+
+/// A planner that keeps every start it is sent.
+class _Kept extends MockPlanningSource {
+  final sent = <StoryWorkRequest>[];
+
+  @override
+  Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) {
+    sent.add(request);
+    return super.startStoryWork(request);
+  }
+}
+
 /// A window's wizard that keeps the steps it was handed and never closes on its own.
 class _Wizards implements PlanningWizards {
   List<BlockWizardStep> steps = const [];
@@ -332,6 +383,58 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  // Harm: a story sent back from Review is reworked with nothing that says what to fix, or the person's findings
+  // never reach the planner.
+  testWidgets('a rework of a reviewed story asks for the findings first, starts nothing without them and sends them', (
+    tester,
+  ) async {
+    final source = _Kept()..boards['demo'] = _reviewed();
+    final board = PlanningBoard(source, 'demo');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    addTearDown(() async {
+      board.dispose();
+      await tester.runAsync(source.end);
+    });
+    final work = planningStoryWork(
+      board,
+      board.stories.single,
+      'Reworking',
+      agents: FakeAgents(const [BlockAgent('codex', choice: Text('codex'))]),
+    );
+    addTearDown(work.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    expect(work.proposal, isNotNull, reason: 'the proposal was read: ${work.problem}');
+    expect(work.needsFindings, isTrue, reason: 'a rework from Review works from the person\'s findings');
+    expect(_title(tester), 'Start work — Findings', reason: 'the findings are asked first');
+    expect(find.byKey(const Key('story-work-findings')), findsOneWidget, reason: 'the field is shown');
+    expect(_canGoOn(tester), isFalse, reason: 'blank findings let nobody go on');
+    expect(work.canStart, isFalse, reason: 'nothing starts without findings');
+
+    await tester.enterText(find.byKey(const Key('story-work-findings')), '  The total is off by one.\n');
+    await settle(tester);
+    expect(_canGoOn(tester), isTrue, reason: 'findings given');
+    await nextUntil(tester, find.byKey(const Key('story-work-start')));
+    await tester.tap(find.byKey(const Key('story-work-start')));
+    await _answered(tester);
+
+    expect(source.sent, hasLength(1), reason: 'one start was sent');
+    expect(source.sent.single.findings, 'The total is off by one.', reason: 'the findings as written');
+    expect(source.sent.single.toMap()['findings'], 'The total is off by one.', reason: 'on the wire');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Harm: a start that is no rework sends findings the planner refuses.
+  testWidgets('a start that is no rework asks for no findings and sends none', (tester) async {
+    final (_, board) = await _open(tester);
+    final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    expect(work.needsFindings, isFalse, reason: 'Implementing from Backlog takes no findings');
+    expect(find.byKey(const Key('story-work-findings')), findsNothing, reason: 'no field');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   // Harm: a Start refused for its blockers reads as a board that changed, and Retry can never ask again, so the person
   // cannot tell why the work does not start nor start it once the blocker is done.

@@ -24,7 +24,8 @@ List<Map<String, dynamic>> _stories() {
 
 void main() {
   final states = (_read('workflow.json')['states'] as List<dynamic>).cast<Map<String, dynamic>>();
-  final rule = PlanningStoryRule.of(states)!;
+  final phases = (_read('workflow.json')['phases'] as List<dynamic>).cast<Map<String, dynamic>>();
+  final rule = PlanningStoryRule.of(states, phases)!;
 
   // Harm: the stand-in names a story's issues behind it, or words the warning, otherwise than the planner does, so the
   // window's tests pass on a board the planner never serves.

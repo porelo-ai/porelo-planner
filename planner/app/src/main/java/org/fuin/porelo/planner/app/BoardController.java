@@ -836,7 +836,11 @@ public class BoardController {
                         throw WorkRefusal.invalidSettings();
                     }
                     return body;
-                });
+                },
+                (given, named, issue, seen, edit) ->
+                        // The person wrote the findings in the start's own field, which confirms
+                        // them.
+                        boardService.setText(given, named, issue, seen, edit, true));
     }
 
     /** Records a report against its saved offer and answers still-valid next Start arguments. */

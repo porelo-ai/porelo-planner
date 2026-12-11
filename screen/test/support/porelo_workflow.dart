@@ -16,7 +16,6 @@ const poreloStates = [
   {'name': 'Reading', 'kind': 'WORKING'},
   {'name': 'Reworking', 'kind': 'WORKING'},
   {'name': 'Review', 'kind': 'WAITING'},
-  {'name': 'Rework', 'kind': 'WAITING'},
   {'name': 'Finishing', 'kind': 'WAITING'},
   {'name': 'Finished', 'kind': 'CLOSED', 'box': 'Prepare finished'},
   {'name': 'Rejected', 'kind': 'CLOSED', 'box': 'Prepare rejection'},
@@ -37,9 +36,9 @@ Map<String, dynamic> _rule(String state, List<String> from, String done, {String
 final poreloWork = [
   _rule('In analysis', ['New', 'Accepted'], 'Analyzed'),
   _rule('Under estimation', ['Analyzed'], 'Estimated'),
-  _rule('Implementing', ['Backlog', 'Rework'], 'Review', then: 'Reading'),
+  _rule('Implementing', ['Backlog'], 'Review', then: 'Reading'),
   _rule('Reading', ['Implementing', 'Reworking', 'Review'], 'Review', blocked: 'Reworking'),
-  _rule('Reworking', ['Reading'], 'Review', then: 'Reading'),
+  _rule('Reworking', ['Reading', 'Review'], 'Review', then: 'Reading'),
 ];
 
 /// A story's figures as the planner counts them, [states] by name.

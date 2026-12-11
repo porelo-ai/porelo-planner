@@ -77,6 +77,17 @@ class _StoryWorkSteps {
   final StoryWork work;
 
   late final List<BlockWizardStep> steps = [
+    // A story sent back from Review is reworked from what the person found, asked before anything else.
+    if (work.needsFindings)
+      BlockWizardStep(
+        title: 'Findings',
+        words: 'What you found in review: the rework fixes it, and it is written as each issue’s Findings.',
+        panel: _findings,
+        check: () => work.findingsProblem,
+        summary: () => [
+          work.findings.trim().isEmpty ? 'No findings' : 'Findings: ${_said(work.findings, multiline: true)}',
+        ],
+      ),
     BlockWizardStep(
       title: 'Where',
       words: 'The machine the work runs on and the planner’s proposal for it.',
@@ -562,6 +573,22 @@ class _StoryWorkSteps {
         onChanged: work.setReserve,
       ),
     ],
+  );
+
+  Widget _findings(BuildContext context) => TextFormField(
+    key: const Key('story-work-findings'),
+    initialValue: planningShown(work.findings),
+    minLines: 4,
+    maxLines: null,
+    enabled: _enabled,
+    autofocus: true,
+    decoration: const InputDecoration(
+      labelText: 'Findings',
+      helperText: 'Required. What is to be fixed, one finding a line.',
+      helperMaxLines: 3,
+      alignLabelWithHint: true,
+    ),
+    onChanged: work.setFindings,
   );
 
   Widget _reading(BuildContext context, StoryWorkProposal proposal) => Column(

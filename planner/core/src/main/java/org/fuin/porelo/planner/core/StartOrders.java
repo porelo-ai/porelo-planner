@@ -166,6 +166,16 @@ final class StartOrders {
                                     WorkProposal.story(board, storyId),
                                     to,
                                     decision.issues());
+                    // A rework from outside its reading works from the person's findings alone.
+                    final String findings =
+                            WorkOrder.findings(
+                                    board,
+                                    to,
+                                    order.tasks().stream()
+                                            .flatMap(t -> t.issues().stream())
+                                            .distinct()
+                                            .toList(),
+                                    decision.findings());
                     final Run old = snapshot.runs().get(storyId);
                     final int rounds =
                             decision.readingRounds() == null
@@ -305,18 +315,21 @@ final class StartOrders {
                                                 .toList());
                         final String prompt =
                                 WorkOrder.prompt(
-                                        rule,
-                                        board.story(storyId).orElseThrow(),
-                                        WorkOrder.issueText(
-                                                board,
+                                                rule,
                                                 board.story(storyId).orElseThrow(),
-                                                to,
-                                                owned),
-                                        task.lead() ? helpers : "",
-                                        NextStep.fence(
-                                                decision.comment() == null
-                                                        ? ""
-                                                        : decision.comment()));
+                                                WorkOrder.issueText(
+                                                        board,
+                                                        board.story(storyId).orElseThrow(),
+                                                        to,
+                                                        owned),
+                                                task.lead() ? helpers : "",
+                                                NextStep.fence(
+                                                        decision.comment() == null
+                                                                ? ""
+                                                                : decision.comment()))
+                                        + (findings == null
+                                                ? ""
+                                                : NextStep.WORDS + NextStep.fence(findings));
                         if (prompt.getBytes(StandardCharsets.UTF_8).length > WorkEnds.MOST_ANSWER) {
                             throw WorkRefusal.notAllowed(
                                     board.story(storyId).orElseThrow().state(),

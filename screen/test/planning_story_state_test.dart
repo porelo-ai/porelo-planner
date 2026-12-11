@@ -170,4 +170,33 @@ void main() {
       reason: 'a closed state after it is not enough',
     );
   });
+
+  // Harm: the stand-in derives no story state on the planner's own workflow, whose rework is a working state of its
+  // own, or derives it otherwise than the planner does.
+  test('without an unmeasured open state Review is the last state the building phase names', () {
+    const names = ['Backlog', 'Implementing', 'Reading', 'Reworking', 'Review', 'Finished'];
+    final states = [
+      for (final name in names)
+        {'name': name, 'kind': name == 'Finished' ? 'CLOSED' : 'WAITING', 'measured': name != 'Backlog'},
+    ];
+    final phases = [
+      {
+        'name': 'Backlog',
+        'states': ['Backlog'],
+      },
+      {
+        'name': 'Build',
+        'states': ['Implementing', 'Reading', 'Reworking', 'Review'],
+      },
+      {
+        'name': 'Done',
+        'states': ['Finished'],
+      },
+    ];
+    expect(PlanningStoryRule.of(states), isNull, reason: 'no rule without the phases');
+    final rule = PlanningStoryRule.of(states, phases)!;
+    expect(rule.review, 'Review');
+    expect(rule.state(['Reworking', 'Review']), 'Reworking', reason: 'a rework sent back from Review is built');
+    expect(rule.state(['Review', 'Finished']), 'Review');
+  });
 }

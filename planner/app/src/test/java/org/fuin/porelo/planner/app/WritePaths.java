@@ -624,6 +624,25 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "orderStoryWork, a rework from Review with findings",
+                        "orderStoryWork",
+                        "StartOrders.order",
+                        (rig, n) -> {
+                            rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.moves(id, "Review"));
+                            rig.projects.store(WritePathRig.PROJECT).refresh();
+                            final ObjectNode body =
+                                    (ObjectNode)
+                                            WritePathRig.JSON.readTree(order(rig, "Reworking", n));
+                            body.put("findings", "The total is off by one.");
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/stories/{id}/work",
+                                            List.of(WritePathRig.story(storyOf(n))),
+                                            body.toString());
+                        }));
+        all.add(
+                path(
                         "stopStoryWork",
                         "stopStoryWork",
                         "RunSaves.stop RunSaves.stopHeld",

@@ -283,4 +283,86 @@ class StoryStateTest {
     private static List<String> times(final int count, final String state) {
         return Collections.nCopies(count, state);
     }
+
+    @Test
+    void withoutAnUnmeasuredOpenStateReviewIsTheLastStateOfThePhaseBuildingStartsIn() {
+        // Harm: a workflow whose rework is a working state of its own gives no story its state, or
+        // a reworked story waits in review while its rework runs.
+        final List<String> tracked =
+                List.of(
+                        "Backlog",
+                        "Implementing",
+                        "Reading",
+                        "Reworking",
+                        "Review",
+                        "Finished",
+                        "Rejected");
+        final StoryState own =
+                StoryState.of(
+                                new Workflow(
+                                        tracked,
+                                        List.of(
+                                                new Workflow.Phase("Backlog", List.of("Backlog")),
+                                                new Workflow.Phase(
+                                                        "Build",
+                                                        List.of(
+                                                                "Implementing",
+                                                                "Reading",
+                                                                "Reworking",
+                                                                "Review")),
+                                                new Workflow.Phase(
+                                                        "Done", List.of("Finished", "Rejected"))),
+                                        List.of("Finished", "Rejected"),
+                                        List.of(
+                                                "Implementing",
+                                                "Reading",
+                                                "Reworking",
+                                                "Review",
+                                                "Finished")),
+                                List.of("Rejected"))
+                        .orElseThrow();
+        assertThat(own.review()).as("the end of Build").isEqualTo("Review");
+        assertThat(own.state(List.of("Reworking", "Review"))).isEqualTo("Reworking");
+        assertThat(own.state(List.of("Review", "Finished"))).isEqualTo("Review");
+
+        final List<String> mock =
+                List.of(
+                        "Backlog",
+                        "Implementing",
+                        "Reading",
+                        "Review",
+                        "Reworking",
+                        "Finishing",
+                        "Finished");
+        final StoryState window =
+                StoryState.of(
+                                new Workflow(
+                                        mock,
+                                        List.of(
+                                                new Workflow.Phase("Backlog", List.of("Backlog")),
+                                                new Workflow.Phase(
+                                                        "Build",
+                                                        List.of(
+                                                                "Implementing",
+                                                                "Reworking",
+                                                                "Reading",
+                                                                "Review")),
+                                                new Workflow.Phase(
+                                                        "Done", List.of("Finishing", "Finished"))),
+                                        List.of("Finished"),
+                                        List.of(
+                                                "Implementing",
+                                                "Reading",
+                                                "Review",
+                                                "Reworking",
+                                                "Finishing",
+                                                "Finished")),
+                                List.of())
+                        .orElseThrow();
+        assertThat(window.review())
+                .as("the end of Build, though Reworking follows it")
+                .isEqualTo("Review");
+        assertThat(window.state(List.of("Review", "Reworking"))).isEqualTo("Reworking");
+        assertThat(window.state(List.of("Review", "Finishing"))).isEqualTo("Review");
+    }
 }

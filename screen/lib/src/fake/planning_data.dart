@@ -57,11 +57,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
       "measured": true
     },
     {
-      "name": "Rework",
-      "kind": "WAITING",
-      "measured": false
-    },
-    {
       "name": "Reworking",
       "kind": "WORKING",
       "measured": true
@@ -118,8 +113,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Implementing",
         "Reworking",
         "Reading",
-        "Review",
-        "Rework"
+        "Review"
       ]
     },
     {
@@ -2413,7 +2407,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "holdsChange": true,
               "correction": {
                 "kind": "Move",
-                "choices": ["New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review", "Rework"]
+                "choices": ["New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review"]
               }
             }
           ]
@@ -3198,8 +3192,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3222,8 +3215,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3246,8 +3238,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3270,8 +3261,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3294,8 +3284,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -3318,8 +3307,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,

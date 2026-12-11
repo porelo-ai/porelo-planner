@@ -304,7 +304,6 @@ public final class ProjectFile {
               - {name: Reading, closed: false, measured: true}
               - {name: Reworking, closed: false, measured: true}
               - {name: Review, closed: false, measured: true}
-              - {name: Rework, closed: false}
               - {name: Finished, closed: true, measured: true, box: Prepare finished}
               - {name: Rejected, closed: true, box: Prepare rejection}
             phases:
@@ -312,7 +311,7 @@ public final class ProjectFile {
               - {name: Analysis, states: [In analysis, Analyzed]}
               - {name: Estimation, states: [Under estimation, Estimated]}
               - {name: Backlog, states: [Preparing for Backlog, Backlog]}
-              - {name: Build, states: [Implementing, Reading, Reworking, Review, Rework]}
+              - {name: Build, states: [Implementing, Reading, Reworking, Review]}
               - {name: Done, states: [Finished, Rejected]}
             """;
 
@@ -362,7 +361,7 @@ public final class ProjectFile {
                   and its blockers, or that it has none; then end with your outcome.
                 models: {claude: claude-opus-5-5, codex: gpt-6.1-sol}
               Implementing:
-                from: [Backlog, Rework]
+                from: [Backlog]
                 done: Review
                 then: Reading
                 per: repository
@@ -384,15 +383,15 @@ public final class ProjectFile {
                   finding a line: <n>. <blocking|note> | <file or -> | <line or -> | <text>.
                 models: {agy: gemini-4-argon-high}
               Reworking:
-                from: [Reading]
+                from: [Reading, Review]
                 done: Review
                 then: Reading
                 per: repository
                 role: author
                 modes: [UNATTENDED, AGENT]
                 order: >-
-                  Fix the blocking findings the reading of {issues} of {story} gave, each issue's in a sub-agent of its own named by
-                  its id, each with a test seen to fail first; commit, and end with your outcome.
+                  Fix the blocking findings the reading or the person's review of {issues} of {story} gave, each issue's in a
+                  sub-agent of its own named by its id, each with a test seen to fail first; commit, and end with your outcome.
                 models: {codex: gpt-6.1-sol, claude: claude-opus-5-5}
             """;
 

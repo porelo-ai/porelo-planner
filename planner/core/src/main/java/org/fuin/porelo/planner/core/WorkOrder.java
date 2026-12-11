@@ -396,8 +396,10 @@ public record WorkOrder(
     public record Limit(String issue, Number rounds) {}
 
     /**
-     * The operator's choices; omitted collections and limits take the proposal's defaults, and
-     * {@code issues}, when given, are the story's issues the work is for, none other.
+     * The operator's choices; omitted collections and limits take the proposal's defaults, {@code
+     * issues}, when given, are the story's issues the work is for, none other, and {@code findings}
+     * are what the person found, which a rework from outside its reading needs and no other start
+     * takes.
      */
     public record Decision(
             String mode,
@@ -406,13 +408,44 @@ public record WorkOrder(
             @Nullable String comment,
             @Nullable Number readingRounds,
             @Nullable List<Limit> issueReadingRounds,
-            @Nullable List<String> issues) {
+            @Nullable List<String> issues,
+            @Nullable String findings) {
         /** Copies present choices to prevent concurrent changes while accepting. */
         public Decision {
             repositories = repositories == null ? null : List.copyOf(repositories);
             issueReadingRounds =
                     issueReadingRounds == null ? null : List.copyOf(issueReadingRounds);
             issues = issues == null ? null : List.copyOf(issues);
+        }
+
+        /**
+         * Choices that carry no findings.
+         *
+         * @param mode the mode
+         * @param seen the versions the person saw
+         * @param repositories the chosen repositories, or null for the proposal's
+         * @param comment the person's words, or null
+         * @param readingRounds the readings granted, or null for the default
+         * @param issueReadingRounds the readings granted per issue, or null
+         * @param issues the story's issues the work is for, or null for its own
+         */
+        public Decision(
+                final String mode,
+                final Basis seen,
+                final @Nullable List<WorkProposal.Repository> repositories,
+                final @Nullable String comment,
+                final @Nullable Number readingRounds,
+                final @Nullable List<Limit> issueReadingRounds,
+                final @Nullable List<String> issues) {
+            this(
+                    mode,
+                    seen,
+                    repositories,
+                    comment,
+                    readingRounds,
+                    issueReadingRounds,
+                    issues,
+                    null);
         }
 
         /**
@@ -434,6 +467,73 @@ public record WorkOrder(
                 final @Nullable List<Limit> issueReadingRounds) {
             this(mode, seen, repositories, comment, readingRounds, issueReadingRounds, null);
         }
+    }
+
+    /** The most characters the person's findings for a rework hold. */
+    public static final int MOST_FINDINGS = 4000;
+
+    /**
+     * The issues of a start that a rework rule takes from outside its reading: the working state
+     * {@code to} is the rework a reading's rule names for its blocking findings, and the issue
+     * stands neither in such a reading nor in {@code to} itself, as one sent back from Review does.
+     * No reading's findings stand for such an issue, so only the person's can guide its rework.
+     *
+     * @param board the board as it stands
+     * @param to the working state
+     * @param issues the issues of the start
+     * @return those of them reworked from outside a reading, in their order
+     */
+    public static List<String> reworkedFromOutside(
+            final Board board, final String to, final List<String> issues) {
+        final Map<String, WorkRule> rules = board.work().rules();
+        final boolean rework = rules.values().stream().anyMatch(rule -> to.equals(rule.blocked()));
+        if (!rework) {
+            return List.of();
+        }
+        return issues.stream()
+                .filter(
+                        id -> {
+                            final String state = board.issue(id).map(Issue::state).orElse(to);
+                            final WorkRule standing = rules.get(state);
+                            return !state.equals(to)
+                                    && (standing == null || !to.equals(standing.blocked()));
+                        })
+                .toList();
+    }
+
+    /**
+     * Checks the person's findings against the start's issues: a rework from outside its reading
+     * needs them, and any other start takes none.
+     *
+     * @param board the board as it stands
+     * @param to the working state
+     * @param issues the issues of the start
+     * @param findings the person's findings, or null
+     * @return the findings to hand on, without blanks at either end, or null when the start takes
+     *     none
+     * @throws WorkRefusal {@code ReworkNeedsFindings} for blank or missing findings of a rework
+     *     from outside its reading, naming its first such issue; {@code InvalidSettings} for
+     *     findings on any other start or over {@value #MOST_FINDINGS} characters
+     */
+    public static @Nullable String findings(
+            final Board board,
+            final String to,
+            final List<String> issues,
+            final @Nullable String findings) {
+        final List<String> outside = reworkedFromOutside(board, to, issues);
+        if (outside.isEmpty()) {
+            if (findings != null) {
+                throw WorkRefusal.invalidSettings();
+            }
+            return null;
+        }
+        if (findings == null || findings.isBlank()) {
+            throw WorkRefusal.reworkNeedsTheFindings(outside.getFirst());
+        }
+        if (findings.codePointCount(0, findings.length()) > MOST_FINDINGS) {
+            throw WorkRefusal.invalidSettings();
+        }
+        return findings.strip();
     }
 
     /** Accepts a decision without inventing running records. */

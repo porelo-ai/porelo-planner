@@ -40,6 +40,7 @@ import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Role;
@@ -194,6 +195,52 @@ public class WorkService {
      */
     public StoryWorkOrder orderStoryWork(
             final String project, final String story, final Supplier<StartBody> body) {
+        return orderStoryWork(project, story, body, FindingsWrite.NONE);
+    }
+
+    /** Writes one issue's Findings section for a start, as a text edit of the person's own. */
+    @FunctionalInterface
+    public interface FindingsWrite {
+
+        /** Writes no findings: a start that needs them is refused as not offered. */
+        FindingsWrite NONE =
+                (given, project, issue, seen, edit) -> {
+                    throw WorkRefusal.notOffered(project, "This planner writes no findings.");
+                };
+
+        /**
+         * Writes the edit.
+         *
+         * @param given the project's entry, taken once by the caller
+         * @param project the project's checked name
+         * @param issue the issue's id
+         * @param seen the versions the person saw
+         * @return the versions after the write, the issue's and its story's among them
+         */
+        BoardService.Saved write(
+                Projects.Given given,
+                String project,
+                String issue,
+                Basis seen,
+                org.fuin.porelo.planner.store.TextEdit edit);
+    }
+
+    /**
+     * As {@link #orderStoryWork(String, String, Supplier)}, writing the person's findings of a
+     * rework from outside its reading as each such issue's Findings section before the order, one
+     * write per issue, so the person's words stand on the issue whatever becomes of the task.
+     *
+     * @param project the project's name
+     * @param story the story's checked id
+     * @param body the start's body
+     * @param findings writes one issue's Findings section
+     * @return the offers and what became of each start
+     */
+    public StoryWorkOrder orderStoryWork(
+            final String project,
+            final String story,
+            final Supplier<StartBody> body,
+            final FindingsWrite findings) {
         final Projects.Given given = projects.given(project);
         final Board board = given.store().board();
         WorkViews.found(board, story);
@@ -204,10 +251,14 @@ public class WorkService {
         }
         final WorkOrder.Decision parsed = WorkRequests.decision(request);
         final List<RepositoryChoice> repositories = start.repositories();
+        final Basis seen =
+                request.findings() == null
+                        ? parsed.seen()
+                        : findingsWritten(given, project, story, request, findings);
         final WorkOrder.Decision decision =
                 new WorkOrder.Decision(
                         parsed.mode(),
-                        parsed.seen(),
+                        seen,
                         repositories == null
                                 ? null
                                 : repositories.stream()
@@ -216,7 +267,8 @@ public class WorkService {
                         parsed.comment(),
                         parsed.readingRounds(),
                         parsed.issueReadingRounds(),
-                        parsed.issues());
+                        parsed.issues(),
+                        parsed.findings());
         final Order order;
         try {
             order = given.work().order(story, request.to(), decision, WorkRequests.start(request));
@@ -233,6 +285,55 @@ public class WorkService {
         final OfferHandover starter = handover;
         final Map<String, StartResult> started = starter.order(project, order.tasks());
         return WorkAnswers.order(story, order, started, starter.placed(project));
+    }
+
+    /**
+     * Writes the person's findings as the Findings section of each issue the start reworks from
+     * outside its reading, after core judged on the board as it stands that the start takes them;
+     * the order judges them again under the record's lock.
+     *
+     * @return the versions seen, with those each write answered
+     */
+    private static Basis findingsWritten(
+            final Projects.Given given,
+            final String project,
+            final String story,
+            final WorkRequests.Request request,
+            final FindingsWrite write) {
+        final String findings = java.util.Objects.requireNonNull(request.findings());
+        final Board board = given.store().board();
+        final List<String> issues =
+                org.fuin.porelo.planner.core.WorkProposal.propose(
+                                board, story, request.to(), s -> List.of(), request.issues())
+                        .repositories()
+                        .stream()
+                        .flatMap(repository -> repository.issues().stream())
+                        .distinct()
+                        .toList();
+        WorkOrder.findings(board, request.to(), issues, findings);
+        Basis seen = request.seen();
+        for (final String issue : WorkOrder.reworkedFromOutside(board, request.to(), issues)) {
+            final BoardService.Saved saved =
+                    write.write(
+                            given,
+                            project,
+                            issue,
+                            seen,
+                            new org.fuin.porelo.planner.store.TextEdit(
+                                    org.fuin.porelo.planner.store.TextEdit.Kind.ISSUE,
+                                    null,
+                                    Map.of(
+                                            org.fuin.porelo.planner.store.TextEdit.Part.FINDINGS,
+                                            findings.strip()),
+                                    java.util.Set.of()));
+            for (final Map.Entry<String, String> version : saved.versions().entrySet()) {
+                seen =
+                        seen.with(
+                                version.getKey(),
+                                new org.fuin.porelo.planner.store.Version(version.getValue()));
+            }
+        }
+        return seen;
     }
 
     /** The stories and their board for HTTP pagination against the same revision. */

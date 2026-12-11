@@ -1218,6 +1218,63 @@ class WorkRunHttpTest {
                 .isEqualTo("AA1");
     }
 
+    private String rework(final String to, final @org.jspecify.annotations.Nullable String findings)
+            throws Exception {
+        final Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("project", "project");
+        body.put("story", "ST1");
+        body.put("to", to);
+        body.put("mode", "AGENT");
+        body.put("seen", JSON.readTree(Seens.of(store.board())));
+        if (findings != null) {
+            body.put("findings", findings);
+        }
+        return JSON.writeValueAsString(body);
+    }
+
+    @Test
+    void aReworkFromReviewWithoutFindingsIsAConflictAndWritesNothing() throws Exception {
+        // Harm: a rework of reviewed work starts with nothing to fix.
+        store.reviewed();
+        for (final String findings : new String[] {null, " "}) {
+            final JsonNode refused = call("/stories/ST1/work", rework("Reworking", findings), 409);
+            assertThat(refused.path("type").asString())
+                    .as("the refusal has its own name")
+                    .endsWith(":ReworkNeedsFindings");
+            assertThat(refused.at("/parameters/issue").asString())
+                    .as("it names the issue")
+                    .isEqualTo("AA1");
+        }
+        assertThat(store.texts).as("no findings are written").isEmpty();
+    }
+
+    @Test
+    void aReworkFromReviewWritesTheFindingsAndHandsThemToItsTask() throws Exception {
+        // Harm: what the person found is lost, on the issue or for the task that fixes it.
+        store.reviewed();
+        final JsonNode order =
+                call("/stories/ST1/work", rework("Reworking", "The total is off by one.\n"), 200);
+        assertThat(store.texts)
+                .as("the findings are written as the issue's Findings")
+                .containsOnlyKeys("AA1");
+        assertThat(store.texts.get("AA1").written())
+                .containsExactlyEntriesOf(
+                        Map.of(
+                                org.fuin.porelo.planner.store.TextEdit.Part.FINDINGS,
+                                "The total is off by one."));
+        assertThat(order.at("/tasks/0/prompt").asString())
+                .as("the task's order carries them")
+                .contains("Reading and operator words:\n```\nThe total is off by one.\n");
+    }
+
+    @Test
+    void findingsOnAStartThatIsNoReworkFromOutsideItsReadingAreRefused() throws Exception {
+        // Harm: words the person wrote as findings silently dropped by a start that takes none.
+        final JsonNode refused = call("/stories/ST1/work", rework("Building", "Fix it."), 400);
+        assertThat(refused.path("type").asString()).endsWith(":InvalidSettings");
+        assertThat(store.texts).as("nothing is written").isEmpty();
+    }
+
     @Test
     void anOversizedReadingAnswerCannotSaveBeforeItCanBeReturned() throws Exception {
         // Prevents an oversized issue envelope from changing planning before it can be answered.
@@ -1448,6 +1505,75 @@ class WorkRunHttpTest {
         private int busyAfter = -1;
 
         private int tried;
+
+        /** The text edits written, by the item's id, in their order. */
+        private final Map<String, org.fuin.porelo.planner.store.TextEdit> texts =
+                new java.util.LinkedHashMap<>();
+
+        /** Stands AA1 in Review, where the Reworking rule also takes work from. */
+        private void reviewed() {
+            final Issue old = current.issues().getFirst();
+            final WorkRule rework = current.work().rules().get("Reworking");
+            final Map<String, WorkRule> rules =
+                    new java.util.LinkedHashMap<>(current.work().rules());
+            rules.put(
+                    "Reworking",
+                    new WorkRule(
+                            List.of("Reading", "Review"),
+                            rework.done(),
+                            rework.then(),
+                            rework.blocked(),
+                            rework.per(),
+                            rework.modes(),
+                            rework.order(),
+                            rework.models(),
+                            rework.role()));
+            current =
+                    new Board(
+                            current.revision(),
+                            current.workflow(),
+                            List.of(
+                                    new Story(
+                                            "ST1",
+                                            "Story",
+                                            "Review",
+                                            "High",
+                                            null,
+                                            List.of("AA1"),
+                                            "",
+                                            null)),
+                            List.of(
+                                    new Issue(
+                                            old.id(),
+                                            old.repository(),
+                                            old.title(),
+                                            "Review",
+                                            null,
+                                            List.of(),
+                                            null,
+                                            null,
+                                            "")),
+                            new Work(rules, List.of()),
+                            current.repositories());
+        }
+
+        /** Keeps each text edit and answers the board at a new revision. */
+        @Override
+        public Board setText(
+                final Revision revision,
+                final String id,
+                final org.fuin.porelo.planner.store.TextEdit edit) {
+            texts.put(id, edit);
+            current =
+                    new Board(
+                            new Revision("r" + ++saves),
+                            current.workflow(),
+                            current.stories(),
+                            current.issues(),
+                            current.work(),
+                            current.repositories());
+            return current;
+        }
 
         private Store() {
             final WorkRule build =

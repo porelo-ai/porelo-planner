@@ -18,11 +18,13 @@ import org.jspecify.annotations.Nullable;
  *   <li>F, the first measured open state, where building starts (Implementing);
  *   <li>B, the open state just before F (Backlog);
  *   <li>R, the review state: the first measured open state from F on that is directly followed by
- *       an open state that is not measured (Review, before Rework);
+ *       an open state that is not measured (Review, before a state such as Finishing that is not
+ *       measured); in a workflow without one, the last state of F's phase, when that state is open,
+ *       measured and after F (Review, last of Build, before only closed states or measured ones);
  *   <li>W, every measured open state from F on but R and the last open state, where a story is
  *       being built (Implementing, Reading, Reworking, before or after Review alike);
- *   <li>R or later: every open state from R on that is not in W (Review, Rework, Finishing), and
- *       the closed states.
+ *   <li>R or later: every open state from R on that is not in W (Review, Finishing), and the closed
+ *       states.
  * </ul>
  *
  * <p>Issues in a rejecting state, or in a state the workflow does not have, are left out. With
@@ -36,7 +38,7 @@ public final class StoryState {
     public static final String NO_RULE =
             "The workflow gives no story its state from its issues: it needs a measured open state"
                     + " with an open state before it, and a measured open state directly followed"
-                    + " by an open state that is not measured.";
+                    + " by an open state that is not measured, or ending that state's phase.";
 
     private final List<String> states;
     private final Set<String> closed;
@@ -91,6 +93,7 @@ public final class StoryState {
                 review = at;
             }
         }
+        if (review < 0) review = phaseEnd(workflow, first);
         if (review < 0) return Optional.empty();
         final Set<Integer> built = new HashSet<>();
         for (int at = first; at < states.size(); at++) {
@@ -102,6 +105,31 @@ public final class StoryState {
             }
         }
         return Optional.of(new StoryState(workflow, rejecting, first - 1, review, built));
+    }
+
+    /**
+     * The last state the phase that holds F names, where a workflow with no open state that is not
+     * measured after F waits for review, as one whose rework is a working state of its own does.
+     *
+     * @param workflow the workflow
+     * @param first F's place
+     * @return that state's place, or -1 when it is not an open, measured state after F
+     */
+    private static int phaseEnd(final Workflow workflow, final int first) {
+        final List<String> states = workflow.states();
+        final String building = states.get(first);
+        for (final Workflow.Phase phase : workflow.phases()) {
+            if (phase.states().contains(building)) {
+                // The phase's own last state, as the board shows it, whatever the workflow's order.
+                final int end = states.indexOf(phase.states().getLast());
+                return end > first
+                                && !workflow.closed().contains(states.get(end))
+                                && workflow.measured().contains(states.get(end))
+                        ? end
+                        : -1;
+            }
+        }
+        return -1;
     }
 
     /**

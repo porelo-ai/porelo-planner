@@ -73,7 +73,7 @@ final class StandInBoard {
         rules.put(
                 "Reading",
                 rule(List.of("Building", "Reworking"), "Review", null, "Reworking", null));
-        rules.put("Reworking", rule(List.of("Reading"), "Review", "Reading", null, null));
+        rules.put("Reworking", rule(List.of("Reading", "Review"), "Review", "Reading", null, null));
         final Map<String, Role> roles = new LinkedHashMap<>();
         rules.values().forEach(rule -> roles.put(rule.role().name(), rule.role()));
         return new Work(rules, List.of(), roles);

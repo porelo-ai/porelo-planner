@@ -506,4 +506,105 @@ class StartOrdersTest extends WorkRunSupport {
         f.order();
         assertThat(f.run.work("ST1").heldBack()).as("nothing held back by a stage").isEmpty();
     }
+
+    /** A story read clean and standing in Review, whose Reworking rule also takes from Review. */
+    private static Fixture reviewedForRework() {
+        final Fixture f = readInReview();
+        final WorkRule reworking = NextStepTest.rule("Reworking");
+        f.store.current =
+                NextStepTest.withRule(
+                        f.store.current,
+                        "Reworking",
+                        new WorkRule(
+                                List.of("Reading", "Review"),
+                                reworking.done(),
+                                reworking.then(),
+                                reworking.blocked(),
+                                reworking.per(),
+                                reworking.modes(),
+                                reworking.order(),
+                                reworking.models(),
+                                reworking.role()));
+        return f;
+    }
+
+    private static WorkOrder.Decision rework(final Fixture f, final String findings) {
+        return new WorkOrder.Decision(
+                "AGENT", Basis.of(f.store.board()), null, "", null, null, null, findings);
+    }
+
+    @Test
+    void aReworkFromReviewWithoutFindingsIsRefused() {
+        // Harm: a rework of reviewed work starts with nothing to fix.
+        final Fixture f = reviewedForRework();
+        for (final String findings : new String[] {null, "", "  \n "}) {
+            assertThatThrownBy(() -> f.run.order("ST1", "Reworking", rework(f, findings)))
+                    .as("a rework from Review needs the person's findings: " + findings)
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refused -> {
+                                assertThat(refused.name()).isEqualTo("ReworkNeedsFindings");
+                                assertThat(refused.parameters()).containsEntry("issue", "AA1");
+                            });
+        }
+        assertThat(f.run.work("ST1").offers())
+                .as("nothing is offered")
+                .noneMatch(o -> o.status().equals("OFFERED"));
+    }
+
+    @Test
+    void aReworkFromReviewCarriesTheFindingsAndLeadsToReviewThenReading() {
+        // Harm: the rework task never sees what the person found, or skips the reading after it.
+        final Fixture f = reviewedForRework();
+        final Offered rework =
+                f.run.order("ST1", "Reworking", rework(f, "The total is off by one."))
+                        .tasks()
+                        .getFirst();
+        assertThat(rework.task().prompt())
+                .as("the order carries the findings, fenced as the person's words")
+                .contains("Reading and operator words:\n```\nThe total is off by one.\n```");
+        f.start(rework);
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the started rework moves the issue to Reworking")
+                .isEqualTo("Reworking");
+        final var reworked =
+                f.run.report(
+                        "task",
+                        new org.fuin.porelo.planner.core.work.Report(
+                                rework.offer(),
+                                org.fuin.porelo.planner.core.work.Event.ENDED,
+                                "box",
+                                "workstation",
+                                ended("Reworked")));
+        assertThat(reworked.tasks())
+                .as("a reading follows the rework")
+                .singleElement()
+                .satisfies(o -> assertThat(o.task().role().readLanded()).isTrue());
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the rework's done state leads on to the reading its rule names")
+                .isEqualTo("Reading");
+    }
+
+    @Test
+    void findingsOnAStartThatIsNoReworkFromOutsideItsReadingAreRefused() {
+        // Harm: words the person wrote as findings silently dropped by a start that takes none.
+        final Fixture f = new Fixture();
+        assertThatThrownBy(
+                        () ->
+                                f.run.order(
+                                        "ST1",
+                                        "Building",
+                                        new WorkOrder.Decision(
+                                                "AGENT",
+                                                Basis.of(f.store.board()),
+                                                null,
+                                                "",
+                                                1,
+                                                null,
+                                                null,
+                                                "Fix it.")))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+    }
 }

@@ -36,6 +36,11 @@ Roles stand under `roles:`, and each rule offers one role by `role:`; a role no 
   whose role reads.
 - **A rule with a `result`** names no `then` and no `blocked`.
 - **A tester or screener reads instead of the reviewer** when the reading rule names that role.
+- **A rework rule that also takes from Review sends reviewed work back**: a story dropped from Review onto its state
+  asks you for your findings, which become each issue's Findings and are handed to the task as a reading's are; the
+  rework then ends in `done` and goes on to `then`, as after a reading. The rules the planner carries do this, as
+  `from: [Reading, Review]` on Reworking; a project with its own `stories/work.yml` names Review there or leaves it
+  out.
 
 ```yaml
 roles:
@@ -63,7 +68,7 @@ work:
     models: {claude: claude-opus-5-5}
     role: reviewer
   Reworking:
-    from: [Reviewing]
+    from: [Reviewing, Review]
     done: Review
     then: Reviewing
     per: repository

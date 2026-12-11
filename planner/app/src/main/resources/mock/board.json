@@ -13,7 +13,6 @@
       "Implementing",
       "Reading",
       "Review",
-      "Rework",
       "Reworking",
       "Finishing",
       "Finished",
@@ -53,8 +52,7 @@
           "Implementing",
           "Reworking",
           "Reading",
-          "Review",
-          "Rework"
+          "Review"
         ]
       },
       {
@@ -153,8 +151,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -180,8 +177,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -207,8 +203,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -239,8 +234,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -266,8 +260,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,
@@ -293,8 +286,7 @@
         "Analyzed",
         "Estimated",
         "Backlog",
-        "Review",
-        "Rework"
+        "Review"
       ],
       "done": "Review",
       "then": null,

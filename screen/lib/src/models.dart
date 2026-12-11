@@ -2698,7 +2698,11 @@ class StoryWorkRequest {
     this.issues,
     this.replaces,
     this.passOver,
+    this.findings,
   });
+
+  /// What the person found, sent only for a rework from outside its reading, such as of a story sent back from Review.
+  final String? findings;
 
   /// The story's issues the work is for, or null for the story's own work.
   final List<String>? issues;
@@ -2786,6 +2790,7 @@ class StoryWorkRequest {
     if (proposedRepositories.isNotEmpty)
       'repositories': [for (final repo in proposedRepositories) _selectedRepository(repo)],
     'comment': ?comment,
+    'findings': ?findings,
     if (readingRounds != null) 'readingRounds': readingRounds,
     if (issueReadingRounds.isNotEmpty)
       'issueReadingRounds': [

@@ -2,7 +2,8 @@
 /// its measured states alone, as the planner's core reads it.
 ///
 /// F is the first measured open state, where building starts; B the open state just before it; R, the review
-/// state, the first measured open state from F on that is directly followed by an open state that is not measured;
+/// state, the first measured open state from F on that is directly followed by an open state that is not measured,
+/// or in a workflow without one the last state F's phase names, when that state is open, measured and after F;
 /// W every measured open state from F on but R and the last open state, before or after R alike; R or later every
 /// open state from R on that is not in W, and the closed states. Issues in the rejecting state, or in a state the
 /// workflow lacks, are left out. With every issue left in R or later, the story waits in R; otherwise, with an issue
@@ -23,9 +24,9 @@ class PlanningStoryRule {
   final int _review;
   final Set<int> _built;
 
-  /// The rule for [states], each a served state with its name, kind and measured flag, or null when F, B or R
-  /// cannot be found in them.
-  static PlanningStoryRule? of(List<Map<String, dynamic>> states) {
+  /// The rule for [states], each a served state with its name, kind and measured flag, and the served [phases], each
+  /// with its name and states, or null when F, B or R cannot be found in them.
+  static PlanningStoryRule? of(List<Map<String, dynamic>> states, [List<Map<String, dynamic>> phases = const []]) {
     final names = [for (final state in states) state['name'] as String];
     final closed = {
       for (final state in states)
@@ -48,6 +49,16 @@ class PlanningStoryRule {
           states[at + 1]['measured'] != true) {
         review = at;
       }
+    }
+    if (review < 0) {
+      // As the planner: the last state F's phase names, where a rework that is a working state of its own leaves no
+      // open state that is not measured after Review.
+      final phase = phases
+          .map((each) => (each['states'] as List).cast<String>())
+          .where((each) => each.contains(names[first]))
+          .firstOrNull;
+      final end = phase == null || phase.isEmpty ? -1 : names.indexOf(phase.last);
+      if (end > first && measuredOpen(end)) review = end;
     }
     if (review < 0) return null;
     final built = {

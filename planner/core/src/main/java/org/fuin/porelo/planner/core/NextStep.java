@@ -712,7 +712,7 @@ public final class NextStep {
                         role.reads() ? builtBy(built) : "",
                         fence(comment));
         if (!words.isEmpty()) {
-            prompt += "\n\nReading and operator words:\n" + fence(words);
+            prompt += WORDS + fence(words);
         }
         if (role.answersWithFindings()) {
             prompt += FINDINGS;
@@ -766,6 +766,11 @@ public final class NextStep {
                                                 + ", after `git fetch origin`")
                         .toList());
     }
+
+    /**
+     * The lead of the findings a rework fixes, a reading's and the person's words, fenced after it.
+     */
+    static final String WORDS = "\n\nReading and operator words:\n";
 
     /** Fences untrusted words with a delimiter they cannot close. */
     public static String fence(final String words) {

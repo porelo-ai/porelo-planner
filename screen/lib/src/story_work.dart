@@ -120,6 +120,41 @@ class StoryWork extends ChangeNotifier {
   /// The explanation for any changed or dropped participant.
   String comment = '';
 
+  /// What the person found, as typed, for a rework from outside its reading.
+  String findings = '';
+
+  /// The most characters the person's findings hold, as the planner takes them.
+  static const mostFindings = 4000;
+
+  /// Whether this start reworks an issue from outside the readings whose blocking findings lead to [to], such as a
+  /// story dropped from Review onto Reworking: no reading's findings stand for it, so it works from the person's.
+  bool get needsFindings {
+    final work = board.snapshot?.work ?? const <PlanWorkRule>[];
+    if (!work.any((rule) => rule.blocked == to)) return false;
+    final chosen = proposal == null ? issues : [for (final repository in proposal!.repositories) ...repository.issues];
+    final story = board.stories.where((each) => each.id == this.story.id).firstOrNull ?? this.story;
+    return story.issues.where((issue) => chosen == null || chosen.contains(issue.id)).any((issue) {
+      if (issue.state == to) return false;
+      return work.where((rule) => rule.state == issue.state).firstOrNull?.blocked != to;
+    });
+  }
+
+  /// Why the findings do not permit a start, or null when they do or none are asked.
+  String? get findingsProblem {
+    if (!needsFindings) return null;
+    if (findings.trim().isEmpty) return 'Say what you found: the rework works from it.';
+    if (findings.runes.length > mostFindings) return 'At most $mostFindings characters.';
+    return null;
+  }
+
+  /// Retains the person's findings as typed.
+  void setFindings(String value) {
+    if (current && !busy) {
+      findings = value;
+      _changed();
+    }
+  }
+
   /// The overall reading limit retained as text for validation.
   String rounds = '';
 
@@ -378,6 +413,7 @@ class StoryWork extends ChangeNotifier {
       repositories.length == proposal!.repositories.length &&
       whoProblem == null &&
       readingProblem == null &&
+      findingsProblem == null &&
       untilProblem == null;
 
   /// The daemon's action-specific label, or a count from its proposed tasks.
@@ -662,6 +698,7 @@ class StoryWork extends ChangeNotifier {
       issues: issues,
       replaces: origin.workOf(story)?.run,
       passOver: passOver,
+      findings: needsFindings ? findings.trim() : null,
     );
     Object? token;
     final run = origin.runOf(id);
