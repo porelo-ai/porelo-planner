@@ -1,0 +1,2 @@
+title: A read by name that answers an item older than the board holds it no longer lays that older state back, so a write sent with the newer version is not refused as changed.
+type: fixed

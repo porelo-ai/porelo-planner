@@ -344,7 +344,6 @@ public final class TrackerBoardReader implements BoardReader {
         final ProjectConfig config = held.config();
         final Map<String, Field> defined = defined(held);
         final List<String> faults = new ArrayList<>();
-        keep(laid, named);
         final Map<String, BoardModel.ProjectItem> put = new LinkedHashMap<>();
         for (final String reference : laid) {
             final Issue now = named.get(reference);
@@ -361,10 +360,15 @@ public final class TrackerBoardReader implements BoardReader {
         final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>(held.raw());
         items.values().removeIf(item -> item.issue() != null && laid.contains(item.issue().id()));
         items.putAll(put);
-        return new Reread(config, null, put, laid, archived, waits(config, items, named, held));
+        return new Reread(
+                config, null, put, laid, archived, waits(config, items, named, held), named);
     }
 
-    /** Keeps each issue laid as it was named now, and forgets one laid that is gone. */
+    /**
+     * Keeps each issue laid as it was named now, and forgets one laid that is gone: only once it is
+     * laid, so an issue the store kept out of a read, as a later read's or as a lagging answer,
+     * keeps the version the board shows for a save's expectations.
+     */
     private void keep(final Set<String> laid, final Map<String, Issue> named) {
         for (final String reference : laid) {
             final Issue now = named.get(reference);
@@ -461,6 +465,10 @@ public final class TrackerBoardReader implements BoardReader {
 
     @Override
     public Snapshot apply(final Snapshot newest, final Reread delta) {
+        final Map<String, Issue> named = delta.named();
+        if (named != null) {
+            keep(delta.issues(), named);
+        }
         return BoardMapping.laidOn(newest, delta, states);
     }
 
@@ -543,7 +551,7 @@ public final class TrackerBoardReader implements BoardReader {
         final Map<String, Waited> waits = waits(held.config(), held.raw(), named, held);
         return waits.equals(held.waits())
                 ? null
-                : new Reread(held.config(), null, Map.of(), Set.of(), Map.of(), waits);
+                : new Reread(held.config(), Map.of(), Set.of(), Map.of(), waits);
     }
 
     @Override

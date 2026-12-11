@@ -138,6 +138,11 @@ public final class MemoryTracker implements IssueTracker {
     private @Nullable Failure nextExecuteFails;
     private @Nullable Failure nextScopeFails;
 
+    /** The issue as an earlier read held it, answered once by the next read of the kind given. */
+    private @Nullable Entry lagging;
+
+    private @Nullable Class<?> laggingKind;
+
     /**
      * Makes an empty board.
      *
@@ -372,6 +377,42 @@ public final class MemoryTracker implements IssueTracker {
         }
     }
 
+    /**
+     * Copies an issue as the tracker holds it now, for {@link #lagNextRead}.
+     *
+     * @param ref the issue
+     * @return the copy, which no later change touches
+     */
+    public Entry copyOf(final IssueRef ref) {
+        lock.lock();
+        try {
+            final Entry entry = entries.get(ref);
+            if (entry == null) {
+                throw new IllegalArgumentException("No such issue: " + ref);
+            }
+            return entry.copy();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Makes the next read of the kind given answer an issue as an earlier read held it, once, as a
+     * tracker's replica that has not caught up yet does; the issue itself stays as it is.
+     *
+     * @param earlier the issue as an earlier read held it, from {@link #copyOf}
+     * @param kind the view whose next read lags
+     */
+    public void lagNextRead(final Entry earlier, final Class<? extends View<?>> kind) {
+        lock.lock();
+        try {
+            lagging = earlier.copy();
+            laggingKind = kind;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     // ------------------------------------------------------------------ reads
 
     @Override
@@ -384,20 +425,39 @@ public final class MemoryTracker implements IssueTracker {
                 nextReadFails = null;
                 throw new TrackerException(failure);
             }
-            final Object answer =
-                    switch (view) {
-                        case View.BoardSchema ignored -> schema();
-                        case View.WholeBoard ignored -> wholeBoard();
-                        case View.Unlisted ignored -> unlisted();
-                        case View.Issues issues -> issues(issues);
-                        case View.ChangedSince since -> changedSince(since.since());
-                        case View.Comments comments -> comments(comments.issue());
-                        case View.Labels labels -> List.copyOf(labelList(labels.scope()).values());
-                    };
-            return (R) answer;
+            final Entry stale = lagging;
+            final Entry current;
+            if (stale != null && laggingKind != null && laggingKind.isInstance(view)) {
+                lagging = null;
+                laggingKind = null;
+                current = entries.put(stale.ref, stale);
+            } else {
+                current = null;
+            }
+            try {
+                return (R) answer(view);
+            } finally {
+                if (current != null) {
+                    entries.put(current.ref, current);
+                }
+            }
         } finally {
             lock.unlock();
         }
+    }
+
+    private Object answer(final View<?> view) {
+        final Object answer =
+                switch (view) {
+                    case View.BoardSchema ignored -> schema();
+                    case View.WholeBoard ignored -> wholeBoard();
+                    case View.Unlisted ignored -> unlisted();
+                    case View.Issues issues -> issues(issues);
+                    case View.ChangedSince since -> changedSince(since.since());
+                    case View.Comments comments -> comments(comments.issue());
+                    case View.Labels labels -> List.copyOf(labelList(labels.scope()).values());
+                };
+        return answer;
     }
 
     private Schema schema() {

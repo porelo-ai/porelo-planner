@@ -969,7 +969,7 @@ public final class TrackerStore implements PlanningStore {
                                     // under
                                     // way, as it comes: never read back.
                                     final Snapshot fresh =
-                                            merged(reader.answered(held, newer), began);
+                                            merged(reader.answered(held, newer), began, true);
                                     if (fresh == null) {
                                         throw new StoreException.Unreadable(
                                                 config.own(),
@@ -2102,7 +2102,7 @@ public final class TrackerStore implements PlanningStore {
                                 if (delta == null) {
                                     return base;
                                 }
-                                final Snapshot fresh = laidOn(base, delta, began);
+                                final Snapshot fresh = laidOn(base, delta, began, false);
                                 holdNow(fresh, null);
                                 return fresh;
                             }
@@ -2111,25 +2111,6 @@ public final class TrackerStore implements PlanningStore {
             parts.probe().waitsRead();
         }
         return read;
-    }
-
-    /** What a read by id found, less the issues given, which keep the board's value. */
-    private static Reread withoutIssues(final Reread delta, final Set<String> kept) {
-        if (kept.isEmpty()) {
-            return delta;
-        }
-        final Map<String, BoardModel.ProjectItem> put = new LinkedHashMap<>();
-        delta.put()
-                .forEach(
-                        (id, item) -> {
-                            final BoardModel.BoardIssue issue = item.issue();
-                            if (issue == null || !kept.contains(issue.id())) {
-                                put.put(id, item);
-                            }
-                        });
-        final Set<String> issues = new LinkedHashSet<>(delta.issues());
-        issues.removeAll(kept);
-        return new Reread(delta.read(), null, put, issues, delta.archived(), delta.waits());
     }
 
     /** The node ids of the sub-issues an issue gained or lost between two reads of it. */
@@ -2166,31 +2147,21 @@ public final class TrackerStore implements PlanningStore {
      */
     private record Round(Snapshot before, Snapshot after, Set<String> items, long began) {}
 
-    /** The items a read by id puts onto a board or takes off it, by their ids. */
-    private static Set<String> affected(final Snapshot base, final Reread delta) {
-        final Set<String> items = new LinkedHashSet<>(delta.put().keySet());
-        base.raw()
-                .forEach(
-                        (id, item) -> {
-                            final BoardModel.BoardIssue issue = item.issue();
-                            if (issue != null && delta.issues().contains(issue.id())) {
-                                items.add(id);
-                            }
-                        });
-        return items;
-    }
-
     /**
      * Lays a read by id onto a board and takes it into the items held over GitHub's lists; an item
-     * a read begun later answered already keeps that answer. A read that fell back to a whole read
-     * is taken as a whole read's list.
+     * a read begun later answered already keeps that answer, and one the read answers older than
+     * the board holds it keeps the board's. A read that fell back to a whole read is taken as a
+     * whole read's list.
      *
      * @param base the board to lay it onto
      * @param delta what was read
      * @param began when the read began, from {@link OwnSaves#begin()}
+     * @param own whether it is the answer of a save of the planner's own, which tells the items as
+     *     that save left them
      * @return the board with it
      */
-    private Snapshot laidOn(final Snapshot base, final Reread delta, final long began) {
+    private Snapshot laidOn(
+            final Snapshot base, final Reread delta, final long began, final boolean own) {
         final Snapshot whole = delta.whole();
         if (whole != null) {
             if (!saves.takesWhole(began)) {
@@ -2199,10 +2170,7 @@ public final class TrackerStore implements PlanningStore {
             }
             return overList(whole, whole, List.of(), base, began);
         }
-        final Reread kept = withoutIssues(delta, saves.readSince(began));
-        final Snapshot fresh = parts.reader().apply(base, kept);
-        saves.readById(base, fresh, affected(base, kept), began);
-        return fresh;
+        return saves.lay(base, delta, began, own, parts.reader()::apply);
     }
 
     /**
@@ -2255,13 +2223,7 @@ public final class TrackerStore implements PlanningStore {
         return parts.reader()
                 .apply(
                         result,
-                        new Reread(
-                                over.read(),
-                                null,
-                                over.put(),
-                                over.issues(),
-                                over.archived(),
-                                waits));
+                        new Reread(over.read(), over.put(), over.issues(), over.archived(), waits));
     }
 
     /**
@@ -2420,7 +2382,7 @@ public final class TrackerStore implements PlanningStore {
                 if (delta.whole() != null) {
                     newestBegan[0] = readBegan;
                 }
-                rounds.add(new Round(outside, next, affected(outside, delta), readBegan));
+                rounds.add(new Round(outside, next, delta.items(outside), readBegan));
                 outside = next;
                 fetched = saved.size();
             }
@@ -2453,10 +2415,7 @@ public final class TrackerStore implements PlanningStore {
                                     }
                                     rounds.add(
                                             new Round(
-                                                    result,
-                                                    next,
-                                                    affected(result, delta),
-                                                    readBegan));
+                                                    result, next, delta.items(result), readBegan));
                                     result = next;
                                 }
                                 if (!saved.isEmpty()) {
@@ -3109,12 +3068,26 @@ public final class TrackerStore implements PlanningStore {
      *     files meanwhile, which the caller then reads whole
      */
     private @Nullable Snapshot merged(final Reread delta, final long began) {
+        return merged(delta, began, false);
+    }
+
+    /**
+     * Lays what a read by id or a save's answer found onto the newest board held, as {@link
+     * #merged(Reread, long)} does.
+     *
+     * @param delta what was read
+     * @param began when the read or the save began, from {@link OwnSaves#begin()}
+     * @param own whether it is the answer of a save of the planner's own
+     * @return the board held now, or null when the board was forgotten or read with other project
+     *     files meanwhile
+     */
+    private @Nullable Snapshot merged(final Reread delta, final long began, final boolean own) {
         synchronized (holding) {
             final Snapshot newest = snapshot;
             if (newest == null || !newest.config().shape().equals(delta.read().shape())) {
                 return null;
             }
-            final Snapshot fresh = laidOn(newest, delta, began);
+            final Snapshot fresh = laidOn(newest, delta, began, own);
             holdNow(fresh, null);
             return fresh;
         }

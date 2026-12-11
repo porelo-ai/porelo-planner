@@ -846,6 +846,27 @@ class TrackerStoreCopyTest {
     }
 
     @Test
+    void aCopysItemHeldOverTheListUnderAnotherVersionThanItShowsIsDroppedAtTheStart() {
+        // Harm: an item a planner kept over the list by a version the board does not show stays
+        // held, so neither a list nor a read by id judges it against the version it shows.
+        heldBefore();
+        final TrackedItem story =
+                copies().read(PROJECT).orElseThrow().items().stream()
+                        .filter(item -> item.id().equals(STORY))
+                        .findFirst()
+                        .orElseThrow();
+        final String shown = story.version();
+        assertThat(shown).as("the version the story shows").isNotNull();
+        final OwnSaves saves = new OwnSaves();
+
+        saves.load(List.of(new OverlaidItem(STORY, story, false, "kept-otherwise", List.of())));
+        assertThat(saves.size()).as("items held, kept under another version").isZero();
+
+        saves.load(List.of(new OverlaidItem(STORY, story, false, shown, List.of())));
+        assertThat(saves.size()).as("items held, kept under the version shown").isOne();
+    }
+
+    @Test
     void aCopyWhoseHeldItemsAreRefusedServesNoBoardWhileTheTrackerRefusesTheRead() {
         // Harm: a copy refused for a tampered item over the list is still served once the tracker
         // refuses the whole read that should replace it, with none of its held items.

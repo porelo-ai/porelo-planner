@@ -246,6 +246,27 @@ class TrackerStoreReadsTest {
     }
 
     @Test
+    void aSavesAnswerOlderThanAReadByIdBegunDuringTheSaveIsNotLaid() {
+        // Harm: a save's answer lays the issue back behind a read by id made while the save ran,
+        // so its version goes back and a write sent with the one read is refused as changed.
+        store.board();
+        final TrackerStore.SaveMark mark = store.beginSave();
+        final BatchResult result = moved();
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed by a person");
+        final org.fuin.porelo.planner.store.Version read =
+                store.refreshItem(TrackerBoards.ISSUE_ID)
+                        .issue(TrackerBoards.ISSUE_ID)
+                        .orElseThrow()
+                        .version();
+
+        final Board laid = store.answered(mark, ((BatchResult.Written) result).issues());
+
+        assertThat(laid.issue(TrackerBoards.ISSUE_ID).map(Issue::version))
+                .as("the issue's version after the save's answer")
+                .contains(read);
+    }
+
+    @Test
     void anExecutesAnswerIsLaidOnTheNewestBoardHeldWithoutAReadBack() {
         // Harm: a save's answer is laid on the board the save began from, so a look that ended
         // while the save ran is written over with older issues, or the planner reads back after
