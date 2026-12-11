@@ -275,9 +275,10 @@ abstract interface class PlanningSource {
   /// versions and what they can do harm by, writing nothing.
   Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves);
 
-  /// Saves [moves] in one atomic call, only as the preview answered by [digest] showed them, sending its targets back
-  /// as [seen]; [confirm] lets a story stand where its issues do not fit, as that preview warned.
-  Future<PlanningMoveResult> saveMoves(
+  /// Queues [moves] as one save, only as the preview answered by [digest] showed them, sending its targets back as
+  /// [seen]; [confirm] lets a story stand where its issues do not fit, as that preview warned. The planner judges the
+  /// batch at once and writes it later, in the order taken; the board's pending saves and held saves tell its end.
+  Future<PlanningSaveQueued> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {

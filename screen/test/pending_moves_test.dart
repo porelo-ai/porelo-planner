@@ -12,7 +12,7 @@ class _HeldSource extends FakePlanningSource {
   Completer<void> gate = Completer<void>();
 
   @override
-  Future<PlanningMoveResult> saveMoves(
+  Future<PlanningSaveQueued> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {

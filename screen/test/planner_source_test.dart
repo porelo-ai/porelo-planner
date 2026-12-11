@@ -10,6 +10,9 @@ import 'support/served_story_work.dart';
 
 const _digest = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
+/// A save the planner queued, by the id it answers.
+const _save = '11111111-1111-4111-8111-111111111111';
+
 /// The versions a write saw, as the window sends them back.
 const _seen = {'ST1': servedVersion};
 
@@ -727,11 +730,15 @@ void main() {
     expect(planner.targets, ['POST /projects/demo/moves']);
   });
   // Harm: a reviewed mixed batch is saved with different destinations or a different revision.
-  test('a move save sends the exact ordered batch and reads the saved envelope', () async {
+  test('a move save sends the exact ordered batch and reads the queued answer', () async {
     final (planner, source) = await _started();
-    planner.routes['POST /projects/demo/moves'] = () => _Reply(200, {
-      'revision': 'r2',
-      'moved': ['PR1', 'PR2'],
+    planner.routes['POST /projects/demo/moves'] = () => _Reply(202, {
+      'save': _save,
+      'items': [
+        {'id': 'ST1', 'state': 'QUEUED'},
+        {'id': 'PR1', 'state': 'QUEUED'},
+        {'id': 'PR2', 'state': 'QUEUED'},
+      ],
       'stopped': [
         {
           'story': 'ST1',
@@ -760,8 +767,8 @@ void main() {
       'confirm': true,
     });
     expect(planner.calls.last.host, 'localhost');
-    expect(saved.revision, 'r2');
-    expect(saved.moved, ['PR1', 'PR2']);
+    expect(saved.save, _save);
+    expect([for (final item in saved.items) item.id], ['ST1', 'PR1', 'PR2']);
     expect(
       [
         for (final run in saved.stopped)
@@ -1295,25 +1302,82 @@ void main() {
   });
 
   // Harm: an incomplete or disguised refusal is accepted as a successful save.
-  test('a move save refuses every malformed success envelope', () async {
+  test('a move save that changes nothing, or only part, is read as the planner answers it', () async {
+    // Harm: a batch the planner answers with no save, every item unchanged, or a save beside unchanged items, shows
+    // as not moved, though the planner took it.
+    final (planner, source) = await _started();
+    planner.routes['POST /projects/demo/moves'] = () => _Reply(202, {
+      'items': [
+        {'id': 'PR1', 'state': 'UNCHANGED'},
+      ],
+      'stopped': <Object>[],
+    });
+    final unchanged = await source.saveMoves(
+      'demo',
+      const [PlanningIssueMove('PR1', 'Backlog')],
+      _seen,
+      digest: _digest,
+    );
+    expect(unchanged.save, isNull);
+    expect(unchanged.items.single.state, 'UNCHANGED');
+    planner.routes['POST /projects/demo/moves'] = () => _Reply(202, {
+      'save': _save,
+      'items': [
+        {'id': 'PR1', 'state': 'UNCHANGED'},
+        {'id': 'PR2', 'state': 'QUEUED'},
+      ],
+      'stopped': <Object>[],
+    });
+    final mixed = await source.saveMoves(
+      'demo',
+      const [PlanningIssueMove('PR1', 'Backlog'), PlanningIssueMove('PR2', 'Backlog')],
+      _seen,
+      digest: _digest,
+    );
+    expect(mixed.save, _save);
+    expect(mixed.items.map((item) => item.state), ['UNCHANGED', 'QUEUED']);
+  });
+
+  test('a move save refuses every malformed queued answer', () async {
     final (planner, source) = await _started();
     for (final answer in [
-      {'revision': 'r2'},
-      {'revision': '', 'moved': <String>[]},
+      {'save': _save},
+      {'save': 'not-a-save', 'items': <Object>[], 'stopped': <Object>[]},
       {
-        'revision': 'r2',
-        'moved': ['PR1', 3],
+        'save': _save,
+        'items': [
+          {'id': 'PR1', 'state': 'QUEUED'},
+          3,
+        ],
+        'stopped': <Object>[],
       },
       {
-        'revision': 'r2',
-        'moved': ['wrong'],
+        'save': _save,
+        'items': [
+          {'id': 'wrong', 'state': 'QUEUED'},
+        ],
+        'stopped': <Object>[],
       },
-      {..._problem('Busy', {}, 'No.', 409), 'revision': 'r2', 'moved': <String>[]},
+      {
+        'save': _save,
+        'items': [
+          {'id': 'PR1', 'state': 'SAVED'},
+        ],
+        'stopped': <Object>[],
+      },
+      {..._problem('Busy', {}, 'No.', 409), 'save': _save, 'items': <Object>[], 'stopped': <Object>[]},
+      // An item queued must name its save; one with no save is an answer the queue never gives.
+      {
+        'items': [
+          {'id': 'PR1', 'state': 'QUEUED'},
+        ],
+        'stopped': <Object>[],
+      },
       // A save that may have stopped work must say which, or the window cannot end its tasks.
-      {'revision': 'r2', 'moved': <String>[]},
+      {'save': _save, 'items': <Object>[]},
       {
-        'revision': 'r2',
-        'moved': <String>[],
+        'save': _save,
+        'items': <Object>[],
         'stopped': [
           {
             'story': 'ST1',
@@ -2821,9 +2885,11 @@ void main() {
     final source = HttpPlanningSource(way.open);
     addTearDown(source.close);
     final streams = _Streams(planner);
-    planner.routes['POST /projects/demo/moves'] = () => _Reply(200, {
-      'revision': 'r2',
-      'moved': ['PR1'],
+    planner.routes['POST /projects/demo/moves'] = () => _Reply(202, {
+      'save': _save,
+      'items': [
+        {'id': 'PR1', 'state': 'QUEUED'},
+      ],
       'stopped': <Object>[],
     });
     final revisions = <String>[];
@@ -2836,7 +2902,7 @@ void main() {
     await _until(() => revisions.length >= 2, 'the change');
 
     expect(revisions, ['r1', 'r3'], reason: 'the board, then the change over the stream');
-    expect(saved.moved, ['PR1'], reason: 'the save was answered over the socket');
+    expect(saved.save, _save, reason: 'the save was answered over the socket');
     expect(planner.calls.map((call) => call.host), everyElement('localhost'));
     expect(planner.opened, greaterThanOrEqualTo(2), reason: 'each call on a socket of its own');
   });
@@ -3872,10 +3938,10 @@ void main() {
       final streams = _Streams(planner, first: false);
       held = boardAt('r1');
       shows = true;
-      _Reply saved(Map<String, Object?> next, Map<String, Object?> answer) {
+      _Reply saved(Map<String, Object?> next, Map<String, Object?> answer, {int status = 200}) {
         held = next;
         if (shows) streams.opened.last.add(_whole(held));
-        return _Reply(200, {'revision': held['revision'], ...answer});
+        return _Reply(status, {if (status == 200) 'revision': held['revision'], ...answer});
       }
 
       planner.routes['GET /projects/demo/workflow'] = () => _Reply(200, _workflow(held['revision'] as String));
@@ -3894,9 +3960,12 @@ void main() {
         'warnings': <Object?>[],
       });
       planner.routes['POST /projects/demo/moves'] = () => saved(boardAt('r2', first: 'Finished'), {
-        'moved': ['PR1'],
+        'save': _save,
+        'items': [
+          {'id': 'PR1', 'state': 'QUEUED'},
+        ],
         'stopped': <Object?>[],
-      });
+      }, status: 202);
       planner.routes['PUT /projects/demo/stories/ST1/issues'] = () =>
           saved(boardAt('r3', first: 'Finished', hung: true), const {});
       final board = PlanningBoard(source, 'demo', readWait: readWait);
@@ -3931,18 +4000,19 @@ void main() {
       expect(reads(planner), ['GET /projects/demo/events'], reason: 'the stream alone');
     });
 
-    // Harm: a save whose board the stream never brings holds every move queued behind it for good, and the board
-    // stays on what the screen put in the planner's place.
+    // Harm: a save whose board the stream never brings shows as saving for good.
     test('a save whose board does not come is read whole once after the deadline, on the stream it has', () async {
       final (planner, board) = await opened(const Duration(seconds: 1));
       shows = false;
 
       await board.moveIssue('PR1', 'Finished');
-      expect(board.snapshot!.revision, 'r2', reason: 'the destinations the save confirmed stand in');
+      expect(board.moveProblem, isNull);
+      expect(board.pending.keys, ['issue PR1'], reason: 'its save is out until a board shows it written');
       expect(board.stories.single.state, 'Backlog', reason: 'the story\'s state comes only with the planner\'s board');
       expect(reads(planner), ['GET /projects/demo/events'], reason: 'nothing is read before the deadline');
 
       await _until(() => board.stories.single.state == 'Finished', 'the board read after the deadline');
+      await _until(() => board.pending.isEmpty, 'the save shown written');
       // A second deadline's time: the board is read once, and the stream is not opened again.
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       expect(board.noStory.map((issue) => issue.id), ['PR9'], reason: 'the board read names them too');

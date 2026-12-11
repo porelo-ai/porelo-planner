@@ -1,25 +1,21 @@
 part of 'planning_board.dart';
 
-/// The saves of a board: the moves in flight and queued, the writes the watch has yet to show, and the save itself.
+/// The saves of a board: the moves this window sent and the planner's queue, the writes the watch has yet to show,
+/// and the save itself.
 extension SaveTracker on PlanningBoard {
-  /// The moves in flight by card: the one previewed, asked about or saved, those answered too late, and those
-  /// queued; where a card's next move waits behind its own save, that next move, whose destination is shown.
-  Map<String, PendingPlanningMove> get pending =>
-      Map.unmodifiable({..._pending, for (final queued in _queue) queued.key: queued.shown});
+  /// The moves of this window not yet seen ended, by card: one previewed, asked about or being sent, one the planner
+  /// took into its queue until the board shows it written or held, and one whose answer came too late.
+  Map<String, PendingPlanningMove> get pending => Map.unmodifiable(_pending);
 
-  /// The move [key]'s card shows: its queued next move, else its move in flight.
-  PendingPlanningMove? _shownMove(String key) =>
-      _queue.where((queued) => queued.key == key).lastOrNull?.shown ?? _pending[key];
+  /// The saves of the planner's queue not yet ended on this board, oldest first, as the last whole board named them.
+  List<PlanningPendingSave> get pendingSaves => snapshot?.pendingSaves ?? const [];
 
-  /// The keys of the queued moves, in their order.
-  List<String> get queuedMoves => [for (final queued in _queue) queued.key];
+  /// Whether a move of this window is being previewed, asked about or sent, which a leave or another edit waits for;
+  /// a move the planner took into its queue holds nothing.
+  bool get _movesUnsent => _pending.values.any((move) => move.save == null && !move.unanswered);
 
-  /// Whether [key]'s card has only a queued move, with nothing of it sent yet.
-  bool _queuedOnly(String key) => _queue.any((queued) => queued.key == key && identical(_pending[key], queued.shown));
-
-  bool get _anyUnanswered => _pending.values.any((move) => move.unanswered);
-
-  bool get _savesAwaited => _writes.any((write) => write.waiting);
+  /// Whether a move of this window is being sent to the planner now, whose answer a leave waits for.
+  bool get sendsMoves => _pending.values.any((move) => move.sending);
 
   /// Begins a write on the board shown; what the watch delivers from now on is recorded for it.
   _SaveWait _beginWrite(PlanningSource source, String name) {
@@ -29,7 +25,7 @@ extension SaveTracker on PlanningBoard {
     return write;
   }
 
-  /// Ends [write]: refused, shown by the watch, or read after its deadline; the queue it held goes on.
+  /// Ends [write]: refused, shown by the watch, or read after its deadline.
   void _endWrite(_SaveWait write) {
     write.deadline?.cancel();
     write.deadline = null;
@@ -37,14 +33,13 @@ extension SaveTracker on PlanningBoard {
     write.waiting = false;
     if (_disposed) return;
     _changed();
-    _drainQueue();
   }
 
   /// Waits for the watch to show [write], answered now: a board at [revision], or with none any board, since such a
   /// write changes the board at the revision it stands at. A board the watch delivered since the write began, at
   /// [revision] where one is given, ends it at once, as does the revision the board stood at before it, which a
-  /// write that saved nothing answers. The end only frees the queue; a board that comes later is shown all the same.
-  /// Past [readWait], or where no watch is left to bring it, the board is read whole once instead.
+  /// write that saved nothing answers. Past [readWait], or where no watch is left to bring it, the board is read whole
+  /// once instead.
   ///
   /// A write whose change only the stream's board carries, [streamOnly], opens the watch anew once past [readWait]
   /// instead, since a read beside the watch lacks what it changed.
@@ -89,6 +84,8 @@ extension SaveTracker on PlanningBoard {
     for (final write in _writes.toList()) {
       if (write.waiting) unawaited(_readForSave(write));
     }
+    // No watch is left to bring the end of a save this window sent, so the board is read at once.
+    if (_pending.values.any((move) => move.save != null)) _awaitSettled(now: true);
   }
 
   /// Reads the board whole once for [write], whose change the watch did not show; a failed read is said, the save
@@ -126,15 +123,31 @@ extension SaveTracker on PlanningBoard {
     return awaited != null && !write.seen.contains(awaited) && snapshot?.revision != awaited;
   }
 
-  /// Why the last move of [key]'s card was refused, or null.
-  String? refusalOf(String key) => _cardRefusals[key]?.words;
+  /// Why the last move of [key]'s card was refused, or why a save of its item is held, as the board names it; null
+  /// without either.
+  String? refusalOf(String key) => _cardRefusals[key]?.words ?? _heldWords(key);
 
-  /// What [key]'s card says of its move: being saved, waiting in the queue, or waiting for the watch; null without
-  /// one.
+  /// The words of a save the board holds that would move [key]'s item, with the planner's reason; null without one.
+  String? _heldWords(String key) {
+    final id = key.startsWith('issue ') ? key.substring('issue '.length) : key;
+    for (final held in heldSaves) {
+      if (held.earlier || !held.changes.any((change) => change.target == id && change.field == 'state')) continue;
+      return planningShown(
+        held.reason.isEmpty ? '$id was not saved; see Held saves.' : '$id was not saved: ${held.reason}',
+      );
+    }
+    return null;
+  }
+
+  /// What [key]'s card says of its move: being saved, as this window's move or as a save the planner's queue holds
+  /// for its item; null without one.
   String? movingWords(String key) {
-    if (_pending[key] == null && !_queue.any((queued) => queued.key == key)) return null;
-    if (_pending[key] != null && !_queuedOnly(key)) return 'Saving…';
-    return takesMoves ? 'Waiting for the moves before it…' : 'Waiting for planning to be live';
+    if (_pending.containsKey(key)) return 'Saving…';
+    final id = key.startsWith('issue ') ? key.substring('issue '.length) : key;
+    final queued = pendingSaves.any(
+      (save) => save.changes.any((change) => change.target == id && change.field == 'state'),
+    );
+    return queued ? 'Saving…' : null;
   }
 
   /// The state [key]'s card stands in on [reply]: a story's, or an issue's on it or in no story; null where unknown.
@@ -157,66 +170,17 @@ extension SaveTracker on PlanningBoard {
     moveNotice = now == null ? words : '$now\n$words';
   }
 
-  /// Takes back [key]'s refused move and says [words] on its card; a next move queued behind it goes too, said.
-  /// Answers the words said.
+  /// Takes back [key]'s refused move and says [words] on its card. Answers the words said.
   String _refuseCard(String key, String words) {
-    _pending.remove(key)?.sentLaterDeadline?.cancel();
-    if (question case final asked? when asked.queued && asked.key == key) question = null;
-    var said = words;
-    final next = _queue.where((queued) => queued.key == key).lastOrNull;
-    if (next != null) {
-      _queue.removeWhere((queued) => queued.key == key);
-      said = '$words\n${planningShown('Its next move to ${next.shown.to} was not made.')}';
-    }
-    _cardRefusals[key] = (words: said, state: snapshot == null ? null : _stateOfKey(snapshot!, key));
-    return said;
-  }
-
-  /// Drops every queued move and its pending card; nothing of it is saved.
-  void _dropQueue() {
-    for (final queued in _queue) {
-      if (identical(_pending[queued.key], queued.shown)) _pending.remove(queued.key);
-    }
-    _queue.clear();
-  }
-
-  /// Starts the next queued move once nothing holds the moves, the board takes them, no story action, project switch
-  /// or reopen waits to run first, no save answered too late may still land, and the watch showed every save
-  /// answered. A move whose card no longer stands where it was made from is refused, and the queue goes on.
-  void _drainQueue() {
-    if (_disposed || _queue.isEmpty || holdsMoves || !takesMoves || question != null || actionBusy) return;
-    if (_queuedProject != null || _reopenQueued || snapshot!.revision.isEmpty) return;
-    if (_anyUnanswered || _savesAwaited) return;
-    final next = _queue.first;
-    if (!_sameBoard(next.source, next.name)) {
-      _queue.removeAt(0);
-      if (identical(_pending[next.key], next.shown)) _pending.remove(next.key);
-      _changed();
-      return _drainQueue();
-    }
-    final shown = next.shown;
-    final now = _stateOfKey(snapshot!, next.key);
-    _queue.removeAt(0);
-    _pending[next.key] = shown;
-    final moved = now != shown.from;
-    if (moved) {
-      // Never saved from a state the person did not see.
-      _addProblem(
-        _refuseCard(
-          next.key,
-          planningShown('Planning changed: ${next.move.id} now stands in ${now ?? 'no state'}; it was not moved.'),
-        ),
-      );
-      _changed();
-      return _drainQueue();
-    }
-    _dropCorrection();
-    unawaited(_startMove(next.key, next.move, snapshot!.revision, drained: true, confirmed: next.confirmed));
+    _pending.remove(key);
+    _dropQuestionsOf(key);
+    _cardRefusals[key] = (words: words, state: snapshot == null ? null : _stateOfKey(snapshot!, key));
+    return words;
   }
 
   void _reconcileMoves(PlanningSnapshot reply) {
     if (!reply.complete || reply.revision.isEmpty) return;
-    // Only a save answered too late waits on the board: it landed once the board shows it.
+    // A save answered too late waits on the board: it landed once the board shows it.
     final landed = <PendingPlanningMove>[];
     for (final entry in _pending.entries.toList()) {
       if (!entry.value.unanswered) continue;
@@ -228,7 +192,7 @@ extension SaveTracker on PlanningBoard {
         continue;
       }
       if (reported == null || reported == entry.value.to) {
-        _pending.remove(entry.key)?.sentLaterDeadline?.cancel();
+        _pending.remove(entry.key);
         if (reported != null) landed.add(entry.value);
       }
     }
@@ -236,9 +200,96 @@ extension SaveTracker on PlanningBoard {
       _unansweredDeadline?.cancel();
       _unansweredDeadline = null;
       if (landed.isNotEmpty) moveNotice = _savedNotice(landed);
-      // The queue held behind a save answered too late goes on once it landed.
-      _drainQueue();
     }
+  }
+
+  /// Ends the moves of this window whose saves the board shows ended: one the planner's queue no longer lists is
+  /// written, once the board listed it or shows its card where it went, and one the board holds is said on its card
+  /// and in the held saves. With [decisive], a board read whole after the save was queued, a save it lists nowhere
+  /// ended too, as written and changed since; a board that names no pending saves decides nothing that way. A save the
+  /// board does not show ended yet is read once past [readWait], at once without a watch; after that read, only a later
+  /// board ends it.
+  void _settleSaves({bool decisive = false}) {
+    final board = snapshot;
+    if (board == null) return;
+    for (final save in board.pendingSaves) {
+      _listedSaves.add(save.id);
+    }
+    final written = <PendingPlanningMove>[];
+    var open = false;
+    for (final entry in _pending.entries.toList()) {
+      final move = entry.value;
+      final save = move.save;
+      if (save == null) continue;
+      if (board.pendingSaves.any((each) => each.id == save)) {
+        open = true;
+        continue;
+      }
+      if (board.heldSaves.any((held) => held.id == save || held.saves.contains(save))) {
+        // The held save's card and the card's own words say why; nothing of it is lost.
+        _pending.remove(entry.key);
+        continue;
+      }
+      // Ended only where a board shows it so: a board read after the answer, one that listed it before, or one of a
+      // revision other than the one shown at the answer that lists it nowhere; a planner that names no pending saves
+      // shows it by the card's place alone.
+      if (decisive && board.pendingSavesReported ||
+          _listedSaves.contains(save) ||
+          board.pendingSavesReported && move.answeredAt != null && board.revision != move.answeredAt ||
+          !board.pendingSavesReported && _reportedState(board, entry.key, move) == move.to) {
+        _pending.remove(entry.key);
+        written.add(move);
+        continue;
+      }
+      open = true;
+    }
+    if (written.isNotEmpty) {
+      _addNotice(_savedNotice(written));
+      // The first board of a watch opened anew is judged against the board that showed these saves written.
+      if (board.revision.isNotEmpty) _landed.add(board.revision);
+    }
+    if (!open) {
+      _settleDeadline?.cancel();
+      _settleDeadline = null;
+      _settleTries = 0;
+    } else if (!decisive && !_settleReading) {
+      // Without a watch, no board would bring the end; with one, a board it missed is read whole all the same, so no
+      // card stays saving for ever.
+      _awaitSettled(now: _watching == null && !reopening);
+    }
+  }
+
+  /// Reads the board whole once past [readWait], or [now], while a save this window sent is neither listed nor shown
+  /// ended.
+  void _awaitSettled({bool now = false}) {
+    if (_disposed || _settleDeadline != null && !now) return;
+    _settleDeadline?.cancel();
+    // Each read that left a save open doubles the wait before the next, up to sixteen times [readWait].
+    final wait = now ? Duration.zero : readWait * (1 << (_settleTries < 4 ? _settleTries : 4));
+    _settleDeadline = Timer(wait, () async {
+      _settleDeadline = null;
+      final source = backend;
+      final name = project;
+      if (_disposed || !_pending.values.any((move) => move.save != null)) return;
+      _settleReading = true;
+      try {
+        // A board of another revision streamed while the read ran supersedes it: the read is made once more.
+        for (var attempt = 0; attempt < 2 && _sameBoard(source, name); attempt++) {
+          if (await _readBeside(source, name)) break;
+        }
+        if (_sameBoard(source, name)) _settleSaves(decisive: true);
+      } catch (error) {
+        if (_sameBoard(source, name)) _addProblem('Planning could not be read again: ${planningFailureWords(error)}');
+      } finally {
+        _settleReading = false;
+      }
+      // A save still open, after a read that failed too, is read again later, never left saving for ever.
+      if (!_disposed && _sameBoard(source, name) && _pending.values.any((move) => move.save != null)) {
+        _settleTries++;
+        _awaitSettled();
+      }
+      _changed();
+    });
   }
 
   void _awaitUnanswered() {
@@ -250,34 +301,27 @@ extension SaveTracker on PlanningBoard {
     _unansweredDeadline = null;
     // A save running now arms the deadline again when it ends.
     if (_disposed || saving) return;
-    // A save the planner sends itself later keeps its own deadline.
-    final late = _pending.entries
-        .where((entry) => entry.value.unanswered && !entry.value.sentLater)
-        .map((entry) => entry.key)
-        .toList();
+    final late = _pending.entries.where((entry) => entry.value.unanswered).map((entry) => entry.key).toList();
     if (late.isEmpty) return;
     _giveUp(late);
   }
 
-  /// Takes back the cards of [late], whose saves were not seen in time, and lets the queue behind them go on.
+  /// Takes back the cards of [late], whose saves were not seen in time.
   void _giveUp(List<String> late) {
     final words = planningShown('The save of ${late.join(', ')} was not seen on the planning board. Move it again.');
     moveNotice = null;
     for (final key in late) {
-      final said = _refuseCard(key, words);
-      if (said != words) _addProblem(said.substring(words.length + 1));
+      _refuseCard(key, words);
     }
     _addProblem(words);
     _changed();
-    // The queue held behind those saves goes on.
-    _drainQueue();
   }
 
   static String _savedNotice(Iterable<PendingPlanningMove> moves) =>
       moves.every((move) => move.isIssue) ? 'Issue changes saved.' : 'Planning changes saved.';
 
-  /// Ends the save or read under way; with [drain], the next queued move starts.
-  void _finishOperation({bool reconcile = true, bool drain = true}) {
+  /// Ends the save or read under way.
+  void _finishOperation({bool reconcile = true}) {
     if (_disposed) return;
     saving = false;
     final deferred = _deferredSnapshot;
@@ -293,14 +337,12 @@ extension SaveTracker on PlanningBoard {
       unawaited(changeProject(queued.$1, queued.$2));
       return;
     }
-    // A reopen opens first, so the queued moves go on against the board it keeps shown.
     if (_reopenQueued) unawaited(_reopen());
-    if (drain) _drainQueue();
-    unawaited(_askEarly());
   }
 
-  /// Saves the one move against the revision its preview was answered for, sending the preview's digest, and applies
-  /// only the planner's complete answer; a board changed meanwhile is read again and the move asked about anew.
+  /// Sends the one move as its preview showed it, sending the preview's digest and its targets as seen. The planner
+  /// takes it into its queue at once and answers the save's id; the board shows when it was written or held. A
+  /// refusal at once takes the card back; one for a board changed meanwhile reads the board again and asks anew.
   Future<void> _save(
     String key,
     PlanningMove move,
@@ -310,92 +352,38 @@ extension SaveTracker on PlanningBoard {
     String name, {
     bool confirmed = false,
   }) async {
-    var handedOn = false;
-    var refused = false;
     final shown = _pending[key];
-    final write = _beginWrite(source, name);
+    shown?.sending = true;
+    _changed();
     try {
       final reply = await source.saveMoves(name, [move], preview.targets, digest: preview.digest, confirm: confirmed);
-      if (reply.stopped.isNotEmpty) {
-        try {
-          await _endStopped(source, name, reply.stopped);
-        } catch (error) {
-          if (_sameBoard(source, name)) {
-            moveProblem = planningShown(
-              '${move.id} was moved and its work stopped, but its tasks could not be ended: '
-              '${planningFailureWords(error)}',
-            );
-          }
-        }
+      shown?.sending = false;
+      if (reply.stopped.isNotEmpty) await _endStopped(source, name, reply.stopped);
+      if (!_sameBoard(source, name)) return;
+      final save = reply.save;
+      if (save == null) {
+        // Nothing to save: planning already shows the move, so the card stays where it was put.
+        _pending.remove(key);
+        _addNotice(planningShown('Planning already shows ${move.id} in ${move.to}.'));
+        _changed();
+        return;
       }
-      if (!_sameBoard(source, name)) return _endWrite(write);
-      if (!reply.complete || reply.revision.isEmpty) {
-        throw const FormatException('The planner did not report the saved revision and moved issues.');
-      }
-      final previous = snapshot!;
-      final destinations = <String, String>{};
-      final storyDestinations = <String, String>{};
-      final story = previous.stories.where((story) => story.id == move.id).firstOrNull;
-      final expected = move is PlanningIssueMove
-          ? [move.id]
-          : story?.closedIssues(previous.states, previous.work, move.to)?.map((issue) => issue.id).toList();
-      _pending.remove(key);
-      if (expected != null && expected.every(reply.moved.contains)) {
-        for (final issue in expected) {
-          destinations[issue] = move.to;
-        }
-        if (move is PlanningStoryMove) {
-          // A story closed stands in its closed state; one reopened in the state its confirmed reopen names, with no
-          // day its test passed, until the watch brings where its issues give.
-          storyDestinations[move.id] = move.to;
-        }
-        _addNotice(move is PlanningIssueMove ? 'Issue changes saved.' : 'Planning changes saved.');
-      } else {
-        _addProblem(planningShown('${move.id}: the planner did not confirm this destination.'));
-      }
-      // SaveMoves does not return computed story states: the watch's board at the saved revision brings them. One it
-      // delivered while the save was out is shown at the save's end, and the destinations stand in for it only until
-      // it comes; a board streamed before it was read before the save was made, so they are numbered after it.
-      if (!write.seen.contains(reply.revision)) {
-        _accept(
-          PlanningSnapshot.saved(previous, reply.revision, destinations, storyDestinations),
-          order: _readStarts(),
-          reconcile: false,
-          synthetic: true,
-        );
-      }
+      shown?.save = save;
+      shown?.answeredAt = snapshot?.revision;
+      _settleSaves();
       _changed();
-      // The queue waits for that board.
-      _awaitShown(write, revision: reply.revision);
     } on PlanningRefusal catch (error) {
-      _endWrite(write);
+      shown?.sending = false;
       if (!_sameBoard(source, name)) return;
       if (error.name == 'TimedOut') {
-        // Only the screen stopped waiting; the planner finishes the save, and the streamed board shows when it landed.
+        // Only the screen stopped waiting; the planner may have queued it, and the streamed board shows when it
+        // landed.
         _pending[key]?.unanswered = true;
         _addNotice('Still saving. The move shows as saved once planning shows it.');
+        _awaitUnanswered();
+        _changed();
         return;
       }
-      if (planningSentLater(error) case final until?) {
-        // The tracker limited the save: the planner sends it itself at that time, so it is never sent again here,
-        // and the card waits past that time before it is given up.
-        if (_pending[key] case final waiting?) {
-          waiting
-            ..unanswered = true
-            ..sentLater = true;
-          final at = DateTime.tryParse(error.parameters['until'] as String);
-          final left = at == null ? Duration.zero : at.difference(DateTime.now());
-          waiting.sentLaterDeadline?.cancel();
-          waiting.sentLaterDeadline = Timer((left.isNegative ? Duration.zero : left) + unansweredWait, () {
-            waiting.sentLaterDeadline = null;
-            if (_disposed || !identical(_pending[key], waiting) || !waiting.unanswered) return;
-            _giveUp([key]);
-          });
-        }
-        _addNotice(planningShown('The tracker limited the save; the planner moves ${move.id} itself after $until.'));
-        return;
-      }
-      refused = true;
       final detail = planningFailureWords(error);
       if (error.name == 'ItemChanged' || error.name == 'BasisIncomplete' || error.name == 'PreviewChanged') {
         // Never saved unseen: the board is read again and the move previewed and asked about anew.
@@ -403,11 +391,13 @@ extension SaveTracker on PlanningBoard {
           final reply = await _read();
           if (!_sameBoard(source, name)) return;
           _acceptNewest(reply.$1, reply.$2);
+          if (!identical(_pending[key], shown)) return;
           final now = shown == null ? null : _reportedState(snapshot!, key, shown);
           if (shown != null && now == shown.to) {
             // Made elsewhere meanwhile: nothing is left to save, and nothing went wrong.
             _pending.remove(key);
             _addNotice(planningShown('Planning already shows ${move.id} in $now.'));
+            _changed();
             return;
           }
           if (shown == null || now != shown.from) {
@@ -417,48 +407,51 @@ extension SaveTracker on PlanningBoard {
                 planningShown('Planning changed: ${move.id} now stands in ${now ?? 'no state'}; it was not moved.'),
               ),
             );
+            _changed();
             return;
           }
-          handedOn = true;
           await _preview(key, move, snapshot!.revision, source, name, again: true);
         } catch (readError) {
           if (!_sameBoard(source, name)) return;
           _addProblem(
             _refuseCard(key, planningShown('${move.id} was not moved: $detail\n${planningFailureWords(readError)}')),
           );
+          _changed();
         }
         return;
       }
       moveRefusal = error;
       _keepRefusal(error, action: true);
       final corrects = shown?.corrects != null;
-      _addProblem(
-        _refuseCard(
-          key,
-          planningShown(corrects ? '${move.id} was not set right: $detail' : '${move.id} was not moved: $detail'),
-        ),
-      );
+      if (identical(_pending[key], shown)) {
+        _addProblem(
+          _refuseCard(
+            key,
+            planningShown(corrects ? '${move.id} was not set right: $detail' : '${move.id} was not moved: $detail'),
+          ),
+        );
+      } else {
+        _addProblem(planningShown('${move.id} was not moved: $detail'));
+      }
       if (error.name == 'NotYetBuilt' || error.name == 'NotOffered') unavailableActions['SaveMoves'] = detail;
+      _changed();
       // A refused correction reads the board again, since the warning it set right may have changed or gone.
-      if (error.name == 'PartlySaved' || corrects) {
+      if (corrects) {
         try {
           final reply = await _read();
           if (_sameBoard(source, name)) _acceptNewest(reply.$1, reply.$2, reconcile: false);
         } catch (readError) {
           if (_sameBoard(source, name)) moveProblem = '$moveProblem\n${planningFailureWords(readError)}';
         }
+        _changed();
       }
     } catch (error) {
-      _endWrite(write);
+      shown?.sending = false;
       if (_sameBoard(source, name)) {
-        refused = true;
         _keepRefusal(error, action: true);
-        _addProblem(_refuseCard(key, planningShown('${move.id} was not moved: ${planningFailureWords(error)}')));
-      }
-    } finally {
-      if (!handedOn && _sameBoard(source, name)) {
-        _finishOperation(reconcile: !refused);
-        _awaitUnanswered();
+        final words = planningShown('${move.id} was not moved: ${planningFailureWords(error)}');
+        _addProblem(identical(_pending[key], shown) ? _refuseCard(key, words) : words);
+        _changed();
       }
     }
   }

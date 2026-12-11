@@ -35,9 +35,9 @@ extension BoardViewing on PlanningBoard {
   /// The saves the planner keeps for the person on this board, as the last whole board named them; empty when none.
   List<PlanHeldSave> get heldSaves => snapshot?.heldSaves ?? const [];
 
-  /// The displayed destination: the move in flight's target until its answer.
+  /// The displayed destination: the target of this window's move until the board shows it ended.
   String displayedState(PlanStory story) {
-    final move = _shownMove(story.id);
+    final move = _pending[story.id];
     final destination = move == null ? null : state(move.to);
     return move != null && destination != null && phases.any((phase) => phase.states.contains(move.to))
         ? move.to
@@ -174,7 +174,8 @@ extension BoardViewing on PlanningBoard {
   /// The issues in no story the board shown names, at its revision.
   List<PlanIssue> get noStory => snapshot?.noStory ?? const [];
 
-  /// Issues in no story in [name], under the board's search and priority filter; they have no story priority.
+  /// Issues in no story shown in [name], where a move of this window not yet ended takes them, under the board's
+  /// search and priority filter; they have no story priority.
   List<PlanIssue> noStoryIn(String name) {
     if (preferences.priority.maximum != null && PlanningBoard.rank(null) > preferences.priority.maximum!) {
       return const [];
@@ -183,7 +184,7 @@ extension BoardViewing on PlanningBoard {
     return noStory
         .where(
           (issue) =>
-              issue.state == name &&
+              (_pending['issue ${issue.id}']?.to ?? issue.state) == name &&
               (query.isEmpty || issue.id.toLowerCase().contains(query) || issue.title.toLowerCase().contains(query)),
         )
         .toList();
@@ -201,13 +202,12 @@ extension BoardViewing on PlanningBoard {
       if (breach.item == item) breach.words,
   ];
 
-  /// Whether a save runs and holds every move until its answer. A move whose answer came too late holds only its own
-  /// card: every save is bound to the revision it was previewed against, so another move made meanwhile is refused
-  /// as stale and asked about anew where that save lands first, never written over it.
-  bool get holdsMoves => saving || _pending.entries.any((entry) => !entry.value.unanswered && !_queuedOnly(entry.key));
+  /// Whether a save runs, or a move of this window is previewed, asked about or being sent, which the other edits wait
+  /// for. Moves never wait for one another, and a move the planner took into its queue holds nothing.
+  bool get holdsMoves => saving || _movesUnsent;
 
-  /// Whether [id]'s card takes no move now: its save went unanswered and may still land. A card whose save is out
-  /// takes its next move, which waits behind that save.
+  /// Whether [id]'s card takes no move now: its save went unanswered and may still land. A card whose move is out
+  /// otherwise takes its next move at once.
   bool waitsOnItsSave(String id) => _pending[id]?.unanswered == true;
 
   /// The reported states, without inventing any workflow.

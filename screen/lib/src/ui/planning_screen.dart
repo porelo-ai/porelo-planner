@@ -17,12 +17,15 @@ import 'style.dart';
 
 final _planningLeaveDialogs = Expando<bool>();
 
-/// Asks before leaving while a move's save is still out; it must be answered or seen on the board first.
+/// Asks before leaving while a save waits for the planner's answer: a save other than a move, or a move being sent.
+/// A move the planner took into its queue asks nothing: the planner writes it whether the window stays or not, and the
+/// board shows how it ended when it is opened again.
 Future<bool> confirmPlanningLeave(BuildContext context, Iterable<PlanningBoard> boards, {bool quitting = false}) async {
   final watched = boards.toList();
   final navigator = Navigator.of(context);
   if (_planningLeaveDialogs[navigator] == true) return false;
-  if (!watched.any((board) => board.pending.isNotEmpty || board.saving)) return true;
+  bool waits(PlanningBoard board) => board.saving || board.sendsMoves;
+  if (!watched.any(waits)) return true;
   _planningLeaveDialogs[navigator] = true;
   try {
     return await showDialog<bool>(
@@ -30,24 +33,13 @@ Future<bool> confirmPlanningLeave(BuildContext context, Iterable<PlanningBoard> 
           builder: (context) => ListenableBuilder(
             listenable: Listenable.merge(watched),
             builder: (context, _) {
-              final saving = watched.any((board) => board.saving);
-              final pending = watched.any((board) => board.pending.isNotEmpty);
+              final saving = watched.any(waits);
               return AlertDialog(
-                title: Text(
-                  saving
-                      ? 'Planning is saving'
-                      : pending
-                      ? 'A move is still being saved'
-                      : 'Planning saved',
-                ),
+                title: Text(saving ? 'Planning is saving' : 'Planning saved'),
                 content: Text(
                   saving
                       ? 'Wait for the planner’s answer before leaving.'
-                      : !pending
-                      ? 'The planning changes are saved. You can continue.'
-                      : quitting
-                      ? 'The planner has not shown the move on the board yet. Close anyway?'
-                      : 'The planner has not shown the move on the board yet. Leave anyway?',
+                      : 'The planning changes are saved. You can continue.',
                 ),
                 actions: [
                   TextButton(
@@ -59,7 +51,7 @@ Future<bool> confirmPlanningLeave(BuildContext context, Iterable<PlanningBoard> 
                     TextButton(
                       key: const Key('planning-leave'),
                       onPressed: () => Navigator.pop(context, true),
-                      child: Text(quitting ? 'Close anyway' : 'Leave anyway'),
+                      child: Text(quitting ? 'Close' : 'Leave'),
                     ),
                 ],
               );

@@ -4924,6 +4924,7 @@
     "words" : "ST193 has a lower priority than its open issue PJ106."
   } ],
   "heldSaves" : [ ],
+  "pendingSaves" : [ ],
   "noStory" : [ {
     "version" : "018f8e233e36b8f6e66288c5bc29148bfaaeea6a9e80eeb091878d02d45d60de",
     "id" : "B900",
