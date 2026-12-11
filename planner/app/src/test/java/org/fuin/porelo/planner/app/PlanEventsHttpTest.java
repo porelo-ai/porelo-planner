@@ -232,8 +232,8 @@ class PlanEventsHttpTest {
     void aWindowsMoveCutOffAtTheStoreIsInThePlansEventsOnceAfterTheRestart() throws Exception {
         // Harm: a stop between a window's save at the tracker and its plan event loses the move
         // from the plan's events, or tells it twice once the next start finds it standing. It
-        // guards the outcome over HTTP; that the outbox's mark is what tells it is proven in
-        // CommandRunnerTest, since a restart's read also finds the move here.
+        // guards the outcome over HTTP, whichever path of the start tells the move; that the
+        // outbox's mark tells it is proven in CommandRunnerTest.
         changes.close();
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         final WorkRecord first = new WorkRecord(environment, false);
