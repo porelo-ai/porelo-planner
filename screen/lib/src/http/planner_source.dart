@@ -8,6 +8,8 @@ import '../models.dart';
 import '../planning_limits.dart';
 import '../project_work.dart';
 import '../planning_machines.dart';
+import '../plan/plan_durations.dart';
+import '../plan/plan_events.dart';
 import '../plan/plan_read.dart';
 import '../story_work_order.dart';
 import '../task_runs.dart';
@@ -166,6 +168,54 @@ class HttpPlanningSource extends ChangeNotifier
       return PlanRead.from(answer);
     } on FormatException catch (error) {
       throw PlanningRefusal('BadAnswer', const {}, 'the planner answered a plan that cannot be read: ${error.message}');
+    }
+  }
+
+  @override
+  Future<PlanDurations> readDurations(String project) async {
+    final rows = <List<Object?>>[];
+    String? after;
+    for (var pages = 0; ; pages++) {
+      if (pages == 100) throw PlanningRefusal('BadAnswer', const {}, 'the planner answered durations without an end');
+      final answer = await _calls.write(
+        project,
+        ['query'],
+        {'text': planDurationsQuery, 'after': after},
+        revision: false,
+      );
+      try {
+        for (final row in answer['rows'] as List<dynamic>) {
+          rows.add(List<Object?>.of(row as List<dynamic>));
+        }
+        after = answer['next'] as String?;
+      } on TypeError {
+        throw PlanningRefusal('BadAnswer', const {}, 'the planner answered durations that cannot be read');
+      }
+      if (after == null) break;
+    }
+    try {
+      return PlanDurations.fromRows(rows);
+    } on FormatException catch (error) {
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered durations that cannot be read: ${error.message}',
+      );
+    }
+  }
+
+  /// Reads `GET /projects/{project}/plan/events`, which answers no revision.
+  @override
+  Future<PlanEventsPage> readPlanEvents(String project, {required int since}) async {
+    final answer = await _calls.read(project, ['plan', 'events'], query: {'since': '$since'}, revision: false);
+    try {
+      return PlanEventsPage.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered plan events that cannot be read: ${error.message}',
+      );
     }
   }
 

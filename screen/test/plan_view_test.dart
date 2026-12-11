@@ -225,4 +225,40 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('plan-panel')), findsNothing);
   });
+
+  testWidgets('the view reads the plan\'s events and durations with the plan, and says when they could not be read', (
+    tester,
+  ) async {
+    // Harm: the shifts and late marks are silently missing, so the person reads a plan on time that is not.
+    final (source, board) = await _board(tester, plan: _plan());
+    source.planEvents['demo'] = [
+      {
+        'revision': 1,
+        'at': '2026-01-01T14:01:00Z',
+        'kind': 'PLACED',
+        'maker': {'kind': 'PLANNER'},
+        'reason': {'code': 'LANE_FREE', 'text': 'No other group could start.'},
+        'subject': 'ST291:B540',
+        'change': <String, dynamic>{},
+      },
+    ];
+    await _show(tester, board);
+    await tester.tap(find.byKey(const Key('plan-show-events')));
+    await settle(tester);
+    expect(find.textContaining('No other group could start.'), findsOneWidget);
+    source.planEventsRefused['demo'] = const PlanningRefusal('BadAnswer', {}, 'cannot be read');
+    await tester.tap(find.byKey(const Key('plan-read-again')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(find.byKey(const Key('plan-events-failed')), findsOneWidget);
+    expect(find.byKey(const Key('plan-durations-failed')), findsNothing, reason: 'the durations were read');
+    source.planEventsRefused.remove('demo');
+    source.durationsRefused['demo'] = const PlanningRefusal('BadAnswer', {}, 'cannot be read');
+    await tester.tap(find.byKey(const Key('plan-read-again')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(find.byKey(const Key('plan-events-failed')), findsNothing);
+    expect(find.byKey(const Key('plan-durations-failed')), findsOneWidget);
+    expect(find.textContaining('No other group could start.'), findsOneWidget, reason: 'the events still show');
+  });
 }

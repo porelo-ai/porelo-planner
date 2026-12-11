@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import '../client.dart';
 import '../models.dart';
+import '../plan/plan_durations.dart';
+import '../plan/plan_events.dart';
 import '../plan/plan_read.dart';
 import '../project_work.dart';
 import '../story_work_order.dart';
@@ -62,6 +64,48 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     answer
       ..['stories'] = [for (final id in stories) ?byId[id]]
       ..['revision'] = seen + 1;
+  }
+
+  /// The rows of the view `durations` each project answers: repository (null for the project's own), size and the
+  /// 80th percentile in minutes.
+  final Map<String, List<List<Object?>>> durations = {};
+
+  @override
+  Future<PlanDurations> readDurations(String project) async {
+    if (durationsRefused[project] case final refused?) throw refused;
+    return PlanDurations.fromRows(durations[project] ?? const []);
+  }
+
+  /// The events each project's plan answers, oldest first, as getPlanEvents answers them.
+  final Map<String, List<Map<String, dynamic>>> planEvents = {};
+
+  /// The oldest revision each project still keeps; an older `since` is refused as `RevisionGone`.
+  final Map<String, int> planEventsOldest = {};
+
+  /// How many events a page holds.
+  int planEventsPage = 50;
+
+  /// A refusal each project's events are answered with instead of its events.
+  final Map<String, PlanningRefusal> planEventsRefused = {};
+
+  /// A refusal each project's durations are answered with instead of its durations.
+  final Map<String, PlanningRefusal> durationsRefused = {};
+
+  /// Answers the events of [project] from [since], [planEventsPage] at a time, as the planner pages them.
+  @override
+  Future<PlanEventsPage> readPlanEvents(String project, {required int since}) async {
+    if (planEventsRefused[project] case final refused?) throw refused;
+    final oldest = planEventsOldest[project];
+    if (since < 1) throw PlanningRefusal('InvalidName', const {}, 'A revision is a whole number from 1 on.');
+    if (oldest != null && since < oldest) {
+      throw PlanningRefusal('RevisionGone', {'oldest': oldest}, 'The mock keeps the plan from revision $oldest.');
+    }
+    final kept = [
+      for (final event in planEvents[project] ?? const <Map<String, dynamic>>[])
+        if (since <= (event['revision'] as int)) event,
+    ];
+    final page = kept.take(planEventsPage).toList();
+    return PlanEventsPage.from({'events': page, if (kept.length > page.length) 'next': kept[page.length]['revision']});
   }
 
   /// Renames the plan of [project] as the planner does: a stale [seen] is refused as `PlanChanged`, a name outside

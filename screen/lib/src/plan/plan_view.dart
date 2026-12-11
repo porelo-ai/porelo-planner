@@ -15,6 +15,8 @@ import '../planning_board.dart';
 import '../planning_detail.dart';
 import '../ui/planning_issue_view.dart';
 import '../ui/planning_story_view.dart';
+import 'plan_durations.dart';
+import 'plan_events.dart';
 import 'plan_gantt.dart';
 import 'plan_read.dart';
 
@@ -43,6 +45,16 @@ class PlanningPlanView extends StatefulWidget {
 class _PlanningPlanViewState extends State<PlanningPlanView> {
   PlanRead? _plan;
   DateTime? _readAt;
+
+  // The plan's events and each size's 80th percentile, read with the plan for the shifts and late marks, each on its
+  // own; why either could not be read, shown beside the plan, which is drawn without what is missing.
+  PlanEventList? _events;
+  PlanDurations? _durations;
+  String? _eventsFailed;
+  String? _durationsFailed;
+
+  /// Counts the reads of the events and durations, so an answer to an older one is dropped.
+  int _extrasRead = 0;
 
   /// Why the last read failed: the project has no plan, or the planner did not answer.
   PlanningRefusal? _failed;
@@ -100,6 +112,53 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     _read();
   }
 
+  /// Reads the plan's events whole and the durations, each on its own; an answer to a read a later one overtook is
+  /// dropped.
+  Future<void> _readExtras(PlanningPlan source) async {
+    final project = widget.board.project;
+    final read = ++_extrasRead;
+    String why(PlanningRefusal refusal) => refusal.description.isEmpty ? refusal.name : refusal.description;
+    Future<void> events() async {
+      try {
+        final events = await planEventsAll((since) => source.readPlanEvents(project, since: since));
+        if (mounted && read == _extrasRead) {
+          setState(() {
+            _events = events;
+            _eventsFailed = null;
+          });
+        }
+      } on PlanningRefusal catch (refusal) {
+        if (mounted && read == _extrasRead) {
+          setState(() {
+            _events = null;
+            _eventsFailed = why(refusal);
+          });
+        }
+      }
+    }
+
+    Future<void> durations() async {
+      try {
+        final durations = await source.readDurations(project);
+        if (mounted && read == _extrasRead) {
+          setState(() {
+            _durations = durations;
+            _durationsFailed = null;
+          });
+        }
+      } on PlanningRefusal catch (refusal) {
+        if (mounted && read == _extrasRead) {
+          setState(() {
+            _durations = null;
+            _durationsFailed = why(refusal);
+          });
+        }
+      }
+    }
+
+    await Future.wait([events(), durations()]);
+  }
+
   Future<void> _read() async {
     final source = _source;
     if (source == null) return;
@@ -116,6 +175,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         _readAt = DateTime.now();
         _failed = null;
       });
+      await _readExtras(source);
     } on PlanningRefusal catch (refusal) {
       if (!mounted) return;
       setState(() {
@@ -265,6 +325,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                             onRename: (name) => _rename(plan, name),
                             // Only a running plan takes a new order; an ended one is read, not changed.
                             onOrder: plan.state == 'RUNNING' ? (stories) => _order(plan, stories) : null,
+                            events: _events,
+                            durations: _durations,
                           ),
                         ),
                         if (_story != null)
@@ -318,6 +380,18 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                   : 'The plan was not read again (${failed.description.isEmpty ? failed.name : failed.description}): '
                         'the plan as read at ${_clock(readAt)}.',
               key: const Key('plan-stale'),
+              style: muted?.copyWith(color: theme.colorScheme.error),
+            ),
+          if (_eventsFailed case final why?)
+            Text(
+              "The plan's events could not be read, so no shift names its event: $why",
+              key: const Key('plan-events-failed'),
+              style: muted?.copyWith(color: theme.colorScheme.error),
+            ),
+          if (_durationsFailed case final why?)
+            Text(
+              'The durations could not be read, so no issue is marked late: $why',
+              key: const Key('plan-durations-failed'),
               style: muted?.copyWith(color: theme.colorScheme.error),
             ),
           _readAgain(),

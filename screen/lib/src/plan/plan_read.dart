@@ -2,10 +2,21 @@
 /// that is missing or of another type refuses the whole answer with a [FormatException] naming it.
 library;
 
+import 'plan_durations.dart';
+import 'plan_events.dart';
+
 /// A source that reads a project's plan offers this beside `PlanningSource`.
 abstract interface class PlanningPlan {
   /// The plan of [project] as last computed, with its placements.
   Future<PlanRead> readPlan(String project);
+
+  /// One page of the plan's events of [project] from the revision [since], 1 and on; a revision the planner no longer
+  /// keeps is refused as `RevisionGone` with the oldest kept revision in its `oldest` parameter.
+  Future<PlanEventsPage> readPlanEvents(String project, {required int since});
+
+  /// The 80th percentile of the minutes finished issues of each size took, per repository and for the project, as
+  /// the planner's view `durations` answers them; empty where the planner measured none.
+  Future<PlanDurations> readDurations(String project);
 
   /// Gives the running plan of [project] the person's [name], on the plan's revision [seen] the person saw; answers
   /// the plan without its placements. A stale [seen] is refused as `PlanChanged`, a name outside its rules as
@@ -81,13 +92,14 @@ class PlanRead {
 
 /// A story of the plan: when it is built, the end its estimates give.
 class PlanStoryEnd {
-  const PlanStoryEnd({required this.story, required this.end, this.title, this.link});
+  const PlanStoryEnd({required this.story, required this.end, this.title, this.link, this.baseline});
 
   factory PlanStoryEnd.from(Map<String, dynamic> json) => PlanStoryEnd(
     story: _string(json, 'story'),
     end: _time(json, 'endByEstimates'),
     title: _optional(json, 'title'),
     link: _link(json),
+    baseline: json['baseline'] == null ? null : _time(_object(json['baseline'], 'baseline'), 'end'),
   );
 
   final String story;
@@ -101,8 +113,12 @@ class PlanStoryEnd {
   /// When it is built.
   final DateTime end;
 
+  /// The end the plan promised it when it joined, frozen then; absent before it joined.
+  final DateTime? baseline;
+
   /// This story built at [end].
-  PlanStoryEnd built(DateTime end) => PlanStoryEnd(story: story, end: end, title: title, link: link);
+  PlanStoryEnd built(DateTime end) =>
+      PlanStoryEnd(story: story, end: end, title: title, link: link, baseline: baseline);
 }
 
 /// One group's place: its lane (the agent), its sub-lane (the agent's sub-agent), why it stands there and its times.

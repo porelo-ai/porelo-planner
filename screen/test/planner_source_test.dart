@@ -353,6 +353,69 @@ void main() {
     ], reason: 'the first call of the project is its own, nothing gives the project first');
   });
 
+  test(
+    'the plan\'s events are read page by page from a revision, and a revision no longer kept is its refusal',
+    () async {
+      // Harm: the events section asks the wrong path, loses the page's next revision, or shows nothing on RevisionGone.
+      final (planner, source) = await _started();
+      planner.routes['GET /projects/demo/plan/events'] = () => _Reply(200, {
+        'events': [
+          {
+            'revision': 4,
+            'at': '2026-01-01T14:04:00Z',
+            'kind': 'INPUT_CHANGED',
+            'maker': {'kind': 'PERSON'},
+            'reason': {'code': 'STORY_ORDER', 'text': 'The person changed the story order.'},
+            'subject': 'plan',
+            'change': {'storyOrder': 'ST2 ST1'},
+          },
+        ],
+        'next': 5,
+      });
+      await source.readPlanEvents('demo', since: 1);
+      expect(planner.targets.last, 'GET /projects/demo/plan/events?since=1', reason: 'the planner requires a revision');
+      final page = await source.readPlanEvents('demo', since: 4);
+      expect(planner.targets.last, 'GET /projects/demo/plan/events?since=4');
+      expect(page.events.single.kind, 'INPUT_CHANGED');
+      expect(page.next, 5);
+      planner.routes['GET /projects/demo/plan/events'] = () =>
+          _Reply.problem('RevisionGone', {'oldest': 9}, 'The planner keeps the plan from revision 9.', 410);
+      await expectLater(
+        source.readPlanEvents('demo', since: 1),
+        throwsA(isA<PlanningRefusal>().having((r) => r.parameters['oldest'], 'oldest', 9)),
+      );
+    },
+  );
+
+  test('the durations are asked of the planner\'s model page by page and read by repository and size', () async {
+    // Harm: the p80 marks ask a question the planner refuses, or read only a first page.
+    final (planner, source) = await _started();
+    var page = 0;
+    planner.routes['POST /projects/demo/query'] = () => _Reply(200, {
+      'columns': [
+        {'name': 'repository', 'type': 'STRING', 'nullable': true},
+        {'name': 'size', 'type': 'STRING', 'nullable': false},
+        {'name': 'p80', 'type': 'NUMBER', 'nullable': true},
+      ],
+      'rows': page++ == 0
+          ? [
+              ['porelo', 'M', 90],
+            ]
+          : [
+              [null, 'L', 300],
+            ],
+      'next': page == 1 ? 'c1' : null,
+      'revision': 'r1',
+      'generation': 1,
+      'total': 2,
+    });
+    final read = await source.readDurations('demo');
+    expect(read.p80('porelo', 'M'), const Duration(minutes: 90));
+    expect(read.p80('porelo', 'L'), const Duration(minutes: 300));
+    expect(planner.calls.where((c) => c.target.contains('/query')), hasLength(2));
+    expect(planner.calls.last.body, contains('"after":"c1"'));
+  });
+
   test('a project the planner does not list is its refusal, passed on once without a retry', () async {
     final (planner, source) = await _started();
     planner.routes['GET /projects/demo/workflow'] = () =>

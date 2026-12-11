@@ -9,12 +9,18 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../client.dart';
+import 'plan_durations.dart';
+import 'plan_events.dart';
+import 'plan_events_view.dart';
+import 'plan_late.dart';
 import 'plan_read.dart';
+import 'plan_shift.dart';
 
 /// One row of the chart: an agent's lane, or one of its sub-agents' sub-lanes.
 class PlanRow {
@@ -78,6 +84,22 @@ String planClock(DateTime at) {
   return '${days[local.weekday - 1]} $hour:$minute';
 }
 
+/// A span in hours and minutes, as `1h 30m`, `2h` or `45m`, its sign dropped.
+String planSpan(Duration span) {
+  final minutes = span.inMinutes.abs();
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  if (hours == 0) return '${rest}m';
+  return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
+}
+
+/// A story's shift in words: `1h 30m late`, `45m early` or `on time`.
+String planShiftWords(PlanStoryShift shift) =>
+    shift.minutes == 0 ? 'on time' : '${planSpan(Duration(minutes: shift.minutes))} ${shift.late ? 'late' : 'early'}';
+
+const _lateInk = Color(0xFFD1495B);
+const _earlyInk = Color(0xFF2B9348);
+
 /// The number a story's id ends in, as its short name.
 String planStoryShort(String story) => story.split('#').last;
 
@@ -120,6 +142,8 @@ class PlanGantt extends StatefulWidget {
     this.onLink,
     this.onRename,
     this.onOrder,
+    this.events,
+    this.durations,
   });
 
   final PlanRead plan;
@@ -135,6 +159,12 @@ class PlanGantt extends StatefulWidget {
   /// Sends the stories' new order as the plan's input; the planner's new plan then comes as [plan]. Without it the
   /// order is shown, not changed.
   final Future<void> Function(List<String> stories)? onOrder;
+
+  /// The plan's events read whole, for each story's shift and the events section; none while not read.
+  final PlanEventList? events;
+
+  /// Each size's 80th percentile, for the marks on running issues past it; none while not read.
+  final PlanDurations? durations;
 
   static const double axisHeight = 30;
 
@@ -209,6 +239,53 @@ class _PlanGanttState extends State<PlanGantt> {
   double get _timelineScroll => _timelineScroller.hasClients ? _timelineScroller.offset : 0;
   bool _needs = true;
   bool _critical = false;
+
+  // The plan's events below the plan, shown on demand or by a story's link, which marks the event it follows.
+  bool _events = false;
+  int? _eventMarked;
+  double _eventsHeight = 220;
+
+  Set<String> get _storyIds => {for (final story in _plan.stories) story.story};
+
+  // The shifts and late marks of the plan, its events, durations and time they were computed for: computed once per
+  // read, not on every pointer move.
+  (PlanRead, PlanEventList?, PlanDurations?, DateTime)? _marksFor;
+  Map<String, PlanStoryShift> _shiftsKept = const {};
+  Map<String, PlanLate> _lateKept = const {};
+
+  void _marks() {
+    final key = _marksFor;
+    if (key != null &&
+        identical(key.$1, _plan) &&
+        identical(key.$2, widget.events) &&
+        identical(key.$3, widget.durations) &&
+        key.$4 == widget.now) {
+      return;
+    }
+    final events = widget.events?.events ?? const <PlanEventRead>[];
+    final stories = _storyIds;
+    final keptFrom = widget.events?.startsAt == null || events.isEmpty ? null : events.first.at;
+    _shiftsKept = {for (final story in _plan.stories) story.story: ?planStoryShift(story, events, stories, _plan.id)};
+    _lateKept = {
+      if (widget.durations case final durations?)
+        for (final placed in _plan.placements)
+          placed.group: ?planLate(placed, events, durations, widget.now, keptFrom: keptFrom),
+    };
+    _marksFor = (_plan, widget.events, widget.durations, widget.now);
+  }
+
+  /// Each story's shift against its baseline end, by story; none without a baseline.
+  Map<String, PlanStoryShift> get _shifts {
+    _marks();
+    return _shiftsKept;
+  }
+
+  /// The running issues past their size's 80th percentile, by group.
+  Map<String, PlanLate> get _late {
+    _marks();
+    return _lateKept;
+  }
+
   _Hit? _hovered;
   Offset _hoveredAt = Offset.zero;
 
@@ -383,6 +460,19 @@ class _PlanGanttState extends State<PlanGantt> {
                 child: SingleChildScrollView(child: _storiesTable(theme)),
               ),
             ],
+            if (_events) ...[
+              _eventsSplitter(theme, total),
+              SizedBox(
+                key: const Key('plan-events'),
+                height: _eventsHeight.clamp(60.0, math.max(60.0, total - 160)).toDouble(),
+                child: PlanEventsView(
+                  events: widget.events ?? const PlanEventList([], null),
+                  stories: _storyIds,
+                  planId: _plan.id,
+                  highlighted: _eventMarked,
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -426,6 +516,34 @@ class _PlanGanttState extends State<PlanGantt> {
     ),
   );
 
+  /// The events section's upper edge, dragged to give it more or less height.
+  Widget _eventsSplitter(ThemeData theme, double total) => MouseRegion(
+    cursor: SystemMouseCursors.resizeRow,
+    child: GestureDetector(
+      key: const Key('plan-events-splitter'),
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (drag) => setState(
+        () => _eventsHeight = (_eventsHeight - drag.delta.dy).clamp(60.0, math.max(60.0, total - 160)).toDouble(),
+      ),
+      child: SizedBox(
+        height: 12,
+        child: Center(
+          child: Container(
+            width: 48,
+            height: 4,
+            decoration: BoxDecoration(color: theme.colorScheme.outlineVariant, borderRadius: BorderRadius.circular(2)),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// Shows the events section with the event behind [shift] marked.
+  void _follow(PlanStoryShift shift) => setState(() {
+    _events = true;
+    _eventMarked = shift.event?.revision;
+  });
+
   Widget _toolbar(ThemeData theme, double viewport) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
     child: Wrap(
@@ -436,6 +554,7 @@ class _PlanGanttState extends State<PlanGantt> {
         _check('plan-show-critical', 'Critical path', _critical, (on) => setState(() => _critical = on)),
         _check('plan-show-timeline', 'Story timeline', _timeline, (on) => setState(() => _timeline = on)),
         _check('plan-show-details', 'Story details', _details, (on) => setState(() => _details = on)),
+        _check('plan-show-events', 'Plan events', _events, (on) => setState(() => _events = on)),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -581,6 +700,7 @@ class _PlanGanttState extends State<PlanGantt> {
   }
 
   Widget _labels(ThemeData theme, List<PlanRow> rows, double height) {
+    final shifts = _shifts;
     final muted = theme.colorScheme.onSurfaceVariant;
     final small = theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12);
     return SizedBox(
@@ -623,6 +743,22 @@ class _PlanGanttState extends State<PlanGantt> {
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
+                                    if (shifts[story.story] case final shift?)
+                                      InkWell(
+                                        key: Key('plan-story-shift ${story.story}'),
+                                        onTap: shift.event == null ? null : () => _follow(shift),
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(left: 4),
+                                          child: Text(
+                                            planShiftWords(shift),
+                                            style: small.copyWith(
+                                              fontSize: 11,
+                                              color: shift.late ? _lateInk : _earlyInk,
+                                              decoration: shift.event == null ? null : TextDecoration.underline,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -688,7 +824,20 @@ class _PlanGanttState extends State<PlanGantt> {
     );
   }
 
-  Widget _chart(ThemeData theme, _GanttLayout layout, double height, double viewport) => Listener(
+  Widget _chart(ThemeData theme, _GanttLayout layout, double height, double viewport) {
+    final late = _late;
+    final shifts = _shifts;
+    return _chartWith(theme, layout, height, viewport, late, shifts);
+  }
+
+  Widget _chartWith(
+    ThemeData theme,
+    _GanttLayout layout,
+    double height,
+    double viewport,
+    Map<String, PlanLate> late,
+    Map<String, PlanStoryShift> shifts,
+  ) => Listener(
     onPointerSignal: (signal) {
       // The wheel over the story timeline scrolls its lines, as over their names.
       final band = signal.localPosition.dy - PlanGantt.axisHeight;
@@ -768,8 +917,22 @@ class _PlanGanttState extends State<PlanGantt> {
                         critical: _critical,
                         colorOf: _colorOf,
                         laneColor: _laneColor,
+                        late: late.keys.toSet(),
+                        shifts: shifts,
                       ),
                     ),
+                    // Where the marks a pointer reads stand, for the window's tests and its readers.
+                    for (final (story, rect) in layout.marks)
+                      Positioned.fromRect(
+                        rect: rect,
+                        child: IgnorePointer(child: SizedBox.expand(key: Key('plan-story-mark ${story.story}'))),
+                      ),
+                    for (final (placed, bar) in layout.bars)
+                      if (late.containsKey(placed.group))
+                        Positioned.fromRect(
+                          rect: Rect.fromLTWH(bar.right - 12, bar.top, 12, 12),
+                          child: IgnorePointer(child: SizedBox.expand(key: Key('plan-late ${placed.group}'))),
+                        ),
                     if (_timeline)
                       Positioned(left: 0, right: 0, top: layout.header - 4, height: 8, child: _timelineEdge(theme)),
                     if (_hovered case final hit?) _tip(theme, hit, layout.width, height),
@@ -791,9 +954,10 @@ class _PlanGanttState extends State<PlanGantt> {
       _BarHit(:final placed) => PlanPlacedFacts(
         placed,
         story: _plan.stories.where((story) => story.story == placed.story).firstOrNull,
+        late: _late[placed.group],
       ),
       _WaitHit(:final placed, :final from, :final until) => _WaitFacts(placed, from, until, _plan.placements),
-      _StoryHit(:final story) => _StoryFacts(story),
+      _StoryHit(:final story) => _StoryFacts(story, _shifts[story.story]),
     };
     return Positioned(
       left: left,
@@ -1132,9 +1296,12 @@ String _issueOf(List<PlanPlaced> groups, String group) =>
 /// What a placed group is, line by line: its issue, story, repository, lane, times, what it waits for and why it
 /// stands there; [groups] names the groups it needs by their issue.
 class PlanPlacedFacts extends StatelessWidget {
-  const PlanPlacedFacts(this.placed, {super.key, this.story});
+  const PlanPlacedFacts(this.placed, {super.key, this.story, this.late});
 
   final PlanPlaced placed;
+
+  /// How far a running issue passed its size's 80th percentile; null for one within it or not running.
+  final PlanLate? late;
 
   /// The placed group's story, whose title it names.
   final PlanStoryEnd? story;
@@ -1152,6 +1319,11 @@ class PlanPlacedFacts extends StatelessWidget {
           Text(['Size ${placed.size ?? '–'}', 'priority ${placed.priority ?? '–'}'].join(' · ')),
         Text(storyWords),
         if (placed.critical) Text('On the critical path', style: style.copyWith(fontWeight: FontWeight.bold)),
+        if (late case final late?)
+          Text(
+            "Running ${planSpan(late.running)}, past its size's 80th percentile of ${planSpan(late.p80)}",
+            style: style.copyWith(color: _lateInk, fontWeight: FontWeight.bold),
+          ),
       ],
     );
   }
@@ -1181,9 +1353,12 @@ class _WaitFacts extends StatelessWidget {
 }
 
 class _StoryFacts extends StatelessWidget {
-  const _StoryFacts(this.story);
+  const _StoryFacts(this.story, this.shift);
 
   final PlanStoryEnd story;
+
+  /// Its shift against its baseline end; null without a baseline.
+  final PlanStoryShift? shift;
 
   @override
   Widget build(BuildContext context) {
@@ -1194,6 +1369,17 @@ class _StoryFacts extends StatelessWidget {
       children: [
         Text('Built: ${planClock(story.end)}', style: style.copyWith(fontWeight: FontWeight.bold)),
         Text([planStoryShort(story.story), ?story.title].join(' ')),
+        if (shift case final shift?) ...[
+          Text('Planned when it joined: ${planClock(shift.baseline)}'),
+          Text(
+            planShiftWords(shift),
+            style: style.copyWith(color: shift.late ? _lateInk : _earlyInk, fontWeight: FontWeight.bold),
+          ),
+          if (shift.event case final event?)
+            Text(
+              'Moved last by r${event.revision}${shift.wide ? ', a change of the whole plan' : ''}: ${event.reason}',
+            ),
+        ],
       ],
     );
   }
@@ -1204,7 +1390,7 @@ class _GanttLayout {
   _GanttLayout(this.plan, this.rows, this.now, this.width, this.order, this.line, this.shown, this.scroll) {
     final times = [
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
-      for (final story in plan.stories) story.end,
+      for (final story in plan.stories) ...[story.end, ?story.baseline],
       now,
     ];
     final first = times.reduce((a, b) => a.isBefore(b) ? a : b);
@@ -1238,7 +1424,11 @@ class _GanttLayout {
     for (final story in line == 0 ? const <PlanStoryEnd>[] : plan.stories) {
       final y = storyY(story.story);
       if (!inTimeline(y)) continue;
-      marks.add((story, Rect.fromLTRB(x(story.end) - 8, y - line / 2, x(story.end) + 8, y + line / 2)));
+      final ends = [x(story.end), if (story.baseline case final baseline?) x(baseline)];
+      marks.add((
+        story,
+        Rect.fromLTRB(ends.reduce(math.min) - 8, y - line / 2, ends.reduce(math.max) + 8, y + line / 2),
+      ));
     }
   }
 
@@ -1315,7 +1505,15 @@ class _ChartPainter extends CustomPainter {
     required this.critical,
     required this.colorOf,
     required this.laneColor,
+    this.late = const {},
+    this.shifts = const {},
   });
+
+  /// The groups of running issues past their size's 80th percentile.
+  final Set<String> late;
+
+  /// Each story's shift against its baseline end.
+  final Map<String, PlanStoryShift> shifts;
 
   /// The groups not analyzed yet, drawn pale and hatched.
 
@@ -1383,16 +1581,47 @@ class _ChartPainter extends CustomPainter {
       final y = layout.storyY(end.story);
       final alpha = shown(end.story);
       final built = layout.x(end.end);
+      var after = built;
+      // The end the plan promised when the story joined: a hollow mark, joined to the built one by a line colored
+      // for late or early.
+      if (shifts[end.story] case final shift?) {
+        final promised = layout.x(shift.baseline);
+        final ink = (shift.late ? _lateInk : _earlyInk).withValues(alpha: alpha);
+        canvas.drawLine(
+          Offset(promised, y),
+          Offset(built, y),
+          Paint()
+            ..color = ink
+            ..strokeWidth = 2,
+        );
+        canvas.drawCircle(
+          Offset(promised, y),
+          math.min(3.5, layout.line / 2),
+          Paint()..color = theme.colorScheme.surface,
+        );
+        canvas.drawCircle(
+          Offset(promised, y),
+          math.min(3.5, layout.line / 2),
+          Paint()
+            ..color = colorOf(end.story).withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+        after = math.max(after, promised);
+      }
       canvas.drawCircle(
         Offset(built, y),
         math.min(3.5, layout.line / 2),
         Paint()..color = colorOf(end.story).withValues(alpha: alpha),
       );
-      // The story's number after its mark, so a line is read without looking to the left.
+      // The story's number after its later mark, so a line is read without looking to the left, and its shift.
       _text(
         canvas,
-        planStoryShort(end.story),
-        Offset(built + 10, y - 7),
+        [
+          planStoryShort(end.story),
+          if (shifts[end.story] case final shift? when shift.minutes != 0) planShiftWords(shift),
+        ].join('  '),
+        Offset(after + 10, y - 7),
         small.copyWith(fontSize: 10, color: muted.withValues(alpha: alpha)),
       );
     }
@@ -1471,6 +1700,25 @@ class _ChartPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5,
         );
+      }
+      // A running issue, at work or at its gate, is edged; one past its size's 80th percentile carries a corner mark.
+      if (placed.reasonCode == 'AT_WORK' || placed.reasonCode == 'WAITS_AT_GATE') {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(bar, const Radius.circular(4)).deflate(0.75),
+          Paint()
+            ..color = ink.withValues(alpha: 0.8 * alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
+      if (late.contains(placed.group)) {
+        final corner = Path()
+          ..moveTo(bar.right - 12, bar.top)
+          ..lineTo(bar.right - 3, bar.top)
+          ..quadraticBezierTo(bar.right, bar.top, bar.right, bar.top + 3)
+          ..lineTo(bar.right, bar.top + 12)
+          ..close();
+        canvas.drawPath(corner, Paint()..color = _lateInk.withValues(alpha: alpha));
       }
       if (critical && placed.critical) {
         canvas.drawRRect(
@@ -1565,7 +1813,9 @@ class _ChartPainter extends CustomPainter {
       old.theme != theme ||
       old.story != story ||
       old.needs != needs ||
-      old.critical != critical;
+      old.critical != critical ||
+      !setEquals(old.late, late) ||
+      !mapEquals(old.shifts, shifts);
 }
 
 void _hatched(Canvas canvas, Rect rect, Color color) {
