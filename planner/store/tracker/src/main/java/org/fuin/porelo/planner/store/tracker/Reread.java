@@ -91,7 +91,12 @@ record Reread(
                 });
         final Set<String> laid = new LinkedHashSet<>(issues);
         laid.removeAll(kept);
-        return new Reread(read, null, left, laid, archived, waits, named);
+        // An issue left out is not held from this read either, not even as one it names.
+        final Map<String, Issue> held = named == null ? null : new LinkedHashMap<>(named);
+        if (held != null) {
+            held.keySet().removeAll(kept);
+        }
+        return new Reread(read, null, left, laid, archived, waits, held);
     }
 
     /**

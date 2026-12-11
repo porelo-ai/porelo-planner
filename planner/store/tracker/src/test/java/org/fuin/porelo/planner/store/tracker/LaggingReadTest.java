@@ -209,4 +209,148 @@ class LaggingReadTest {
                 .as("the issue after a read that still shows it")
                 .isEmpty();
     }
+
+    @Test
+    void aWriteAfterALaggingWholeListSentWithTheVersionTheBoardShowsIsTaken() {
+        // Harm: a whole list that has not caught up hands its older issue to a save's
+        // expectations, so the next write sent with the version the board shows is refused as
+        // changed.
+        store.board();
+        final MemoryTracker.Entry before = now();
+        final Version saved =
+                issue(save(move(TrackerBoards.ISSUE_ID, "Backlog", Basis.none())).board())
+                        .version();
+        boards.memory.lagNextRead(before, View.WholeBoard.class);
+
+        final Board listed = store.refresh();
+
+        assertThat(issue(listed).version()).as("the version after the list").isEqualTo(saved);
+        assertThat(
+                        save(move(
+                                        TrackerBoards.ISSUE_ID,
+                                        "Finished",
+                                        Basis.none().with(TrackerBoards.ISSUE_ID, saved)))
+                                .commands())
+                .as("a write sent with the version the board shows")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void aWriteAfterAWholeListWithAnotherWritersChangeSentWithItsVersionIsTaken() {
+        // Harm: a save's expectations keep the planner's own version over a whole list that shows
+        // another writer's later change, so a write sent with the version shown is refused.
+        store.board();
+        final MemoryTracker.Entry before = now();
+        save(move(TrackerBoards.ISSUE_ID, "Backlog", Basis.none()));
+        boards.memory.lagNextRead(before, View.WholeBoard.class);
+        store.refresh();
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+
+        final Board listed = store.refresh();
+
+        assertThat(issue(listed).title())
+                .as("the title after the list")
+                .isEqualTo("Renamed at the tracker");
+        assertThat(
+                        save(move(
+                                        TrackerBoards.ISSUE_ID,
+                                        "Finished",
+                                        Basis.none()
+                                                .with(
+                                                        TrackerBoards.ISSUE_ID,
+                                                        issue(listed).version())))
+                                .commands())
+                .as("a write sent with the version the board shows")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void aWriteAfterALookSentWithTheVersionTheLookLaidIsTaken() {
+        // Harm: a look lays another writer's change on the board, but a save's expectations keep
+        // the issue as read before, so a write sent with the version the board shows is refused.
+        store.board();
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+
+        final Board looked = store.poll();
+
+        assertThat(issue(looked).title())
+                .as("the title after the look")
+                .isEqualTo("Renamed at the tracker");
+        assertThat(
+                        save(move(
+                                        TrackerBoards.ISSUE_ID,
+                                        "Backlog",
+                                        Basis.none()
+                                                .with(
+                                                        TrackerBoards.ISSUE_ID,
+                                                        issue(looked).version())))
+                                .commands())
+                .as("a write sent with the version the look laid")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void aPersonsFieldRevertAtTheSameTimeIsLaidOnceTwoReadsShowedIt() {
+        // Harm: a person sets a board field back, which leaves the issue's time as it was, and the
+        // board keeps the planner's move for good.
+        store.board();
+        save(move(TrackerBoards.ISSUE_ID, "Backlog", Basis.none()));
+        boards.memory.asPersonKeepingTime(boards.issue, entry -> entry.column = "Idea");
+
+        assertThat(issue(store.refreshItem(TrackerBoards.ISSUE_ID)).state())
+                .as("the state after one read showed the revert")
+                .isEqualTo("Backlog");
+        assertThat(issue(store.refreshItem(TrackerBoards.ISSUE_ID)).state())
+                .as("the state after two reads showed it")
+                .isEqualTo("Idea");
+    }
+
+    @Test
+    void aPersonsFieldRevertAtTheSameTimeIsLaidByAWholeListBegunAfterTheSave() {
+        // Harm: the board keeps the planner's move over a person's revert as long as every list
+        // shows the revert.
+        store.board();
+        save(move(TrackerBoards.ISSUE_ID, "Backlog", Basis.none()));
+        boards.memory.asPersonKeepingTime(boards.issue, entry -> entry.column = "Idea");
+
+        assertThat(issue(store.refresh()).state())
+                .as("the state after a whole list showed the revert")
+                .isEqualTo("Idea");
+    }
+
+    @Test
+    void anItemFoundGoneAndShownAgainAtTheSameVersionIsLaidOnceTwoReadsShowedIt() {
+        // Harm: an issue put back on the board as it was stays off the board for good.
+        store.board();
+        final MemoryTracker.Entry onBoard = now();
+        boards.memory.asPerson(boards.issue, entry -> entry.onBoard = false);
+        store.refreshItem(TrackerBoards.STORY_ID);
+        lagNextReadById(onBoard);
+        store.refreshItem(TrackerBoards.STORY_ID);
+        lagNextReadById(onBoard);
+
+        final Board refreshed = store.refreshItem(TrackerBoards.STORY_ID);
+
+        assertThat(refreshed.issue(TrackerBoards.ISSUE_ID))
+                .as("the issue after two reads showed it on the board")
+                .isPresent();
+    }
+
+    @Test
+    void aLaggingReadOfAChangeNoPartOfTheBoardShowsKeepsTheNewerVersion() {
+        // Harm: a comment moves the tracker's version but nothing the board shows, so a lagging
+        // read lays the older version back and a write sent with the newer one is refused.
+        store.board();
+        final MemoryTracker.Entry before = now();
+        boards.memory.asPerson(boards.issue, entry -> entry.comments.add("A note"));
+        final Version commented = issue(store.refreshItem(TrackerBoards.ISSUE_ID)).version();
+        lagNextReadById(before);
+
+        assertThat(issue(store.refreshItem(TrackerBoards.ISSUE_ID)).version())
+                .as("the version answered")
+                .isEqualTo(commented);
+    }
 }

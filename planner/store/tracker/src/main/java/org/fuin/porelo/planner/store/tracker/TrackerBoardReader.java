@@ -472,6 +472,16 @@ public final class TrackerBoardReader implements BoardReader {
         return BoardMapping.laidOn(newest, delta, states);
     }
 
+    /**
+     * Holds the issues given as the tracker answered them, over what a later list or look gave: the
+     * store lays them over that list too, so a save's expectations follow the board shown.
+     *
+     * @param issues the issues, by their node ids
+     */
+    void holdOver(final Map<String, Issue> issues) {
+        held.putAll(issues);
+    }
+
     // ------------------------------------------------------------------ waits off the board
 
     /**
@@ -840,7 +850,8 @@ public final class TrackerBoardReader implements BoardReader {
                                         states)
                                 .withTokens(current.tokens());
         final Reread delta = delta(base, laid, named, Map.of());
-        return BoardMapping.laidOn(base, delta, states)
+        // Laid as every read by name is, so a save's expectations follow what the look laid.
+        return apply(base, delta)
                 .withTokens(new Snapshot.Tokens(answer.token().value(), current.tokens().lists()));
     }
 

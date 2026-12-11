@@ -2050,6 +2050,7 @@ public final class TrackerStore implements PlanningStore {
             if (!lists.config().projectId().isEmpty()) {
                 // As after a whole list: a save GitHub's answer still lags stays laid over it.
                 saves.listed(lists, began, touched.inFlight());
+                heldOverLists();
                 final Reread over = saves.over(lists);
                 if (over != null) {
                     board = parts.reader().apply(lists, over);
@@ -2210,6 +2211,7 @@ public final class TrackerStore implements PlanningStore {
                     had,
                     kept);
         }
+        heldOverLists();
         final Reread over = saves.over(result);
         if (over == null) {
             return result;
@@ -2224,6 +2226,17 @@ public final class TrackerStore implements PlanningStore {
                 .apply(
                         result,
                         new Reread(over.read(), over.put(), over.issues(), over.archived(), waits));
+    }
+
+    /**
+     * Holds for a save's expectations the issues of the items laid over a list, as the reads by
+     * name gave them: the list lags behind them, and a write is judged on the version the board
+     * shows.
+     */
+    private void heldOverLists() {
+        if (parts.reader() instanceof TrackerBoardReader reader) {
+            reader.holdOver(saves.heldIssues());
+        }
     }
 
     /**

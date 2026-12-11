@@ -294,6 +294,26 @@ public final class MemoryTracker implements IssueTracker {
     }
 
     /**
+     * Changes an issue as a person changing a board field at the tracker does: the issue's time of
+     * change stays, and so does the change log.
+     *
+     * @param ref the issue
+     * @param change the change
+     */
+    public void asPersonKeepingTime(final IssueRef ref, final Consumer<Entry> change) {
+        lock.lock();
+        try {
+            final Entry entry = entries.get(ref);
+            if (entry == null) {
+                throw new IllegalArgumentException("No such issue: " + ref);
+            }
+            change.accept(entry);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Removes an issue as a person at the tracker would; the change log reports it gone.
      *
      * @param ref the issue

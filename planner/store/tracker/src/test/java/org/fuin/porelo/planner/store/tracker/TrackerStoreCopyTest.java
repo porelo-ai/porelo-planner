@@ -846,6 +846,24 @@ class TrackerStoreCopyTest {
     }
 
     @Test
+    void aWholeListShowingTheVersionASaveLeftReleasesItsItemFromTheCopy() {
+        // Harm: an item stays held over every list after the list caught up, so a later change of
+        // it by another writer is never shown.
+        final TrackerStore store = store(new Tracker());
+        store.refresh();
+        save(store, "Finished");
+        assertThat(copies().read(PROJECT).orElseThrow().held())
+                .as("items held over the list after the save")
+                .hasSize(1);
+
+        store.refresh();
+
+        assertThat(copies().read(PROJECT).orElseThrow().held())
+                .as("items held over a list that shows the save")
+                .isEmpty();
+    }
+
+    @Test
     void aCopysItemHeldOverTheListUnderAnotherVersionThanItShowsIsDroppedAtTheStart() {
         // Harm: an item a planner kept over the list by a version the board does not show stays
         // held, so neither a list nor a read by id judges it against the version it shows.

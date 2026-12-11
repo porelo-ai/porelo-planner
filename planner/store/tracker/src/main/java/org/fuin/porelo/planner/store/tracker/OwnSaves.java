@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.cache.OverlaidItem;
 import org.fuin.porelo.planner.store.issues.ItemVersions;
@@ -42,12 +43,13 @@ import org.slf4j.LoggerFactory;
  *
  * <p>A read by id can lag too, as a replica of the tracker answers a moment after a write: it lags
  * when it shows its item changed earlier than the item the board holds, or, changed at the same
- * time, at a version the entry passed already. It is kept out, so an item's version never goes back
- * and a write sent with the newer one is not refused as changed. A change at the tracker after the
- * one held is laid whatever version it shows, so a revert is never hidden, and a save's own answer
- * tells the item as that save left it. The versions are the ones the board shows, the tracker's
- * own, so an edit no field of the board holds moves them too; an entry's earlier versions stay
- * until a whole list releases it.
+ * time, at a version the entry passed already, until reads begun after the entry have shown that
+ * version twice, or a whole list begun after it once, as a person's change of a board field does.
+ * It is kept out, so an item's version never goes back and a write sent with the newer one is not
+ * refused as changed. A change at the tracker after the one held is laid whatever version it shows,
+ * so a revert is never hidden, and a save's own answer tells the item as that save left it. The
+ * versions are the ones the board shows, the tracker's own, so an edit no field of the board holds
+ * moves them too; an entry's earlier versions stay until a whole list releases it.
  */
 final class OwnSaves {
 
@@ -64,13 +66,29 @@ final class OwnSaves {
      * @param version its version as last read by id, {@link #ABSENT} when gone
      * @param earlier the versions a list may still show of it, none of them its version
      * @param read when the read by id that gave it began, as {@link #begin()} counts
+     * @param tracked the issue as the tracker answered it with the item, which a save's
+     *     expectations are taken from while the entry is laid over a list; null when the read gave
+     *     none, as a whole read's round or a copy
      */
     private record Entry(
             BoardModel.ProjectItem item,
             boolean gone,
             Version version,
             Set<Version> earlier,
-            long read) {}
+            long read,
+            @Nullable Issue tracked) {}
+
+    /**
+     * An earlier version of an item that reads begun after its entry showed at the time the entry
+     * holds, as a person's change of a board field that leaves the issue's time shows.
+     *
+     * @param version the version shown
+     * @param reads how many reads by id begun after the entry showed it in a row
+     */
+    private record Repeat(Version version, int reads) {}
+
+    /** Reads by id begun after an entry that must show one earlier version before it is laid. */
+    private static final int REPEATS = 2;
 
     /**
      * An item a whole list released.
@@ -90,6 +108,9 @@ final class OwnSaves {
 
     /** When the newest whole read taken began, as {@link #begin()} counts. */
     private long wholeRead;
+
+    /** The earlier version reads begun after each entry showed at its time, by the items' ids. */
+    private final Map<String, Repeat> repeats = new HashMap<>();
 
     /** The version each item was last told lagging at, so one stuck item is told once. */
     private final Map<String, Version> told = new HashMap<>();
@@ -134,7 +155,7 @@ final class OwnSaves {
             final Snapshot after,
             final Collection<String> itemIds,
             final long began) {
-        readById(before, after, itemIds, began, false);
+        readById(before, after, itemIds, began, false, null);
     }
 
     private void readById(
@@ -142,7 +163,8 @@ final class OwnSaves {
             final Snapshot after,
             final Collection<String> itemIds,
             final long began,
-            final boolean own) {
+            final boolean own,
+            final @Nullable Map<String, Issue> named) {
         for (final String id : itemIds) {
             final Entry entry = entries.get(id);
             if (entry != null && entry.read() > began) {
@@ -170,7 +192,10 @@ final class OwnSaves {
                     new LinkedHashSet<>(entry == null ? Set.of() : entry.earlier());
             earlier.add(had);
             earlier.remove(is);
-            entries.put(id, new Entry(shown, now == null, is, earlier, began));
+            final BoardModel.BoardIssue issue = shown.issue();
+            final Issue tracked = named == null ? null : named.get(issue.id());
+            entries.put(id, new Entry(shown, now == null, is, earlier, began, tracked));
+            repeats.remove(id);
             released.remove(id);
         }
     }
@@ -197,19 +222,21 @@ final class OwnSaves {
             final BiFunction<Snapshot, Reread, Snapshot> apply) {
         final Set<String> left = new LinkedHashSet<>(readSince(began));
         if (!own) {
-            left.addAll(lagging(base, delta));
+            left.addAll(lagging(base, delta, began));
         }
         final Reread kept = delta.without(left);
         final Snapshot fresh = apply.apply(base, kept);
-        readById(base, fresh, kept.items(base), began, own);
+        readById(base, fresh, kept.items(base), began, own, kept.named());
         return fresh;
     }
 
     /**
      * The issues' node ids of the items a read answers lagging: changed earlier than the item the
-     * entry or, without one, the board holds, or at the same time at a version the entry passed.
+     * entry or, without one, the board holds; or changed at the same time at a version the entry
+     * passed, until {@link #REPEATS} reads begun after the entry have shown that same version, as a
+     * person's change of a board field shows, which leaves the issue's time as it was.
      */
-    private Set<String> lagging(final Snapshot base, final Reread delta) {
+    private Set<String> lagging(final Snapshot base, final Reread delta, final long began) {
         final Set<String> issues = new LinkedHashSet<>();
         delta.put()
                 .forEach(
@@ -218,7 +245,10 @@ final class OwnSaves {
                             final Entry entry = entries.get(id);
                             final BoardModel.ProjectItem held =
                                     entry != null ? entry.item() : base.raw().get(id);
-                            if (issue == null || held == null || !lags(read, held, entry, base)) {
+                            if (issue == null
+                                    || held == null
+                                    || !lags(read, held, entry, base)
+                                    || shownAgain(id, read, held, entry, base, began)) {
                                 told.remove(id);
                                 return;
                             }
@@ -263,6 +293,40 @@ final class OwnSaves {
     }
 
     /**
+     * Whether an item read at the time its entry holds, at a version the entry passed, has been
+     * shown so by enough reads begun after the entry to be laid: each such read is counted, and the
+     * count starts again at another version.
+     */
+    private boolean shownAgain(
+            final String id,
+            final BoardModel.ProjectItem read,
+            final BoardModel.ProjectItem held,
+            final @Nullable Entry entry,
+            final Snapshot board,
+            final long began) {
+        if (entry == null || began <= entry.read() || !sameTime(read, held)) {
+            return false;
+        }
+        final Version shown = version(read, board);
+        final Repeat had = repeats.get(id);
+        final int reads = had != null && had.version().equals(shown) ? had.reads() + 1 : 1;
+        if (reads < REPEATS) {
+            repeats.put(id, new Repeat(shown, reads));
+            return false;
+        }
+        repeats.remove(id);
+        return true;
+    }
+
+    /** Whether two items' issues changed last at the same time. */
+    private static boolean sameTime(
+            final BoardModel.ProjectItem one, final BoardModel.ProjectItem two) {
+        final BoardModel.BoardIssue first = one.issue();
+        final BoardModel.BoardIssue second = two.issue();
+        return first != null && second != null && first.updatedAt().equals(second.updatedAt());
+    }
+
+    /**
      * Answers the issues' node ids of the entries a read begun after the one given answered, and of
      * the items a list read after it began released, whose form that read must leave alone.
      *
@@ -301,17 +365,62 @@ final class OwnSaves {
         while (each.hasNext()) {
             final Map.Entry<String, Entry> held = each.next();
             final Entry entry = held.getValue();
-            if (entry.earlier().contains(version(list.raw().get(held.getKey()), list))
+            if (lagsAsListed(list.raw().get(held.getKey()), entry, list, began)
                     || matches(entry.item(), inFlight)) {
                 continue;
             }
             final BoardModel.BoardIssue issue = entry.item().issue();
+            repeats.remove(held.getKey());
             released.put(held.getKey(), new Released(issue == null ? null : issue.id(), began));
             now.add(held.getKey());
             each.remove();
         }
         // Bounded by the board: an item off the list keeps its mark for this one read only.
         released.keySet().removeIf(id -> !now.contains(id) && !list.raw().containsKey(id));
+    }
+
+    /**
+     * Whether a whole list shows an entry's item lagging: changed earlier than the entry holds it,
+     * or at a version the entry passed, but for one shown at the entry's own time by a list begun
+     * after the entry, which a person's change of a board field leaves so.
+     */
+    private static boolean lagsAsListed(
+            final BoardModel.@Nullable ProjectItem listed,
+            final Entry entry,
+            final Snapshot list,
+            final long began) {
+        final Version shown = version(listed, list);
+        if (listed != null) {
+            final BoardModel.BoardIssue is = listed.issue();
+            final BoardModel.BoardIssue was = entry.item().issue();
+            if (is != null && was != null && is.updatedAt().isBefore(was.updatedAt())) {
+                return true;
+            }
+        }
+        if (!entry.earlier().contains(shown)) {
+            return false;
+        }
+        return listed == null
+                || ABSENT.equals(shown)
+                || began <= entry.read()
+                || !sameTime(listed, entry.item());
+    }
+
+    /**
+     * The issues as the tracker answered them with the items the entries hold over a list, by their
+     * node ids, so a save's expectations are taken from the version the board shows.
+     *
+     * @return the issues, of the entries that carry one and are not gone
+     */
+    synchronized Map<String, Issue> heldIssues() {
+        final Map<String, Issue> issues = new LinkedHashMap<>();
+        for (final Entry entry : entries.values()) {
+            final Issue tracked = entry.tracked();
+            if (!entry.gone() && tracked != null) {
+                issues.put(tracked.ref().value(), tracked);
+            }
+        }
+        return issues;
     }
 
     /**
@@ -355,6 +464,7 @@ final class OwnSaves {
     synchronized void clear() {
         entries.clear();
         released.clear();
+        repeats.clear();
         told.clear();
     }
 
@@ -381,7 +491,7 @@ final class OwnSaves {
                 // start reads the item anew.
                 continue;
             }
-            loaded.put(item.id(), new Entry(held, item.gone(), version, earlier, 0L));
+            loaded.put(item.id(), new Entry(held, item.gone(), version, earlier, 0L, null));
         }
         clear();
         entries.putAll(loaded);

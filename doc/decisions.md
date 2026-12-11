@@ -256,11 +256,17 @@ save left it while the answer shows an earlier version of it. That correction fo
 now, and it carries a risk: when a person sets an item back to the very version the planner's save replaced, the board
 keeps showing the planner's save until a later change of that item reaches it. It goes when `OwnSaves` is removed.
 A read by name can lag too, as a replica answers a moment after a write: an answer that shows an item changed earlier
-than the board holds it, or changed at the same time at a version the board held before, is kept out, and the board
-and the issues a save's expectations come from keep the newer version, so an item's version never goes back and a
-write sent with it is not refused as changed. An answer that shows the item changed later is laid whatever version it
-shows, so a person's revert is not hidden, and a save's own answer tells the item as that save left it. The versions
-compared are the ones the board shows, the tracker's own, so an edit no field of the board holds moves them too.
+than the board holds it is kept out, and the board and the issues a save's expectations come from keep the newer
+version, so an item's version never goes back and a write sent with it is not refused as changed. An answer, or a
+whole list, that shows the item changed at the same time at a version the board held before is kept out too, but only
+until two reads by name begun after the planner took the newer version, or one whole list begun after it, have shown
+that same version: a person's change of a board field such as Status leaves the issue's time as it was, so a revert
+there looks like a lagging answer, and it is then laid and the item no longer held over the lists. An item found gone
+and shown again at the version it had is laid by the same rule. An answer that shows the item changed later is laid
+whatever version it shows. A save's own answer is laid as that save left the item, unless a read begun after the save
+answered the item already. Every answer laid, a look's included, also becomes what a save's expectations are taken
+from, and an item held over a lagging list keeps the issue its read by name gave for them. The versions compared are
+the ones the board shows, the tracker's own, so an edit no field of the board holds moves them too.
 The one file the planner keeps of a tracked board is a picture, so a start shows the board at once, before the adapter
 is asked: the items as shown with the tracker's versions, the time they were shown and the adapter's change token of
 the board shown. The versions stand for the board the token names, so the window is shown the version a save of an
