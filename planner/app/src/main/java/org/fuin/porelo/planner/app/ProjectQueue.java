@@ -9,7 +9,9 @@ import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandQueue;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One project's command queue as the registry opens, recovers, resumes and drains it: the command
@@ -61,14 +63,27 @@ interface ProjectQueue extends CommandQueue {
     void hold(String group, Throwable why);
 
     /**
+     * Takes a group into the outbox and hands it to the project's worker, which writes it after
+     * every group queued before it; nothing of it is sent on the caller's thread.
+     *
+     * @param group the group
+     * @return null: the group waits its turn
+     */
+    @Override
+    org.fuin.porelo.planner.store.@Nullable CommandOutcome queue(CommandGroup group);
+
+    /**
      * Runs the groups left waiting at open on one thread of their own, each under the work record's
      * lock once no save in flight writes or owns one of its targets, as {@link
      * WorkRecordGate#aloneAfter} takes it: a resumed group never writes between the stages of a
      * move that holds the lock, and waits for a stage result's save. A group whose wait ends busy
      * is logged and stays waiting for the next open.
      *
+     * <p>Once they ran, it starts the project's worker on a thread of its own and ends: the worker
+     * runs each group {@link #queue} takes, in the order taken, the same way, until {@link #drain}.
+     *
      * @param work the project's work, whose record's lock each group is run under
-     * @return the thread
+     * @return the thread that runs the groups left waiting, which ends once they ran
      */
     Thread resumeAside(WorkRun work);
 

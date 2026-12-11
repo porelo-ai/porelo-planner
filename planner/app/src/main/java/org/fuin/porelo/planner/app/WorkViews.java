@@ -143,6 +143,7 @@ final class WorkViews {
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves,
+            final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
             final @Nullable String plan,
             final List<org.fuin.porelo.planner.core.plan.Placement> placed) {
         final org.fuin.porelo.planner.app.answers.Workflow workflow =
@@ -186,6 +187,7 @@ final class WorkViews {
                                                 breach.words()))
                         .toList(),
                 heldSaves,
+                pendingSaves,
                 noStory(board, snapshot, counter.minutes(), issue -> true),
                 plan);
     }

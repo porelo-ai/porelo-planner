@@ -152,7 +152,7 @@ class GitHubMoveDuringReadHttpTest {
                         post("/projects/" + StandInBoard.PROJECT + "/moves")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(Previewed.moves(body, preview)))
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
         final Duration answered = Duration.ofNanos(System.nanoTime() - start);
         Optional<Board> shown = Optional.empty();
         while (shown.isEmpty() && System.nanoTime() - start < streamLimit.toNanos()) {

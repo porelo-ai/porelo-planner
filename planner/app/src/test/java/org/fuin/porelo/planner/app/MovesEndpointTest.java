@@ -30,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.JsonNode;
 
 /** The moves call as the window posts it: checked, saved through the store, refused by name. */
 class MovesEndpointTest {
@@ -130,8 +131,14 @@ class MovesEndpointTest {
                         projects,
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
+        // The app's own queues: a save is written on the call and its end read by getSave.
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        new StoreConfiguration().commandQueues(projects)),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -148,9 +155,9 @@ class MovesEndpointTest {
         final Changes.Subscription window = changes.subscribe("alpha");
 
         moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value("r2"))
-                .andExpect(jsonPath("$.moved[0]").value("AB01"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB01"))
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"));
 
         assertThat(saved).as("one save with the issue's new state").hasSize(1);
         assertThat(saved.get(0).issues()).containsExactly(Map.entry("AB01", "Review"));
@@ -188,7 +195,7 @@ class MovesEndpointTest {
                                                 + " than 2000."));
         assertThat(saved).as("nothing saved").isEmpty();
 
-        moves("{\"seen\": " + Seens.padded(current, 2000) + batch).andExpect(status().isOk());
+        moves("{\"seen\": " + Seens.padded(current, 2000) + batch).andExpect(status().isAccepted());
         assertThat(saved).as("2000 versions are taken").hasSize(1);
     }
 
@@ -208,9 +215,8 @@ class MovesEndpointTest {
             throws Exception {
         // Harm: work begun outside this planner kept off the board, or shown as this planner's.
         moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Building\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value("r2"))
-                .andExpect(jsonPath("$.moved[0]").value("AB01"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB01"));
         assertThat(saved).as("one save").hasSize(1);
         assertThat(saved.get(0).issues())
                 .as("the issue's new state")
@@ -280,48 +286,38 @@ class MovesEndpointTest {
         final Changes.Subscription window = changes.subscribe("alpha");
         failure =
                 new StoreException.PartlySaved("porelo-store", List.of("porelo-other"), "refused");
-        moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isBadGateway());
+        final String save =
+                saveOf(
+                        moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
+                                .andExpect(status().isAccepted()));
+        assertThat(SaveEnds.ended(mvc, "alpha", save).path("state").asString())
+                .as("the save held for the person")
+                .isEqualTo("HELD");
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the board the pushed repositories hold")
                 .contains("r2");
     }
 
     @Test
-    void aPartlySavedBatchNamesTheRepositoriesPushedAndTheOneThatFailed() throws Exception {
-        // A half-made move told as a plain failure would hide what the remotes now hold.
+    void aPartlySavedBatchEndsHeldNamingTheRepositoryThatFailed() throws Exception {
+        // A half-made move told as saved, or held without the repository the person must look at,
+        // would hide what the remotes now hold.
         failure =
                 new StoreException.PartlySaved(
                         "porelo-store", List.of("porelo-other", "porelo-third"), "refused");
-        moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:PartlySaved"))
-                .andExpect(jsonPath("$.parameters.pushed").value("porelo-other,porelo-third"))
-                .andExpect(jsonPath("$.parameters.failed").value("porelo-store"));
-        failure = new StoreException.Busy("porelo-store");
-        moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:Busy"));
-    }
-
-    @Test
-    void aMoveWrittenInPartNamesEachIssueThatMovedWithItsState() throws Exception {
-        // Harm: the window cannot tell the person which issues already moved, so they move them
-        // again or believe nothing changed.
-        failure =
-                new StoreException.PartlySaved(
-                        "porelo-store",
-                        List.of("porelo-store"),
-                        List.of("AB01=Review", "AB02=Review"),
-                        "refused");
-        moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.parameters.issues").value("AB01=Review,AB02=Review"));
-        failure =
-                new StoreException.PartlySaved("porelo-store", List.of("porelo-other"), "refused");
-        moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.parameters.issues").doesNotExist());
+        final JsonNode held =
+                SaveEnds.ended(
+                        mvc,
+                        "alpha",
+                        saveOf(
+                                moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
+                                        .andExpect(status().isAccepted())));
+        assertThat(held.path("state").asString()).isEqualTo("HELD");
+        assertThat(held.path("reason").asString())
+                .as("the reason names the repository that failed")
+                .contains("porelo-store");
+        assertThat(held.path("items").toString()).isEqualTo("[\"AB01\"]");
+        assertThat(saved).as("nothing written through the fake").isEmpty();
     }
 
     @Test
@@ -407,7 +403,9 @@ class MovesEndpointTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.warnings.length()").value(1))
                 .andExpect(jsonPath("$.warnings[0].kind").value("ISSUES_ALONG"));
-        moves(body).andExpect(status().isOk()).andExpect(jsonPath("$.moved[0]").value("AB01"));
+        moves(body)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB01"));
 
         assertThat(saved).as("the move saved as any other").hasSize(1);
         assertThat(saved.get(0).issues()).containsExactly(Map.entry("AB01", "Finished"));
@@ -422,7 +420,7 @@ class MovesEndpointTest {
                 "{\"moves\": [{\"story\": \"ST1\", \"to\":"
                         + " \"Finished\", \"reason\": \" Built as asked. \"}]}";
 
-        moves(body).andExpect(status().isOk());
+        moves(body).andExpect(status().isAccepted());
 
         final Writes.Reason kept = new Writes.Reason("Finished", "Built as asked.");
         assertThat(saved).hasSize(1);
@@ -463,11 +461,25 @@ class MovesEndpointTest {
                 "{\"moves\": [{\"story\": \"ST1\", \"to\":"
                         + " \"Finished\", \"reason\": \"Built.\"}]}";
 
-        moves(body).andExpect(status().isOk());
+        moves(body).andExpect(status().isAccepted());
 
         assertThat(saved).as("handed to the store").hasSize(1);
         assertThat(saved.get(0).issues()).as("no state changes").isEmpty();
         assertThat(saved.get(0).storyReasons()).containsOnlyKeys("ST1");
+    }
+
+    @Test
+    void aBatchThatChangesNothingQueuesNoSaveAndAnswersItsItemsUnchanged() throws Exception {
+        // Harm: a save id that no save stands behind, which the window and an agent ask getSave
+        // about and are told it does not exist.
+        current = board("r1", "Review");
+        final String body = "{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}";
+
+        moves(body)
+                .andExpect(jsonPath("$.save").doesNotExist())
+                .andExpect(jsonPath("$.items[0].id").value("AB01"))
+                .andExpect(jsonPath("$.items[0].state").value("UNCHANGED"));
+        assertThat(saved).as("nothing written").isEmpty();
     }
 
     @Test
@@ -547,6 +559,13 @@ class MovesEndpointTest {
                                 List.of(),
                                 List.of())),
                 board.work());
+    }
+
+    private static String saveOf(final ResultActions answer) throws Exception {
+        return new tools.jackson.databind.json.JsonMapper()
+                .readTree(answer.andReturn().getResponse().getContentAsString())
+                .path("save")
+                .asString();
     }
 
     /** Posts a batch as the window does: its preview first, then the save with its digest. */

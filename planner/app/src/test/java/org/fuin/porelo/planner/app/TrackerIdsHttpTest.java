@@ -209,8 +209,9 @@ class TrackerIdsHttpTest {
                         post("/projects/alpha/moves")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(Previewed.moves(body, preview)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.moved[0]").value("porelo-store#9"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("porelo-store#9"))
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"));
         assertThat(saved).as("one save").hasSize(1);
         assertThat(saved.get(0).issues())
                 .as("the issue's new state, under its reference")

@@ -305,6 +305,21 @@ public record MovePreview(
      * @return a SHA-256 as 64 lower-case hexadecimal characters
      */
     public String digest(final String repository, final @Nullable String branch) {
+        return digest(repository, branch, LaidBoard.NONE);
+    }
+
+    /**
+     * Answers the digest as {@link #digest(String, String)} does, each target's version as the
+     * board laid names it for a digest: a version the window's own saves write is covered as
+     * theirs, so one of them landing between the preview and its save leaves the digest as it was.
+     *
+     * @param repository the project's own repository, as the planner was given it
+     * @param branch its branch, or null for the remote's default
+     * @param laid names the version the digest covers of each target
+     * @return a SHA-256 as 64 lower-case hexadecimal characters
+     */
+    public String digest(
+            final String repository, final @Nullable String branch, final LaidBoard laid) {
         final Digest digest = new Digest();
         digest.add("porelo-planner move preview 2");
         digest.add(repository);
@@ -319,7 +334,7 @@ public record MovePreview(
         targets.forEach(
                 (id, version) -> {
                     digest.add(id);
-                    digest.add(version);
+                    digest.add(laid.version(id, version));
                 });
         digest.count(issues.size());
         issues.forEach(digest::issue);

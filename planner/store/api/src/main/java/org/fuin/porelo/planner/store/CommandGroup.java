@@ -13,8 +13,17 @@ import java.util.regex.Pattern;
  * @param story the story whose run saves the group, empty for a window's save
  * @param caller the task whose call made the group, {@code task:<project>:<task>}, empty for the
  *     window's: the store names it on what the group changed
+ * @param window the window whose save queued the group, empty for an agent's or a run's: a later
+ *     save of the same window is judged behind it on the items it writes
  */
-public record CommandGroup(String id, List<Command> commands, String story, String caller) {
+public record CommandGroup(
+        String id, List<Command> commands, String story, String caller, String window) {
+
+    /** The most characters a window's id holds. */
+    public static final int MOST_WINDOW = 64;
+
+    /** A window's id: letters, digits, dots, dashes and underscores. */
+    private static final Pattern WINDOW = Pattern.compile("[A-Za-z0-9._-]{1," + MOST_WINDOW + "}");
 
     /** A task's name as its certificate's principal gives it: two names after {@code task:}. */
     private static final Pattern TASK =
@@ -42,12 +51,31 @@ public record CommandGroup(String id, List<Command> commands, String story, Stri
     }
 
     /**
-     * Refuses a blank id, an empty group, a command id named twice, a story id malformed and a
-     * caller that is no task's name.
+     * A save made by the caller given, queued by no window.
+     *
+     * @param id the group's own id
+     * @param commands the commands
+     * @param story the story whose run saves the group, empty for a window's save
+     * @param caller the task whose call made the group, empty for the window's
+     */
+    public CommandGroup(
+            final String id,
+            final List<Command> commands,
+            final String story,
+            final String caller) {
+        this(id, commands, story, caller, "");
+    }
+
+    /**
+     * Refuses a blank id, an empty group, a command id named twice, a story id malformed, a caller
+     * that is no task's name and a window's id malformed.
      */
     public CommandGroup {
         if (!story.isEmpty()) {
             Ids.story(story);
+        }
+        if (!window.isEmpty()) {
+            window(window);
         }
         if (!caller.isEmpty()) {
             task(caller);
@@ -82,12 +110,36 @@ public record CommandGroup(String id, List<Command> commands, String story, Stri
     }
 
     /**
+     * Checks a window's id before it is written anywhere.
+     *
+     * @param id the id
+     * @return the id
+     * @throws IllegalArgumentException for an id that is no window's, which is never shown
+     */
+    public static String window(final String id) {
+        if (!WINDOW.matcher(id).matches()) {
+            throw new IllegalArgumentException("A window's id is short and plain.");
+        }
+        return id;
+    }
+
+    /**
+     * Answers the same group queued by the window given.
+     *
+     * @param named the window's id, or empty for none
+     * @return the group with that window
+     */
+    public CommandGroup from(final String named) {
+        return new CommandGroup(id, commands, story, caller, named);
+    }
+
+    /**
      * Answers the same group made by the caller given.
      *
      * @param named the task's name, {@code task:<project>:<task>}, or empty for the window
      * @return the group with that caller
      */
     public CommandGroup by(final String named) {
-        return new CommandGroup(id, commands, story, named);
+        return new CommandGroup(id, commands, story, named, window);
     }
 }

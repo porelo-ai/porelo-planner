@@ -13,6 +13,10 @@ saveMoves, as many closed beside them
   one:  saves 1 | before Issues 1 | writes batches 2, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
   four: saves 1 | before Issues 1 | writes batches 8, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
 
+saveMoves, queued behind another of the same window
+  one:  saves 2 | before Issues 2 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 4 | 2350 ms | looks -
+  four: saves 2 | before Issues 2 | writes batches 8, execute 2 | after - | helpers files 1, token 1 | in lock 4 | 2350 ms | looks -
+
 moveIssues
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
   four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -

@@ -503,7 +503,7 @@ class BoardServiceTest {
     void aMoveIsWrittenOnceAndToldToEveryWindow() throws Exception {
         final Changes.Subscription window = changes.subscribe("alpha");
 
-        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -511,7 +511,7 @@ class BoardServiceTest {
                                         "AB4", "Ready", null)),
                         Caller.WINDOW);
 
-        assertThat(saved.results())
+        assertThat(saved.items())
                 .as("the move's outcome")
                 .singleElement()
                 .satisfies(result -> assertThat(result.refusal()).isNull());
@@ -524,7 +524,7 @@ class BoardServiceTest {
     @Test
     void aMoveTheRulesRefuseIsAnsweredAsTheCallAloneWouldAndWritesNothing() {
         // A move to a state the workflow does not know is refused for its item, not for the batch.
-        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -532,7 +532,7 @@ class BoardServiceTest {
                                         "AB4", "Nowhere", null)),
                         Caller.WINDOW);
 
-        assertThat(saved.results())
+        assertThat(saved.items())
                 .singleElement()
                 .satisfies(
                         result ->
@@ -611,7 +611,7 @@ class BoardServiceTest {
     void aTasksMoveIntoAClosedStateIsPersonOnlyWhileTheBatchsOtherMoveIsSaved() {
         // Harm: a task could finish or reject an issue, which is the person's to decide, or one
         // such move would stop the task's other, allowed moves.
-        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -623,11 +623,11 @@ class BoardServiceTest {
                                         "AB2", "Ready", null, List.of("Finished"))),
                         TASK);
 
-        assertThat(saved.results()).as("every move, in the order sent").hasSize(3);
-        assertThat(saved.results().get(0).item()).isEqualTo("AB1");
-        assertThat(saved.results().get(0).outcome())
-                .isEqualTo(org.fuin.porelo.planner.app.answers.ItemResult.OutcomeEnum.REFUSED);
-        assertThat(saved.results().get(0).refusal())
+        assertThat(saved.items()).as("every move, in the order sent").hasSize(3);
+        assertThat(saved.items().get(0).id()).isEqualTo("AB1");
+        assertThat(saved.items().get(0).state())
+                .isEqualTo(org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED);
+        assertThat(saved.items().get(0).refusal())
                 .satisfies(
                         problem -> {
                             assertThat(problem.title()).isEqualTo("PersonOnly");
@@ -635,10 +635,10 @@ class BoardServiceTest {
                             assertThat(problem.parameters().item()).isEqualTo("AB1");
                             assertThat(problem.parameters().to()).isEqualTo("Finished");
                         });
-        assertThat(saved.results().get(1).item()).isEqualTo("AB4");
-        assertThat(saved.results().get(1).refusal()).as("the allowed move").isNull();
-        assertThat(saved.results().get(2).item()).isEqualTo("AB2");
-        assertThat(saved.results().get(2).refusal().title())
+        assertThat(saved.items().get(1).id()).isEqualTo("AB4");
+        assertThat(saved.items().get(1).refusal()).as("the allowed move").isNull();
+        assertThat(saved.items().get(2).id()).isEqualTo("AB2");
+        assertThat(saved.items().get(2).refusal().title())
                 .as("a move through a closed state")
                 .isEqualTo("PersonOnly");
         assertThat(written).as("only the allowed move written").containsExactly("save [AB4]");
@@ -647,7 +647,7 @@ class BoardServiceTest {
     @Test
     void aTasksBatchOfClosingMovesAloneWritesNothing() {
         // Harm: a batch with nothing left to save must still answer each move, never fail whole.
-        final org.fuin.porelo.planner.app.answers.BatchSaved saved =
+        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -655,8 +655,8 @@ class BoardServiceTest {
                                         "AB1", "Finished", null)),
                         TASK);
 
-        assertThat(saved.revision()).as("the board as it stands").isEqualTo("r1");
-        assertThat(saved.results())
+        assertThat(saved.save()).as("nothing queued").isNull();
+        assertThat(saved.items())
                 .singleElement()
                 .satisfies(result -> assertThat(result.refusal().title()).isEqualTo("PersonOnly"));
         assertThat(written).as("nothing written").isEmpty();

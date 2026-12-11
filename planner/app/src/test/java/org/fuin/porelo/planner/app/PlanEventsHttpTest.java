@@ -130,6 +130,7 @@ class PlanEventsHttpTest {
                                         (project, store) ->
                                                 new CallerQueue(
                                                         project, projects.queue(project, store))),
+                                new HeldSavesController(projects, changes, projects::held),
                                 new PlanController(new PlanService(projects, changes)),
                                 new QueryController(projects, new TaskHelds(), QueryRecords.none()))
                         .setControllerAdvice(new Problems(projects))
@@ -205,7 +206,7 @@ class PlanEventsHttpTest {
         final long before =
                 json(call(get("/projects/project/plan")), 200).path("revision").asLong();
 
-        json(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")), 200);
+        saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")));
 
         final JsonNode page = json(call(get(EVENTS + "?since=" + (before + 1))), 200);
         final List<JsonNode> moved = new ArrayList<>();
@@ -243,10 +244,14 @@ class PlanEventsHttpTest {
         json(call(start()), 200);
         diesAfterSave = new StackOverflowError();
 
-        // The runner keeps the write begun and the Error goes on, as a planner that dies does.
-        assertThatThrownBy(() -> call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")))
-                .as("the planner dies right after the store wrote, before the save is noted")
-                .hasRootCauseInstanceOf(StackOverflowError.class);
+        // The window's move is queued and answered at once; the project's worker writes it, and
+        // the Error goes on from the worker's thread with the write left begun, as a planner that
+        // dies does.
+        json(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")), 202);
+        for (int look = 0; look < 200 && diesAfterSave != null; look++) {
+            Thread.sleep(25);
+        }
+        assertThat(diesAfterSave).as("the worker wrote the move and died").isNull();
         assertThat(states).as("the move stands at the tracker").containsEntry("AA2", "Review");
         changes.close();
         projects.forgetAll();
@@ -290,7 +295,7 @@ class PlanEventsHttpTest {
         json(call(start("ST2")), 200);
         final String offer = startedAs(TASK, "ST1");
 
-        json(call(moves("{\"moves\":[{\"issue\":\"AA3\",\"to\":\"Review\"}]}"), TASK), 200);
+        saved(call(moves("{\"moves\":[{\"issue\":\"AA3\",\"to\":\"Review\"}]}"), TASK));
         states.put("AA1", "Review");
         board = board();
         changes.refresh("project");
@@ -328,7 +333,7 @@ class PlanEventsHttpTest {
         json(call(start("ST1")), 200);
         for (int at = 0; at < 300; at++) {
             final String to = at % 2 == 0 ? "Review" : "Backlog";
-            json(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"" + to + "\"}]}")), 200);
+            saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"" + to + "\"}]}")));
         }
         final long last = json(call(get("/projects/project/plan")), 200).path("revision").asLong();
 
@@ -378,7 +383,7 @@ class PlanEventsHttpTest {
         // Harm: an agent's question over the plan answers other figures than the plan it reads,
         // or a task sees less or more of the plan than the views over running work allow.
         json(call(start("ST1")), 200);
-        json(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")), 200);
+        saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")));
         final JsonNode plan = json(call(get("/projects/project/plan?placements=true")), 200);
         final JsonNode events = json(call(get(EVENTS + "?since=1")), 200).path("events");
 
@@ -448,7 +453,7 @@ class PlanEventsHttpTest {
         json(call(start("ST1")), 200);
         pollInSave = true;
 
-        json(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")), 200);
+        saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")));
         changes.refresh("project");
 
         final List<JsonNode> all = moved(json(call(get(EVENTS + "?since=1")), 200));
@@ -701,6 +706,18 @@ class PlanEventsHttpTest {
 
     private static MockHttpServletRequestBuilder moves(final String body) {
         return post("/projects/project/states").contentType("application/json").content(body);
+    }
+
+    /** Checks a move's 202 answer and waits, through getSave, for its save to be written. */
+    private JsonNode saved(final MockHttpServletResponse response) throws Exception {
+        final JsonNode queued = json(response, 202);
+        assertThat(
+                        SaveEnds.ended(mvc, "project", queued.path("save").asString())
+                                .path("state")
+                                .asString())
+                .as("the save written")
+                .isEqualTo("SAVED");
+        return queued;
     }
 
     private static JsonNode json(final MockHttpServletResponse response, final int status)

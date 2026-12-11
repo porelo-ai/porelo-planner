@@ -3,8 +3,10 @@ package org.fuin.porelo.planner.app;
 import java.util.List;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The saves one project's outbox keeps for the person, and the calls that resend or drop them: the
@@ -49,6 +51,92 @@ interface HeldSaves {
                     return NO_RUNS;
                 }
             };
+
+    /**
+     * A group written whole that the outbox still keeps.
+     *
+     * @param group the group's id
+     * @return the group as kept, or empty when it keeps it no more or never wrote it
+     */
+    default java.util.Optional<CommandOutbox.Saved> written(final String group) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * The window whose save queued a group the outbox holds.
+     *
+     * @param group the group's id
+     * @return the window's id; empty for none, or for a group the outbox does not hold
+     */
+    default String window(final String group) {
+        return "";
+    }
+
+    /**
+     * A group written on the call that the store stopped, with nothing kept to send again.
+     *
+     * @param why why it was stopped
+     * @param items the items it writes
+     */
+    record Stopped(SaveFailure why, List<String> items) {
+
+        /** Copies the items. */
+        public Stopped {
+            items = List.copyOf(items);
+        }
+    }
+
+    /**
+     * A group written on the call that the store stopped and that is kept no more for a resend.
+     *
+     * @param group the group's id
+     * @return why it was stopped, or empty when it was written, is kept no more or never ran
+     */
+    default java.util.Optional<Stopped> stopped(final String group) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Keeps how a save written on the call ended, a batch of moves through stages, which no queue
+     * took: written whole with the revision it left, or stopped with the store's reason, so getSave
+     * reads it as it reads a queued save's end. Nothing of it is held to be sent again.
+     *
+     * @param group the save's id, drawn by the caller
+     * @param revision the board's revision after it, empty when none was read
+     * @param items the items of which a write stands, each once, in order
+     * @param stopped why the store stopped it part way, or null when it was written whole
+     * @return whether it is kept; false for a project that keeps no save's end, whose caller then
+     *     names no save
+     */
+    default boolean wroteOnCall(
+            final String group,
+            final String revision,
+            final List<String> items,
+            final @Nullable SaveFailure stopped) {
+        return false;
+    }
+
+    /**
+     * The items of the group the project's worker writes now, while it is no longer pending in the
+     * outbox and not yet kept written: a save in that gap is still saving.
+     *
+     * @param group the group's id
+     * @return its items, or empty when the worker does not write it now
+     */
+    default java.util.Optional<List<String>> working(final String group) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * The version the window's newest save written whole left of each item it wrote, as the outbox
+     * keeps it.
+     *
+     * @param window the window's id
+     * @return the versions by item id; empty for none kept
+     */
+    default java.util.Map<String, String> left(final String window) {
+        return java.util.Map.of();
+    }
 
     /**
      * Every group the outbox holds not written whole, this source's first in order, then those kept

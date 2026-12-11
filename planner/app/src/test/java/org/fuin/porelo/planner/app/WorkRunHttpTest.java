@@ -305,7 +305,7 @@ class WorkRunHttpTest {
         save.set("seen", Previewed.seen(preview));
         save.put("confirm", true);
 
-        final JsonNode saved = call("/moves", JSON.writeValueAsString(save), 200);
+        final JsonNode saved = call("/moves", JSON.writeValueAsString(save), 202);
 
         assertThat(saved.at("/stopped/0/story").asString()).isEqualTo("ST1");
         assertThat(saved.at("/stopped/0/run").asString())

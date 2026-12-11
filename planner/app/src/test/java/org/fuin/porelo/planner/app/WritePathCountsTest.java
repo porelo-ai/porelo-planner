@@ -56,11 +56,14 @@ class WritePathCountsTest {
     void readTheLog() {
         lines.start();
         ((Logger) LoggerFactory.getLogger(CallLog.class)).addAppender(lines);
+        // The project's worker writes a queued save beside the calls, in a line of its own.
+        ((Logger) LoggerFactory.getLogger(CommandRunner.class)).addAppender(lines);
     }
 
     @AfterEach
     void leaveTheLog() {
         ((Logger) LoggerFactory.getLogger(CallLog.class)).detachAppender(lines);
+        ((Logger) LoggerFactory.getLogger(CommandRunner.class)).detachAppender(lines);
     }
 
     static Stream<WritePaths.Entry> driven() {
@@ -153,7 +156,14 @@ class WritePathCountsTest {
     /** Every moment and every request of the calls just measured stands in their log lines. */
     private void holdsEverything(final WritePaths.Entry entry, final WritePathRig.Counts counts) {
         final List<String> written =
-                lines.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+                lines.list.stream()
+                        .filter(
+                                event ->
+                                        event.getLoggerName().equals(CallLog.class.getName())
+                                                || event.getFormattedMessage()
+                                                        .startsWith("Wrote queued group "))
+                        .map(ILoggingEvent::getFormattedMessage)
+                        .toList();
         if (written.isEmpty()) {
             // The ticks, the opening, the resume and a read beside its call are no HTTP call.
             assertThat(entry.operations())

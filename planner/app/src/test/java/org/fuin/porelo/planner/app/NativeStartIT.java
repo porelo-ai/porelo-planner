@@ -286,14 +286,28 @@ class NativeStartIT {
                 final String preview =
                         call(address, "POST", "/projects/alpha/moves/preview", batch);
                 assertThat(preview).as("the move's preview").startsWith("200 ");
-                assertThat(
-                                call(
-                                        address,
-                                        "POST",
-                                        "/projects/alpha/moves",
-                                        Previewed.moves(batch, preview.substring(4))))
-                        .as("preparing work uses the real move contract")
-                        .startsWith("200 ");
+                final String moved =
+                        call(
+                                address,
+                                "POST",
+                                "/projects/alpha/moves",
+                                Previewed.moves(batch, preview.substring(4)));
+                assertThat(moved)
+                        .as("preparing work uses the real move contract: queued at once")
+                        .startsWith("202 ");
+                final String save = json.readTree(moved.substring(4)).path("save").asString();
+                String state = "";
+                for (int tries = 0; tries < 100 && !"SAVED".equals(state); tries++) {
+                    final String read = call(address, "GET", "/projects/alpha/saves/" + save, null);
+                    assertThat(read).as("the queued save's state").startsWith("200 ");
+                    state = json.readTree(read.substring(4)).path("state").asString();
+                    if (!"SAVED".equals(state)) {
+                        Thread.sleep(100);
+                    }
+                }
+                assertThat(state)
+                        .as("the queued move is written before work is prepared")
+                        .isEqualTo("SAVED");
                 final String prepared = call(address, "GET", "/projects/alpha/stories", null);
                 final tools.jackson.databind.JsonNode seen =
                         json.readTree(Seens.ofAnswer(prepared.substring(4)));

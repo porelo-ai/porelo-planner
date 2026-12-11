@@ -52,19 +52,14 @@ final class MoveSaves {
      * @return the preview, its targets with the versions the board holds
      * @throws Moves.Refused when the save would refuse the batch itself
      */
-    MovePreview preview(final List<Moves.Move> moves) {
-        final MovePreview quick = unchanging(moves);
+    MovePreview preview(final List<Moves.Move> moves, final LaidBoard laid) {
+        final Board board = laid.apply(store.board());
+        final MovePreview quick = unchanging(board, moves, record.latest());
         if (quick != null) {
             return quick;
         }
         final Snapshot snapshot = record.latest();
-        return Moves.preview(
-                store.board(), moves, RunGuards.owners(snapshot), RunGuards.held(snapshot));
-    }
-
-    /** The preview of moves that change nothing, read without the lock, or null for any other. */
-    private @Nullable MovePreview unchanging(final List<Moves.Move> moves) {
-        return unchanging(store.board(), moves, record.latest());
+        return Moves.preview(board, moves, RunGuards.owners(snapshot), RunGuards.held(snapshot));
     }
 
     /**
@@ -118,16 +113,17 @@ final class MoveSaves {
             final boolean confirm,
             final String repository,
             final @Nullable String branch,
+            final LaidBoard laid,
             final BiFunction<Board, Moves.Runs, T> unchanged,
             final Function<Moves.Runs, T> save) {
         final Snapshot latest = record.latest();
-        final Board kept = store.board();
+        final Board kept = laid.apply(store.board());
         final MovePreview quick = unchanging(kept, moves, latest);
         if (quick != null) {
             // Nothing is written, so no other save is waited for; what the person saw still holds.
             Edits.unchanged(kept, basis, quick.targets().keySet());
             if (!MessageDigest.isEqual(
-                    quick.digest(repository, branch).getBytes(StandardCharsets.UTF_8),
+                    quick.digest(repository, branch, laid).getBytes(StandardCharsets.UTF_8),
                     digest.getBytes(StandardCharsets.UTF_8))) {
                 throw WorkRefusal.previewChanged();
             }
@@ -136,7 +132,7 @@ final class MoveSaves {
         return record.locked(
                 session -> {
                     final Snapshot snapshot = saves.read(session);
-                    final Board board = store.board();
+                    final Board board = laid.apply(store.board());
                     final MovePreview again =
                             Moves.preview(
                                     board,
@@ -144,7 +140,7 @@ final class MoveSaves {
                                     RunGuards.owners(snapshot),
                                     RunGuards.held(snapshot));
                     Edits.unchanged(board, basis, again.targets().keySet());
-                    final String now = again.digest(repository, branch);
+                    final String now = again.digest(repository, branch, laid);
                     if (!MessageDigest.isEqual(
                             now.getBytes(StandardCharsets.UTF_8),
                             digest.getBytes(StandardCharsets.UTF_8))) {
@@ -159,7 +155,8 @@ final class MoveSaves {
                     final Snapshot stopping = stopOwners(snapshot, affected, stories, stopped);
                     // Judged on the record before this save stops a run, as its preview was.
                     final T saved = save.apply(RunGuards.held(snapshot));
-                    final Board after = store.board();
+                    // With this save laid on it too, when it waits its turn.
+                    final Board after = laid.apply(store.board());
                     affected.removeIf(
                             id ->
                                     RunGuards.manual(board, id)

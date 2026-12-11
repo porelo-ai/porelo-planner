@@ -51,6 +51,37 @@ final class CallerQueue implements CommandQueue {
         return submitted(group, queue::submitUnread);
     }
 
+    /**
+     * Takes a group to be written later, a task's named as its caller is now; one written on the
+     * call has its line logged here.
+     */
+    @Override
+    public @Nullable CommandOutcome queue(final CommandGroup group) {
+        final Caller caller = Caller.current();
+        if (!caller.task()) {
+            return queue.queue(group);
+        }
+        final @Nullable CommandOutcome outcome = queue.queue(group.by(caller.name()));
+        if (outcome != null) {
+            // Written on the call by a queue that keeps no group to run again.
+            LOG.info(
+                    "Saved group {} of project {} for {}: {}",
+                    LogText.of(group.id()),
+                    LogText.of(project),
+                    caller.name(),
+                    told(outcome));
+        }
+        return outcome;
+    }
+
+    @Override
+    public org.fuin.porelo.planner.store.Basis seenBy(
+            final String window,
+            final org.fuin.porelo.planner.store.Basis seen,
+            final Board board) {
+        return queue.seenBy(window, seen, board);
+    }
+
     @Override
     public @Nullable Board readAfter(final Set<String> written) {
         return queue.readAfter(written);

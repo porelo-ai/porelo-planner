@@ -55,6 +55,9 @@ class WindowCommandsTest {
     /** Answers a group; none writes it through the store as the stand-in does. */
     private @Nullable Function<CommandGroup, CommandOutcome> answer;
 
+    /** How each group the project's queue took ended; none before a queue is made. */
+    private @Nullable DirectSaves ends;
+
     private final Map<String, String> states = new LinkedHashMap<>();
 
     private Board current;
@@ -154,17 +157,32 @@ class WindowCommandsTest {
                         projects,
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
+        // A queue that writes on the call keeps how each group ended, as the app's does for a store
+        // that keeps no outbox, so a queued move's end is read by getSave.
         final CommandQueues queues =
-                (project, given) ->
-                        group -> {
-                            groups.add(group);
-                            final Function<CommandGroup, CommandOutcome> chosen = answer;
-                            return chosen != null
-                                    ? chosen.apply(group)
-                                    : new DirectQueue(given).submit(group);
-                        };
+                (project, given) -> {
+                    final DirectSaves kept =
+                            new DirectSaves(
+                                    project,
+                                    group -> {
+                                        groups.add(group);
+                                        final Function<CommandGroup, CommandOutcome> chosen =
+                                                answer;
+                                        return chosen != null
+                                                ? chosen.apply(group)
+                                                : new DirectQueue(given).submit(group);
+                                    },
+                                    java.time.Clock.systemUTC());
+                    ends = kept;
+                    return kept;
+                };
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes, queues))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes, queues),
+                                new HeldSavesController(
+                                        projects,
+                                        changes,
+                                        project -> java.util.Objects.requireNonNull(ends)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -187,6 +205,23 @@ class WindowCommandsTest {
                                         + " {\"issue\": \"CD01\", \"to\": \"Review\"}]}"));
     }
 
+    /** How the queued save an answer names ended, read as the window and an agent read it. */
+    private tools.jackson.databind.JsonNode ended(final ResultActions answer) throws Exception {
+        final String body =
+                answer.andExpect(status().isAccepted())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        return SaveEnds.ended(
+                mvc,
+                "alpha",
+                tools.jackson.databind.json.JsonMapper.builder()
+                        .build()
+                        .readTree(body)
+                        .path("save")
+                        .asString());
+    }
+
     private static List<String> targets(final CommandGroup group) {
         return group.commands().stream().map(c -> ((Command.Write) c).target()).toList();
     }
@@ -196,7 +231,9 @@ class WindowCommandsTest {
         // Harm: a move written on a basis it was not judged on, or past the queue that keeps it.
         final Basis seen = Basis.of(current);
 
-        moveBoth().andExpect(status().isOk());
+        moveBoth()
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"));
 
         assertThat(groups).hasSize(1);
         final CommandGroup group = groups.getFirst();
@@ -333,10 +370,11 @@ class WindowCommandsTest {
                                 List.of(),
                                 group.commands().subList(1, group.commands().size()));
 
-        moveBoth()
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:ItemChanged"))
-                .andExpect(jsonPath("$.parameters.changed[0]").value("AB01"));
+        final tools.jackson.databind.JsonNode held = ended(moveBoth());
+        assertThat(held.path("state").asString()).isEqualTo("HELD");
+        assertThat(held.path("reason").asString())
+                .isEqualTo("AB01 was changed elsewhere since it was read.");
+        assertThat(Set.copyOf(states.values())).as("nothing written").containsExactly("Backlog");
     }
 
     @Test
@@ -350,11 +388,11 @@ class WindowCommandsTest {
                                 group.commands().subList(0, 1),
                                 group.commands().subList(2, group.commands().size()));
 
-        moveBoth()
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:PartlySaved"))
-                .andExpect(jsonPath("$.parameters.pushed").value("porelo-store"))
-                .andExpect(jsonPath("$.parameters.failed").value("porelo-other"));
+        final tools.jackson.databind.JsonNode held = ended(moveBoth());
+        assertThat(held.path("state").asString()).as("never told saved").isEqualTo("HELD");
+        assertThat(held.path("reason").asString())
+                .isEqualTo("CD01 was changed elsewhere since it was read.");
+        assertThat(held.path("items").toString()).isEqualTo("[\"AB01\",\"CD01\"]");
     }
 
     @Test
@@ -362,9 +400,7 @@ class WindowCommandsTest {
         // Harm: a move nothing wrote answered as saved.
         answer = group -> new CommandOutcome.Held(List.of(), group.commands(), "held");
 
-        moveBoth()
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:Busy"));
+        assertThat(ended(moveBoth()).path("state").asString()).isEqualTo("HELD");
         assertThat(Set.copyOf(states.values())).containsExactly("Backlog");
     }
 }

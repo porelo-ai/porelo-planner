@@ -242,7 +242,9 @@ class WriteBlockingTest {
                                     final String id =
                                             path.contains("{story}")
                                                     ? WritePathRig.story(1)
-                                                    : rig.issuesOf(1).getFirst();
+                                                    : path.contains("{save}")
+                                                            ? "11111111-1111-4111-8111-111111111111"
+                                                            : rig.issuesOf(1).getFirst();
                                     final var answer = rig.send("GET", path, List.of(id), "", null);
                                     assertThat(answer.getStatus())
                                             .as(path)
@@ -352,6 +354,7 @@ class WriteBlockingTest {
                         "/stories/{story}/work",
                         "/issues/{issue}",
                         "/issues?story=none",
+                        "/saves/{save}",
                         "/outline",
                         "/issues/{issue}/parts",
                         "/breaches",
@@ -359,9 +362,12 @@ class WriteBlockingTest {
                         "/plan",
                         "/plan/events?since=1");
 
-        /** The status a read answers in a rig whose work started no plan; 200 for the others. */
+        /**
+         * The status a read answers in a rig whose work started no plan and that queued no save
+         * under the name it asks for; 200 for the others.
+         */
         private static final Map<String, Integer> STATUS =
-                Map.of("/plan", 404, "/plan/events?since=1", 404);
+                Map.of("/plan", 404, "/plan/events?since=1", 404, "/saves/{save}", 404);
 
         private static final Map<String, String> SAME_ITEM = new TreeMap<>();
         private static final Map<String, String> IN_FLIGHT = new TreeMap<>();
@@ -410,6 +416,7 @@ class WriteBlockingTest {
                     "saveCorrection, labels (four: 4 calls)",
                     "saveMoves",
                     "saveMoves, as many closed beside them",
+                    "saveMoves, queued behind another of the same window",
                     "setBlockedBy",
                     "setFieldsOfMany",
                     "setIssueFields (four: 4 calls)",

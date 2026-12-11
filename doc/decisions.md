@@ -353,6 +353,22 @@ The board answered tells the person when the tracker last confirmed it and, whil
 planner looks again: a rate limit keeps the board and is waited out from the moment it was told, for the poll and every
 look, while what the person asks for, a reload or a start, is asked at once.
 
+## A move is queued at once and saved in turn
+
+A person's batch of moves and an agent's are taken into the project's queue as soon as their names, rules, preview
+digest and confirmations are judged against the board as it stands, and answered as queued; nothing waits for the
+tracker. The queue is the project's outbox, and one worker per project, started with the project and ended with its
+retire, writes its groups one after another in the order taken, whether a window is open or not; a restart resumes
+them from the outbox. A confirmed batch stops the runs at work over what it moves before it is queued, so the window
+learns them in the answer. Each save is judged by the tracker on the versions its caller saw, or, for an item an
+earlier pending save of the same window writes, on the version that save left as the board held it after its write,
+so a person's own moves never refuse one another while a change by anyone else is still refused; a version that may
+carry another writer's change is no ground for this. The board carries the saves not yet ended as `pendingSaves`; one
+written leaves them, and one refused or held moves to `heldSaves`. The outbox keeps the newest 1000 groups written
+whole with the revision each left, so an agent, which follows no changes stream, reads how its save ended by its id.
+A batch that passes issues through states is still written step by step on the call, since each step is judged on
+the board the steps before it leave.
+
 ## A plan's events are committed by the work record or by their own forced line
 
 A plan's events must survive a crash of the planner, the machine or the disk at any step, never twice. Two

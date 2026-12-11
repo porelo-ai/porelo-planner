@@ -131,14 +131,20 @@ final class OutboxFile {
      * form 3 or earlier, which kept no caller, is the window's or a run's; a file of form 4 or
      * earlier, which kept no record due, has none; a command of form 5 or earlier, which kept no
      * wait for the tracker, may be sent at once; a command of form 6 or earlier, which kept no
-     * plan's events, has none due, and each record due of it names the task alone.
+     * plan's events, has none due, and each record due of it names the task alone; a command of
+     * form 7 or earlier, which kept no window, is queued by none, and the file keeps no group
+     * written.
      *
      * @return false when the file holds what its form did not keep, or is not of its form
      */
     private static boolean upgraded(final JsonNode tree, final int format) {
-        if (!(tree instanceof ObjectNode document) || document.has("recordsDue") != (format >= 5)) {
+        if (!(tree instanceof ObjectNode document)
+                || document.has("recordsDue") != (format >= 5)
+                || document.has("written")) {
             return false;
         }
+        // A form before the groups kept written kept none.
+        document.putArray("written");
         if (format < 5) {
             // A form before the marks named each task's save in the run that wrote it.
             document.putArray("recordsDue");
@@ -147,13 +153,15 @@ final class OutboxFile {
         if (marks == null || !marks.isArray()) {
             return false;
         }
-        for (final JsonNode mark : marks.values()) {
-            if (!(mark instanceof ObjectNode due) || due.has("name") || due.has("plan")) {
-                return false;
+        if (format < 7) {
+            for (final JsonNode mark : marks.values()) {
+                if (!(mark instanceof ObjectNode due) || due.has("name") || due.has("plan")) {
+                    return false;
+                }
+                // A form before the plan's events marked only a task's save, to name the task.
+                due.put("name", true);
+                due.put("plan", false);
             }
-            // A form before the plan's events marked only a task's save, to name the task.
-            due.put("name", true);
-            due.put("plan", false);
         }
         final List<JsonNode> lists = new ArrayList<>();
         lists.add(tree.get("entries"));
@@ -167,8 +175,17 @@ final class OutboxFile {
             }
             for (final JsonNode entry : list.values()) {
                 if (!(entry instanceof ObjectNode command)
-                        || command.has("plan")
-                        || command.has("notBefore") != (format >= 6)) {
+                        || command.has("window")
+                        || command.has("behind")) {
+                    return false;
+                }
+                // A form before the window's id kept the saves of no window apart.
+                command.put("window", "");
+                command.putArray("behind");
+                if (format >= 7) {
+                    continue;
+                }
+                if (command.has("plan") || command.has("notBefore") != (format >= 6)) {
                     return false;
                 }
                 // A form before the plan's events kept none due.
@@ -266,6 +283,37 @@ final class OutboxFile {
             order(each.entries(), ids, groups, false, each.source().repository());
         }
         marked(document.recordsDue(), document.entries());
+        saved(document.written());
+    }
+
+    /**
+     * Checks the groups kept written: each once, at most {@link CommandOutbox#MOST_WRITTEN}, its
+     * window a window's id or empty, its revision bounded, naming items as a store answers them and
+     * versions only of those items.
+     */
+    static void saved(final List<CommandOutbox.Saved> written) {
+        if (written.size() > CommandOutbox.MOST_WRITTEN) {
+            throw new IllegalArgumentException("too many groups kept written");
+        }
+        final Set<String> groups = new HashSet<>();
+        for (final CommandOutbox.Saved each : written) {
+            if (!item(each.group()) || !groups.add(each.group())) {
+                throw new IllegalArgumentException("a group kept written twice");
+            }
+            if (!each.window().isEmpty()) {
+                CommandGroup.window(each.window());
+            }
+            if (each.revision().length() > 200
+                    || !each.revision().chars().allMatch(c -> c >= '!' && c <= '~')) {
+                throw new IllegalArgumentException("a revision out of form");
+            }
+            if (!each.items().stream().allMatch(OutboxFile::item)
+                    || new HashSet<>(each.items()).size() != each.items().size()
+                    || !each.items().containsAll(each.left().keySet())
+                    || !each.left().values().stream().allMatch(OutboxFile::item)) {
+                throw new IllegalArgumentException("a group kept written naming no item");
+            }
+        }
     }
 
     /**
@@ -341,6 +389,15 @@ final class OutboxFile {
             if (!entry.caller().isEmpty()) {
                 CommandGroup.task(entry.caller());
             }
+            if (!entry.window().isEmpty()) {
+                CommandGroup.window(entry.window());
+            } else if (!entry.behind().isEmpty()) {
+                throw new IllegalArgumentException("a command behind others of no window");
+            }
+            if (!entry.behind().stream().allMatch(OutboxFile::item)
+                    || entry.behind().contains(entry.group())) {
+                throw new IllegalArgumentException("a command behind no group");
+            }
             if (!OutboxStates.entry(
                             entry.group(), command, repository, entry.story(), entry.caller())
                     .to(entry.state(), entry.why())
@@ -348,6 +405,7 @@ final class OutboxFile {
                     .tried(entry.tries())
                     .until(entry.notBefore())
                     .planned(entry.plan())
+                    .queued(entry.window(), entry.behind())
                     .equals(entry)) {
                 throw new IllegalArgumentException("changes not of their kind");
             }
@@ -414,7 +472,8 @@ final class OutboxFile {
                                 document.source(),
                                 held,
                                 document.earlier(),
-                                document.recordsDue()))
+                                document.recordsDue(),
+                                document.written()))
                 .length;
     }
 

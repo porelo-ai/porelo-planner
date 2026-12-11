@@ -41,6 +41,9 @@ class FreedBlockersHttpTest {
 
     private MockMvc mvc;
 
+    /** The body of the last move's answer. */
+    private String last = "";
+
     private ChangesRegistry changes;
 
     private Board board() {
@@ -132,7 +135,12 @@ class FreedBlockersHttpTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        new StoreConfiguration().commandQueues(projects)),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -148,7 +156,8 @@ class FreedBlockersHttpTest {
         // Harm: an issue blocked by one whose building ended waits for its reading, rework and
         // review before its own work may start.
         states("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
+        ended();
 
         assertThat(blockers)
                 .as("each issue AB01 blocked loses that link, and keeps its other blockers")
@@ -160,7 +169,8 @@ class FreedBlockersHttpTest {
     void theWindowsMoveThatEndsABlockersBuildingFreesTheIssuesItBlocks() throws Exception {
         // Harm: as above, for a move the person makes by hand on the board.
         moves("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
+        ended();
 
         assertThat(blockers)
                 .as("each issue AB01 blocked loses that link, and keeps its other blockers")
@@ -173,7 +183,8 @@ class FreedBlockersHttpTest {
         // Harm: a link removed by a move that did not end its blocker's building frees work the
         // person still holds back.
         states("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Backlog\"}]}")
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
+        ended();
 
         assertThat(blockers)
                 .as("no link changed")
@@ -181,11 +192,25 @@ class FreedBlockersHttpTest {
                 .containsEntry("AB03", List.of("AB01", "AB04"));
     }
 
+    /** Waits for the last save answered to end, and checks that it was written. */
+    private void ended() throws Exception {
+        assertThat(SaveEnds.endedOf(mvc, "alpha", last).path("state").asString())
+                .as("the save written")
+                .isEqualTo("SAVED");
+    }
+
     private ResultActions states(final String body) throws Exception {
-        return mvc.perform(
-                post("/projects/alpha/states")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body));
+        return kept(
+                mvc.perform(
+                        post("/projects/alpha/states")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body)));
+    }
+
+    /** Keeps the answer's body, to read its save from. */
+    private ResultActions kept(final ResultActions answer) throws Exception {
+        last = answer.andReturn().getResponse().getContentAsString();
+        return answer;
     }
 
     private ResultActions moves(final String body) throws Exception {
@@ -197,9 +222,10 @@ class FreedBlockersHttpTest {
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
-        return mvc.perform(
-                post("/projects/alpha/moves")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(Previewed.moves(body, preview)));
+        return kept(
+                mvc.perform(
+                        post("/projects/alpha/moves")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(Previewed.moves(body, preview))));
     }
 }

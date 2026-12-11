@@ -1094,7 +1094,14 @@ public class WorkService {
                     store.tracker(),
                     WorkViews.Freshness.of(store, frame.board()),
                     frame.held().stream()
+                            .filter(org.fuin.porelo.planner.app.answers.HeldSave.class::isInstance)
                             .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
+                            .toList(),
+                    frame.held().stream()
+                            .filter(
+                                    org.fuin.porelo.planner.app.answers.PendingSave.class
+                                            ::isInstance)
+                            .map(org.fuin.porelo.planner.app.answers.PendingSave.class::cast)
                             .toList(),
                     runningPlan(project),
                     placements(project));

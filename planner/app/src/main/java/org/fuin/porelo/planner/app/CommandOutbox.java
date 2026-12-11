@@ -58,9 +58,10 @@ final class CommandOutbox implements AutoCloseable {
      * The form of the file this planner writes; a file of form 1 reads with no tries, one of form 2
      * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands,
      * one of form 4 or earlier with no record due, one of form 5 or earlier with no command waiting
-     * for the tracker, one of form 6 or earlier with no plan's events due.
+     * for the tracker, one of form 6 or earlier with no plan's events due, one of form 7 or earlier
+     * with no window on its commands and no group kept written.
      */
-    static final int FORMAT = 7;
+    static final int FORMAT = 8;
 
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
@@ -73,6 +74,9 @@ final class CommandOutbox implements AutoCloseable {
      * forge's answer, never use up the reserve.
      */
     static final int MOST_TRIES = 100;
+
+    /** The most groups written whole the file keeps, the newest. */
+    static final int MOST_WRITTEN = 1000;
 
     /** The most characters a reason's subject holds. */
     static final int MOST_SUBJECT = 256;
@@ -398,6 +402,10 @@ final class CommandOutbox implements AutoCloseable {
      *     {@link #NOW} for one that may be sent at once
      * @param plan the plan's events of its moves, kept when it was begun, {@link PlanDue#NONE} for
      *     a command none of whose moves the plan tells
+     * @param window the window whose save queued its group, empty for an agent's or a run's
+     * @param behind the earlier groups of the same window, pending when its group was queued, that
+     *     write one of its group's items, in the order taken: its group is judged on the versions
+     *     they left of those items
      */
     record Entry(
             String group,
@@ -413,7 +421,9 @@ final class CommandOutbox implements AutoCloseable {
             String caller,
             List<Try> tries,
             Instant notBefore,
-            PlanDue plan) {
+            PlanDue plan,
+            String window,
+            List<String> behind) {
 
         /** Copies the tries, keeping the newest {@link #MOST_TRIES} of a longer list. */
         Entry {
@@ -422,6 +432,28 @@ final class CommandOutbox implements AutoCloseable {
                             tries.size() > MOST_TRIES
                                     ? tries.subList(tries.size() - MOST_TRIES, tries.size())
                                     : tries);
+            behind = List.copyOf(behind);
+        }
+
+        /** An entry queued by no window. */
+        Entry(
+                final String group,
+                final String id,
+                final String kind,
+                final String target,
+                final Map<String, String> judged,
+                final Changes changes,
+                final State state,
+                final Why why,
+                final boolean resumed,
+                final String story,
+                final String caller,
+                final List<Try> tries,
+                final Instant notBefore,
+                final PlanDue plan) {
+            this(
+                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    tries, notBefore, plan, "", List.of());
         }
 
         /** An entry with no plan's events. */
@@ -479,33 +511,50 @@ final class CommandOutbox implements AutoCloseable {
         Entry to(final State next, final Why because) {
             return new Entry(
                     group, id, kind, target, judged, changes, next, because, resumed, story, caller,
-                    tries, NOW, plan);
+                    tries, NOW, plan, window, behind);
         }
 
         Entry resumed(final boolean again) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, again, story, caller,
-                    tries, notBefore, plan);
+                    tries, notBefore, plan, window, behind);
         }
 
         Entry tried(final List<Try> all) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, story, caller,
-                    all, notBefore, plan);
+                    all, notBefore, plan, window, behind);
         }
 
         /** The entry waiting, as it stands, until the time given. */
         Entry until(final Instant time) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, story, caller,
-                    tries, time, plan);
+                    tries, time, plan, window, behind);
         }
 
         /** The entry with the plan's events of its moves as read before its write. */
         Entry planned(final PlanDue due) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, story, caller,
-                    tries, notBefore, due);
+                    tries, notBefore, due, window, behind);
+        }
+
+        /**
+         * The entry queued by the window given, behind the earlier pending groups of that window
+         * that write one of its group's items.
+         */
+        Entry queued(final String by, final List<String> after) {
+            return new Entry(
+                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    tries, notBefore, plan, by, after);
+        }
+
+        /** The entry judged on the versions given, those it names no more kept as they were. */
+        Entry judged(final Map<String, String> versions) {
+            return new Entry(
+                    group, id, kind, target, versions, changes, state, why, resumed, story, caller,
+                    tries, notBefore, plan, window, behind);
         }
 
         /** Whether it waits for the tracker, its wait passed or not. */
@@ -543,6 +592,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param entries the commands, whole groups in order
      * @param earlier commands kept from other sources
      * @param recordsDue the commands of this source whose record on the tracker is still due
+     * @param written the groups of this source written whole, oldest first, the newest {@link
+     *     #MOST_WRITTEN} kept
      */
     record Document(
             int format,
@@ -550,7 +601,47 @@ final class CommandOutbox implements AutoCloseable {
             Source source,
             List<Entry> entries,
             List<Earlier> earlier,
-            List<RecordDue> recordsDue) {}
+            List<RecordDue> recordsDue,
+            List<Saved> written) {
+
+        /** Copies the groups written. */
+        Document {
+            written = List.copyOf(written);
+        }
+    }
+
+    /**
+     * A group of this source written whole, kept after it left the commands so a caller can still
+     * read how it ended, and so a later group of its window is judged on what it left.
+     *
+     * @param group the group's id
+     * @param window the window whose save queued it, empty for an agent's or a run's
+     * @param at when it was written, in UTC
+     * @param revision the board's revision after it, empty when none was read
+     * @param items the items it wrote, each once, in the order of its commands
+     * @param left the version it left of each item it wrote, by item id; kept for a window's group,
+     *     and for another only while a group queued behind it is pending, and only for an item
+     *     whose version showed its write alone
+     */
+    record Saved(
+            String group,
+            String window,
+            Instant at,
+            String revision,
+            List<String> items,
+            Map<String, String> left) {
+
+        /** Copies the items and the versions. */
+        Saved {
+            items = List.copyOf(items);
+            left = Map.copyOf(left);
+        }
+
+        /** The same group, the versions it left no more kept. */
+        Saved forgotten() {
+            return left.isEmpty() ? this : new Saved(group, window, at, revision, items, Map.of());
+        }
+    }
 
     /**
      * The mark of a command that stands written and whose records are not all written yet: for a
@@ -839,6 +930,9 @@ final class CommandOutbox implements AutoCloseable {
     /** The marks of this source's commands whose record is still due, in the file's order. */
     private List<RecordDue> recordsDue = List.of();
 
+    /** The groups of this source written whole, oldest first. */
+    private List<Saved> written = List.of();
+
     private final Map<String, Command> live = new HashMap<>();
     private boolean opened;
     private boolean closed;
@@ -941,7 +1035,10 @@ final class CommandOutbox implements AutoCloseable {
         List<Entry> now = read == null ? List.of() : read.entries();
         List<Earlier> kept = read == null ? List.of() : read.earlier();
         List<RecordDue> due = read == null ? List.of() : read.recordsDue();
+        List<Saved> saved = read == null ? List.of() : read.written();
         if (read != null && !read.source().equals(source)) {
+            // Written to another source: no group of this one is judged behind them.
+            saved = List.of();
             kept = OutboxRecovery.keptAside(kept, read.source(), now, clock);
             now = List.of();
             // Its items are another source's, which this one never writes to.
@@ -977,7 +1074,8 @@ final class CommandOutbox implements AutoCloseable {
                         source,
                         OutboxRecovery.pruned(now, nextDue),
                         OutboxRecovery.prunedKept(kept),
-                        nextDue);
+                        nextDue,
+                        saved);
         if (read == null
                 ? !next.entries().isEmpty() || !next.earlier().isEmpty()
                 : !next.equals(read)) {
@@ -986,6 +1084,7 @@ final class CommandOutbox implements AutoCloseable {
         entries = next.entries();
         earlier = next.earlier();
         recordsDue = next.recordsDue();
+        written = next.written();
         unnamed = List.copyOf(found);
         unrecorded = List.copyOf(toRecord);
         opened = true;
@@ -1010,13 +1109,13 @@ final class CommandOutbox implements AutoCloseable {
         if (groups.contains(group.id())) {
             throw new IllegalArgumentException("The outbox holds the group " + group.id() + ".");
         }
-        final List<Entry> next = new ArrayList<>(entries);
+        final List<Entry> added = new ArrayList<>();
         for (final Command command : group.commands()) {
             if (held.contains(command.id())) {
                 throw new IllegalArgumentException(
                         "The outbox holds the command " + command.id() + ".");
             }
-            next.add(
+            added.add(
                     OutboxStates.entry(
                             group.id(),
                             command,
@@ -1024,17 +1123,203 @@ final class CommandOutbox implements AutoCloseable {
                             group.story(),
                             group.caller()));
         }
-        final Document document = new Document(FORMAT, project, source, next, earlier, recordsDue);
+        final List<String> behind = behind(group.window(), added);
+        final List<Entry> next = new ArrayList<>(entries);
+        added.forEach(entry -> next.add(entry.queued(group.window(), behind)));
+        // The groups kept written are the first to give way, oldest first, so a save always fits.
+        List<Saved> keep = written;
+        Document document = new Document(FORMAT, project, source, next, earlier, recordsDue, keep);
+        while (worst(document) > MOST - RESERVE && !keep.isEmpty()) {
+            keep = keep.subList(1, keep.size());
+            document = new Document(FORMAT, project, source, next, earlier, recordsDue, keep);
+        }
         if (worst(document) > MOST - RESERVE) {
             throw disk.unavailable("The outbox has no room for this save.");
         }
+        final List<Saved> kept = keep;
         disk.write(
                 document,
                 MOST,
                 () -> {
                     entries = List.copyOf(next);
+                    written = List.copyOf(kept);
                     group.commands().forEach(command -> live.put(command.id(), command));
                 });
+    }
+
+    /**
+     * The groups of a window, pending now, that write an item the new group's commands are judged
+     * on, in the order taken; none for a group of no window.
+     */
+    private List<String> behind(final String window, final List<Entry> added) {
+        if (window.isEmpty()) {
+            return List.of();
+        }
+        final Set<String> items = new HashSet<>();
+        added.forEach(entry -> items.addAll(entry.judged().keySet()));
+        final Set<String> found = new java.util.LinkedHashSet<>();
+        for (final Entry entry : entries) {
+            if (entry.window().equals(window)
+                    && (entry.state() == State.QUEUED || entry.state() == State.IN_FLIGHT)
+                    && items.contains(entry.target())) {
+                found.add(entry.group());
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /**
+     * Puts the commands of a group not begun yet on the versions the groups it was queued behind
+     * left of the items they wrote, the later group's over the earlier's, and writes them so before
+     * any call of the group: the person's own earlier move is then no change to refuse it for,
+     * while a change by anyone else since is still refused. An item no group behind it left a
+     * version of, as one refused, held or not read after its write, keeps the version it was judged
+     * on.
+     *
+     * @param group the group's id
+     * @return whether a command was put on another version
+     */
+    synchronized boolean rebase(final String group) {
+        running();
+        final List<Entry> of = group(group);
+        final Map<String, String> left = new HashMap<>();
+        for (final String earlier : of.getFirst().behind()) {
+            written.stream()
+                    .filter(saved -> saved.group().equals(earlier))
+                    .findFirst()
+                    .ifPresent(saved -> left.putAll(saved.left()));
+        }
+        if (left.isEmpty()) {
+            return false;
+        }
+        final Map<Integer, Entry> moved = new LinkedHashMap<>();
+        final Map<String, Command> commands = new HashMap<>();
+        for (final Entry entry : of) {
+            if (entry.state() != State.QUEUED) {
+                continue;
+            }
+            final Map<String, String> judged = new LinkedHashMap<>(entry.judged());
+            boolean changed = false;
+            for (final Map.Entry<String, String> item : judged.entrySet()) {
+                final @Nullable String now = left.get(item.getKey());
+                if (now != null && !now.equals(item.getValue())) {
+                    item.setValue(now);
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                continue;
+            }
+            moved.put(at(entry.id()), entry.judged(judged));
+            final @Nullable Command kept = live.get(entry.id());
+            if (kept != null) {
+                final Map<String, org.fuin.porelo.planner.store.Version> versions = new HashMap<>();
+                left.forEach(
+                        (id, value) ->
+                                versions.put(id, new org.fuin.porelo.planner.store.Version(value)));
+                commands.put(entry.id(), org.fuin.porelo.planner.store.Rebasing.of(kept, versions));
+            }
+        }
+        if (moved.isEmpty()) {
+            return false;
+        }
+        replaceEach(moved, false);
+        live.putAll(commands);
+        return true;
+    }
+
+    /**
+     * Keeps a group of this source written whole, so a caller can still read how it ended and a
+     * group queued behind it is judged on what it left; the newest {@link #MOST_WRITTEN} are kept,
+     * the versions of a window's group with it, those of another only while a group pending names
+     * it among those it is behind.
+     *
+     * @param group the group's id
+     * @param window the window whose save queued it, empty for none
+     * @param revision the board's revision after it, empty when none was read
+     * @param items the items it wrote, each once, in order
+     * @param left the version it left of each item it wrote whose version showed its write alone
+     */
+    synchronized void keep(
+            final String group,
+            final String window,
+            final String revision,
+            final List<String> items,
+            final Map<String, String> left) {
+        running();
+        final Set<String> needed = new HashSet<>();
+        entries.stream()
+                .filter(e -> e.state() == State.QUEUED || e.state() == State.IN_FLIGHT)
+                .forEach(e -> needed.addAll(e.behind()));
+        final List<Saved> next = new ArrayList<>();
+        for (final Saved saved : written) {
+            if (!saved.group().equals(group)) {
+                next.add(
+                        needed.contains(saved.group()) || !saved.window().isEmpty()
+                                ? saved
+                                : saved.forgotten());
+            }
+        }
+        final Map<String, String> versions = new LinkedHashMap<>(left);
+        versions.keySet().retainAll(new HashSet<>(items));
+        final Saved saved =
+                new Saved(
+                        group,
+                        window,
+                        clock.instant(),
+                        revision,
+                        List.copyOf(new java.util.LinkedHashSet<>(items)),
+                        needed.contains(group) || !window.isEmpty() ? versions : Map.of());
+        next.add(saved);
+        List<Saved> kept =
+                next.size() > MOST_WRITTEN
+                        ? next.subList(next.size() - MOST_WRITTEN, next.size())
+                        : next;
+        Document document =
+                new Document(FORMAT, project, source, entries, earlier, recordsDue, kept);
+        while (worst(document) > MOST - RESERVE && kept.size() > 1) {
+            kept = kept.subList(1, kept.size());
+            document = new Document(FORMAT, project, source, entries, earlier, recordsDue, kept);
+        }
+        final List<Saved> settled = List.copyOf(kept);
+        disk.write(document, MOST, () -> written = settled);
+    }
+
+    /**
+     * The group of this source kept written whole, if the outbox keeps it still.
+     *
+     * @param group the group's id
+     * @return the group as kept
+     */
+    synchronized java.util.Optional<Saved> saved(final String group) {
+        return written.stream().filter(saved -> saved.group().equals(group)).findFirst();
+    }
+
+    /**
+     * The version the newest group of a window written whole left of each item, of the groups the
+     * file keeps: what the window's own last save made of the item.
+     *
+     * @param window the window's id
+     * @return the versions, by item id; empty for no window
+     */
+    synchronized Map<String, String> left(final String window) {
+        final Map<String, String> left = new HashMap<>();
+        if (!window.isEmpty()) {
+            written.stream()
+                    .filter(saved -> saved.window().equals(window))
+                    .forEach(saved -> left.putAll(saved.left()));
+        }
+        return left;
+    }
+
+    /**
+     * The window whose save queued a group of this source.
+     *
+     * @param group the group's id
+     * @return the window's id, empty for none
+     */
+    synchronized String window(final String group) {
+        return group(group).getFirst().window();
     }
 
     /**
@@ -1573,7 +1858,7 @@ final class CommandOutbox implements AutoCloseable {
         }
         // A resend's try grows the file as a queued group's does, so it leaves the same reserve
         // free; the tries a command keeps bound only how much one command grows it.
-        if (worst(new Document(FORMAT, project, source, next, earlier, recordsDue))
+        if (worst(new Document(FORMAT, project, source, next, earlier, recordsDue, written))
                 > MOST - RESERVE) {
             throw disk.unavailable("The outbox has no room for this save.");
         }
@@ -1646,7 +1931,7 @@ final class CommandOutbox implements AutoCloseable {
         final List<RecordDue> due =
                 recordsDue.stream().filter(mark -> !ids.contains(mark.id())).toList();
         disk.write(
-                new Document(FORMAT, project, source, left, kept, due),
+                new Document(FORMAT, project, source, left, kept, due, written),
                 MOST,
                 () -> {
                     gone.forEach(e -> live.remove(e.id()));
@@ -1755,7 +2040,7 @@ final class CommandOutbox implements AutoCloseable {
         final List<Entry> kept = prune ? OutboxRecovery.pruned(next, due) : List.copyOf(next);
         final List<RecordDue> marks = List.copyOf(due);
         disk.write(
-                new Document(FORMAT, project, source, kept, earlier, marks),
+                new Document(FORMAT, project, source, kept, earlier, marks, written),
                 MOST,
                 () -> {
                     final Set<String> left = new HashSet<>();

@@ -286,8 +286,16 @@ class HeldSavesEndpointTest {
     }
 
     /** The held saves of the board a window is told, as the stream writes them. */
+    /** The held saves a frame carries, without the saves of the queue not yet ended beside them. */
     private static JsonNode held(final Changes.Frame frame) {
-        return JsonMapper.builder().build().valueToTree(frame.held());
+        return JsonMapper.builder()
+                .build()
+                .valueToTree(
+                        frame.held().stream()
+                                .filter(
+                                        org.fuin.porelo.planner.app.answers.HeldSave.class
+                                                ::isInstance)
+                                .toList());
     }
 
     private static List<String> ids(final JsonNode held) {

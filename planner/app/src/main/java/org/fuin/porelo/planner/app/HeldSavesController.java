@@ -5,6 +5,7 @@ import org.fuin.porelo.planner.app.answers.EditSaved;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -65,6 +66,21 @@ public class HeldSavesController {
      * @param save the held save's id
      * @return no content
      */
+    /**
+     * Answers where a save stands, as an agent learns how its queued moves ended.
+     *
+     * @param project the project's name
+     * @param save the save's id
+     * @return its state
+     */
+    @GetMapping("/projects/{project}/saves/{save}")
+    public org.fuin.porelo.planner.app.answers.SaveState getSave(
+            @PathVariable("project") final String project,
+            @PathVariable("save") final String save) {
+        final String name = BoardController.name(project);
+        return service.state(name, saveId(name, save));
+    }
+
     @DeleteMapping("/projects/{project}/saves/{save}")
     public ResponseEntity<Void> dropSave(
             @PathVariable("project") final String project,

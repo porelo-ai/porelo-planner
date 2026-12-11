@@ -8,7 +8,6 @@ import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.CorrectionPreview;
 import org.fuin.porelo.planner.app.answers.CorrectionSaved;
-import org.fuin.porelo.planner.app.answers.Moved;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
 import org.fuin.porelo.planner.app.answers.Problem;
 import org.fuin.porelo.planner.core.Corrections;
@@ -201,8 +200,32 @@ public class BoardService {
      *
      * @param board the saved board, current when nothing changed
      * @param answer the batch's answer
+     * @param written of a batch through stages, the issues of which a write stands, in the order
+     *     sent; empty for any other batch
+     * @param stopped of a batch through stages, why the store stopped it part way; null when it did
+     *     not, and for any other batch
      */
-    record SavedMoves(Board board, BatchSaved answer) {}
+    record SavedMoves(
+            Board board,
+            BatchSaved answer,
+            List<String> written,
+            org.fuin.porelo.planner.core.work.@Nullable SaveFailure stopped) {
+
+        /** Copies the issues written. */
+        SavedMoves {
+            written = List.copyOf(written);
+        }
+
+        /**
+         * A batch's snapshot that tells nothing of stages.
+         *
+         * @param board the saved board, current when nothing changed
+         * @param answer the batch's answer
+         */
+        SavedMoves(final Board board, final BatchSaved answer) {
+            this(board, answer, List.of(), null);
+        }
+    }
 
     /**
      * A new issue and the versions known after its placement was saved.
@@ -464,8 +487,8 @@ public class BoardService {
     }
 
     /**
-     * Saves a batch of moves, all or none, and only the batch whose preview the person saw, under
-     * the project's lock, and tells the project's windows of it.
+     * Takes a batch of moves into the project's queue, and only the batch whose preview the person
+     * saw, judged under the project's lock, and tells the project's windows of it.
      *
      * @param name the project's checked name
      * @param moves the checked moves, in order
@@ -473,9 +496,9 @@ public class BoardService {
      * @param digest the digest of the batch's preview, or null for a batch that confirms every
      *     warning, which the planner's own preview then stands for
      * @param confirm whether a story may stand where its issues do not fit
-     * @return the revision after the save, the issues moved and the runs it stopped
+     * @return the save queued, the issues it moves and the runs it stopped
      */
-    public Moved saveMoves(
+    public org.fuin.porelo.planner.app.answers.SaveQueued saveMoves(
             final String name,
             final List<Moves.Move> moves,
             final Basis basis,
@@ -515,8 +538,8 @@ public class BoardService {
     }
 
     /**
-     * Moves many issues to their states in one call, as {@link #moveMany(String, Projects.Given,
-     * List, Map)} does within the call's time, and tells the project's windows of it.
+     * Takes many issues' moves into the project's queue in one call, each judged by the rules at
+     * once, and tells the project's windows of it.
      *
      * <p>A task's move into a closed state is refused as PersonOnly before it is judged, and the
      * batch's other moves go on.
@@ -524,9 +547,9 @@ public class BoardService {
      * @param name the project's checked name
      * @param asks the moves
      * @param caller who asks: a task, or the window
-     * @return the revision after the call and what became of each move
+     * @return the save queued, if any, and what became of each move
      */
-    public BatchSaved moveIssues(
+    public org.fuin.porelo.planner.app.answers.MovesQueued moveIssues(
             final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
         return moves.moveIssues(name, asks, caller);
     }

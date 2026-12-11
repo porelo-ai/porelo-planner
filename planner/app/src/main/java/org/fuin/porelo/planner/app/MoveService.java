@@ -11,10 +11,11 @@ import org.fuin.porelo.planner.app.BoardService.SavedMoves;
 import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.app.answers.MoveWarning;
-import org.fuin.porelo.planner.app.answers.Moved;
 import org.fuin.porelo.planner.app.answers.MovedIssue;
 import org.fuin.porelo.planner.app.answers.MovedStory;
 import org.fuin.porelo.planner.app.answers.Problem;
+import org.fuin.porelo.planner.app.answers.QueuedItem;
+import org.fuin.porelo.planner.app.answers.SaveQueued;
 import org.fuin.porelo.planner.app.answers.StoppedRun;
 import org.fuin.porelo.planner.app.answers.StoppedTask;
 import org.fuin.porelo.planner.core.MoveIssues;
@@ -25,10 +26,15 @@ import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.core.work.MoveSaved;
+import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Rebasing;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -94,14 +100,17 @@ public class MoveService {
         final Projects.Given given = projects.given(name);
         refuseReasons(given.store(), moves);
         final MovePreview preview;
+        // On the board the person sees: the window's saves still to be written laid on it.
+        final org.fuin.porelo.planner.core.LaidBoard laid =
+                PendingBoard.of(projects.held(name), WINDOW);
         try {
-            preview = given.work().preview(moves);
+            preview = given.work().preview(moves, laid);
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
         return new org.fuin.porelo.planner.app.answers.MovePreview(
                 preview.revision(),
-                preview.digest(given.repository(), given.branch()),
+                preview.digest(given.repository(), given.branch(), laid),
                 BoardSaves.targets(preview.targets()),
                 preview.issues().stream().map(MoveService::movedIssue).toList(),
                 preview.stories().stream()
@@ -111,8 +120,17 @@ public class MoveService {
     }
 
     /**
-     * Saves a batch of moves, all or none, and only the batch whose preview the person saw, under
-     * the project's lock, and tells the project's windows of it.
+     * The window's id a person's save is queued under: one planner serves one person, so every
+     * window of it is the person's, and a later save of the person is judged behind an earlier one.
+     */
+    static final String WINDOW = "person";
+
+    /**
+     * Takes a batch of moves into the project's queue, and only the batch whose preview the person
+     * saw: the names, the preview's digest and the confirmations are judged under the project's
+     * lock against the board as it stands, a confirmed batch stops the runs at work over what
+     * moves, and the batch is queued as one group, which the project's worker writes later. The
+     * project's windows are told of it.
      *
      * @param name the project's checked name
      * @param moves the checked moves, in order
@@ -120,9 +138,9 @@ public class MoveService {
      * @param digest the digest of the batch's preview, or null for a batch that confirms every
      *     warning, which the planner's own preview then stands for
      * @param confirm whether a story may stand where its issues do not fit
-     * @return the revision after the save, the issues moved and the runs it stopped
+     * @return the save queued, the issues it moves and the runs it stopped
      */
-    public Moved saveMoves(
+    public SaveQueued saveMoves(
             final String name,
             final List<Moves.Move> moves,
             final Basis basis,
@@ -133,6 +151,9 @@ public class MoveService {
         if (digest == null && !confirm || digest != null && !DIGEST.matcher(digest).matches()) {
             throw WorkRefusal.moveNotAllowed("", "", "", "The body names no preview's digest.");
         }
+        // Judged on the board the person sees: the window's saves still to be written laid on it.
+        final org.fuin.porelo.planner.core.LaidBoard laid =
+                PendingBoard.of(projects.held(name), WINDOW);
         final String judged;
         try {
             // A caller that confirms every warning needs no preview of its own; the planner's
@@ -141,29 +162,49 @@ public class MoveService {
                     digest != null
                             ? digest
                             : given.work()
-                                    .preview(moves)
-                                    .digest(given.repository(), given.branch());
+                                    .preview(moves, laid)
+                                    .digest(given.repository(), given.branch(), laid);
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
+        final CommandQueue queue = queues.queue(name, given.store());
+        // The person's own save written since the window saw an item is no change to refuse for.
+        final Basis seen = queue.seenBy(WINDOW, basis, given.store().board());
         try {
-            final MoveSaved<Moved> saved =
+            final MoveSaved<Queued> saved =
                     given.work()
                             .moves(
                                     moves,
-                                    basis,
+                                    seen,
                                     judged,
                                     confirm,
                                     given.repository(),
                                     given.branch(),
+                                    laid,
                                     (board, runs) ->
-                                            new Moved(
-                                                    board.revision().value(),
-                                                    Moves.check(board, moves, runs).moved(),
-                                                    List.of()),
-                                    runs -> saveMoves(name, given.store(), basis, moves, runs));
-            final Moved moved = saved.saved();
-            return new Moved(moved.revision(), moved.moved(), stopped(saved.stopped()));
+                                            new Queued(
+                                                    null, Moves.check(board, moves, runs).moved()),
+                                    runs ->
+                                            queued(
+                                                    name,
+                                                    laid.apply(given.store().board()),
+                                                    queue,
+                                                    seen,
+                                                    moves,
+                                                    runs));
+            final Queued queued = saved.saved();
+            // A batch that changes nothing queues no save: its items stand unchanged.
+            final QueuedItem.StateEnum state =
+                    queued.save() == null
+                            ? QueuedItem.StateEnum.UNCHANGED
+                            : QueuedItem.StateEnum.QUEUED;
+            return new SaveQueued(
+                    queued.save(),
+                    queued.moved().stream()
+                            .distinct()
+                            .map(id -> new QueuedItem(id, state))
+                            .toList(),
+                    stopped(saved.stopped()));
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         } finally {
@@ -172,80 +213,343 @@ public class MoveService {
     }
 
     /**
-     * Moves many issues to their states in one call, as {@link #moveMany(String, Projects.Given,
-     * List, Map)} does within the call's time, and tells the project's windows of it.
+     * A batch of moves taken into the queue.
      *
-     * <p>A task's move into a closed state is refused as PersonOnly before it is judged, and the
-     * batch's other moves go on.
+     * @param save the group's id, or null for a batch that changes nothing and queues no save
+     * @param moved the issues it moves
+     */
+    record Queued(@Nullable String save, List<String> moved) {}
+
+    /**
+     * Judges a batch under the project's lock on the board the store holds with the window's
+     * pending saves laid on it, and queues it as one group of the person's window: the store checks
+     * each command's target again when the worker writes it, and the moves' rules on the parents
+     * and stories' issues it reads then.
+     */
+    private Queued queued(
+            final String name,
+            final Board board,
+            final CommandQueue queue,
+            final Basis basis,
+            final List<Moves.Move> moves,
+            final Moves.Runs runs) {
+        final Moves.Planned planned = Moves.check(board, moves, runs);
+        if (planned.none()) {
+            // Nothing changes, so nothing is queued.
+            return new Queued(null, planned.moved());
+        }
+        final Set<String> from = new java.util.TreeSet<>(Moves.touched(board, moves));
+        from.addAll(Moves.stories(board, moves));
+        final CommandGroup group =
+                CommandGroups.of(
+                                planned.writes().landed(board),
+                                basis,
+                                new Recheck(
+                                        Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                                        from,
+                                        dependencies -> Rules.moves(dependencies, moves, runs)),
+                                board)
+                        .from(WINDOW);
+        final @Nullable CommandOutcome outcome = queue.queue(group);
+        if (outcome instanceof CommandOutcome.Refused refused
+                && refused.cause() instanceof StoreException.NotSavable e) {
+            // Written on the call and refused before anything was written: answered at once.
+            final String item = e.subject();
+            throw unsavable(
+                    board,
+                    e,
+                    moves.stream()
+                            .filter(move -> move.id().equals(item))
+                            .map(Moves.Move::to)
+                            .findFirst()
+                            .orElse(""));
+        }
+        LOG.info(
+                "Queued {} moves of project {} as save {}",
+                moves.size(),
+                LogText.of(name),
+                LogText.of(group.id()));
+        return new Queued(group.id(), planned.moved());
+    }
+
+    /**
+     * Takes many issues' moves into the project's queue in one call: each move is judged by the
+     * rules at once under the project's lock, those the rules refuse are answered with their
+     * refusal, and the rest are queued as one save, which the project's worker writes later;
+     * nothing waits for the tracker. A task's move into a closed state is refused as PersonOnly
+     * before it is judged, and the batch's other moves go on. A batch that passes an issue through
+     * states on its way is written step by step on the call, as each step is judged on the board
+     * the steps before it leave, and its moves that stand are answered queued with the save that
+     * getSave reads, written or stopped, when anything of it was written.
      *
      * @param name the project's checked name
      * @param asks the moves
      * @param caller who asks: a task, or the window
-     * @return the revision after the call and what became of each move
+     * @return the save queued, if any, and what became of each move, in the order sent
      */
-    public BatchSaved moveIssues(
+    public org.fuin.porelo.planner.app.answers.MovesQueued moveIssues(
             final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
-        final CallBudget.Started started = budget.start();
         try {
-            if (caller.principal() == null) {
-                return moveMany(name, projects.given(name), asks, Map.of(), started).answer();
-            }
             final Projects.Given given = projects.given(name);
-            final Board read = given.store().board();
             final Map<Integer, Refusal> personOnly = new LinkedHashMap<>();
             final List<MoveIssues.Ask> allowed = new ArrayList<>();
-            for (int at = 0; at < asks.size(); at++) {
-                final MoveIssues.Ask ask = asks.get(at);
-                final Refusal refused =
-                        PersonOnly.of(
-                                caller, read.workflow(), ask.issue(), ask.to(), ask.through());
-                if (refused == null) {
-                    allowed.add(ask);
-                } else {
-                    personOnly.put(at, refused);
+            if (caller.principal() == null) {
+                allowed.addAll(asks);
+            } else {
+                final Board read = given.store().board();
+                for (int at = 0; at < asks.size(); at++) {
+                    final MoveIssues.Ask ask = asks.get(at);
+                    final Refusal refused =
+                            PersonOnly.of(
+                                    caller, read.workflow(), ask.issue(), ask.to(), ask.through());
+                    if (refused == null) {
+                        allowed.add(ask);
+                    } else {
+                        personOnly.put(at, refused);
+                    }
                 }
             }
-            if (personOnly.isEmpty()) {
-                return moveMany(name, given, asks, Map.of(), started).answer();
-            }
-            final BatchSaved saved =
+            final org.fuin.porelo.planner.app.answers.MovesQueued went =
                     allowed.isEmpty()
-                            ? new BatchSaved(read.revision().value(), List.of(), Map.of())
-                            : moveMany(name, given, allowed, Map.of(), started).answer();
-            return withPersonOnly(asks, personOnly, saved);
+                            ? new org.fuin.porelo.planner.app.answers.MovesQueued(null, List.of())
+                            : allowed.stream().allMatch(ask -> ask.through().isEmpty())
+                                    ? queuedIssues(name, given, allowed, caller)
+                                    : stagedNow(name, given, allowed);
+            final List<org.fuin.porelo.planner.app.answers.MoveQueued> items = new ArrayList<>();
+            final java.util.Iterator<org.fuin.porelo.planner.app.answers.MoveQueued> rest =
+                    went.items().iterator();
+            for (int at = 0; at < asks.size(); at++) {
+                final Refusal refused = personOnly.get(at);
+                if (refused != null) {
+                    items.add(
+                            new org.fuin.porelo.planner.app.answers.MoveQueued(
+                                    asks.get(at).issue(),
+                                    org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum
+                                            .REFUSED,
+                                    Problems.answer(refused)));
+                } else if (rest.hasNext()) {
+                    items.add(rest.next());
+                }
+            }
+            rest.forEachRemaining(items::add);
+            return new org.fuin.porelo.planner.app.answers.MovesQueued(went.save(), items);
         } finally {
             changes.saved(name);
         }
     }
 
     /**
-     * The answer of the moves that went on, each PersonOnly refusal put back in the place its move
-     * was sent at, so the answer names every move once, in the order sent.
+     * Judges a batch of plain moves under the project's lock on the board the store holds and
+     * queues what the rules allow as one group; a move the store cannot write is answered refused
+     * and the rest judged again without it. The window's group is queued as the person's window's,
+     * so a later save of the person is judged behind it and its moves are the person's.
      */
-    private static BatchSaved withPersonOnly(
+    private org.fuin.porelo.planner.app.answers.MovesQueued queuedIssues(
+            final String name,
+            final Projects.Given given,
             final List<MoveIssues.Ask> asks,
-            final Map<Integer, Refusal> personOnly,
-            final BatchSaved saved) {
-        final List<ItemResult> results = new ArrayList<>();
-        final java.util.Iterator<ItemResult> rest = saved.results().iterator();
-        for (int at = 0; at < asks.size(); at++) {
-            final Refusal refused = personOnly.get(at);
-            if (refused != null) {
-                results.add(
-                        new ItemResult(
-                                asks.get(at).issue(),
-                                null,
-                                ItemResult.OutcomeEnum.REFUSED,
-                                null,
-                                null,
-                                null,
-                                Problems.answer(refused)));
-            } else if (rest.hasNext()) {
-                results.add(rest.next());
-            }
+            final Caller caller) {
+        final PlanningStore store = given.store();
+        final CommandQueue queue = queues.queue(name, store);
+        try {
+            return given.work()
+                    .gate()
+                    .movingIssues(
+                            board -> touched(board, asks),
+                            (running, runs) -> {
+                                final Map<Integer, ItemResult> unsaved = new java.util.HashMap<>();
+                                final List<Integer> left = new ArrayList<>();
+                                for (int at = 0; at < asks.size(); at++) {
+                                    left.add(at);
+                                }
+                                boolean again = true;
+                                while (true) {
+                                    // The person's moves are judged on what the window's saves
+                                    // still to be written leave, as a save of the window is.
+                                    final Board board =
+                                            caller.task()
+                                                    ? store.board()
+                                                    : PendingBoard.of(projects.held(name), WINDOW)
+                                                            .apply(store.board());
+                                    final List<MoveIssues.Ask> now =
+                                            left.stream().map(asks::get).toList();
+                                    final MoveIssues.Judged judged =
+                                            MoveIssues.judge(
+                                                    board,
+                                                    now,
+                                                    store.keepsReasons(),
+                                                    running,
+                                                    runs);
+                                    final MovePreview preview = judged.preview();
+                                    @Nullable String save = null;
+                                    CommandOutcome.@Nullable Refused stopped = null;
+                                    if (preview != null) {
+                                        final List<Moves.Move> moves = judged.moves();
+                                        final Set<String> from =
+                                                new java.util.TreeSet<>(
+                                                        Moves.touched(board, moves));
+                                        from.addAll(Moves.stories(board, moves));
+                                        final CommandGroup made =
+                                                CommandGroups.of(
+                                                        judged.planned().writes().landed(board),
+                                                        preview.basis(),
+                                                        new Recheck(
+                                                                Set.of(
+                                                                        Recheck.Need.STORY_ISSUES,
+                                                                        Recheck.Need.PARENT),
+                                                                from,
+                                                                dependencies ->
+                                                                        Rules.moves(
+                                                                                dependencies,
+                                                                                moves,
+                                                                                runs)),
+                                                        board);
+                                        final CommandGroup group =
+                                                caller.task() ? made : made.from(WINDOW);
+                                        final @Nullable CommandOutcome outcome = queue.queue(group);
+                                        if (outcome instanceof CommandOutcome.Refused refused
+                                                && refused.cause()
+                                                        instanceof StoreException.NotSavable e) {
+                                            // Written on the call and refused before writing: the
+                                            // move is answered alone and the rest judged again.
+                                            final int at = askOf(asks, left, e.subject());
+                                            if (at < 0) {
+                                                throw e;
+                                            }
+                                            unsaved.put(
+                                                    at,
+                                                    refused(
+                                                            asks.get(at).issue(),
+                                                            items.refused(
+                                                                    unsavable(
+                                                                            board,
+                                                                            e,
+                                                                            asks.get(at).to()))));
+                                            left.remove(Integer.valueOf(at));
+                                            continue;
+                                        }
+                                        if (outcome instanceof CommandOutcome.Refused refused) {
+                                            if (again
+                                                    && (refused.cause()
+                                                                    instanceof
+                                                                    StoreException.Changed
+                                                            || refused.cause()
+                                                                    instanceof Moves.Refused)) {
+                                                // Written on the call and found changed: judged
+                                                // again once, on the board as it stands now.
+                                                again = false;
+                                                continue;
+                                            }
+                                            stopped = refused;
+                                        }
+                                        save = group.id();
+                                        LOG.info(
+                                                "Queued {} moves of project {} as save {}",
+                                                moves.size(),
+                                                LogText.of(name),
+                                                LogText.of(save));
+                                    }
+                                    final List<org.fuin.porelo.planner.app.answers.MoveQueued>
+                                            answered = new ArrayList<>();
+                                    for (int at = 0; at < asks.size(); at++) {
+                                        final @Nullable ItemResult refused = unsaved.get(at);
+                                        final org.fuin.porelo.planner.app.answers.MoveQueued item =
+                                                refused != null
+                                                        ? queued(refused)
+                                                        : queued(
+                                                                judged.items()
+                                                                        .get(left.indexOf(at)));
+                                        answered.add(
+                                                stopped == null ? item : stoppedAt(item, stopped));
+                                    }
+                                    return new org.fuin.porelo.planner.app.answers.MovesQueued(
+                                            save, answered);
+                                }
+                            });
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
         }
-        rest.forEachRemaining(results::add);
-        return new BatchSaved(saved.revision(), results, saved.versions());
+    }
+
+    /**
+     * A move of a group written on the call that the store stopped: refused with the store's reason
+     * unless its command stands written.
+     */
+    private org.fuin.porelo.planner.app.answers.MoveQueued stoppedAt(
+            final org.fuin.porelo.planner.app.answers.MoveQueued item,
+            final CommandOutcome.Refused refused) {
+        if (item.state() != org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED
+                || refused.done().stream()
+                        .anyMatch(command -> Rebasing.target(command).equals(item.id()))) {
+            return item;
+        }
+        final RuntimeException why =
+                refused.cause() instanceof RuntimeException cause
+                        ? cause
+                        : new IllegalStateException(refused.cause());
+        return new org.fuin.porelo.planner.app.answers.MoveQueued(
+                item.id(),
+                org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED,
+                why instanceof StoreException failure ? items.failed(failure) : items.refused(why));
+    }
+
+    /** A move judged at queue time: queued when it stands in the save, else as judged. */
+    private org.fuin.porelo.planner.app.answers.MoveQueued queued(final MoveIssues.Item item) {
+        final @Nullable RuntimeException refusal = item.refusal();
+        return new org.fuin.porelo.planner.app.answers.MoveQueued(
+                item.issue(),
+                switch (item.outcome()) {
+                    case SAVED -> org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED;
+                    case UNCHANGED ->
+                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.UNCHANGED;
+                    case REFUSED ->
+                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED;
+                },
+                refusal == null ? null : items.refused(refusal));
+    }
+
+    /** A move answered as a batch answers it, a written one as queued. */
+    private static org.fuin.porelo.planner.app.answers.MoveQueued queued(final ItemResult result) {
+        return new org.fuin.porelo.planner.app.answers.MoveQueued(
+                java.util.Objects.requireNonNullElse(result.item(), ""),
+                switch (result.outcome()) {
+                    case SAVED -> org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED;
+                    case UNCHANGED ->
+                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.UNCHANGED;
+                    case REFUSED ->
+                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED;
+                },
+                result.refusal());
+    }
+
+    /**
+     * Writes a batch that passes issues through states on the call, each stage a save of its own,
+     * and answers it in the queued answer's words. A batch of which anything was written is kept as
+     * one save of the project's held saves, written whole with the revision it left or stopped with
+     * the store's reason, so getSave reads how it ended as it reads a queued save's end; one that
+     * wrote nothing names no save.
+     */
+    private org.fuin.porelo.planner.app.answers.MovesQueued stagedNow(
+            final String name, final Projects.Given given, final List<MoveIssues.Ask> asks) {
+        final SavedMoves saved = moveMany(name, given, asks, Map.of());
+        final List<org.fuin.porelo.planner.app.answers.MoveQueued> answered =
+                saved.answer().results().stream().map(MoveService::queued).toList();
+        if (saved.written().isEmpty()) {
+            return new org.fuin.porelo.planner.app.answers.MovesQueued(null, answered);
+        }
+        final String save = java.util.UUID.randomUUID().toString();
+        final boolean kept =
+                projects.held(name)
+                        .wroteOnCall(
+                                save, saved.answer().revision(), saved.written(), saved.stopped());
+        if (kept) {
+            LOG.info(
+                    "Moved {} issues of project {} through stages as save {}",
+                    saved.written().size(),
+                    LogText.of(name),
+                    LogText.of(save));
+        }
+        return new org.fuin.porelo.planner.app.answers.MovesQueued(kept ? save : null, answered);
     }
 
     private static MovedIssue movedIssue(final MovePreview.MovedIssue issue) {
@@ -297,62 +601,6 @@ public class MoveService {
 
     private static WorkRefusal movesNotOffered(final String name) {
         return WorkRefusal.notOffered(name, "This planner does not save moves.");
-    }
-
-    private Moved saveMoves(
-            final String name,
-            final PlanningStore store,
-            final Basis basis,
-            final List<Moves.Move> moves,
-            final Moves.Runs runs) {
-        final Board board = store.board();
-        final Moves.Planned planned;
-        final Board saved;
-        try {
-            planned = Moves.check(board, moves, runs);
-            if (planned.none()) {
-                // Nothing changes, so no repository is locked or asked.
-                return new Moved(board.revision().value(), planned.moved(), List.of());
-            }
-            // The store checks the targets again where it saves, and the moves' rules on the
-            // parents and stories' issues it reads there, so a change between this check and the
-            // save refuses it.
-            final Set<String> from = new java.util.TreeSet<>(Moves.touched(board, moves));
-            from.addAll(Moves.stories(board, moves));
-            saved =
-                    BoardSaves.submitted(
-                            queues,
-                            name,
-                            store,
-                            planned.writes().landed(board),
-                            basis,
-                            new Recheck(
-                                    Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
-                                    from,
-                                    dependencies -> Rules.moves(dependencies, moves, runs)),
-                            board);
-        } catch (final StoreException.PartlySaved e) {
-            // The repositories pushed first hold the save, and every window shows what they hold.
-            throw e;
-        } catch (final StoreException.NotSavable e) {
-            final String item = e.subject();
-            throw unsavable(
-                    board,
-                    e,
-                    moves.stream()
-                            .filter(move -> move.id().equals(item))
-                            .map(Moves.Move::to)
-                            .findFirst()
-                            .orElse(""));
-        } catch (final UnsupportedOperationException e) {
-            throw movesNotOffered(name);
-        }
-        LOG.info(
-                "Saved {} moves of project {} as revision {}",
-                moves.size(),
-                LogText.of(name),
-                LogText.of(saved.revision().value()));
-        return new Moved(saved.revision().value(), planned.moved(), List.of());
     }
 
     /**
@@ -471,6 +719,8 @@ public class MoveService {
         final Set<String> failed = new LinkedHashSet<>();
         Board held = board;
         @Nullable Problem stopped = null;
+        // The store's refusal that stopped the batch part way, kept for the save's state.
+        @Nullable StoreException halted = null;
         // The asks still to be saved, in their order; one refused or failed leaves it.
         final Set<Integer> live = new LinkedHashSet<>();
         int most = 0;
@@ -531,6 +781,7 @@ public class MoveService {
                     held = advanced(held, saved, states);
                 } catch (final StoreException failure) {
                     stopped = items.failed(failure);
+                    halted = failure;
                     for (final int one : at) {
                         if (stands(failure, asks.get(one).issue())) {
                             java.util.Objects.requireNonNull(stood.get(one)).add(state);
@@ -555,6 +806,7 @@ public class MoveService {
                 versions.putAll(last.answer().versions());
             } catch (final StoreException failure) {
                 stopped = items.failed(failure);
+                halted = failure;
                 for (final int at : targetAt) {
                     if (stands(failure, asks.get(at).issue())) {
                         stood.computeIfAbsent(at, none -> new ArrayList<>()).add(asks.get(at).to());
@@ -563,17 +815,27 @@ public class MoveService {
             }
         }
         final List<ItemResult> results = new ArrayList<>();
+        // The issues of which a write stands: a stage, or the target.
+        final List<String> wrote = new ArrayList<>();
         for (int at = 0; at < asks.size(); at++) {
+            final MoveIssues.Ask ask = asks.get(at);
+            final List<String> steps = stood.getOrDefault(at, List.of());
+            final @Nullable ItemResult result =
+                    last == null || !targetAt.contains(at)
+                            ? null
+                            : last.answer().results().get(targetAt.indexOf(at));
+            if (!steps.isEmpty()
+                    || result != null
+                            && result.refusal() == null
+                            && result.outcome() == ItemResult.OutcomeEnum.SAVED) {
+                wrote.add(ask.issue());
+            }
             final @Nullable ItemResult early = answered.get(at);
             if (early != null) {
                 results.add(early);
                 continue;
             }
-            final MoveIssues.Ask ask = asks.get(at);
-            final List<String> steps = stood.getOrDefault(at, List.of());
             final String repository = board.issue(ask.issue()).map(Issue::repository).orElse("");
-            final @Nullable ItemResult result =
-                    last == null ? null : last.answer().results().get(targetAt.indexOf(at));
             final @Nullable Problem refusal = result == null ? stopped : result.refusal();
             if (refusal == null && result != null) {
                 results.add(result);
@@ -598,7 +860,10 @@ public class MoveService {
             unknown(versions, List.of(board, after), issue, moved);
         }
         return new SavedMoves(
-                after, new BatchSaved(after.revision().value(), results, Map.copyOf(versions)));
+                after,
+                new BatchSaved(after.revision().value(), results, Map.copyOf(versions)),
+                wrote,
+                halted == null ? null : SaveFailure.of(halted));
     }
 
     /** Whether a save that failed part way names the issue among those whose write stands. */

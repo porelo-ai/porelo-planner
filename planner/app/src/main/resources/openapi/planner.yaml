@@ -1436,10 +1436,10 @@ paths:
     post:
       operationId: saveMoves
       x-mcp: false the save by the digest of a preview the person saw; agents move issues by moveIssues
-      summary: Save moves, each item's on its own
+      summary: Queue moves, each item's saved on its own in turn
       description: >-
-        Checks a batch of moves against the versions `seen` holds for its targets, the preview's `targets`, and the
-        rules against the board as it stands, and saves it under the person's own account. A story moved to an open
+        Checks a batch of moves against the board as it stands, takes it into the project's queue and answers it
+        queued; nothing waits for the tracker. A story moved to an open
         state takes no issue along; one moved to Rejected takes its open issues and sub-issues that the board places with it; one moved to the completed
         state (closed, not Rejected) is refused (MoveNotAllowed) unless each of its issues stands in Review, the state
         the last work leads to, or closed after the batch, and takes its issues and sub-issues that stood in Review
@@ -1448,27 +1448,31 @@ paths:
         MANUAL), which a person moves into and through the working states by hand, and by an issue an agent works
         while no run in this planner's record works it or a story holding it, which then reads noRunHere as work
         started elsewhere; a story enters one only by its work. The body carries the digest of
-        the batch's preview: under the writer lock, before anything is written, the preview is computed again, and a
+        the batch's preview: under the writer lock, before the batch is queued, the preview is computed again, and a
         batch whose preview answers another digest is refused (PreviewChanged), so a confirmation counts only for the
-        batch, the repository and the work the person was shown. A batch over running work - a story it moves or moves an
+        batch, the repository and the work the person was shown. The digest is judged against the board as previewed
+        when no save of this window is pending, and otherwise against the board the window's pending saves leave,
+        their moves laid on it. A batch over running work - a story it moves or moves an
         issue of whose run has a task at work, or an issue such a task works - is refused (WorkRunning) unless it is
-        confirmed; a confirmed one stops, after its digest matched and in the same step as its save,
+        confirmed; a confirmed one stops, after its digest matched and before it is queued,
         each run with tasks at work over what moves, as the story's Stop does, and answers those runs with the tasks
         the window must end, so nothing is stopped that the preview did not show. A move's `reason` is not part of the
         digest; on a store that keeps reasons (the workflow's `reasons`) it is written as a comment, after the item
         is closed, on the story whose shown state the move makes its closed state and on each issue the move closes,
         and once only, so the same move sent again after a save that failed in its comments writes what is missing.
-        A batch that passed these checks is judged once more on one read of what its rules need, and written in one
-        call. Each move is checked at the parts it writes and the parts its rule read: a change elsewhere on its item
-        since the person saw it is kept, and the move is saved beside it; a change at one of those parts is a conflict
-        of that item alone, and nothing of that item is written. Afterwards every move on another item stands; a move
-        on an item that did not stand, or one whose rule reads beyond its own item, is not sent. A batch of which
-        nothing stands answers the first refusal, such as ItemChanged (409); one of which part stands answers
-        PartlySaved (502), `issues` naming each issue that stands with its state and the detail the first item not
-        saved and why; an item `issues` does not name is not saved. Each move not saved stays in the board's
-        `heldSaves` with its own reason - the places of a conflict, the store's refusal or failure, or not sent behind
-        another - for the person to send again or drop. A move whose call failed after it may have written counts as
-        saved when the board read after it shows it, and is held otherwise.
+        A queued save is written later, in the order the project's saves were taken, whether a window is open or not;
+        a restart resumes it. It is judged once more on one read of what its rules need, and written in one call. Each
+        move is judged on the version `seen` holds for its item or, for an item an earlier pending save of the same
+        window writes, on the version that save left, so a person's own moves never refuse one another; a change by
+        anyone else at the parts a move writes or its rule read refuses that item alone, and nothing of it is
+        written, while a change elsewhere on the item is kept and the move saved beside it. A move on an item that
+        did not stand, or one whose rule reads beyond its own item, is not sent. A move of an item a pending save
+        writes is taken and queued behind that save, never refused for it. The board's `pendingSaves` carries the
+        save while it is queued or being written; once written it leaves them, and refused or held it moves to
+        `heldSaves` with its own reason - the places of a conflict, the store's refusal or failure, or not sent
+        behind another - for the person to send again or drop. The changes stream announces the board when the save
+        is queued, starts and ends. A move whose call failed after it may have written counts as saved when the
+        board read after it shows it, and is held otherwise.
       tags: [board]
       requestBody:
         required: true
@@ -1477,12 +1481,12 @@ paths:
             schema:
               $ref: '#/components/schemas/Moves'
       responses:
-        '200':
-          description: The moves are saved.
+        '202':
+          description: The moves are queued; a batch that changes nothing queues no save and answers no `save`, each item UNCHANGED.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Moved'
+                $ref: '#/components/schemas/SaveQueued'
         '400':
           $ref: '#/components/responses/InvalidName'
         '401':
@@ -1495,14 +1499,10 @@ paths:
           $ref: '#/components/responses/MoveConflict'
         '422':
           $ref: '#/components/responses/MoveRefused'
-        '502':
-          $ref: '#/components/responses/SaveRefused'
         '501':
           $ref: '#/components/responses/NotOffered'
         '503':
           $ref: '#/components/responses/RecordUnavailable'
-        '504':
-          $ref: '#/components/responses/Unreachable'
 
   /projects/{project}/moves/preview:
     parameters:
@@ -1960,6 +1960,31 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Project'
       - $ref: '#/components/parameters/Save'
+    get:
+      operationId: getSave
+      x-mcp: true
+      summary: Read how a queued save ended
+      description: >-
+        Answers a save's state by the save id a queued move's answer named: QUEUED while it waits in the project's
+        queue, SAVING while it is being written, SAVED with the revision it left once it is written whole, or HELD
+        with the reason, in the words the board's `heldSaves` carries, once it was refused or held for the person.
+        It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
+        save is kept to be read, the newest 1000 of the project; NoSuchSave means the save is no longer kept, or
+        was never taken.
+      tags: [board]
+      responses:
+        '200':
+          description: The save's state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveState'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchSave'
     delete:
       operationId: dropSave
       x-mcp: false a held save is the person's to drop
@@ -2443,7 +2468,7 @@ paths:
     post:
       operationId: moveIssues
       x-mcp: true
-      summary: Move many issues and stories to their states, saving what the rules allow
+      summary: Move many issues and stories to their states, queuing what the rules allow
       description: >-
         Moves many issues and stories to their states in one call, by the rules saveMoves keeps: a story enters a
         working state only by its work, and is otherwise moved only to close it, through a waiting state's box (a
@@ -2453,25 +2478,19 @@ paths:
         story closed as not planned closes its open issues with it; a reopened story moves none of its issues. The completed state (Finished) is the person's to set, in the window:
         a move of an issue or a story into it is refused (MoveNotAllowed). A task's move into any closed state is
         refused as that item's PersonOnly (403) before it is judged; the batch's other moves go on. The planner previews the batch on the board
-        as it stands, drops each move the rules refuse with its refusal, and saves the rest in one save against the
-        board it previewed, as saveMoves saves a batch: one read for its rules and one call for its writes, each
-        item's moves standing or not on their own; a move that would stop running work is refused (WorkRunning), since
-        no person confirms it here. A
-        board changed between the preview and the save is previewed again once; changed again, nothing is saved and the
-        call answers ItemChanged. The answer names every issue sent once, in the order sent: SAVED with its new state,
-        UNCHANGED when it stood there already, or REFUSED with the refusal as the call alone would have answered it.
-        A batch the rules refuse whole saves nothing and answers 200 with every issue REFUSED. The call's time is 90 s
-        times the planner's services limit factor from the call's start, checked once, when the call holds the work
-        lock and before its first save: a batch whose time was spent before its save writes nothing and answers every
-        move REFUSED with CallTimeSpent (503, item; "Not started: the call's time was spent; send it again."), and the
-        caller sends it again; otherwise the whole batch is sent as judged. Afterwards a move on an item whose parts it
-        writes or its rule read changed since the preview wrote nothing of that item, a move on an item that did not
-        stand, or one whose rule reads beyond its own item, was not sent, and every move on another item stands: each
-        that stands is SAVED, each other REFUSED with the save's refusal (ItemChanged when nothing of the batch stands,
-        PartlySaved otherwise), and each move not saved stays in the board's `heldSaves` with its own reason - the
-        places of a conflict, the store's refusal or failure, or not sent behind another. The JSON body is at most
-        65536 bytes. The changes stream announces the new board as it does
-        after any save.
+        as it stands and judges it by the rules at once, nothing waiting for the tracker: it answers each move the
+        rules refuse with its refusal, and queues the rest as one save, which is written later in the order the
+        project's saves were taken, as saveMoves' saves are; a move that would stop running work is refused
+        (WorkRunning), since
+        no person confirms it here. The moves are queued, not saved: the answer names every issue sent once, in the
+        order sent: QUEUED when its move is queued, UNCHANGED when it stood there already, or REFUSED with the refusal
+        as the call alone would have answered it; `save` names the queued save, and is absent when nothing was queued.
+        getSave with that save id tells whether the moves were saved, with the revision, or held, and why. A queued
+        save is judged on the board the preview read; a change by anyone else since at the parts a move writes or its
+        rule read refuses that item alone when the save is written, and each move not saved then stays in the board's
+        `heldSaves` with its own reason. An agent's and a window's save of the same item are written in the order
+        taken. The JSON body is at most 65536 bytes. The changes stream announces the board when the save is queued,
+        starts and ends.
       tags: [board]
       requestBody:
         required: true
@@ -2480,28 +2499,20 @@ paths:
             schema:
               $ref: '#/components/schemas/StateMoves'
       responses:
-        '200':
-          description: What was saved and what refused, per issue.
+        '202':
+          description: What was queued, left unchanged and refused, per issue.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BatchSaved'
+                $ref: '#/components/schemas/MovesQueued'
         '400':
           $ref: '#/components/responses/InvalidName'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NoSuchProject'
-        '409':
-          $ref: '#/components/responses/MoveConflict'
-        '422':
-          $ref: '#/components/responses/MoveRefused'
-        '502':
-          $ref: '#/components/responses/SaveRefused'
         '503':
           $ref: '#/components/responses/Busy'
-        '504':
-          $ref: '#/components/responses/Unreachable'
 
   /projects/{project}/changes:
     parameters:
@@ -2929,7 +2940,7 @@ components:
       name: save
       in: path
       required: true
-      description: The id of a held save, as the board's `heldSaves` names it.
+      description: The id of a save, as a queued move's answer, the board's `pendingSaves` or its `heldSaves` name it.
       schema:
         $ref: '#/components/schemas/SaveId'
 
@@ -4564,7 +4575,7 @@ components:
         repositories, the stories and the issues in no story.
       type: object
       required:
-        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, heldSaves, noStory, confirmedAt]
+        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, heldSaves, pendingSaves, noStory, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -4678,6 +4689,15 @@ components:
             a new item, a text or any other change still open never leave on their own.
           items:
             $ref: '#/components/schemas/HeldSave'
+        pendingSaves:
+          type: array
+          maxItems: 1000
+          description: >-
+            Every save of the project's queue not yet ended, oldest first: queued, or being written; empty when none
+            is, and on a store whose saves go through no outbox. A save written whole leaves the list; one refused
+            or held moves to `heldSaves` with its reason.
+          items:
+            $ref: '#/components/schemas/PendingSave'
         noStory:
           type: array
           description: >-
@@ -4806,6 +4826,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/HeldSave'
+        pendingSaves:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: Present when the pending saves changed, the whole list; as `Board.pendingSaves` says.
+          items:
+            $ref: '#/components/schemas/PendingSave'
         tracker:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           allOf:
@@ -5310,24 +5336,116 @@ components:
             (MoveNotAllowed, whose own `reason` parameter is the planner's words, not this text) on a move into a
             state that is not closed, on an issue move whose issue stands in that state already,
             and on a store that keeps no reasons, before anything is written.
-    Moved:
+    SaveQueued:
       description: >-
-        The board's revision after the save, every issue the batch moved, each once, and every run a confirmed save
-        stopped.
+        A batch of moves taken into the project's queue: the save's id, every item the batch moves, each once, and
+        every run a confirmed batch stopped before it was queued. A batch that changes nothing queues no save: `save`
+        is absent and every item UNCHANGED.
       type: object
-      required: [revision, moved, stopped]
+      required: [items, stopped]
       properties:
-        revision:
-          $ref: '#/components/schemas/Revision'
-        moved:
+        save:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: The queued save, which getSave reads; absent when nothing was queued.
+          allOf:
+            - $ref: '#/components/schemas/SaveId'
+        items:
           type: array
           items:
-            $ref: '#/components/schemas/IssueId'
+            $ref: '#/components/schemas/QueuedItem'
         stopped:
           type: array
-          description: Each run the save stopped; empty when it stopped none.
+          description: Each run the batch stopped; empty when it stopped none.
           items:
             $ref: '#/components/schemas/StoppedRun'
+    QueuedItem:
+      description: An item a batch of moves names, QUEUED in its save, or UNCHANGED when the batch queued none.
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          $ref: '#/components/schemas/IssueId'
+        state:
+          type: string
+          enum: [QUEUED, UNCHANGED]
+    MovesQueued:
+      description: >-
+        What an agent's batch of moves queued, left unchanged and refused, every issue sent once, in the order sent,
+        with the id of the save it queued.
+      type: object
+      required: [items]
+      properties:
+        save:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: The queued save, which getSave reads; absent when nothing was queued.
+          allOf:
+            - $ref: '#/components/schemas/SaveId'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MoveQueued'
+    MoveQueued:
+      description: >-
+        One issue of an agent's batch: QUEUED when its move is queued, UNCHANGED when it stood there already, REFUSED
+        with the refusal the rules gave when the batch was taken.
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          $ref: '#/components/schemas/IssueId'
+        state:
+          type: string
+          enum: [QUEUED, UNCHANGED, REFUSED]
+        refusal:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: Why the move is refused; present exactly when REFUSED.
+          allOf:
+            - $ref: '#/components/schemas/Problem'
+    SaveState:
+      description: >-
+        Where a queued save stands: QUEUED while it waits, SAVING while it is being written, SAVED once written whole
+        with the revision it left, HELD once it was refused or held for the person, with the reason.
+      type: object
+      required: [id, state, items]
+      properties:
+        id:
+          $ref: '#/components/schemas/SaveId'
+        state:
+          type: string
+          enum: [QUEUED, SAVING, SAVED, HELD]
+        revision:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: The revision the save left; present exactly when SAVED.
+          allOf:
+            - $ref: '#/components/schemas/Revision'
+        reason:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          maxLength: 512
+          description: >-
+            Why the save is held, in the words the board's `heldSaves` carries for it; present exactly when HELD.
+        items:
+          type: array
+          description: The items the save writes, each once, in the order of its commands.
+          items:
+            type: string
+    PendingSave:
+      description: >-
+        A save of the project's queue not yet ended: QUEUED while it waits, SAVING while it is being written, with
+        what it changes, in the lines `heldSaves` carries, each naming its item as `target`.
+      type: object
+      required: [id, state, changes]
+      properties:
+        id:
+          $ref: '#/components/schemas/SaveId'
+        state:
+          type: string
+          enum: [QUEUED, SAVING]
+        changes:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/HeldChange'
     StoppedRun:
       description: A run a confirmed save of moves stopped, with each task at work the window must end.
       type: object

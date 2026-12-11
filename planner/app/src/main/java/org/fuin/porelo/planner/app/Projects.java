@@ -323,8 +323,11 @@ public final class Projects {
                 reconciled(kept, record.locked(WorkRun.Session::read));
                 queue = kept;
             } else {
-                // The Git and the local store write a group under their own lock, all or none.
-                queue = new DirectQueue(store);
+                // The Git and the local store write a group under their own lock, all or none,
+                // on the call; how each ended is kept for the save's state.
+                queue =
+                        new DirectSaves(
+                                project, new DirectQueue(store), java.time.Clock.systemUTC());
             }
             final WorkRun work =
                     new WorkRun(
@@ -590,8 +593,8 @@ public final class Projects {
     }
 
     /**
-     * Answers the saves a project's outbox keeps for the owner account: none for a project whose
-     * saves go through no outbox, or one not given.
+     * Answers the saves a project's outbox keeps for the owner account: for a project whose saves
+     * go through no outbox only how its newest saves ended, and none for one not given.
      *
      * @param project the project's name
      * @return its held saves
@@ -602,7 +605,10 @@ public final class Projects {
             return HeldSaves.NONE;
         }
         final @Nullable ProjectQueue kept = entry.kept();
-        return kept == null ? HeldSaves.NONE : kept.held(entry.work());
+        if (kept != null) {
+            return kept.held(entry.work());
+        }
+        return entry.queue() instanceof DirectSaves direct ? direct : HeldSaves.NONE;
     }
 
     /**

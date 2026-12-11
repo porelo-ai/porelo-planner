@@ -130,6 +130,16 @@ final class WritePathRig implements AutoCloseable {
     }
 
     final VirtualClock clock = new VirtualClock();
+
+    /**
+     * The turns of the calls and of the project's worker on the one clock: calls take it shared,
+     * the worker alone for each group, so the clock never moves for the worker's write while a
+     * call's line is timed, nor for a call while the worker's line is.
+     */
+    private final java.util.concurrent.locks.ReentrantReadWriteLock turns =
+            new java.util.concurrent.locks.ReentrantReadWriteLock();
+
+    private final HeldSavesService saveStates;
     final WorkRecord records;
     final Projects projects;
     final StandInTracker tracker;
@@ -165,7 +175,11 @@ final class WritePathRig implements AutoCloseable {
         StandInBoard.fill(tracker);
         projects =
                 new Projects(
-                        (name, repository, branch) -> open(), records, new RunnerQueues(clock));
+                        (name, repository, branch) -> open(),
+                        records,
+                        new RunnerQueues(clock)
+                                .timedBy(clock::nanos)
+                                .takingTurns(turns.writeLock()));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -174,6 +188,7 @@ final class WritePathRig implements AutoCloseable {
                         Executors.newSingleThreadScheduledExecutor(),
                         ChangesRegistry.LONGEST_WAIT,
                         projects::held);
+        saveStates = new HeldSavesService(projects, changes, projects::held);
         final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
         final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, clock::nanos);
         final BoardService service =
@@ -379,6 +394,38 @@ final class WritePathRig implements AutoCloseable {
                 answer.getContentAsString().isEmpty() ? "{}" : answer.getContentAsString());
     }
 
+    /**
+     * Waits, through getSave, for the save a 202 answer of saveMoves or moveIssues names to end, so
+     * its writes on the worker are counted with the call.
+     *
+     * @param answer the call's answer
+     * @return the state the save ended in
+     */
+    JsonNode ended(final JsonNode answer) throws Exception {
+        final String save = answer.path("save").asString("");
+        if (save.isEmpty()) {
+            throw new AssertionError("The answer names no save: " + answer);
+        }
+        // Read beside the calls, so no call's line and no request of its own is counted.
+        final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (true) {
+            final org.fuin.porelo.planner.app.answers.SaveState state =
+                    saveStates.state(PROJECT, save);
+            final boolean ended =
+                    state.state() == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED
+                            || state.state()
+                                    == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD;
+            // The worker's line is written once the group left it.
+            if (ended && projects.held(PROJECT).working(save).isEmpty()) {
+                return JSON.valueToTree(state);
+            }
+            if (System.nanoTime() - until > 0) {
+                throw new AssertionError("Save " + save + " did not end: " + state);
+            }
+            Thread.sleep(5);
+        }
+    }
+
     MockHttpServletResponse send(
             final String method,
             final String path,
@@ -388,6 +435,7 @@ final class WritePathRig implements AutoCloseable {
             throws Exception {
         tracker.begins();
         final RequestAttributes before = RequestContextHolder.getRequestAttributes();
+        turns.readLock().lock();
         try {
             return mvc.perform(
                             MockMvcRequestBuilders.request(
@@ -402,6 +450,7 @@ final class WritePathRig implements AutoCloseable {
                     .andReturn()
                     .getResponse();
         } finally {
+            turns.readLock().unlock();
             // A call that throws leaves its request, and so its caller, on this thread.
             RequestContextHolder.setRequestAttributes(before);
         }

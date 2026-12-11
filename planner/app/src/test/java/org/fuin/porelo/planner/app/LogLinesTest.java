@@ -110,7 +110,12 @@ class LogLinesTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        new StoreConfiguration().commandQueues(projects)),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         projects.put(PROJECT, "git@example.org:a/porelo-store.git", null);
@@ -138,11 +143,18 @@ class LogLinesTest {
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
-        mvc.perform(
-                        post("/projects/" + PROJECT + "/moves")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(Previewed.moves(batch, preview)))
-                .andExpect(status().isOk());
+        final String queued =
+                mvc.perform(
+                                post("/projects/" + PROJECT + "/moves")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(Previewed.moves(batch, preview)))
+                        .andExpect(status().isAccepted())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertThat(SaveEnds.endedOf(mvc, PROJECT, queued).path("state").asString())
+                .as("the save written")
+                .isEqualTo("SAVED");
         final List<String> messages =
                 lines.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
         assertThat(messages)

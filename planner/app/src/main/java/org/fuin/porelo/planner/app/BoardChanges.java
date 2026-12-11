@@ -109,6 +109,7 @@ final class BoardChanges {
                 changed(before.open(), board.open()),
                 changed(before.rules(), board.rules()),
                 changed(before.heldSaves(), board.heldSaves()),
+                changed(before.pendingSaves(), board.pendingSaves()),
                 changed(before.tracker(), board.tracker()),
                 changed(before.confirmedAt(), board.confirmedAt()),
                 changed(before.lookFailure(), board.lookFailure()),

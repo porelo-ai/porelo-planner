@@ -355,6 +355,56 @@ class HeldSavesServiceTest {
         assertThat(dropped).as("nothing dropped").isEmpty();
     }
 
+    @Test
+    void aSaveKeptWrittenBetweenItsTwoReadsIsAnsweredSaved() {
+        // The worker ends the save after the first read of the written saves found none and
+        // before the read of the save at work: it is kept written by then, never gone.
+        final java.util.concurrent.atomic.AtomicInteger reads =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final HeldSaves ending =
+                new HeldSaves() {
+                    @Override
+                    public List<CommandOutbox.Group> groups() {
+                        return List.of();
+                    }
+
+                    @Override
+                    public java.util.Optional<CommandOutbox.Saved> written(final String group) {
+                        return reads.getAndIncrement() == 0
+                                ? java.util.Optional.empty()
+                                : java.util.Optional.of(
+                                        new CommandOutbox.Saved(
+                                                group,
+                                                WINDOW,
+                                                java.time.Instant.EPOCH,
+                                                "r2",
+                                                List.of("ST1"),
+                                                Map.of("ST1", "v2")));
+                    }
+
+                    @Override
+                    public CommandOutcome resend(final String group) {
+                        throw new AssertionError("no resend");
+                    }
+
+                    @Override
+                    public void drop(final String group) {
+                        throw new AssertionError("no drop");
+                    }
+
+                    @Override
+                    public RefusedEventResave runs() {
+                        throw new AssertionError("no run");
+                    }
+                };
+        final org.fuin.porelo.planner.app.answers.SaveState state =
+                new HeldSavesService(projects, changes, project -> ending).state("alpha", QUEUED);
+        assertThat(state.state())
+                .as("a save the worker kept written between the reads")
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+        assertThat(state.revision()).as("its revision").isEqualTo("r2");
+    }
+
     /**
      * Checks that a call is refused by the core and that the refusal reaches the window with the
      * status, the words and the parameters the contract names for it.

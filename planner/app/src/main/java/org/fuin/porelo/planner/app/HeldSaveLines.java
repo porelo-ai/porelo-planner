@@ -98,6 +98,9 @@ final class HeldSaveLines {
     private static final Set<CommandOutbox.State> GOING =
             EnumSet.of(CommandOutbox.State.QUEUED, CommandOutbox.State.IN_FLIGHT);
 
+    /** The most saves of a project's queue the board carries, as the description bounds them. */
+    static final int MOST_PENDING = 1000;
+
     private HeldSaveLines() {}
 
     /**
@@ -144,6 +147,64 @@ final class HeldSaveLines {
                     left);
         }
         return List.copyOf(answers);
+    }
+
+    /**
+     * The saves of a project's queue not yet ended, as the board carries them, oldest first: each
+     * group of this source none of whose commands is refused or held and one of which waits or is
+     * under way, being written while one is under way, with what its commands not yet written would
+     * change in the lines the held saves carry. A group whose changes the board cannot tell as
+     * described is told with none.
+     *
+     * @param saves the project's held saves
+     * @param board the board they are shown beside
+     * @param readAt when that board was read, or empty when its store tells no time
+     * @return at most {@value #MOST_PENDING} saves
+     */
+    static List<org.fuin.porelo.planner.app.answers.PendingSave> pending(
+            final HeldSaves saves, final Board board, final Optional<java.time.Instant> readAt) {
+        final List<org.fuin.porelo.planner.app.answers.PendingSave> pending = new ArrayList<>();
+        for (final CommandOutbox.Group group : saves.groups()) {
+            if (pending.size() == MOST_PENDING) {
+                break;
+            }
+            if (group.earlier() || stopped(group)) {
+                continue;
+            }
+            final boolean saving =
+                    group.commands().stream()
+                            .anyMatch(t -> t.state() == CommandOutbox.State.IN_FLIGHT);
+            final boolean waits =
+                    group.commands().stream()
+                            .anyMatch(t -> t.state() == CommandOutbox.State.QUEUED);
+            if (!saving && !waits) {
+                continue;
+            }
+            List<HeldChange> changes = new ArrayList<>();
+            for (final CommandOutbox.Told told : group.commands()) {
+                if (told.state() != CommandOutbox.State.DONE) {
+                    changes.addAll(HeldChanges.of(told, board, readAt));
+                }
+            }
+            if (changes.size() > MOST_CHANGES
+                    || changes.stream()
+                            .anyMatch(
+                                    c ->
+                                            !TARGET.matcher(c.target()).matches()
+                                                    || !FIELD.matcher(c.field()).matches())) {
+                changes = List.of();
+            }
+            pending.add(
+                    new org.fuin.porelo.planner.app.answers.PendingSave(
+                            group.id(),
+                            saving
+                                    ? org.fuin.porelo.planner.app.answers.PendingSave.StateEnum
+                                            .SAVING
+                                    : org.fuin.porelo.planner.app.answers.PendingSave.StateEnum
+                                            .QUEUED,
+                            List.copyOf(changes)));
+        }
+        return List.copyOf(pending);
     }
 
     /**
@@ -451,7 +512,7 @@ final class HeldSaveLines {
     }
 
     /** The subject when its words are bounded and shown; empty otherwise. */
-    private static String clean(final String subject) {
+    static String clean(final String subject) {
         return subject.length() > MOST_SUBJECT
                         || subject.codePoints().anyMatch(Writes.Reason::unshown)
                 ? ""

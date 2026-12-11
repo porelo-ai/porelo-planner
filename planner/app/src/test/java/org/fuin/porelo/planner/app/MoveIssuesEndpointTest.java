@@ -28,7 +28,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import tools.jackson.databind.json.JsonMapper;
 
 /** Many issues moved to their states in one call, as an agent posts it. */
 class MoveIssuesEndpointTest {
@@ -257,7 +256,12 @@ class MoveIssuesEndpointTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        new StoreConfiguration().commandQueues(projects)),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -291,7 +295,8 @@ class MoveIssuesEndpointTest {
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, projects::queue))
+                                new BoardController(projects, changes, projects::queue),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -306,7 +311,7 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
-    void savedAndUnchangedItemsAnswerVersionsAndARefusalMatchesItsSchema() throws Exception {
+    void queuedAndRefusedItemsAnswerTheirStatesAndARefusalMatchesItsSchema() throws Exception {
         // Harm: a client rejects a whole batch when a refusal writes null into a string member.
         final String answer =
                 moveIssues(
@@ -315,38 +320,19 @@ class MoveIssuesEndpointTest {
                                           {"issue":"AB2","to":"Review"},
                                           {"issue":"AB4","to":"Nowhere"}]}
                                 """)
-                        .andExpect(status().isOk())
-                        .andExpect(jsonPath("$.results[0].version").exists())
-                        .andExpect(jsonPath("$.results[1].version").exists())
-                        .andExpect(jsonPath("$.results[2].version").doesNotExist())
-                        .andExpect(jsonPath("$.versions.AB1").exists())
-                        .andExpect(jsonPath("$.versions.AB4").doesNotExist())
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                        .andExpect(jsonPath("$.items[1].state").value("UNCHANGED"))
+                        .andExpect(jsonPath("$.items[2].state").value("REFUSED"))
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
-        final com.fasterxml.jackson.databind.ObjectMapper json =
-                new com.fasterxml.jackson.databind.ObjectMapper();
-        final com.fasterxml.jackson.databind.JsonNode result =
-                json.readTree(answer).at("/results/2");
-        assertThat(result.path("outcome").asText())
-                .as("the rules' refusal reaches the caller")
-                .isEqualTo("REFUSED");
-        result.at("/refusal/parameters")
-                .properties()
-                .forEach(
-                        field ->
-                                assertThat(field.getValue().isNull())
-                                        .as("parameter %s is not null", field.getKey())
-                                        .isFalse());
-        ItemResultSchema.matches(answer, 2);
-        final com.fasterxml.jackson.databind.JsonNode results =
-                json.readTree(answer).path("results");
-        for (int i = 0; i < 2; i++) {
-            final String id = results.get(i).path("item").asText();
-            assertThat(results.get(i).path("version").asText())
-                    .as("%s's final version", id)
-                    .isEqualTo(current.issue(id).orElseThrow().version().value());
-        }
+        ItemResultSchema.matchesQueued(answer, 2);
+        final tools.jackson.databind.JsonNode ended = SaveEnds.endedOf(mvc, "alpha", answer);
+        assertThat(ended.path("state").asString()).as("the queued move saved").isEqualTo("SAVED");
+        assertThat(ended.path("revision").asString())
+                .as("the revision the save left")
+                .isEqualTo(current.revision().value());
     }
 
     @Test
@@ -364,25 +350,23 @@ class MoveIssuesEndpointTest {
                                 + "{\"issue\": \"AB4\", \"to\": \"Nowhere\"},"
                                 + "{\"issue\": \"AB5\", \"to\": \"Backlog\", \"reason\": \"Why.\"}"
                                 + "]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value("r2"))
-                .andExpect(jsonPath("$.results.length()").value(5))
-                .andExpect(jsonPath("$.results[0].item").value("AB1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Review"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[3].item").value("AB4"))
-                .andExpect(jsonPath("$.results[3].outcome").value("REFUSED"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items.length()").value(5))
+                .andExpect(jsonPath("$.items[0].id").value("AB1"))
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[2].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[3].id").value("AB4"))
+                .andExpect(jsonPath("$.items[3].state").value("REFUSED"))
                 .andExpect(
-                        jsonPath("$.results[3].refusal.type")
+                        jsonPath("$.items[3].refusal.type")
                                 .value("urn:porelo-planner:StateNotAllowed"))
-                .andExpect(jsonPath("$.results[3].refusal.status").value(422))
-                .andExpect(jsonPath("$.results[3].refusal.parameters.item").value("AB4"))
-                .andExpect(jsonPath("$.results[4].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[4].refusal.title").value("MoveNotAllowed"))
+                .andExpect(jsonPath("$.items[3].refusal.status").value(422))
+                .andExpect(jsonPath("$.items[3].refusal.parameters.item").value("AB4"))
+                .andExpect(jsonPath("$.items[4].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[4].refusal.title").value("MoveNotAllowed"))
                 .andExpect(
-                        jsonPath("$.results[4].refusal.detail")
+                        jsonPath("$.items[4].refusal.detail")
                                 .value("A reason is taken only with a move into a closed state."));
 
         final Map<String, String> written = new LinkedHashMap<>();
@@ -407,11 +391,9 @@ class MoveIssuesEndpointTest {
     void anIssueAlreadyInItsStateIsUnchangedAndNothingIsSaved() throws Exception {
         // Harm: a commit for a move that changes nothing.
         moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Backlog\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value("r1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"))
-                .andExpect(jsonPath("$.results[0].state").value("Backlog"))
-                .andExpect(jsonPath("$.results[0].refusal").doesNotExist());
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("UNCHANGED"))
+                .andExpect(jsonPath("$.items[0].refusal").doesNotExist());
 
         assertThat(saveCalls).as("the store is not asked").isZero();
     }
@@ -427,20 +409,17 @@ class MoveIssuesEndpointTest {
                                 + "{\"issue\": \"AB1\", \"to\": \"Review\"},"
                                 + "{\"issue\": \"AB4\", \"to\": \"Review\"}"
                                 + "]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("AB1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].version").exists())
-                .andExpect(jsonPath("$.results[1].item").value("AB4"))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[1].version").doesNotExist())
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB1"))
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].id").value("AB4"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
                 .andExpect(
-                        jsonPath("$.results[1].refusal.type")
+                        jsonPath("$.items[1].refusal.type")
                                 .value("urn:porelo-planner:MoveNotAllowed"))
-                .andExpect(jsonPath("$.results[1].refusal.parameters.item").value("AB4"))
-                .andExpect(jsonPath("$.results[1].refusal.parameters.from").value("Backlog"))
-                .andExpect(jsonPath("$.results[1].refusal.parameters.to").value("Review"))
-                .andExpect(jsonPath("$.versions.AB4").doesNotExist());
+                .andExpect(jsonPath("$.items[1].refusal.parameters.item").value("AB4"))
+                .andExpect(jsonPath("$.items[1].refusal.parameters.from").value("Backlog"))
+                .andExpect(jsonPath("$.items[1].refusal.parameters.to").value("Review"));
 
         final Map<String, String> written = new LinkedHashMap<>();
         saved.forEach(writes -> written.putAll(writes.issues()));
@@ -455,44 +434,45 @@ class MoveIssuesEndpointTest {
         // second look finds harmless.
         changedSaves = 1;
 
-        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+        final String answer =
+                moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
 
+        assertThat(SaveEnds.endedOf(mvc, "alpha", answer).path("state").asString())
+                .as("the save the answer names stands")
+                .isEqualTo("SAVED");
         assertThat(saveCalls).as("one save refused as changed, one that stands").isEqualTo(2);
         assertThat(saved).as("the move saved once").hasSize(1);
     }
 
     @Test
-    void aMoveWrittenByItsSecondTryLeavesNoHeldSaveOfItsFirst() throws Exception {
-        // Harm: the person is asked to resend or drop a save the call already answered SAVED,
-        // and a resend sets the issue back to where the first try found it.
+    void aQueuedMoveAnotherWriterChangedUnderItEndsHeldWithItsReasonAndIsKeptOnce()
+            throws Exception {
+        // Harm: a queued move written over another writer's change, or its refusal lost, so the
+        // agent never learns that it did not stand; or kept twice, so it is resent twice.
         final Projects projects = serveThroughOutbox();
         changedSaves = 1;
 
-        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+        final String answer =
+                moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
 
-        assertThat(saveCalls).as("one try refused as changed, one that stands").isEqualTo(2);
+        final tools.jackson.databind.JsonNode ended = SaveEnds.endedOf(mvc, "alpha", answer);
+        assertThat(ended.path("state").asString()).as("the save held").isEqualTo("HELD");
+        assertThat(ended.path("reason").asString())
+                .as("held for the other writer's change")
+                .isEqualTo("AB1 was changed elsewhere since it was read.");
+        assertThat(saved).as("nothing written over the change").isEmpty();
         assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
-                .as("no held save of the first try")
-                .isEmpty();
-    }
-
-    @Test
-    void aMoveRefusedOnBothTriesLeavesOneHeldSaveOfTheSecond() throws Exception {
-        // Harm: two held saves of one call, or none, so the person resends the move twice or
-        // never learns that it did not stand.
-        final Projects projects = serveThroughOutbox();
-        changedSaves = 2;
-
-        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:ItemChanged"));
-
-        assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
-                .as("the second try's refusal held, the first given up")
+                .as("the held save kept once")
                 .hasSize(1);
     }
 
@@ -504,53 +484,53 @@ class MoveIssuesEndpointTest {
         underneath = "AB1";
 
         moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("AB1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"))
-                .andExpect(jsonPath("$.results[0].state").value("Review"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB1"))
+                .andExpect(jsonPath("$.items[0].state").value("UNCHANGED"));
 
         assertThat(saveCalls).as("the one save refused as changed, and no second").isEqualTo(1);
         assertThat(saved).as("nothing saved over the other client's move").isEmpty();
     }
 
     @Test
-    void aMoveAnswersTheNewVersionOfTheIssueMovedAndOfNoOtherItem() throws Exception {
-        // Harm: a version answered for an item the move never wrote lets the caller's next write
-        // pass the check over content it never read; a stale one refuses its next write.
-        final String before = current.issue("AB1").orElseThrow().version().value();
-
+    void aSavedMoveTellsTheRevisionItLeftAndTheItemsItWrote() throws Exception {
+        // Harm: an agent that cannot follow the stream never learns the revision its move left,
+        // so it reads the board again for nothing or works on one before its own move.
         final String answer =
                 moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                        .andExpect(status().isOk())
-                        .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
 
-        final Map<String, String> versions = new LinkedHashMap<>();
-        JsonMapper.builder()
-                .build()
-                .readTree(answer)
-                .path("versions")
-                .properties()
-                .forEach(each -> versions.put(each.getKey(), each.getValue().asString()));
-        final String after = current.issue("AB1").orElseThrow().version().value();
-        assertThat(after).as("the move gave the issue another version").isNotEqualTo(before);
-        assertThat(versions)
-                .as("the moved issue at the version the save left, and no other item")
-                .containsExactly(Map.entry("AB1", after));
+        final tools.jackson.databind.JsonNode ended = SaveEnds.endedOf(mvc, "alpha", answer);
+        assertThat(ended.path("state").asString()).isEqualTo("SAVED");
+        assertThat(ended.path("revision").asString()).as("the save's revision").isEqualTo("r2");
+        assertThat(ended.path("items").toString()).as("the item it wrote").isEqualTo("[\"AB1\"]");
     }
 
     @Test
-    void aBoardChangedAgainMovesNothingAndAnswersItemChanged() throws Exception {
-        // Harm: a call that keeps trying against a board that keeps moving.
+    void aBoardChangedAgainMovesNothingAndEndsHeldWithItemChanged() throws Exception {
+        // Harm: a call that keeps trying against a board that keeps moving, or a move that did
+        // not stand answered as though it did.
         changedSaves = 2;
 
-        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:ItemChanged"))
-                .andExpect(jsonPath("$.parameters.changed[0]").value("AB1"));
+        final String answer =
+                moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                        .andExpect(
+                                jsonPath("$.items[0].refusal.type")
+                                        .value("urn:porelo-planner:ItemChanged"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
 
+        final tools.jackson.databind.JsonNode ended = SaveEnds.endedOf(mvc, "alpha", answer);
+        assertThat(ended.path("state").asString()).as("the save held").isEqualTo("HELD");
+        assertThat(ended.path("reason").asString())
+                .isEqualTo("AB1 was changed elsewhere since it was read.");
         assertThat(saveCalls).as("the save tried twice and no more").isEqualTo(2);
         assertThat(saved).as("nothing saved").isEmpty();
     }
@@ -564,10 +544,10 @@ class MoveIssuesEndpointTest {
         moveIssues(
                         "{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"},"
                                 + " {\"issue\": \"AB2\", \"to\": \"Rejected\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[1].refusal.title").value("MoveNotAllowed"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[1].refusal.title").value("MoveNotAllowed"));
 
         assertThat(saveCalls).as("the store is not asked").isZero();
     }
@@ -608,11 +588,9 @@ class MoveIssuesEndpointTest {
         moveIssues(
                         "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("AB5"))
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
-                .andExpect(jsonPath("$.versions.AB5").exists());
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB5"))
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB5"))
                 .as("one save per stage, then the target")
@@ -636,10 +614,9 @@ class MoveIssuesEndpointTest {
         current = board("r1");
 
         moveIssues("{\"moves\": [" + moves + "]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[18].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[18].state").value("Rejected"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[18].state").value("QUEUED"));
 
         assertThat(saveCalls).as("the stage once for all, then the targets").isEqualTo(2);
         assertThat(saved.getFirst().issues())
@@ -666,10 +643,10 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Review\"]},"
                                 + "{\"issue\": \"AB4\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[2].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB5")).containsExactly("Backlog", "Review", "Rejected");
         assertThat(savedStatesOf("AB1")).containsExactly("Review", "Rejected");
@@ -696,13 +673,10 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Review\"]},"
                                 + "{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[1].state").value("Rejected"))
-                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[2].state").value("Rejected"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[2].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB1"))
                 .as("its step stood once and counts, then its target")
@@ -733,16 +707,14 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Review\"]},"
                                 + "{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
                 .andExpect(
-                        jsonPath("$.results[1].refusal.type")
+                        jsonPath("$.items[1].refusal.type")
                                 .value("urn:porelo-planner:MoveNotAllowed"))
-                .andExpect(jsonPath("$.results[1].refusal.parameters.item").value("AB4"))
-                .andExpect(jsonPath("$.results[2].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[2].state").value("Rejected"));
+                .andExpect(jsonPath("$.items[1].refusal.parameters.item").value("AB4"))
+                .andExpect(jsonPath("$.items[2].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB1"))
                 .as("its stage and its target")
@@ -766,9 +738,8 @@ class MoveIssuesEndpointTest {
         moveIssues(
                         "{\"moves\": [{\"issue\": \"AB2.1\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Rejected"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB2.1"))
                 .as("every stage and the target, as judged")
@@ -790,9 +761,9 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Backlog\"]},"
                                 + "{\"issue\": \"AB2\", \"to\": \"Review\","
                                 + " \"through\": [\"Backlog\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB2.1")).containsExactly("Backlog", "Review");
         assertThat(savedStatesOf("AB2")).containsExactly("Backlog", "Review");
@@ -826,13 +797,9 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Backlog\"]},"
                                 + "{\"issue\": \"AB3\", \"to\": \"Review\","
                                 + " \"through\": [\"Backlog\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.versions.AB3").doesNotExist())
-                .andExpect(
-                        jsonPath("$.versions.ST1")
-                                .value(current.story("ST1").orElseThrow().version().value()));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"));
 
         assertThat(current.story("ST1").orElseThrow().priority())
                 .as("the story raised with the issue that stood")
@@ -867,12 +834,9 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Backlog\"]},"
                                 + "{\"issue\": \"AB3\", \"to\": \"Review\","
                                 + " \"through\": [\"Backlog\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.versions.AB2").doesNotExist())
-                .andExpect(jsonPath("$.versions.AB3").doesNotExist())
-                .andExpect(jsonPath("$.versions.ST1").doesNotExist());
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"));
     }
 
     @Test
@@ -883,14 +847,13 @@ class MoveIssuesEndpointTest {
                         "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Nowhere\", \"Review\"]},"
                                 + " {\"issue\": \"AB1\", \"to\": \"Review\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("AB5"))
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[0].refusal.title").value("StateNotAllowed"))
-                .andExpect(jsonPath("$.results[0].refusal.parameters.from").value("Backlog"))
-                .andExpect(jsonPath("$.results[0].refusal.parameters.to").value("Nowhere"))
-                .andExpect(jsonPath("$.results[1].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.versions.AB5").doesNotExist());
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("AB5"))
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[0].refusal.title").value("StateNotAllowed"))
+                .andExpect(jsonPath("$.items[0].refusal.parameters.from").value("Backlog"))
+                .andExpect(jsonPath("$.items[0].refusal.parameters.to").value("Nowhere"))
+                .andExpect(jsonPath("$.items[1].state").value("QUEUED"));
 
         assertThat(savedStatesOf("AB5")).as("nothing saved of the refused issue").isEmpty();
         assertThat(savedStatesOf("AB1")).as("the other issue saved").containsExactly("Review");
@@ -905,12 +868,10 @@ class MoveIssuesEndpointTest {
         moveIssues(
                         "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Backlog\", \"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
-                .andExpect(jsonPath("$.results[0].refusal.detail").value(containsString("Backlog")))
-                .andExpect(jsonPath("$.results[0].version").doesNotExist())
-                .andExpect(jsonPath("$.versions.AB5").doesNotExist());
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[0].refusal.title").value("PartlySaved"))
+                .andExpect(jsonPath("$.items[0].refusal.detail").value(containsString("Backlog")));
 
         assertThat(savedStatesOf("AB5")).as("the first stage stands").containsExactly("Backlog");
     }
@@ -929,21 +890,109 @@ class MoveIssuesEndpointTest {
                                 + " \"through\": [\"Review\"]},"
                                 + "{\"issue\": \"AB4\", \"to\": \"Rejected\","
                                 + " \"through\": [\"Review\"]}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
-                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                .andExpect(jsonPath("$.items[0].refusal.title").value("PartlySaved"))
                 .andExpect(
-                        jsonPath("$.results[0].refusal.detail")
+                        jsonPath("$.items[0].refusal.detail")
                                 .value(containsString("AB1 was saved in part (Review)")))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
                 .andExpect(
-                        jsonPath("$.results[1].refusal.detail")
+                        jsonPath("$.items[1].refusal.detail")
                                 .value(
                                         org.hamcrest.Matchers.not(
                                                 containsString("was saved in part"))));
 
         assertThat(savedStatesOf("AB1")).as("its stage stands").containsExactly("Review");
         assertThat(savedStatesOf("AB4")).as("nothing of the other stands").isEmpty();
+    }
+
+    @Test
+    void aBatchThroughStagesNamesItsSaveWhichGetSaveAnswersSavedWithTheRevisionItLeft()
+            throws Exception {
+        // Harm: an agent told QUEUED with no save to read never learns how its moves ended.
+        stagedSaveIsAnsweredSaved();
+    }
+
+    @Test
+    void aBatchThroughStagesOfAGitHubProjectNamesItsSaveWhichGetSaveAnswersSaved()
+            throws Exception {
+        // Harm: a save written through the outbox's runner on the call kept nowhere getSave reads.
+        serveThroughOutbox();
+        stagedSaveIsAnsweredSaved();
+    }
+
+    private void stagedSaveIsAnsweredSaved() throws Exception {
+        final String answer =
+                moveIssues(
+                                "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
+                                        + " \"through\": [\"Backlog\", \"Review\"]},"
+                                        + " {\"issue\": \"AB4\", \"to\": \"Nowhere\","
+                                        + " \"through\": [\"Review\"]}]}")
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                        .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        final tools.jackson.databind.JsonNode ended = SaveEnds.endedOf(mvc, "alpha", answer);
+        assertThat(ended.path("state").asString()).as("the staged moves saved").isEqualTo("SAVED");
+        assertThat(ended.path("revision").asString())
+                .as("the revision the last save left")
+                .isEqualTo(current.revision().value());
+        assertThat(ended.path("items").toString())
+                .as("the issue written, not the one refused")
+                .isEqualTo("[\"AB5\"]");
+        assertThat(savedStatesOf("AB5")).containsExactly("Backlog", "Review", "Rejected");
+    }
+
+    @Test
+    void aBatchThroughStagesTheStoreStopsPartWayNamesItsSaveWhichGetSaveAnswersHeld()
+            throws Exception {
+        // Harm: a save stopped after its first stage stood is read as written, or not at all.
+        stagedSaveIsAnsweredHeld();
+    }
+
+    @Test
+    void aBatchThroughStagesOfAGitHubProjectTheStoreStopsPartWayIsAnsweredHeld() throws Exception {
+        // Harm: a save stopped on the call through the outbox's runner is read as written.
+        serveThroughOutbox();
+        stagedSaveIsAnsweredHeld();
+    }
+
+    private void stagedSaveIsAnsweredHeld() throws Exception {
+        failingSave = 2;
+        final String answer =
+                moveIssues(
+                                "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
+                                        + " \"through\": [\"Backlog\", \"Review\"]}]}")
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        final tools.jackson.databind.JsonNode ended = SaveEnds.endedOf(mvc, "alpha", answer);
+        assertThat(ended.path("state").asString()).as("the stopped save").isEqualTo("HELD");
+        assertThat(ended.path("revision").isMissingNode()).as("no revision when HELD").isTrue();
+        assertThat(ended.path("reason").asString())
+                .as("why the store stopped it, in the held saves' words")
+                .isEqualTo("The answer for porelo-store could not be read.");
+        assertThat(ended.path("items").toString())
+                .as("the issue whose first stage stands")
+                .isEqualTo("[\"AB5\"]");
+        assertThat(savedStatesOf("AB5")).as("the first stage stands").containsExactly("Backlog");
+    }
+
+    @Test
+    void aBatchThroughStagesThatWritesNothingNamesNoSave() throws Exception {
+        // Harm: a save named for a batch that wrote nothing, which getSave then cannot find.
+        moveIssues(
+                        "{\"moves\": [{\"issue\": \"AB5\", \"to\": \"Rejected\","
+                                + " \"through\": [\"Backlog\", \"Nowhere\"]}]}")
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
+                .andExpect(jsonPath("$.save").doesNotExist());
+        assertThat(saveCalls).as("nothing written").isZero();
     }
 
     @Test
@@ -992,14 +1041,13 @@ class MoveIssuesEndpointTest {
                         {"moves":[{"issue":"ST1","to":"Rejected"},
                                   {"issue":"ST2","to":"Finished"}]}
                         """)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("ST1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
-                .andExpect(jsonPath("$.results[0].state").value("Rejected"))
-                .andExpect(jsonPath("$.results[1].item").value("ST2"))
-                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("ST1"))
+                .andExpect(jsonPath("$.items[0].state").value("QUEUED"))
+                .andExpect(jsonPath("$.items[1].id").value("ST2"))
+                .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
                 .andExpect(
-                        jsonPath("$.results[1].refusal.type")
+                        jsonPath("$.items[1].refusal.type")
                                 .value("urn:porelo-planner:MoveNotAllowed"));
 
         assertThat(saved).as("one save").hasSize(1);
@@ -1030,10 +1078,9 @@ class MoveIssuesEndpointTest {
         current = board("r1");
 
         moveIssues("{\"moves\":[{\"issue\":\"ST1\",\"to\":\"Review\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].item").value("ST1"))
-                .andExpect(jsonPath("$.results[0].outcome").value("UNCHANGED"))
-                .andExpect(jsonPath("$.results[0].state").value("Review"));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].id").value("ST1"))
+                .andExpect(jsonPath("$.items[0].state").value("UNCHANGED"));
 
         assertThat(saved).as("nothing saved").isEmpty();
     }
@@ -1042,12 +1089,12 @@ class MoveIssuesEndpointTest {
     void anAgentsCallNeverSetsAnIssueFinished() throws Exception {
         // Harm: an agent finishes an issue only the person accepts, after the live test.
         moveIssues("{\"moves\": [{\"issue\": \"AB2\", \"to\": \"Finished\"}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
                 .andExpect(
-                        jsonPath("$.results[0].refusal.type")
+                        jsonPath("$.items[0].refusal.type")
                                 .value("urn:porelo-planner:MoveNotAllowed"))
-                .andExpect(jsonPath("$.results[0].refusal.parameters.item").value("AB2"));
+                .andExpect(jsonPath("$.items[0].refusal.parameters.item").value("AB2"));
 
         assertThat(saveCalls).as("the store is not asked").isZero();
     }

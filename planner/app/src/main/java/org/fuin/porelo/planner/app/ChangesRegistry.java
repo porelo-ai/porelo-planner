@@ -106,6 +106,9 @@ public final class ChangesRegistry implements AutoCloseable {
 
     private record Followed(Changes changes, Polling polling) {}
 
+    /** The lock of each project's judgment of its held saves against a board. */
+    private final Map<String, Object> settling = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** The projects followed without a window, guarded by this registry. */
     private final java.util.Set<String> kept = new java.util.HashSet<>();
 
@@ -331,9 +334,17 @@ public final class ChangesRegistry implements AutoCloseable {
                 store,
                 () -> idle(project),
                 given.work(),
-                board ->
-                        HeldSaveLines.answers(
-                                project, held.of(project), board, store.boardReadAt(board)));
+                board -> {
+                    // The held saves, then the saves of the queue not yet ended, which the board's
+                    // answer parts again by their kind.
+                    final HeldSaves saves = held.of(project);
+                    final java.util.List<Object> told =
+                            new java.util.ArrayList<>(
+                                    HeldSaveLines.answers(
+                                            project, saves, board, store.boardReadAt(board)));
+                    told.addAll(HeldSaveLines.pending(saves, board, store.boardReadAt(board)));
+                    return told;
+                });
     }
 
     /** Follows the project through these changes and polls it. */
@@ -555,8 +566,12 @@ public final class ChangesRegistry implements AutoCloseable {
                 return;
             }
             final Board board = read == null ? store.board() : read;
-            dropped =
-                    HeldSettling.settle(project, held.of(project), board, store.boardReadAt(board));
+            // One judgment at a time per project, so a save's and a read's never drop a save twice.
+            synchronized (settling.computeIfAbsent(project, name -> new Object())) {
+                dropped =
+                        HeldSettling.settle(
+                                project, held.of(project), board, store.boardReadAt(board));
+            }
         } catch (final Refusal gone) {
             // The project left meanwhile; its saves are judged no more.
             return;

@@ -288,7 +288,7 @@ class CallBudgetTest {
     void aBatchOfMovesThatPassedItsFirstSaveFinishesEveryMoveAsJudged() {
         // Harm: a batch judged as one is cut after its judgment, leaving moves between their
         // stages or the rest of the batch unsaved though it was judged to stand together.
-        final BatchSaved answer =
+        final org.fuin.porelo.planner.app.answers.MovesQueued answer =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -299,9 +299,11 @@ class CallBudgetTest {
                                 new MoveIssues.Ask("AB5", "Ready", null)),
                         Caller.WINDOW);
 
-        assertThat(answer.results()).as("every move, once").hasSize(5);
+        assertThat(answer.items()).as("every move, once").hasSize(5);
         for (int at = 0; at < ISSUES.size(); at++) {
-            saved(answer.results().get(at), ISSUES.get(at));
+            assertThat(answer.items().get(at).id()).isEqualTo(ISSUES.get(at));
+            assertThat(answer.items().get(at).state())
+                    .isEqualTo(org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED);
         }
         assertThat(written)
                 .as("every stage, then every target, though the time ran out on the way")
@@ -447,25 +449,5 @@ class CallBudgetTest {
         saved(answer.results().get(2), "AB3");
         saved(answer.results().get(3), "AB4");
         callTimeSpent(answer.results().get(4), "AB5");
-    }
-
-    @Test
-    void aBatchOfMovesWhoseTimeWasSpentBeforeItsSaveWritesNothing() {
-        // Harm: a batch that waited past its time still writes after its caller gave up; the
-        // batch is judged as one, so it is either saved whole or not started.
-        nextRead = Duration.ofSeconds(100);
-
-        final BatchSaved answer =
-                edits.moveIssues(
-                        "alpha",
-                        ISSUES.stream().map(id -> new MoveIssues.Ask(id, "Ready", null)).toList(),
-                        Caller.WINDOW);
-
-        assertThat(answer.results()).as("every move, once").hasSize(5);
-        for (int at = 0; at < ISSUES.size(); at++) {
-            callTimeSpent(answer.results().get(at), ISSUES.get(at));
-        }
-        assertThat(written).as("nothing written").isEmpty();
-        assertThat(issuesIn("Idea")).as("no issue moved").isEqualTo(ISSUES);
     }
 }

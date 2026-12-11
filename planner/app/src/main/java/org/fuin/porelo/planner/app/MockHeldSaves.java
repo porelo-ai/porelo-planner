@@ -141,6 +141,28 @@ public final class MockHeldSaves {
             public RefusedEventResave runs() {
                 return HeldSaves.NO_RUNS;
             }
+
+            // How a save of the mock's own queue ended is the project's, as outside mock mode.
+
+            @Override
+            public java.util.Optional<CommandOutbox.Saved> written(final String group) {
+                return projects.held(project).written(group);
+            }
+
+            @Override
+            public java.util.Optional<Stopped> stopped(final String group) {
+                return projects.held(project).stopped(group);
+            }
+
+            @Override
+            public java.util.Optional<List<String>> working(final String group) {
+                return projects.held(project).working(group);
+            }
+
+            @Override
+            public Map<String, String> left(final String window) {
+                return projects.held(project).left(window);
+            }
         };
     }
 

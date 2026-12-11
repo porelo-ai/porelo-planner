@@ -156,7 +156,11 @@ class TaskCallerTest {
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(
+                                        projects,
+                                        changes,
+                                        new StoreConfiguration().commandQueues(projects)),
+                                new HeldSavesController(projects, changes, projects::held),
                                 new EditsController(
                                         BoardService.of(
                                                 projects,
@@ -196,7 +200,8 @@ class TaskCallerTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects, changes, configuration.commandQueues(projects)))
+                                        projects, changes, configuration.commandQueues(projects)),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -211,6 +216,19 @@ class TaskCallerTest {
             request.requestAttr(Caller.ATTRIBUTE, caller);
         }
         return mvc.perform(request);
+    }
+
+    /** Waits for the save a move's 202 answer names to end, and checks that it was written. */
+    private void saved(final ResultActions answer) throws Exception {
+        assertThat(
+                        SaveEnds.endedOf(
+                                        mvc,
+                                        "alpha",
+                                        answer.andReturn().getResponse().getContentAsString())
+                                .path("state")
+                                .asString())
+                .as("the save written")
+                .isEqualTo("SAVED");
     }
 
     private ResultActions comment(final @Nullable Caller caller) throws Exception {
@@ -240,9 +258,10 @@ class TaskCallerTest {
     @Test
     void aTasksMoveReachesTheStoreNamingTheTaskAndTheWindowsNamesNobody() throws Exception {
         // Harm: a task's change in the tracker that nobody can tell from the person's own.
-        move(new Caller(TASK))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+        saved(
+                move(new Caller(TASK))
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED")));
 
         assertThat(recorded).as("one record of the task's save").hasSize(1);
         assertThat(recorded.getFirst().caller()).isEqualTo(TASK);
@@ -260,23 +279,24 @@ class TaskCallerTest {
         recorded.clear();
         states.put("AB1", "Backlog");
         current = board("r3");
-        move(null)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+        saved(
+                move(null)
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED")));
         assertThat(recorded).as("the window's move names nobody").isEmpty();
     }
 
     @Test
     void aTasksSaveLogsALineNamingTheTask() throws Exception {
         // Harm: a person reading the planner's log cannot tell which task changed the board.
-        move(null).andExpect(status().isOk());
+        saved(move(null).andExpect(status().isAccepted()));
         assertThat(messages())
                 .as("the window's save names no task")
                 .noneMatch(m -> m.contains("task:"));
 
         states.put("AB1", "Backlog");
         current = board("r3");
-        move(new Caller(TASK)).andExpect(status().isOk());
+        saved(move(new Caller(TASK)).andExpect(status().isAccepted()));
 
         assertThat(messages())
                 .as("the save's line names the task and the project")
@@ -314,12 +334,19 @@ class TaskCallerTest {
         // Harm: a GitHub project's save, run by the command runner, loses the task on the way.
         serveThroughOutbox();
 
-        move(new Caller(TASK))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+        saved(
+                move(new Caller(TASK))
+                        .andExpect(status().isAccepted())
+                        .andExpect(jsonPath("$.items[0].state").value("QUEUED")));
 
         assertThat(recorded).extracting(Recorded::caller).containsExactly(TASK);
         assertThat(recorded.getFirst().written()).hasSize(1);
+        // The worker logs the line once the save is kept as written, so it is waited for.
+        final long until = System.nanoTime() + SaveEnds.LONGEST.toNanos();
+        while (messages().stream().noneMatch(line -> line.contains(TASK))
+                && System.nanoTime() - until < 0) {
+            Thread.sleep(10);
+        }
         assertThat(messages())
                 .as("the save's line, written once by the runner")
                 .filteredOn(line -> line.contains(TASK))

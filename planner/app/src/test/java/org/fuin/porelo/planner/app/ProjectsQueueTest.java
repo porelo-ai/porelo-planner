@@ -27,7 +27,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
-import org.fuin.porelo.planner.store.DirectQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
@@ -540,6 +539,11 @@ class ProjectsQueueTest {
         }
 
         @Override
+        public @Nullable CommandOutcome queue(final CommandGroup group) {
+            return queue.queue(group);
+        }
+
+        @Override
         public void forget(final String group) {
             queue.forget(group);
         }
@@ -672,8 +676,8 @@ class ProjectsQueueTest {
         memory.put("alpha", A, null);
 
         assertThat(made).isEmpty();
-        assertThat(local.queue("alpha", local.store("alpha"))).isInstanceOf(DirectQueue.class);
-        assertThat(memory.queue("alpha", memory.store("alpha"))).isInstanceOf(DirectQueue.class);
+        assertThat(local.queue("alpha", local.store("alpha"))).isInstanceOf(DirectSaves.class);
+        assertThat(memory.queue("alpha", memory.store("alpha"))).isInstanceOf(DirectSaves.class);
     }
 
     @Test
@@ -924,6 +928,11 @@ class ProjectsQueueTest {
         private int drainFails;
 
         private boolean resumedGiven;
+
+        @Override
+        public @Nullable CommandOutcome queue(final CommandGroup group) {
+            throw new UnsupportedOperationException("This fake runs each save on its caller.");
+        }
 
         Fake(final String repository, final PlanningStore store, final Runnable saved) {
             this.repository = repository;

@@ -237,6 +237,96 @@ public class HeldSavesService {
         }
     }
 
+    /**
+     * Answers where a save stands: queued, being written, written whole with the revision it left,
+     * or held for the person with the reason the board's held saves give it.
+     *
+     * @param name the project's checked name
+     * @param id the save's checked id
+     * @return its state
+     * @throws WorkRefusal NoSuchSave for a save the outbox keeps no more, or never took
+     */
+    public org.fuin.porelo.planner.app.answers.SaveState state(final String name, final String id) {
+        projects.given(name);
+        final HeldSaves saves = held.of(name);
+        final java.util.Optional<CommandOutbox.Group> pending =
+                saves.groups().stream().filter(each -> each.id().equals(id)).findFirst();
+        if (pending.isPresent()) {
+            final CommandOutbox.Group group = pending.get();
+            final List<String> items =
+                    group.commands().stream().map(CommandOutbox.Told::target).distinct().toList();
+            final java.util.Optional<CommandOutbox.Told> stopped =
+                    group.commands().stream()
+                            .filter(
+                                    t ->
+                                            t.state() == CommandOutbox.State.REFUSED
+                                                    || t.state() == CommandOutbox.State.HELD)
+                            .findFirst();
+            if (stopped.isPresent()) {
+                final org.fuin.porelo.planner.core.work.@Nullable SaveFailure why =
+                        stopped.get().why();
+                return new org.fuin.porelo.planner.app.answers.SaveState(
+                        id,
+                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
+                        null,
+                        why == null
+                                ? HeldReasons.of("", "")
+                                : HeldReasons.of(why.name(), HeldSaveLines.clean(why.subject())),
+                        items);
+            }
+            final boolean saving =
+                    group.commands().stream()
+                            .anyMatch(t -> t.state() == CommandOutbox.State.IN_FLIGHT);
+            final boolean written =
+                    group.commands().stream().allMatch(t -> t.state() == CommandOutbox.State.DONE);
+            if (!written) {
+                return new org.fuin.porelo.planner.app.answers.SaveState(
+                        id,
+                        saving
+                                ? org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING
+                                : org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED,
+                        null,
+                        null,
+                        items);
+            }
+        }
+        final java.util.Optional<HeldSaves.Stopped> refused = saves.stopped(id);
+        if (refused.isPresent()) {
+            final org.fuin.porelo.planner.core.work.SaveFailure why = refused.get().why();
+            return new org.fuin.porelo.planner.app.answers.SaveState(
+                    id,
+                    org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
+                    null,
+                    HeldReasons.of(why.name(), HeldSaveLines.clean(why.subject())),
+                    refused.get().items());
+        }
+        java.util.Optional<CommandOutbox.Saved> kept = saves.written(id);
+        if (kept.isEmpty()) {
+            // Written and gone from the pending groups, but not kept written yet: still saving.
+            final java.util.Optional<List<String>> working = saves.working(id);
+            if (working.isPresent()) {
+                return new org.fuin.porelo.planner.app.answers.SaveState(
+                        id,
+                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
+                        null,
+                        null,
+                        working.get());
+            }
+            // The worker kept it written between the two reads: read once more before refusing.
+            kept = saves.written(id);
+            if (kept.isEmpty()) {
+                throw WorkRefusal.noSuchSave(name, id);
+            }
+        }
+        final CommandOutbox.Saved saved = kept.get();
+        return new org.fuin.porelo.planner.app.answers.SaveState(
+                id,
+                org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED,
+                saved.revision().isEmpty() ? null : saved.revision(),
+                null,
+                saved.items());
+    }
+
     /** The group of the id, when it is refused or held. */
     private static CommandOutbox.Group held(
             final String project, final HeldSaves saves, final String id) {

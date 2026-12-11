@@ -52,6 +52,9 @@ final class RunnerQueues implements ProjectQueues {
 
     private final Later later;
 
+    /** The monotonic clock in nanoseconds each worker's line of a group it wrote is timed by. */
+    private volatile java.util.function.LongSupplier nanos = System::nanoTime;
+
     /** Makes the queues on the system's clock at the default factors. */
     RunnerQueues() {
         this(Clock.systemUTC());
@@ -72,6 +75,32 @@ final class RunnerQueues implements ProjectQueues {
         this.clock = clock;
         this.limits = limits;
         this.later = later;
+    }
+
+    /**
+     * Times each worker's line of a group it wrote by the clock given, as a call's line is timed.
+     *
+     * @param clock a monotonic clock in nanoseconds, as {@link System#nanoTime()}
+     * @return these queues
+     */
+    RunnerQueues timedBy(final java.util.function.LongSupplier clock) {
+        this.nanos = clock;
+        return this;
+    }
+
+    /** The turn each worker takes for each group it runs; none in the planner. */
+    private volatile java.util.concurrent.locks.@Nullable Lock turn;
+
+    /**
+     * Has each worker take the turn given for each group it runs, from before its line's clock
+     * starts until the group left the queue, so whoever shares that clock runs nothing beside it.
+     *
+     * @param taken the turn
+     * @return these queues
+     */
+    RunnerQueues takingTurns(final java.util.concurrent.locks.Lock taken) {
+        this.turn = taken;
+        return this;
     }
 
     /** Runs a task after a delay on a daemon thread of its own, which sleeps until then. */
@@ -126,6 +155,10 @@ final class RunnerQueues implements ProjectQueues {
 
         private final Runnable saved;
 
+        /** The saves written on the call that the store stopped, which the outbox never held. */
+        private final OutboxHeldSaves.StoppedOnCall stoppedOnCall =
+                new OutboxHeldSaves.StoppedOnCall();
+
         /** The groups waiting when the outbox opened: the only ones the resume runs. */
         private volatile List<String> atOpen = List.of();
 
@@ -159,6 +192,13 @@ final class RunnerQueues implements ProjectQueues {
                                         return now == null ? null : now.plans();
                                     }));
             this.saved = saved;
+            // Its windows see a queued save start, as they see it end.
+            runner.onBegun(saved);
+            runner.timedBy(nanos);
+            final java.util.concurrent.locks.@Nullable Lock taken = turn;
+            if (taken != null) {
+                runner.takesTurns(taken);
+            }
         }
 
         /**
@@ -265,8 +305,10 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         /**
-         * Runs what waits on a thread of its own, each group under the work record's lock after any
-         * save in flight on its targets, then tells the windows what it wrote.
+         * Runs what waited at open on a thread of its own, each group under the work record's lock
+         * after any save in flight on its targets, then starts the project's worker on another and
+         * ends: the worker runs each group queued, in the order taken, until the queue drains.
+         * After each group either ran, the windows are told.
          */
         @Override
         public Thread resumeAside(final WorkRun work) {
@@ -283,7 +325,37 @@ final class RunnerQueues implements ProjectQueues {
                                     // among them, run once its wait has passed.
                                     set();
                                 }
+                                Thread.ofPlatform()
+                                        .name("planner-command-worker")
+                                        .daemon(true)
+                                        .start(() -> worked(work));
                             });
+        }
+
+        /** The project's worker: runs each group queued, then tells the windows what it wrote. */
+        private void worked(final WorkRun work) {
+            runner.work(
+                    (items, write) ->
+                            around(work)
+                                    .run(
+                                            items,
+                                            () -> {
+                                                write.run();
+                                                saved.run();
+                                            }));
+        }
+
+        @Override
+        public @Nullable CommandOutcome queue(final CommandGroup group) {
+            return runner.queue(group);
+        }
+
+        @Override
+        public org.fuin.porelo.planner.store.Basis seenBy(
+                final String window,
+                final org.fuin.porelo.planner.store.Basis seen,
+                final Board board) {
+            return runner.seenBy(window, seen, board);
         }
 
         /** Runs the groups waiting at open, then tells the windows what it wrote. */
@@ -326,7 +398,8 @@ final class RunnerQueues implements ProjectQueues {
 
         @Override
         public HeldSaves held(final RefusedEventResave runs) {
-            return new OutboxHeldSaves(outbox, runner, new OutboxResave(runs, outbox));
+            return new OutboxHeldSaves(
+                    outbox, runner, new OutboxResave(runs, outbox), stoppedOnCall);
         }
     }
 }

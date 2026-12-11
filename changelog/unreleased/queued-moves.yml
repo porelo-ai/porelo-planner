@@ -1,0 +1,2 @@
+title: The planner takes a person's and an agent's moves into its own queue at once and saves them in turn, a person's later move of an item judged on what the earlier one left, and getSave tells an agent how its queued moves ended.
+type: changed

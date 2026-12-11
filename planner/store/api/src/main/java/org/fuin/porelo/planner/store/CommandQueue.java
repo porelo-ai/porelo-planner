@@ -15,6 +15,34 @@ public interface CommandQueue {
     CommandOutcome submit(CommandGroup group);
 
     /**
+     * Takes a group to be written later, after every group taken before it, and answers at once;
+     * its end is told where the queue keeps its groups. A queue that keeps no groups writes it at
+     * once, as {@link #submit} does, and answers its outcome.
+     *
+     * @param group the group
+     * @return its outcome when it was written on the call, or null when it waits its turn
+     */
+    default @Nullable CommandOutcome queue(final CommandGroup group) {
+        return submit(group);
+    }
+
+    /**
+     * Answers the versions a window's new save is judged on when it is taken: for an item the board
+     * holds at the version the window's own last save written left of it, while the window saw it
+     * before that save, that version, so the person's own earlier move is no change to refuse the
+     * new one for; every other item as the window saw it. A queue that keeps no groups answers what
+     * the window saw.
+     *
+     * @param window the window's id, empty for none
+     * @param seen the versions the window saw
+     * @param board the board the store holds
+     * @return the versions to judge the save on
+     */
+    default Basis seenBy(final String window, final Basis seen, final Board board) {
+        return seen;
+    }
+
+    /**
      * Writes a group as {@link #submit} does, reading nothing after one written whole: its caller
      * reads what several groups wrote once. The outcome then holds no board to answer from.
      *

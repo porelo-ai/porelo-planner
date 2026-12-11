@@ -192,12 +192,15 @@ class MockModeTest {
                         "{\"worker\": \"MANUAL\", \"seen\": "
                                 + seen(runtime, "/projects/worked")
                                 + "}");
+        assertThat(move.statusCode()).as("a move is queued: %s", move.body()).isEqualTo(202);
         assertThat(worker.statusCode())
-                .as("the status of a worker change, against a move's: %s", worker.body())
-                .isEqualTo(move.statusCode());
+                .as(
+                        "the status of a worker change, which is written on the call: %s",
+                        worker.body())
+                .isEqualTo(200);
         assertThat(JSON.readTree(worker.body()).path("revision").asString())
-                .as("the revision after a worker change, against a move's")
-                .isEqualTo(JSON.readTree(move.body()).path("revision").asString());
+                .as("the revision after a worker change, as after the move")
+                .isEqualTo(allStories("moved").get("revision").asString());
         final JsonNode issue =
                 json(call(runtime, "GET", "/projects/worked/issues/PJ74", null)).get("issue");
         assertThat(issue.get("worker").asString())
@@ -239,9 +242,10 @@ class MockModeTest {
                             runtime,
                             "/projects/any",
                             "{\"moves\": [{\"issue\": \"B542\", \"to\":" + " \"Review\"}]}");
-            assertThat(json(move).get("revision").asString())
-                    .as("the revision the move answers")
-                    .isEqualTo("mock@2");
+            assertThat(move.statusCode()).as("the status: %s", move.body()).isEqualTo(202);
+            assertThat(JSON.readTree(move.body()).at("/items/0/id").asString())
+                    .as("the issue the queued save moves")
+                    .isEqualTo("B542");
             final JsonNode issue =
                     json(call(runtime, "GET", "/projects/any/issues/B542", null)).get("issue");
             assertThat(issue.get("state").asString())
@@ -254,24 +258,60 @@ class MockModeTest {
     }
 
     @Test
-    void theFixedStoryAnswersPartlySavedNamingWhatWasPushedAndWhatFailed() throws Exception {
+    void aQueuedMoveIsReadAsSavedOnceWritten() throws Exception {
+        // Harm: the window and an agent are told a save the mock answered never existed, so they
+        // show it as lost or move the issue again.
+        final HttpResponse<String> move =
+                move(
+                        runtime,
+                        "/projects/any",
+                        "{\"moves\": [{\"issue\": \"B542\", \"to\":" + " \"Review\"}]}");
+        assertThat(move.statusCode()).as("the status: %s", move.body()).isEqualTo(202);
+        final String save = JSON.readTree(move.body()).path("save").asString();
+        assertThat(save).as("the queued save's id").isNotEmpty();
+
+        final long until = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        HttpResponse<String> state = call(runtime, "GET", "/projects/any/saves/" + save, null);
+        while (state.statusCode() == 200
+                && !"SAVED".equals(JSON.readTree(state.body()).path("state").asString())
+                && System.nanoTime() < until) {
+            Thread.onSpinWait();
+            state = call(runtime, "GET", "/projects/any/saves/" + save, null);
+        }
+        assertThat(state.statusCode()).as("the save's state: %s", state.body()).isEqualTo(200);
+        assertThat(JSON.readTree(state.body()).path("state").asString()).isEqualTo("SAVED");
+        assertThat(JSON.readTree(state.body()).path("items").toString()).isEqualTo("[\"B542\"]");
+    }
+
+    @Test
+    void aMoveThatChangesNothingQueuesNoSave() throws Exception {
+        // Harm: a save id the mock never keeps, which getSave answers as unknown.
+        final HttpResponse<String> move =
+                move(
+                        runtime,
+                        "/projects/any",
+                        "{\"moves\": [{\"issue\": \"B542\", \"to\":"
+                                + " \""
+                                + json(call(runtime, "GET", "/projects/any/issues/B542", null))
+                                        .path("issue")
+                                        .path("state")
+                                        .asString()
+                                + "\"}]}");
+        assertThat(move.statusCode()).as("the status: %s", move.body()).isEqualTo(202);
+        assertThat(JSON.readTree(move.body()).has("save")).as("no save").isFalse();
+        assertThat(JSON.readTree(move.body()).at("/items/0/state").asString())
+                .isEqualTo("UNCHANGED");
+    }
+
+    @Test
+    void theFixedStoryIsQueuedAndWritesWhatItsFirstRepositoryHolds() throws Exception {
         // The window's handling of a half-made save could not be tested against the mock.
         final HttpResponse<String> move =
                 move(
                         runtime,
                         "/projects/any",
                         "{\"moves\": [{\"story\": \"ST292\", \"to\": \"Rejected\"}]}");
-        assertThat(move.statusCode()).as("the status: %s", move.body()).isEqualTo(502);
-        final JsonNode problem = JSON.readTree(move.body());
-        assertThat(problem.path("type").asString())
-                .as("the refusal")
-                .isEqualTo("urn:porelo-planner:PartlySaved");
-        assertThat(problem.path("parameters").path("pushed").asString())
-                .as("the repositories pushed")
-                .isEqualTo("porelo");
-        assertThat(problem.path("parameters").path("failed").asString())
-                .as("the repository that failed")
-                .isEqualTo("porelo-host");
+        assertThat(move.statusCode()).as("the status: %s", move.body()).isEqualTo(202);
         assertThat(allStories("any").get("revision").asString())
                 .as("the revision holding what was pushed")
                 .isEqualTo("mock@2");

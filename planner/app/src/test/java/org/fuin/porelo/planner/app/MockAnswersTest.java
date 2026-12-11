@@ -146,7 +146,10 @@ class MockAnswersTest {
         answers.put("preview-B542.json", preview);
         answers.put(
                 "move-B542.json",
-                body(call("POST", "/projects/demo/moves", saveAsTheScreenSends(preview))));
+                namedSave(
+                        body(
+                                call("POST", "/projects/demo/moves", saveAsTheScreenSends(preview)),
+                                202)));
         return answers;
     }
 
@@ -169,7 +172,24 @@ class MockAnswersTest {
     }
 
     private static String body(final HttpResponse<String> answer) {
-        assertThat(answer.statusCode()).as("the status of %s", answer.uri()).isEqualTo(200);
+        return body(answer, 200);
+    }
+
+    /**
+     * The answer with its save named by one fixed id: the queue names each save anew, so the copy
+     * and the answer are compared on everything but that name.
+     */
+    private static String namedSave(final String answer) {
+        return answer.replaceFirst(
+                "\"save\" : \"[0-9a-f-]{36}\"",
+                "\"save\" : \"00000000-0000-4000-8000-000000000001\"");
+    }
+
+    /**
+     * The answer's body, laid out, once its status is {@code status}: a queued save answers 202.
+     */
+    private static String body(final HttpResponse<String> answer, final int status) {
+        assertThat(answer.statusCode()).as("the status of %s", answer.uri()).isEqualTo(status);
         return pretty(answer.body());
     }
 

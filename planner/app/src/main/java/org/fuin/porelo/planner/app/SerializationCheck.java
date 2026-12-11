@@ -193,6 +193,7 @@ final class SerializationCheck {
                 filled.open(),
                 filled.rules(),
                 filled.heldSaves(),
+                filled.pendingSaves(),
                 filled.tracker(),
                 filled.confirmedAt(),
                 filled.lookFailure(),
@@ -520,7 +521,16 @@ final class SerializationCheck {
                 // The done command last, a task's: its record due with what a create made.
                 List.of(
                         new CommandOutbox.RecordDue(
-                                entries.getLast().id(), "AA2", List.of("AA3"), true, true)));
+                                entries.getLast().id(), "AA2", List.of("AA3"), true, true)),
+                // A window's group written whole, with the version it left of its item.
+                List.of(
+                        new CommandOutbox.Saved(
+                                "00000000-0000-0000-0000-000000000099",
+                                "window-1",
+                                WHEN,
+                                "rev-1",
+                                List.of("AA1"),
+                                Map.of("AA1", "v2"))));
     }
 
     private static CommandOutbox.Entry entry(
@@ -530,44 +540,54 @@ final class SerializationCheck {
             final CommandOutbox.Why why) {
         final String group = "00000000-0000-0000-0000-" + String.format("%012d", number);
         return new CommandOutbox.Entry(
-                group,
-                group + "/0",
-                "Write",
-                "AA1",
-                Map.of("AA1", "v1"),
-                changes,
-                state,
-                why,
-                number % 2 == 0,
-                number % 2 == 0 ? "ST1" : "",
-                number % 2 == 0 ? "" : "task:walk357:coord",
-                state == CommandOutbox.State.HELD || state == CommandOutbox.State.REFUSED
-                        ? List.of(
-                                new CommandOutbox.Try(
-                                        WHEN,
-                                        state,
-                                        why,
-                                        new CommandOutbox.Answer(
-                                                422, "Validation Failed", "C0DE:1234:ABCD")))
-                        : List.of(),
-                CommandOutbox.NOW,
-                // A window's or a task's save keeps the plan's events of its moves; a run's none.
-                number % 2 == 0
-                        ? CommandOutbox.PlanDue.NONE
-                        : new CommandOutbox.PlanDue(
-                                "plan-1",
-                                7,
-                                List.of(
-                                        new CommandOutbox.Move(
-                                                "AA1",
-                                                "ST1",
-                                                "Building",
-                                                "Review",
-                                                "TASK",
-                                                "author",
-                                                "offer-1",
-                                                "MOVED",
-                                                "Moved by its maker."))));
+                        group,
+                        group + "/0",
+                        "Write",
+                        "AA1",
+                        Map.of("AA1", "v1"),
+                        changes,
+                        state,
+                        why,
+                        number % 2 == 0,
+                        number % 2 == 0 ? "ST1" : "",
+                        number % 2 == 0 ? "" : "task:walk357:coord",
+                        state == CommandOutbox.State.HELD || state == CommandOutbox.State.REFUSED
+                                ? List.of(
+                                        new CommandOutbox.Try(
+                                                WHEN,
+                                                state,
+                                                why,
+                                                new CommandOutbox.Answer(
+                                                        422,
+                                                        "Validation Failed",
+                                                        "C0DE:1234:ABCD")))
+                                : List.of(),
+                        CommandOutbox.NOW,
+                        // A window's or a task's save keeps the plan's events of its moves; a run's
+                        // none.
+                        number % 2 == 0
+                                ? CommandOutbox.PlanDue.NONE
+                                : new CommandOutbox.PlanDue(
+                                        "plan-1",
+                                        7,
+                                        List.of(
+                                                new CommandOutbox.Move(
+                                                        "AA1",
+                                                        "ST1",
+                                                        "Building",
+                                                        "Review",
+                                                        "TASK",
+                                                        "author",
+                                                        "offer-1",
+                                                        "MOVED",
+                                                        "Moved by its maker."))))
+                // A task's group queued by no window; a run's by none either: the window's own
+                // group stands behind the one written.
+                .queued(
+                        number % 2 == 0 || number > 2 ? "" : "window-1",
+                        number % 2 == 0 || number > 2
+                                ? List.of()
+                                : List.of("00000000-0000-0000-0000-000000000099"));
     }
 
     /** A value of a type with every part set, records filled to {@value #DEPTH} deep. */

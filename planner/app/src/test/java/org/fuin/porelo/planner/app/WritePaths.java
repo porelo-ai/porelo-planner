@@ -82,7 +82,8 @@ final class WritePaths {
                                     rig.call("POST", "/moves/preview", List.of(), body.toString());
                             final String save =
                                     Previewed.moves(body.toString(), preview.toString());
-                            return () -> rig.call("POST", "/moves", List.of(), save);
+                            // Its save is queued: the worker's write is counted with the call.
+                            return () -> rig.ended(rig.call("POST", "/moves", List.of(), save));
                         }));
         all.add(
                 path(
@@ -105,7 +106,49 @@ final class WritePaths {
                                     rig.call("POST", "/moves/preview", List.of(), body.toString());
                             final String save =
                                     Previewed.moves(body.toString(), preview.toString());
-                            return () -> rig.call("POST", "/moves", List.of(), save);
+                            // Its save is queued: the worker's write is counted with the call.
+                            return () -> rig.ended(rig.call("POST", "/moves", List.of(), save));
+                        }));
+        all.add(
+                path(
+                        "saveMoves, queued behind another of the same window",
+                        "saveMoves",
+                        "MoveSaves.moves",
+                        (rig, n) -> {
+                            final List<String> ids = frees(n);
+                            final String first = moves(ids);
+                            final JsonNode preview =
+                                    rig.call("POST", "/moves/preview", List.of(), first);
+                            final String save = Previewed.moves(first, preview.toString());
+                            return () -> {
+                                final JsonNode ahead = rig.call("POST", "/moves", List.of(), save);
+                                // Judged on the board the first leaves, its moves laid on it.
+                                final ObjectNode back = WritePathRig.JSON.createObjectNode();
+                                ids.forEach(
+                                        id ->
+                                                back.withArray("moves")
+                                                        .addObject()
+                                                        .put("issue", id)
+                                                        .put("to", "Backlog"));
+                                final JsonNode again =
+                                        rig.call(
+                                                "POST",
+                                                "/moves/preview",
+                                                List.of(),
+                                                back.toString());
+                                final JsonNode behind =
+                                        rig.call(
+                                                "POST",
+                                                "/moves",
+                                                List.of(),
+                                                Previewed.moves(back.toString(), again.toString()));
+                                for (final JsonNode each : List.of(ahead, behind)) {
+                                    final JsonNode ended = rig.ended(each);
+                                    if (!ended.path("state").asString().equals("SAVED")) {
+                                        throw new AssertionError("expected saved, ended " + ended);
+                                    }
+                                }
+                            };
                         }));
         all.add(
                 path(
@@ -114,7 +157,7 @@ final class WritePaths {
                         "WorkRecordGate.afterFlight",
                         (rig, n) -> {
                             final String body = moves(frees(n));
-                            return () -> rig.call("POST", "/states", List.of(), body);
+                            return () -> rig.ended(rig.call("POST", "/states", List.of(), body));
                         }));
         all.add(
                 path(
@@ -130,10 +173,7 @@ final class WritePaths {
                                     command -> command.startsWith("MoveTo " + refused + " "));
                             final String body = moves(asked);
                             return () ->
-                                    refusedAlone(
-                                            rig.call("POST", "/states", List.of(), body),
-                                            asked,
-                                            refused);
+                                    heldWhole(rig, rig.call("POST", "/states", List.of(), body));
                         }));
         all.add(
                 path(
@@ -1221,23 +1261,13 @@ final class WritePaths {
     // ---- bodies ----
 
     /**
-     * Fails unless the answer refused the item named alone and saved every other, so the row is
-     * never of another branch.
+     * Checks that a queued batch with a move the store cannot hold ends held whole, with that
+     * reason: the worker writes the batch as one save, so none of it stands.
      */
-    private static void refusedAlone(
-            final JsonNode answer, final List<String> asked, final String refused) {
-        final JsonNode results = answer.path("results");
-        if (results.size() != asked.size()) {
-            throw new AssertionError("expected " + asked.size() + " results, answered " + answer);
-        }
-        for (int at = 0; at < asked.size(); at++) {
-            final String outcome = results.path(at).path("outcome").asText();
-            final String expected = asked.get(at).equals(refused) ? "REFUSED" : "SAVED";
-            if (!results.path(at).path("item").asText().equals(asked.get(at))
-                    || !outcome.equals(expected)) {
-                throw new AssertionError(
-                        "expected " + asked.get(at) + " " + expected + ", answered " + answer);
-            }
+    private static void heldWhole(final WritePathRig rig, final JsonNode answer) throws Exception {
+        final JsonNode ended = rig.ended(answer);
+        if (!ended.path("state").asString().equals("HELD")) {
+            throw new AssertionError("expected the save held, it ended " + ended);
         }
     }
 

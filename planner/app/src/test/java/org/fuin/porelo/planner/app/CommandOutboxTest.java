@@ -414,11 +414,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":7", "\"format\":8");
+        edit("\"format\":8", "\"format\":9");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":8", "\"format\":7");
+        edit("\"format\":9", "\"format\":8");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
@@ -489,10 +489,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":7", "\"format\":7,\"extra\":1"),
-                        good.replace("\"format\":7", "\"format\":7,\"format\":7"),
+                        good.replace("\"format\":8", "\"format\":8,\"extra\":1"),
+                        good.replace("\"format\":8", "\"format\":8,\"format\":8"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":7", "\"format\":1"),
+                        good.replace("\"format\":8", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -1388,7 +1388,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":7", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
+                .contains("\"format\":8", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -1629,10 +1629,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":7");
+        assertThat(text).as("written in the new form").contains("\"format\":8");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":7", "\"format\":2"),
+                        text.replace("\"format\":8", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -1828,7 +1828,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file()));
-        assertThat(former.get("format").asInt()).as("written in form 7").isEqualTo(7);
+        assertThat(former.get("format").asInt()).as("written in form 8").isEqualTo(8);
         former.put("format", 4);
         former.remove("recordsDue");
         planless(former);
@@ -1847,7 +1847,7 @@ class CommandOutboxTest {
         assertThat(again.waiting()).containsExactly("g1");
         final CommandOutbox.Document written =
                 WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
-        assertThat(written.format()).as("written in the new form").isEqualTo(7);
+        assertThat(written.format()).as("written in the new form").isEqualTo(8);
         assertThat(written.recordsDue()).as("with no record due").isEmpty();
         assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
     }
@@ -1944,7 +1944,7 @@ class CommandOutboxTest {
         again.open(ids -> BEFORE);
         assertThat(again.waiting()).as("sent at once").containsExactly("g1");
         again.close();
-        assertThat(Files.readString(file())).as("written in the new form").contains("\"format\":7");
+        assertThat(Files.readString(file())).as("written in the new form").contains("\"format\":8");
 
         for (final String forged : List.of(waited, refusedWaiting())) {
             Files.writeString(file(), forged);
@@ -1956,6 +1956,7 @@ class CommandOutboxTest {
 
     /** Takes from a file of this form what a form before the plan's events did not keep. */
     private static void planless(final tools.jackson.databind.node.ObjectNode document) {
+        windowless(document);
         document.get("entries")
                 .values()
                 .forEach(each -> ((tools.jackson.databind.node.ObjectNode) each).remove("plan"));
@@ -1968,6 +1969,18 @@ class CommandOutboxTest {
                                 ((tools.jackson.databind.node.ObjectNode) each).remove("plan");
                             });
         }
+    }
+
+    /** Takes a file back to form 7: no window on its commands, no group kept written. */
+    private static void windowless(final tools.jackson.databind.node.ObjectNode document) {
+        document.remove("written");
+        document.get("entries")
+                .values()
+                .forEach(
+                        each -> {
+                            ((tools.jackson.databind.node.ObjectNode) each).remove("window");
+                            ((tools.jackson.databind.node.ObjectNode) each).remove("behind");
+                        });
     }
 
     /** The plan's events of a window's move of AA1 to Building, as read before its write. */
@@ -2124,7 +2137,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":7", "\"name\":true,\"plan\":false");
+                .contains("\"format\":8", "\"name\":true,\"plan\":false");
     }
 
     /** A file whose command is refused for the owner account and yet waits for the tracker. */

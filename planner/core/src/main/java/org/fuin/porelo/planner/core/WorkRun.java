@@ -902,7 +902,20 @@ public final class WorkRun implements RefusedEventResave {
      * @throws Moves.Refused when the save would refuse the batch itself
      */
     public MovePreview preview(final List<Moves.Move> moves) {
-        return moveSaves.preview(moves);
+        return moveSaves.preview(moves, LaidBoard.NONE);
+    }
+
+    /**
+     * Answers what a batch of moves would do on the board the store holds with what is still to be
+     * written laid on it, as {@link #preview(List)} does on the board alone.
+     *
+     * @param moves the moves, in the order sent
+     * @param laid lays the saves still to be written on a board the store holds
+     * @return the preview
+     * @throws Moves.Refused when the save would refuse the batch itself
+     */
+    public MovePreview preview(final List<Moves.Move> moves, final LaidBoard laid) {
+        return moveSaves.preview(moves, laid);
     }
 
     /**
@@ -939,7 +952,40 @@ public final class WorkRun implements RefusedEventResave {
             final @Nullable String branch,
             final BiFunction<Board, Moves.Runs, T> unchanged,
             final Function<Moves.Runs, T> save) {
-        return moveSaves.moves(moves, basis, digest, confirm, repository, branch, unchanged, save);
+        return moveSaves.moves(
+                moves, basis, digest, confirm, repository, branch, LaidBoard.NONE, unchanged, save);
+    }
+
+    /**
+     * Saves a window's moves as {@link #moves(List, Basis, String, boolean, String, String,
+     * BiFunction, Function)} does, judged on the board the store holds with what is still to be
+     * written laid on it: the preview, the digest and the stopped runs are those of that board, and
+     * an issue whose state the save takes from it is settled as moved.
+     *
+     * @param moves the moves, in the order sent
+     * @param basis the versions the person saw
+     * @param digest the preview's digest the window sends back
+     * @param confirm whether the person confirmed the preview's warnings
+     * @param repository the project's own repository, which the digest covers
+     * @param branch its branch, or null
+     * @param laid lays the saves still to be written on a board the store holds
+     * @param unchanged the answer to a batch that changes nothing
+     * @param save the save, given the runs the record holds under the lock
+     * @param <T> what the save answers
+     * @return what the save answered and the runs it stopped
+     */
+    public <T> MoveSaved<T> moves(
+            final List<Moves.Move> moves,
+            final Basis basis,
+            final String digest,
+            final boolean confirm,
+            final String repository,
+            final @Nullable String branch,
+            final LaidBoard laid,
+            final BiFunction<Board, Moves.Runs, T> unchanged,
+            final Function<Moves.Runs, T> save) {
+        return moveSaves.moves(
+                moves, basis, digest, confirm, repository, branch, laid, unchanged, save);
     }
 
     /**

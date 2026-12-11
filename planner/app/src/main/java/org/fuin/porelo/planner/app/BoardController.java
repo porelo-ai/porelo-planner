@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.CorrectionPreview;
 import org.fuin.porelo.planner.app.answers.CorrectionSaved;
@@ -16,7 +15,6 @@ import org.fuin.porelo.planner.app.answers.IssueAdded;
 import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
-import org.fuin.porelo.planner.app.answers.Moved;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
@@ -245,20 +243,27 @@ public class BoardController {
     }
 
     /**
-     * Saves a batch of moves, all or none, and only the batch whose preview the person saw.
+     * Takes a batch of moves into the project's queue, and only the batch whose preview the person
+     * saw; the project's worker writes it later.
      *
      * @param project the project's name
      * @param body the batch
-     * @return the revision after the save and the issues moved
+     * @return the save queued, the issues it moves and the runs it stopped, as accepted
      */
     @PostMapping("/projects/{project}/moves")
-    public Moved saveMoves(
+    public ResponseEntity<org.fuin.porelo.planner.app.answers.SaveQueued> saveMoves(
             @PathVariable("project") final String project, @RequestBody final MovesBody body) {
         final String name = name(project);
         final List<Moves.Move> moves = moves(name, body.moves());
         final Basis basis = seen("", body.seen());
-        return boardService.saveMoves(
-                name, moves, basis, body.digest(), Boolean.TRUE.equals(body.confirm()));
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(
+                        boardService.saveMoves(
+                                name,
+                                moves,
+                                basis,
+                                body.digest(),
+                                Boolean.TRUE.equals(body.confirm())));
     }
 
     /**
@@ -430,16 +435,16 @@ public class BoardController {
             "A repository's correction sends its versions seen as {}.";
 
     /**
-     * Moves many issues to their states in one call: the batch is previewed, each move the rules
-     * refuse is dropped with its refusal, and the rest is saved in one save against the board that
-     * was previewed. A board changed between the preview and the save is previewed again once.
+     * Takes many issues' moves into the project's queue in one call: the batch is judged by the
+     * rules at once, each move they refuse is answered with its refusal, and the rest is queued as
+     * one save, which getSave reads.
      *
      * @param project the project's name
      * @param request the request, whose body is the moves
-     * @return the revision after the call and what became of each move
+     * @return the save queued, if any, and what became of each move, as accepted
      */
     @PostMapping("/projects/{project}/states")
-    public BatchSaved moveIssues(
+    public ResponseEntity<org.fuin.porelo.planner.app.answers.MovesQueued> moveIssues(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final List<MoveIssues.Ask> asks =
@@ -454,7 +459,8 @@ public class BoardController {
                                                         ? List.of()
                                                         : move.through()))
                         .toList();
-        return boardService.moveIssues(name, asks, AccessFilter.caller(request));
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(boardService.moveIssues(name, asks, AccessFilter.caller(request)));
     }
 
     /**
@@ -620,7 +626,8 @@ public class BoardController {
             final WorkViews.Freshness freshness,
             final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
         return WorkViews.boardOf(
-                held, board, snapshot, reasons, tracker, freshness, heldSaves, null, List.of());
+                held, board, snapshot, reasons, tracker, freshness, heldSaves, List.of(), null,
+                List.of());
     }
 
     /**

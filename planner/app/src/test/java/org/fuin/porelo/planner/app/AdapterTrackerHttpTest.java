@@ -165,7 +165,9 @@ class AdapterTrackerHttpTest {
                         Executors.newSingleThreadScheduledExecutor());
         final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes, queues))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes, queues),
+                                new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -204,6 +206,13 @@ class AdapterTrackerHttpTest {
                                 .content(batch))
                 .andReturn()
                 .getResponse();
+    }
+
+    /** How the queued save an answer names ended, read as the window and an agent read it. */
+    private JsonNode ended(final MockHttpServletResponse answer) throws Exception {
+        assertThat(answer.getStatus()).as("the save: %s", body(answer)).isEqualTo(202);
+        return SaveEnds.ended(
+                mvc, "alpha", JSON.readTree(answer.getContentAsString()).path("save").asText());
     }
 
     /** The saves the person is shown as held. */
@@ -263,7 +272,9 @@ class AdapterTrackerHttpTest {
 
         final MockHttpServletResponse answer = move();
 
-        assertThat(answer.getStatus()).as("the move: %s", body(answer)).isEqualTo(200);
+        assertThat(ended(answer).path("state").asText())
+                .as("the move: %s", body(answer))
+                .isEqualTo("SAVED");
         assertThat(tracker.take().stream().filter(StandInTracker.Request::write))
                 .as("one execute that moves the issue; no edit, the state is open")
                 .singleElement()
@@ -304,16 +315,18 @@ class AdapterTrackerHttpTest {
 
         final MockHttpServletResponse answer = save(Previewed.moves(MOVE, preview));
 
-        assertThat(answer.getStatus())
+        final JsonNode held = ended(answer);
+        assertThat(held.path("state").asText())
                 .as(
                         "the save: %s %s",
-                        body(answer),
+                        held,
                         lines.list.stream()
                                 .map(l -> l.getLevel() + " " + l.getFormattedMessage())
                                 .toList())
-                .isEqualTo(409);
-        assertThat(JSON.readTree(answer.getContentAsString()).path("title").asText())
-                .isEqualTo("ItemChanged");
+                .isEqualTo("HELD");
+        assertThat(held.path("reason").asText())
+                .as("held as changed elsewhere")
+                .isEqualTo(ISSUE + " was changed elsewhere since it was read.");
         assertThat(tracker.take().stream().filter(StandInTracker.Request::write))
                 .as("one execute at most, which the tracker refuses whole on its expectation")
                 .hasSizeLessThanOrEqualTo(1);
@@ -334,12 +347,11 @@ class AdapterTrackerHttpTest {
         tracker.take();
 
         final MockHttpServletResponse answer = move();
+        final JsonNode held = ended(answer);
         changes.refresh("alpha");
         read("/projects/alpha/stories");
 
-        assertThat(answer.getStatus()).as("the save: %s", body(answer)).isGreaterThanOrEqualTo(400);
-        assertThat(JSON.readTree(answer.getContentAsString()).path("title").asText())
-                .isEqualTo("PartlySaved");
+        assertThat(held.path("state").asText()).as("the save: %s", held).isEqualTo("HELD");
         assertThat(tracker.take().stream().filter(StandInTracker.Request::write))
                 .as("one write, never resent, and no edit")
                 .singleElement()
