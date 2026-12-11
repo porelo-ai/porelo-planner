@@ -241,4 +241,97 @@ class FieldsOfManyServiceTest {
         assertThat(refused).as("the refusal").isInstanceOf(WorkRefusal.class);
         assertThat(((WorkRefusal) refused).name()).as("its name").isEqualTo("NotOffered");
     }
+
+    /** A queue that writes directly and records each group given up, busy when told so. */
+    private static final class ForgettingQueues implements CommandQueues {
+
+        private final List<String> submitted = new ArrayList<>();
+
+        private final List<String> forgotten = new ArrayList<>();
+
+        private boolean busy;
+
+        @Override
+        public org.fuin.porelo.planner.store.CommandQueue queue(
+                final String project, final PlanningStore store) {
+            final org.fuin.porelo.planner.store.CommandQueue direct =
+                    CommandQueues.DIRECT.queue(project, store);
+            return new org.fuin.porelo.planner.store.CommandQueue() {
+                @Override
+                public org.fuin.porelo.planner.store.CommandOutcome submit(
+                        final org.fuin.porelo.planner.store.CommandGroup group) {
+                    submitted.add(group.id());
+                    return direct.submit(group);
+                }
+
+                @Override
+                public void forget(final String group) {
+                    if (busy) {
+                        throw new StoreException.Busy("porelo-store");
+                    }
+                    forgotten.add(group);
+                }
+            };
+        }
+    }
+
+    @Test
+    void aFieldWriteWrittenByItsSecondTryGivesUpTheGroupOfItsFirst() throws Exception {
+        // Harm: the first try, refused as changed, stays held beside the write that stands, so the
+        // person is asked to resend a save the call answered SAVED.
+        final ForgettingQueues queues = new ForgettingQueues();
+        final FieldsOfManyService forgetting =
+                new FieldsOfManyService(projects, changes, queues, Problems.ITEMS);
+        changedWrites = 1;
+
+        final BatchSaved saved =
+                forgetting.setFieldsOfMany("alpha", List.of(size("AB1", "M")), List.of());
+
+        assertThat(saved.results().getFirst().outcome()).isEqualTo(ItemResult.OutcomeEnum.SAVED);
+        assertThat(queues.submitted).as("two tries, two groups").hasSize(2);
+        assertThat(queues.forgotten)
+                .as("the first try's group given up, the second's kept as written")
+                .containsExactly(queues.submitted.getFirst());
+    }
+
+    @Test
+    void aFieldWriteRefusedOnBothTriesGivesUpOnlyTheFirst() throws Exception {
+        // Harm: no held save left of a write that did not stand, or two of one call.
+        final ForgettingQueues queues = new ForgettingQueues();
+        final FieldsOfManyService forgetting =
+                new FieldsOfManyService(projects, changes, queues, Problems.ITEMS);
+        changedWrites = 2;
+
+        final Throwable refused =
+                catchThrowable(
+                        () ->
+                                forgetting.setFieldsOfMany(
+                                        "alpha", List.of(size("AB1", "M")), List.of()));
+
+        assertThat(refused).isInstanceOf(StoreException.Changed.class);
+        assertThat(queues.forgotten)
+                .as("only the first try given up, the second's refusal kept")
+                .containsExactly(queues.submitted.getFirst());
+    }
+
+    @Test
+    void aQueueBusyWhenTheFirstTryIsGivenUpAnswersBusyAndKeepsItsRefusal() throws Exception {
+        // Harm: the refusal lost while the runner drains, or the second try sent beside a first
+        // that is still held.
+        final ForgettingQueues queues = new ForgettingQueues();
+        queues.busy = true;
+        final FieldsOfManyService forgetting =
+                new FieldsOfManyService(projects, changes, queues, Problems.ITEMS);
+        changedWrites = 1;
+
+        final Throwable busy =
+                catchThrowable(
+                        () ->
+                                forgetting.setFieldsOfMany(
+                                        "alpha", List.of(size("AB1", "M")), List.of()));
+
+        assertThat(busy).isInstanceOf(StoreException.Busy.class);
+        assertThat(queues.submitted).as("no second try").hasSize(1);
+        assertThat(written).as("nothing written").isEmpty();
+    }
 }

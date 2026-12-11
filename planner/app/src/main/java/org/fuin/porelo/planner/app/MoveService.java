@@ -913,7 +913,13 @@ public class MoveService {
                                 board,
                                 moveTargets(judged),
                                 Basis.none(),
-                                step);
+                                // The first try is judged again when refused as changed, so it
+                                // gives its group up rather than leave it held beside the next.
+                                step
+                                        ? BoardSaves.Again.WHAT_DOES_NOT_STAND
+                                        : attempt == 0
+                                                ? BoardSaves.Again.WHOLE
+                                                : BoardSaves.Again.NOT);
                 LOG.info(
                         "Moved {} issues of project {} as revision {}",
                         moves.size(),

@@ -1,0 +1,2 @@
+title: A move or field write that the planner's own call judged again and wrote after a first try lost to a change made elsewhere leaves no held save of that first try, so the person is never asked to resend a save that stands.
+type: fixed

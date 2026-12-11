@@ -464,6 +464,39 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
+    void aMoveWrittenByItsSecondTryLeavesNoHeldSaveOfItsFirst() throws Exception {
+        // Harm: the person is asked to resend or drop a save the call already answered SAVED,
+        // and a resend sets the issue back to where the first try found it.
+        final Projects projects = serveThroughOutbox();
+        changedSaves = 1;
+
+        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"));
+
+        assertThat(saveCalls).as("one try refused as changed, one that stands").isEqualTo(2);
+        assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
+                .as("no held save of the first try")
+                .isEmpty();
+    }
+
+    @Test
+    void aMoveRefusedOnBothTriesLeavesOneHeldSaveOfTheSecond() throws Exception {
+        // Harm: two held saves of one call, or none, so the person resends the move twice or
+        // never learns that it did not stand.
+        final Projects projects = serveThroughOutbox();
+        changedSaves = 2;
+
+        moveIssues("{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"}]}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:ItemChanged"));
+
+        assertThat(((ProjectQueue) projects.queue("alpha", projects.store("alpha"))).pending())
+                .as("the second try's refusal held, the first given up")
+                .hasSize(1);
+    }
+
+    @Test
     void anIssueAnotherClientMovedToTheTargetBeforeTheSaveIsFoundThereByTheSecondJudging()
             throws Exception {
         // Harm: the second judging is made on the board read before the other client's move, so a

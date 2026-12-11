@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.app.answers.Target;
+import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -69,7 +70,8 @@ final class BoardSaves {
             final Board before,
             final Set<String> targets,
             final Basis named) {
-        return submitted(queues, name, store, writes, seen, recheck, before, targets, named, false);
+        return submitted(
+                queues, name, store, writes, seen, recheck, before, targets, named, Again.NOT);
     }
 
     /**
@@ -77,6 +79,8 @@ final class BoardSaves {
      * Basis, Recheck, Board, Set, Basis)} does; one whose caller judges it again refused for an
      * item changed since gives its group up and is answered changed, so the caller writes again
      * only what does not stand, and no command of it never sent is kept beside the one sent again.
+     *
+     * @param again how the caller judges a refused group again
      */
     static BoardService.Saved submitted(
             final CommandQueues queues,
@@ -88,23 +92,60 @@ final class BoardSaves {
             final Board before,
             final Set<String> targets,
             final Basis named,
-            final boolean judgedAgain) {
+            final Again again) {
         final CommandQueue queue = queues.queue(name, store);
         final CommandGroup group = CommandGroups.of(writes, seen, recheck, before);
         final CommandOutcome outcome = queue.submit(group);
-        if (judgedAgain
-                && outcome instanceof CommandOutcome.Refused refused
-                && !refused.mayHaveWritten()
-                && refused.cause() instanceof StoreException.Changed changed) {
-            // What stands is judged a no-op on the board read again; the rest is sent anew.
-            queue.forget(group.id());
-            throw changed;
+        if (again != Again.NOT) {
+            givenUpWhenChanged(queue, group.id(), outcome, again == Again.WHAT_DOES_NOT_STAND);
         }
         final var done = CommandGroups.done(outcome, store);
         final @Nullable Board after = done.board();
         return new BoardService.Saved(
                 after == null ? store.board() : after,
                 after == null ? Map.of() : WrittenVersions.of(before, after, targets, named));
+    }
+
+    /** How a caller judges a refused group again. */
+    enum Again {
+        /** Not at all: a refused group stays held. */
+        NOT,
+        /** It sends the whole group anew, so only a group of which nothing stands is given up. */
+        WHOLE,
+        /**
+         * It judges what stands a no-op and sends the rest anew, as a stage of staged moves does,
+         * so a group part of which stands is given up too.
+         */
+        WHAT_DOES_NOT_STAND
+    }
+
+    /**
+     * Gives up a group its caller judges again and sends anew: one whose refused command wrote
+     * nothing, because an item changed since it was read, by the store or by the queue's own check
+     * of the rules, is forgotten and its refusal thrown, so the same call's next try is the only
+     * copy kept and no held save is left of a try the call overcame. A queue busy draining keeps
+     * the group, and its refusal reaches the caller as busy.
+     *
+     * @param queue the queue the group was submitted to
+     * @param group the group's id
+     * @param outcome what the queue answered
+     * @param partly whether a group whose earlier commands stand is given up too, since its caller
+     *     judges what stands a no-op; otherwise such a group is kept and answered saved in part
+     */
+    static void givenUpWhenChanged(
+            final CommandQueue queue,
+            final String group,
+            final CommandOutcome outcome,
+            final boolean partly) {
+        if (outcome instanceof CommandOutcome.Refused refused
+                && !refused.mayHaveWritten()
+                && (partly || refused.done().isEmpty())
+                && (refused.cause() instanceof StoreException.Changed
+                        || refused.cause() instanceof Moves.Refused)) {
+            // What stands is judged a no-op on the board read again; the rest is sent anew.
+            queue.forget(group);
+            throw CommandGroups.rethrown(refused.cause());
+        }
     }
 
     /** The targets a preview found, each with its version, in their order. */

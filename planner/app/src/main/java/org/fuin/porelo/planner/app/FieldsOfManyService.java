@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
@@ -161,10 +162,15 @@ public class FieldsOfManyService {
                 return answer(board, board, judged, true);
             }
             try {
+                final CommandQueue queue = queues.queue(name, store);
+                final CommandGroup group = group(board, judged.steps());
+                final org.fuin.porelo.planner.store.CommandOutcome outcome = queue.submit(group);
+                if (attempt == 0) {
+                    // Judged again when refused as changed: its group is given up, not held.
+                    BoardSaves.givenUpWhenChanged(queue, group.id(), outcome, false);
+                }
                 final org.fuin.porelo.planner.store.CommandOutcome.Done done =
-                        CommandGroups.done(
-                                queues.queue(name, store).submit(group(board, judged.steps())),
-                                store);
+                        CommandGroups.done(outcome, store);
                 final @Nullable Board read = done.board();
                 final Board saved = read == null ? store.board() : read;
                 LOG.info(
