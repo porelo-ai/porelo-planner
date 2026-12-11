@@ -210,6 +210,7 @@
           "title": "Planning work",
           "size": "M",
           "priority": "Medium",
+          "labels": ["usability", "windows"],
           "rounds": 0,
           "roundsMost": 2,
           "atWork": false,
