@@ -64,6 +64,10 @@ final class TrackerBoards {
                     java.util.function.@Nullable UnaryOperator<List<BatchResult>>>
             executeAnswered = new java.util.concurrent.atomic.AtomicReference<>();
 
+    /** Runs once after the next look the store makes has been answered, when set. */
+    final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> afterLook =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
     /** Runs once after the next whole read the store makes has been answered, when set. */
     final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> afterWholeRead =
             new java.util.concurrent.atomic.AtomicReference<>();
@@ -83,6 +87,12 @@ final class TrackerBoards {
                         }
                     }
                     final R answer = counting.read(view, progress);
+                    if (view instanceof View.ChangedSince) {
+                        final Runnable hook = afterLook.getAndSet(null);
+                        if (hook != null) {
+                            hook.run();
+                        }
+                    }
                     if (view instanceof View.WholeBoard) {
                         final Runnable hook = afterWholeRead.getAndSet(null);
                         if (hook != null) {

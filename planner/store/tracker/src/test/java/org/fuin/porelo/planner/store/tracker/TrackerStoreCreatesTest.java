@@ -149,6 +149,30 @@ class TrackerStoreCreatesTest {
                 .isInstanceOf(CommandWritten.Done.class);
     }
 
+    @Test
+    void aLookDroppedForANewerSaveLeavesTheIssuesAWriteIsJudgedOnAsTheBoardShowsThem() {
+        // Harm: a write sent with the versions the board shows is refused as changed before
+        // anything is sent, since a look the store dropped for a save's newer board still laid
+        // its issues where the write takes its expectations from.
+        final IssueRef other = boards.memory.seed("Other", "Backlog");
+        final String otherId = "example-project#" + other.value().replaceAll(".*#", "");
+        store.board();
+        boards.memory.asPerson(boards.issue, issue -> issue.title = "A title a person gave");
+        boards.afterLook.set(() -> save(move(otherId, "Finished", Basis.of(store.board()))));
+        store.poll();
+        final Basis seen = Basis.of(store.board());
+
+        final GroupWritten moved = save(move(TrackerBoards.ISSUE_ID, "Finished", seen));
+
+        assertThat(moved.commands())
+                .as("a move on the versions the board shows")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(boards.memory.copyOf(boards.issue).title)
+                .as("the person's title, which the move does not write")
+                .isEqualTo("A title a person gave");
+    }
+
     /** Makes an issue whose read gives it off the project, laid with what its save wrote. */
     private void madeFilledIn() {
         store.board();

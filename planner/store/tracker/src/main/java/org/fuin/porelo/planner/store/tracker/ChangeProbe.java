@@ -132,6 +132,14 @@ public interface ChangeProbe {
         return !current.waits().isEmpty();
     }
 
+    /**
+     * Drops the board the last look answered, which the store does not hold since a save held a
+     * newer one meanwhile: what that look laid where a save's expectations come from is given back.
+     */
+    default void dropped() {
+        // A probe that lays nothing has nothing to give back.
+    }
+
     /** Takes the answers of the last {@link #waitsChanged} as read, once the waits were read. */
     default void waitsRead() {
         // A probe that keeps nothing has nothing to take.

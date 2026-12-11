@@ -26,6 +26,8 @@ import org.fuin.porelo.planner.store.issues.FieldNames;
  */
 final class Guards {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Guards.class);
+
     private static final Part RANK_FIELD = new Part.BoardField(new FieldName(FieldNames.RANK));
 
     /**
@@ -248,9 +250,16 @@ final class Guards {
                 continue;
             }
             final Version judged = basis.of(id);
+            final String held = TrackerBoardReader.shown(seen.issue(id).version());
             if (judged != null
-                    && !judged.value().equals(TrackerBoardReader.shown(seen.issue(id).version()))
+                    && !judged.value().equals(held)
                     && !seen.confirmedAs(ref, judged.value())) {
+                LOG.debug(
+                        "The write on {} is stale before it is sent: judged on version {}, the issue"
+                                + " held for its expectations stands at {}",
+                        id,
+                        judged.value(),
+                        held);
                 return true;
             }
         }

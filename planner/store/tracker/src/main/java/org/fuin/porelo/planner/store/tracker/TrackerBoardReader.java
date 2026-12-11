@@ -118,6 +118,16 @@ public final class TrackerBoardReader implements BoardReader {
      */
     private @Nullable Map<String, Issue> takenIn;
 
+    /** What the last look laid of an issue held: the issue before it, null for none, and after. */
+    private record LookLaid(@Nullable Issue before, @Nullable Issue after) {}
+
+    /**
+     * The issues the last look laid among those held, until the store takes or drops its board: a
+     * board the store drops leaves the issues held as they were, so a save's expectations stay
+     * those of the board shown.
+     */
+    private @Nullable Map<String, LookLaid> lookLaid;
+
     /** Guards {@link #takenIn} and each change of {@link #held}. */
     private final Object heldLock = new Object();
 
@@ -785,6 +795,41 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
+     * Gives back the issues held as they were before the last look, where nothing laid them anew
+     * since: the store dropped the board that look answered, for a newer one a save held, so the
+     * issues a save's expectations come from stay those of the board shown.
+     */
+    void lookDropped() {
+        synchronized (heldLock) {
+            final Map<String, LookLaid> changes = lookLaid;
+            lookLaid = null;
+            if (changes == null) {
+                return;
+            }
+            changes.forEach(
+                    (ref, change) -> {
+                        if (held.get(ref) != change.after()) {
+                            // Laid anew since, by a save or a read: that stands.
+                            return;
+                        }
+                        final Issue before = change.before();
+                        if (before == null) {
+                            held.remove(ref);
+                        } else {
+                            held.put(ref, before);
+                        }
+                    });
+        }
+    }
+
+    /** Forgets what the last look laid, once the store took its board. */
+    void lookTaken() {
+        synchronized (heldLock) {
+            lookLaid = null;
+        }
+    }
+
+    /**
      * Notes the issues a save laid with project values its read did not carry, which a write must
      * not expect on their versions.
      *
@@ -845,6 +890,8 @@ public final class TrackerBoardReader implements BoardReader {
                 throw new StoreException.Unreachable(
                         config.own(), wait.words(), Duration.between(now, wait.until()));
             }
+            // Only this look's own changes are ever given back.
+            lookTaken();
             final Changes answer = asked(config, new View.ChangedSince(new ChangeToken(token)));
             final Snapshot looked;
             if (answer.whole()) {
@@ -919,6 +966,11 @@ public final class TrackerBoardReader implements BoardReader {
         }
 
         @Override
+        public void dropped() {
+            lookDropped();
+        }
+
+        @Override
         public boolean waitsChanged(final Snapshot current) {
             // A blocker off the board is answered with the board's own changes.
             return false;
@@ -973,9 +1025,24 @@ public final class TrackerBoardReader implements BoardReader {
                                         states)
                                 .withTokens(current.tokens());
         final Reread delta = delta(base, laid, named, Map.of());
-        // Laid as every read by name is, so a save's expectations follow what the look laid.
-        return apply(base, delta)
-                .withTokens(new Snapshot.Tokens(answer.token().value(), current.tokens().lists()));
+        // Laid as every read by name is, so a save's expectations follow what the look laid; what
+        // it laid is kept, so a board the store drops gives them back.
+        final Map<String, LookLaid> changes = new LinkedHashMap<>();
+        final Snapshot looked;
+        synchronized (heldLock) {
+            final Map<String, @Nullable Issue> before = new LinkedHashMap<>();
+            final Set<String> touched = new LinkedHashSet<>(delta.issues());
+            final Map<String, Issue> given = delta.named();
+            if (given != null) {
+                touched.addAll(given.keySet());
+            }
+            touched.forEach(ref -> before.put(ref, held.get(ref)));
+            looked = apply(base, delta);
+            touched.forEach(ref -> changes.put(ref, new LookLaid(before.get(ref), held.get(ref))));
+            lookLaid = changes;
+        }
+        return looked.withTokens(
+                new Snapshot.Tokens(answer.token().value(), current.tokens().lists()));
     }
 
     private static List<IssueRef> concat(final List<IssueRef> one, final List<IssueRef> two) {

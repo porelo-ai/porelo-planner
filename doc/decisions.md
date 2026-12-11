@@ -325,10 +325,12 @@ save is one `execute` of the tracker's adapter: the planner's commands become ba
 the version of every issue it writes as the board held it, and a read happens before only where a rule needs issues the
 board does not hold, as one read of those issues by name. The adapter compares each expectation with what the tracker
 holds, writes, and answers each issue as it stands after its write; the planner lays that answer on the newest board it
-holds, so a look that the planner held after the save was sent is never written over with older issues. The lag of a
-tracker's own lists behind a write is the adapter's to carry, in its copy and its tokens, so the next look neither misses
-the write nor reads the board whole for it. A plain move costs two requests at the tracker, the adapter's read of its
-target and its write; a rule that needs issues the board does not hold costs a third.
+holds, so a look that the planner held after the save was sent is never written over with older issues. A look whose
+board the planner drops, since a save held a newer board while the look was answered, leaves the issues a save takes its
+expectations from as they were, so a write is judged on the versions the board shows. The lag of a tracker's own lists
+behind a write is the adapter's to carry, in its copy and its tokens, so the next look neither misses the write nor
+reads the board whole for it. A plain move costs two requests at the tracker, the adapter's read of its target and its
+write; a rule that needs issues the board does not hold costs a third.
 An issue the save made is the one exception, as the batch contract allows: it is read by name once after the whole
 batch, before its id is told, and that read is laid over whatever the answer gave of it, which may leave it out, show it
 off the project although the save put it there, or give it as it stood at its create, before the batch hung its issues
