@@ -42,8 +42,13 @@ final class PlannedRecord implements WorkRun.Record {
         journal.open(List.of());
     }
 
+    /** How often the work record's latest snapshot was asked for. */
+    final java.util.concurrent.atomic.AtomicInteger latestReads =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     @Override
     public Snapshot latest() {
+        latestReads.incrementAndGet();
         return record.latest();
     }
 

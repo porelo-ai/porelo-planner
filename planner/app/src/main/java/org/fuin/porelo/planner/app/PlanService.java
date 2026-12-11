@@ -10,9 +10,12 @@ import org.fuin.porelo.planner.app.answers.PlanBounds;
 import org.fuin.porelo.planner.app.answers.PlanEvent;
 import org.fuin.porelo.planner.app.answers.PlanEvents;
 import org.fuin.porelo.planner.app.answers.PlanMaker;
+import org.fuin.porelo.planner.app.answers.PlanMove;
 import org.fuin.porelo.planner.app.answers.PlanPlacement;
 import org.fuin.porelo.planner.app.answers.PlanPlacements;
+import org.fuin.porelo.planner.app.answers.PlanPreview;
 import org.fuin.porelo.planner.app.answers.PlanReason;
+import org.fuin.porelo.planner.app.answers.PlanSpot;
 import org.fuin.porelo.planner.app.answers.PlanStory;
 import org.fuin.porelo.planner.app.answers.PlanStoryBound;
 import org.fuin.porelo.planner.app.mock.MockMode;
@@ -167,6 +170,92 @@ public class PlanService {
         changes.saved(project);
         return new PlanPlacements(
                 plan.revision(), plan.placements().stream().map(PlanService::placement).toList());
+    }
+
+    /**
+     * The running plan as given inputs and a further story would place it; nothing is saved and the
+     * windows are not told.
+     *
+     * @param project the project's checked name
+     * @param seen the revision the caller saw
+     * @param change the inputs to weigh
+     * @param story a story of the board to weigh as joined, or null for none
+     * @param placements whether the answer names every placement
+     * @return the preview
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
+     *     is not the one seen, {@code InvalidInput} for a story or sub-agents refused, {@code
+     *     WorkRecordUnavailable} when the plan's files cannot be read
+     */
+    public PlanPreview preview(
+            final String project,
+            final long seen,
+            final org.fuin.porelo.planner.core.plan.InputsChange change,
+            final @Nullable String story,
+            final boolean placements) {
+        if (mock != null && mock.getIfAvailable() != null) {
+            return mockPreview(placements);
+        }
+        final org.fuin.porelo.planner.core.plan.PlanPreview preview;
+        try {
+            preview = plans(project).preview(seen, change, story, project);
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+        }
+        final org.fuin.porelo.planner.core.plan.Plan plan = preview.plan();
+        return new PlanPreview(
+                plan.revision(),
+                plan.scope().stories().keySet().stream().map(each -> story(plan, each)).toList(),
+                preview.critical(),
+                preview.moved().stream()
+                        .map(
+                                moved ->
+                                        new PlanMove(
+                                                moved.group(),
+                                                spot(moved.from()),
+                                                spot(moved.to())))
+                        .toList(),
+                placements
+                        ? plan.placements().stream().map(PlanService::placement).toList()
+                        : null);
+    }
+
+    private static PlanSpot spot(final org.fuin.porelo.planner.core.plan.Placement placed) {
+        final @Nullable Instant start = placed.start();
+        final @Nullable Instant end = placed.end();
+        return new PlanSpot(
+                placed.lane(),
+                null,
+                start == null ? null : start.toString(),
+                end == null ? null : end.toString());
+    }
+
+    /**
+     * The mock mode's preview: its fixed plan, nothing moved.
+     *
+     * @param placements whether the answer names every placement
+     * @return the preview
+     */
+    private PlanPreview mockPreview(final boolean placements) {
+        final Plan plan = mockPlan(true);
+        final List<PlanPlacement> placed =
+                java.util.Objects.requireNonNullElse(plan.placements(), List.of());
+        return new PlanPreview(
+                plan.revision(),
+                plan.stories(),
+                placed.stream()
+                        .filter(each -> Boolean.TRUE.equals(each.critical()))
+                        .sorted(
+                                java.util.Comparator.comparing(
+                                        (PlanPlacement each) -> {
+                                            final @Nullable String end = each.end();
+                                            return end == null ? Instant.MAX : Instant.parse(end);
+                                        }))
+                        .map(PlanPlacement::group)
+                        .toList(),
+                List.of(),
+                placements ? placed : null);
     }
 
     /**

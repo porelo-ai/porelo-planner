@@ -367,6 +367,34 @@ class MockModeTest {
     }
 
     @Test
+    void aPreviewOfTheMockPlanAnswersItsStoriesItsCriticalPathAndNothingMoved() throws Exception {
+        // Harm: an agent's tests of the preview get nothing from the mock, or a mock that moves.
+        final JsonNode plan =
+                json(call(runtime, "GET", "/projects/any/plan?placements=true", null));
+        final JsonNode preview =
+                json(
+                        call(
+                                runtime,
+                                "POST",
+                                "/projects/any/plan/preview?placements=true",
+                                "{\"inputs\":{\"wip\":2},\"seen\":{\"revision\":"
+                                        + plan.path("revision").asLong()
+                                        + "}}"));
+
+        assertThat(preview.path("revision").asLong())
+                .as("the mock plan's revision")
+                .isEqualTo(plan.path("revision").asLong());
+        assertThat(preview.path("ends").size())
+                .as("each story's ends")
+                .isEqualTo(plan.path("stories").size());
+        assertThat(preview.path("critical").size()).as("the critical path").isPositive();
+        assertThat(preview.path("moved").size()).as("nothing moved").isZero();
+        assertThat(preview.path("placements").size())
+                .as("every placement")
+                .isEqualTo(plan.path("placements").size());
+    }
+
+    @Test
     void aParentClosedOverItsOpenSubIssueIsRefused() throws Exception {
         // Without a sub-issue in the mock, the window could not test this refusal at all.
         final HttpResponse<String> move =

@@ -5,6 +5,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.app.answers.Plan;
 import org.fuin.porelo.planner.app.answers.PlanEvents;
 import org.fuin.porelo.planner.app.answers.PlanPlacements;
+import org.fuin.porelo.planner.app.answers.PlanPreview;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.InputsChange;
@@ -85,6 +86,54 @@ public class PlanController {
         final String name = BoardController.name(project);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
         return plans.setInputs(name, revision(body.get("seen")), inputs(body));
+    }
+
+    /**
+     * Answers the running plan as given inputs and a further story would place it; nothing is
+     * saved.
+     *
+     * @param project the project's name
+     * @param request the request, whose body names the inputs, a further story and the revision
+     *     seen, and whose {@code placements} asks for every placement
+     * @return the preview
+     */
+    @PostMapping("/projects/{project}/plan/preview")
+    public PlanPreview previewPlan(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        final boolean placements = placements(request.getParameterValues("placements"), name);
+        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        if (!body.isObject()
+                || body.propertyNames().stream().anyMatch(m -> !PREVIEW_MEMBERS.contains(m))) {
+            throw previewRefused();
+        }
+        final tools.jackson.databind.@Nullable JsonNode inputs = body.get("inputs");
+        if (inputs == null || !inputs.isObject() || inputs.has("seen")) {
+            throw previewRefused();
+        }
+        final tools.jackson.databind.@Nullable JsonNode story = body.get("story");
+        final @Nullable String further;
+        if (story == null) {
+            further = null;
+        } else if (story.isString()) {
+            try {
+                further = org.fuin.porelo.planner.store.Ids.story(story.stringValue());
+            } catch (final IllegalArgumentException invalid) {
+                throw Refusal.invalidName("The story id is invalid.", Map.of("project", name));
+            }
+        } else {
+            throw previewRefused();
+        }
+        return plans.preview(name, revision(body.get("seen")), inputs(inputs), further, placements);
+    }
+
+    private static final java.util.Set<String> PREVIEW_MEMBERS =
+            java.util.Set.of("inputs", "story", "seen");
+
+    private static WorkRefusal previewRefused() {
+        return WorkRefusal.invalidSettings(
+                "A preview names the inputs in their shape, a further story by its id, and the"
+                        + " revision seen.");
     }
 
     /** The inputs a body names; a member it does not know or of the wrong shape is refused. */

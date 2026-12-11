@@ -2826,6 +2826,60 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
+  /projects/{project}/plan/preview:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    post:
+      operationId: previewPlan
+      x-mcp: true
+      summary: Preview the running plan under given inputs
+      description: >-
+        Computes the running plan as given inputs would place it, and with `story` as a further story of the board
+        joined, without saving anything: no event, no revision and no change of the board; the plan reads the same
+        before and after. The inputs are those setPlanInputs takes, without `seen`, a member left out standing as it
+        is; setting them stays the person's, in the window. `seen` names the plan's revision the caller saw. Answers
+        the revision the preview was computed at, each story's ends and milestones, the critical path as the groups
+        whose placement is `critical` in the order they end, and each group placed both in the running plan and in the preview
+        whose lane, start or end differs, with where it stands and where it would stand; with `placements=true` also
+        every placement, as setPlanInputs with the same inputs would answer them. A revision other than `seen` is
+        refused as PlanChanged (409): read the plan again and preview anew, never retry the same call. A story the
+        board does not hold, a story of the order that neither the plan nor the further story is, one named twice,
+        or sub-agents above 4 for a lane are refused as InvalidInput (400), a further story's id of no form as
+        InvalidName (400), a body of another shape as InvalidSettings (400). Answers NoPlan (404) when no plan runs.
+        The mock mode answers its fixed plan, nothing moved.
+      tags: [plan]
+      parameters:
+        - name: placements
+          in: query
+          required: false
+          description: Whether the answer names every placement.
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanPreviewRequest'
+      responses:
+        '200':
+          description: The plan as the inputs would place it; nothing saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanPreview'
+        '400':
+          $ref: '#/components/responses/PlanInputRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
 components:
   securitySchemes:
     taskSignature:
@@ -3936,7 +3990,7 @@ components:
     NoPlan:
       description: >-
         The project is not known (NoSuchProject), or it has no plan (NoPlan): getPlan and getPlanEvents while it never
-        had one, endPlan and setPlanInputs while none runs.
+        had one, endPlan, setPlanInputs and previewPlan while none runs.
       content:
         application/problem+json:
           schema:
@@ -3986,9 +4040,10 @@ components:
                   oldest: 120
     PlanInputRefused:
       description: >-
-        InvalidName for an invalid project name; InvalidSettings(detail) for a body that is malformed JSON or holds
-        another member; InvalidInput(project,detail,story) naming a story the plan does not hold or one named twice,
-        or sub-agents above 4 for a lane.
+        InvalidName for an invalid project name or a further story's id of no form; InvalidSettings(detail) for a body
+        that is malformed JSON or holds another member; InvalidInput(project,detail,story) naming a story the plan does
+        not hold or one named twice, a further story of previewPlan that the board does not hold, or sub-agents above
+        4 for a lane.
       content:
         application/problem+json:
           schema:
@@ -9325,6 +9380,120 @@ components:
             $ref: '#/components/schemas/PlanStoryBound'
         seen:
           $ref: '#/components/schemas/PlanSeen'
+    PlanInputs:
+      description: Inputs of the running plan to weigh; a member left out stands as it is.
+      type: object
+      additionalProperties: false
+      properties:
+        storyOrder:
+          description: The plan's stories in the order they are placed, each named once.
+          type: array
+          items:
+            $ref: '#/components/schemas/StoryId'
+        subAgents:
+          description: The sub-agents per lane, by the lane's repository, at most 4 each.
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        wip:
+          description: The most groups at work at once.
+          type: integer
+          minimum: 1
+        end:
+          description: When the plan ends at the latest.
+          type: string
+          format: date-time
+        usage:
+          $ref: '#/components/schemas/PlanTokens'
+        storyBounds:
+          description: Per story, by its id, how many issues and minutes the assistant may add.
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/PlanStoryBound'
+    PlanPreviewRequest:
+      description: The inputs to weigh, a further story, and the plan's revision the caller saw.
+      type: object
+      additionalProperties: false
+      required: [inputs, seen]
+      properties:
+        inputs:
+          $ref: '#/components/schemas/PlanInputs'
+        story:
+          description: A story of the board weighed as joined to the plan; absent for none.
+          allOf:
+            - $ref: '#/components/schemas/StoryId'
+        seen:
+          $ref: '#/components/schemas/PlanSeen'
+    PlanSpot:
+      description: Where a group stands.
+      type: object
+      required: [lane]
+      properties:
+        lane:
+          type: string
+          description: The lane, as the group's placement names it.
+        subLane:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The sub-lane, as the group's placement names it; absent when the agent works it itself.
+        start:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: When the forecast starts the group; absent where it has no start.
+        end:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: When the forecast ends the group; absent where it has no end.
+    PlanMove:
+      description: A group the inputs move.
+      type: object
+      required: [group, from, to]
+      properties:
+        group:
+          type: string
+          description: The group, as its placement names it.
+        from:
+          $ref: '#/components/schemas/PlanSpot'
+        to:
+          $ref: '#/components/schemas/PlanSpot'
+    PlanPreview:
+      description: The running plan as given inputs would place it; nothing of it is saved.
+      type: object
+      required: [revision, ends, critical, moved]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The plan's revision the preview was computed at.
+        ends:
+          type: array
+          description: Each story of the preview's scope, with its baseline, ends and milestones.
+          items:
+            $ref: '#/components/schemas/PlanStory'
+        critical:
+          type: array
+          description: >-
+            The critical path's groups, those whose placement is `critical`, in the order they end, the one that ends
+            last at the end.
+          items:
+            type: string
+        moved:
+          type: array
+          description: Each group placed both in the running plan and in the preview whose lane, start or end differs.
+          items:
+            $ref: '#/components/schemas/PlanMove'
+        placements:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: Every placement in order, only when asked for with `placements=true`.
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanPlacement'
     PlanPlacements:
       description: The placements the plan's inputs give, at the plan's revision.
       type: object

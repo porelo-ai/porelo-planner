@@ -316,6 +316,14 @@ forecast. A group is the issues of one story in one repository that one task wor
   assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's
   lock, and the groups are then placed anew; nothing is written on the board, whose priorities stay. A task's signed
   call is refused, as for every operation of the person's.
+- **A caller previews the plan under given inputs** (`POST /projects/{project}/plan/preview` with the revision seen):
+  the same inputs as `PATCH .../plan/inputs`, and a further story of the board weighed as joined. The plan as it runs
+  and the plan with the inputs are each placed anew over a copy at one time, with the same scheduler and the same
+  folding of PLACED events as setting the inputs, so the preview's placements are those setting the inputs would
+  give; it answers each story's ends, the critical path and the groups whose lane, start or end differs between the
+  two. Nothing is written: no event, no revision, no board, no lock of the work record, and no window is told. A
+  task's signed call is answered too, since only setting the inputs is the person's. A stale revision is refused as
+  PlanChanged.
 - **`GET /projects/{project}/plan`** answers the plan as last computed and never waits for a writer; with
   `placements=true` it names the placements too. The board names the running plan's id in `plan`; a person who never
   looks at the plan sees the board as before.

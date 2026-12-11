@@ -81,6 +81,9 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.PlanPlacement.class,
                     org.fuin.porelo.planner.app.answers.PlanLane.class,
                     org.fuin.porelo.planner.app.answers.PlanPlacements.class,
+                    org.fuin.porelo.planner.app.answers.PlanPreview.class,
+                    org.fuin.porelo.planner.app.answers.PlanMove.class,
+                    org.fuin.porelo.planner.app.answers.PlanSpot.class,
                     org.fuin.porelo.planner.app.answers.PlanEvents.class,
                     org.fuin.porelo.planner.app.answers.PlanEvent.class,
                     org.fuin.porelo.planner.app.answers.PlanMaker.class);

@@ -1126,6 +1126,12 @@ final class WritePaths {
                                 + " store or tracker."));
         all.add(
                 undriven(
+                        "previewPlan",
+                        "It writes nothing: it computes the plan over copied inputs, reads the"
+                                + " plan and the board as last read, takes no lock of the work"
+                                + " record and asks no store or tracker."));
+        all.add(
+                undriven(
                         "setPlanInputs",
                         "It writes the plan's log alone, under the record's lock, reads the board"
                                 + " as last read and asks no store or tracker."));

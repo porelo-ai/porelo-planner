@@ -54,11 +54,45 @@ class PlanHttpTest {
                                         null,
                                         List.of("AA1"),
                                         "Description",
+                                        null),
+                                new Story(
+                                        "ST2",
+                                        "Other",
+                                        "Backlog",
+                                        "High",
+                                        null,
+                                        List.of("AA2"),
+                                        "Description",
                                         null)),
                         List.of(
                                 new Issue(
-                                        "AA1", "alpha", "Parent", "Backlog", null, List.of(), null,
-                                        null, "")),
+                                        "AA1",
+                                        "alpha",
+                                        "Parent",
+                                        "Backlog",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "",
+                                        org.fuin.porelo.planner.store.Worker.AGENT,
+                                        org.fuin.porelo.planner.store.Risk.ORDINARY,
+                                        60.0,
+                                        null),
+                                new Issue(
+                                        "AA2",
+                                        "alpha",
+                                        "Other",
+                                        "Backlog",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "",
+                                        org.fuin.porelo.planner.store.Worker.AGENT,
+                                        org.fuin.porelo.planner.store.Risk.ORDINARY,
+                                        30.0,
+                                        null)),
                         new Work(
                                 Map.of(
                                         "Building",
@@ -327,6 +361,123 @@ class PlanHttpTest {
         assertThat(json(read(PLAN), 200).path("revision").asLong())
                 .as("nothing set")
                 .isEqualTo(seen);
+    }
+
+    @Test
+    void aPreviewAnswersTheInputsAndAFurtherStoryAndChangesNoPlanEventOrBoard() throws Exception {
+        // Harm: a caller weighing inputs or a story changes the plan, its events or the board, or
+        // the windows are told of a change that never was.
+        json(start(), 200);
+        final JsonNode before = json(read(PLAN + "?placements=true"), 200);
+        final long seen = before.path("revision").asLong();
+        final JsonNode events = json(read(PLAN + "/events?since=1"), 200);
+        announced.clear();
+
+        final JsonNode preview =
+                json(
+                        preview(
+                                "?placements=true",
+                                "{\"inputs\":{\"storyOrder\":[\"ST2\",\"ST1\"],\"wip\":1},"
+                                        + "\"story\":\"ST2\",\"seen\":{\"revision\":"
+                                        + seen
+                                        + "}}"),
+                        200);
+
+        assertThat(preview.path("revision").asLong()).as("computed at").isEqualTo(seen);
+        assertThat(preview.path("ends").findValuesAsString("story"))
+                .as("each story's ends, the further one's too")
+                .containsExactly("ST1", "ST2");
+        assertThat(preview.path("placements").findValuesAsString("group"))
+                .as("the further story's issues placed")
+                .contains("ST2:alpha");
+        assertThat(preview.path("moved").isArray()).as("what moved").isTrue();
+        final List<JsonNode> flagged = new java.util.ArrayList<>();
+        preview.path("placements")
+                .forEach(
+                        placement -> {
+                            if (placement.path("critical").asBoolean(false)) {
+                                flagged.add(placement);
+                            }
+                        });
+        flagged.sort(
+                java.util.Comparator.comparing(
+                        (JsonNode placement) ->
+                                java.time.Instant.parse(placement.path("end").asString())));
+        assertThat(preview.path("critical").valueStream().map(JsonNode::asString).toList())
+                .as("the critical path: the placements flagged, in the order they end")
+                .isNotEmpty()
+                .isEqualTo(flagged.stream().map(p -> p.path("group").asString()).toList());
+        assertThat(
+                        json(
+                                        preview(
+                                                "",
+                                                "{\"inputs\":{},\"seen\":{\"revision\":"
+                                                        + seen
+                                                        + "}}"),
+                                        200)
+                                .has("placements"))
+                .as("placements only when asked for")
+                .isFalse();
+        assertThat(json(read(PLAN + "?placements=true"), 200))
+                .as("the plan read after")
+                .isEqualTo(before);
+        assertThat(json(read(PLAN + "/events?since=1"), 200))
+                .as("the plan's events after")
+                .isEqualTo(events);
+        assertThat(board.revision().value()).as("the board's revision").isEqualTo("board@1");
+        assertThat(announced).as("no window told").isEmpty();
+    }
+
+    @Test
+    void aPreviewOfNoPlanOnAStaleRevisionOrOfAnotherShapeIsRefused() throws Exception {
+        // Harm: a caller weighs inputs against a plan it never saw, or against what it never sent.
+        assertThat(title(preview("", "{\"inputs\":{},\"seen\":{\"revision\":1}}"), 404))
+                .as("a preview of no plan")
+                .isEqualTo("NoPlan");
+        json(start(), 200);
+        final long seen = json(read(PLAN), 200).path("revision").asLong();
+        final String at = "\"seen\":{\"revision\":" + seen + "}}";
+
+        assertThat(
+                        title(
+                                preview(
+                                        "",
+                                        "{\"inputs\":{},\"seen\":{\"revision\":"
+                                                + (seen + 5)
+                                                + "}}"),
+                                409))
+                .as("a stale revision")
+                .isEqualTo("PlanChanged");
+        assertThat(title(preview("", "{\"inputs\":{},\"story\":\"ST9\"," + at), 400))
+                .as("a story the board does not hold")
+                .isEqualTo("InvalidInput");
+        assertThat(title(preview("", "{\"inputs\":{},\"story\":\"not a story\"," + at), 400))
+                .as("a story id of no form")
+                .isEqualTo("InvalidName");
+        assertThat(title(preview("", "{\"inputs\":{\"storyOrder\":[\"ST1\",\"ST2\"]}," + at), 400))
+                .as("an order naming a story outside the plan and the preview")
+                .isEqualTo("InvalidInput");
+        assertThat(title(preview("", "{\"inputs\":{\"seen\":{\"revision\":1}}," + at), 400))
+                .as("inputs that name a revision")
+                .isEqualTo("InvalidSettings");
+        assertThat(title(preview("", "{" + at), 400)).as("no inputs").isEqualTo("InvalidSettings");
+        assertThat(title(preview("", "{\"inputs\":{},\"more\":1," + at), 400))
+                .as("a member not described")
+                .isEqualTo("InvalidSettings");
+        assertThat(title(preview("?placements=maybe", "{\"inputs\":{}," + at), 400))
+                .as("a placements value other than true or false")
+                .isEqualTo("InvalidName");
+    }
+
+    private MockHttpServletResponse preview(final String query, final String body)
+            throws Exception {
+        return mvc.perform(
+                        post(PLAN + "/preview" + query)
+                                .contentType("application/json")
+                                .content(body)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
     }
 
     private MockHttpServletResponse inputs(final String body) throws Exception {

@@ -621,6 +621,121 @@ class PlanTest {
         assertThat(p.events(EventKind.INPUT_CHANGED)).as("nothing set").isEmpty();
     }
 
+    @Test
+    void aPreviewAnswersWhatSettingTheInputsWouldAndWritesNothing() {
+        // Harm: a caller weighing inputs changes the plan, its events or the board, or is shown
+        // placements that setting the same inputs would not give.
+        final Planned p = new Planned();
+        p.order("ST1");
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.order("ST2");
+        final Plan seen = p.plan();
+        final List<PlanEvent> events = p.events();
+        final int saves = p.f.store.saves;
+        final org.fuin.porelo.planner.core.plan.InputsChange change =
+                new org.fuin.porelo.planner.core.plan.InputsChange(
+                        List.of("ST2", "ST1"), null, 1, null, null, null, null);
+
+        p.record.latestReads.set(0);
+
+        final org.fuin.porelo.planner.core.plan.PlanPreview preview =
+                p.plans().preview(seen.revision(), change, null, "project");
+
+        // Harm: the plan checked against `seen` and the work it is placed over come from two
+        // reads, between which a write may land.
+        assertThat(p.record.latestReads.get()).as("reads of the work record").isEqualTo(1);
+
+        assertThat(p.plan()).as("the plan read after").isEqualTo(seen);
+        assertThat(p.events()).as("the plan's events after").isEqualTo(events);
+        assertThat(p.f.store.saves).as("no save of the board").isEqualTo(saves);
+        assertThat(preview.plan().revision())
+                .as("the revision the preview was computed at")
+                .isEqualTo(seen.revision());
+        assertThat(preview.moved())
+                .as("what the order moved")
+                .extracting(org.fuin.porelo.planner.core.plan.PlanPreview.Moved::group)
+                .contains("ST1:alpha");
+
+        final Plan set = p.plans().setInputs(seen.revision(), change, "project");
+
+        assertThat(preview.plan().placements())
+                .as("the placements setting the inputs gives")
+                .isEqualTo(set.placements());
+        assertThat(preview.plan().inputs()).as("the inputs").isEqualTo(set.inputs());
+    }
+
+    @Test
+    void aPreviewWithAFurtherStoryPlacesItsIssuesWithoutItJoiningThePlan() {
+        // Harm: a story weighed for the plan joins it, or the preview leaves it out.
+        final Planned p = new Planned();
+        p.order("ST1");
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        final Plan seen = p.plan();
+
+        final org.fuin.porelo.planner.core.plan.PlanPreview preview =
+                p.plans()
+                        .preview(
+                                seen.revision(),
+                                new org.fuin.porelo.planner.core.plan.InputsChange(
+                                        List.of("ST2", "ST1"), null, 1, null, null, null, null),
+                                "ST2",
+                                "project");
+
+        assertThat(preview.plan().scope().stories())
+                .as("the preview's scope")
+                .containsOnlyKeys("ST1", "ST2");
+        assertThat(preview.plan().placements())
+                .as("the further story's issues placed")
+                .extracting(Placement::group)
+                .contains("ST2:alpha");
+        assertThat(seen.placements())
+                .as("the running plan, without them")
+                .extracting(Placement::group)
+                .doesNotContain("ST2:alpha");
+        assertThat(p.plan()).as("the plan read after").isEqualTo(seen);
+        assertThat(p.events(EventKind.SCOPE_CHANGED)).as("no story joined").isEmpty();
+    }
+
+    @Test
+    void aPreviewOnAStaleRevisionOrOfAStoryTheBoardDoesNotHoldIsRefused() {
+        // Harm: a caller weighs inputs against a plan it never saw, or against a story that is not.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final long seen = p.plan().revision();
+        final org.fuin.porelo.planner.core.plan.InputsChange none =
+                new org.fuin.porelo.planner.core.plan.InputsChange(
+                        null, null, null, null, null, null, null);
+
+        assertThat(previewRefused(p, seen - 1, none, null))
+                .as("a stale revision")
+                .isEqualTo("PlanChanged");
+        assertThat(previewRefused(p, seen, none, "ST9"))
+                .as("a story the board does not hold")
+                .isEqualTo("InvalidInput");
+        assertThat(
+                        previewRefused(
+                                p,
+                                seen,
+                                new org.fuin.porelo.planner.core.plan.InputsChange(
+                                        List.of("ST1", "ST2"), null, null, null, null, null, null),
+                                null))
+                .as("an order naming a story neither the plan nor the preview holds")
+                .isEqualTo("InvalidInput");
+    }
+
+    private static String previewRefused(
+            final Planned p,
+            final long seen,
+            final org.fuin.porelo.planner.core.plan.InputsChange change,
+            final @org.jspecify.annotations.Nullable String story) {
+        try {
+            p.plans().preview(seen, change, story, "project");
+        } catch (final WorkRefusal refusal) {
+            return refusal.name();
+        }
+        return "previewed";
+    }
+
     private static String refused(
             final Planned p,
             final long seen,

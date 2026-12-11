@@ -97,8 +97,13 @@ public final class Plans {
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     public @Nullable Plan plan() {
-        final @Nullable Plan plan = current(record.latest());
-        final @Nullable PlanEvent expired = PlanWrites.expired(plan, clock.instant());
+        return current(record.latest(), clock.instant());
+    }
+
+    /** The plan over a snapshot of the work record; one whose end passed reads as ended. */
+    private @Nullable Plan current(final Snapshot work, final Instant now) {
+        final @Nullable Plan plan = current(work);
+        final @Nullable PlanEvent expired = PlanWrites.expired(plan, now);
         if (plan == null || expired == null) {
             return plan;
         }
@@ -210,6 +215,93 @@ public final class Plans {
             plan = java.util.Objects.requireNonNull(after[0], "after");
         }
         return plan;
+    }
+
+    /**
+     * The running plan as given inputs and a further story would place it, computed over a copy:
+     * nothing is written, no event, no revision and no board.
+     *
+     * @param seen the plan's revision the caller saw
+     * @param change the inputs to weigh
+     * @param story a story of the board to weigh as joined, or null for none
+     * @param project the project's name, for a refusal
+     * @return the preview at the plan's revision
+     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
+     *     is not the one seen, {@code InvalidInput} for a story the board does not hold, a story
+     *     the plan and the preview do not hold or one named twice, or sub-agents above {@link
+     *     PlanSchedule#MOST_SUB_AGENTS}
+     */
+    public org.fuin.porelo.planner.core.plan.PlanPreview preview(
+            final long seen,
+            final InputsChange change,
+            final @Nullable String story,
+            final String project) {
+        // One read: the plan checked against `seen` is the one placed over the same work.
+        final Snapshot work = record.latest();
+        final Instant now = clock.instant();
+        final @Nullable Plan running = current(work, now);
+        if (running == null || !running.running()) {
+            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+        }
+        if (running.revision() != seen) {
+            throw WorkRefusal.planChanged(project);
+        }
+        Plan given = running;
+        if (story != null && !given.scope().holds(story)) {
+            final org.fuin.porelo.planner.store.Story found =
+                    board.get()
+                            .story(story)
+                            .orElseThrow(
+                                    () ->
+                                            WorkRefusal.invalidInput(
+                                                    project,
+                                                    "The board holds no such story.",
+                                                    story));
+            given =
+                    java.util.Objects.requireNonNull(
+                            PlanFold.apply(
+                                    given,
+                                    new PlanEvent(
+                                            running.revision(),
+                                            now,
+                                            EventKind.SCOPE_CHANGED,
+                                            Maker.PERSON,
+                                            PlanReasons.STORY_JOINED,
+                                            null,
+                                            story,
+                                            java.util.Map.of(
+                                                    "issues", String.join(",", found.issues())))),
+                            "given");
+        }
+        checked(given, change, project);
+        given =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                given,
+                                new PlanEvent(
+                                        running.revision(),
+                                        now,
+                                        EventKind.INPUT_CHANGED,
+                                        Maker.PERSON,
+                                        PlanReasons.INPUTS_SET,
+                                        null,
+                                        running.id(),
+                                        change.change())),
+                        "given");
+        return org.fuin.porelo.planner.core.plan.PlanPreview.of(
+                placed(running, work, now), placed(given, work, now));
+    }
+
+    /** A plan with its groups placed anew as at a time, folded over a copy and never written. */
+    private Plan placed(final Plan plan, final Snapshot work, final Instant now) {
+        Plan placed = plan;
+        for (final PlanEvent event :
+                PlanWrites.placements(plan, setup.placements().place(plan, work, now), 0, now)) {
+            placed =
+                    java.util.Objects.requireNonNull(
+                            PlanFold.apply(placed, event.withRevision(plan.revision())), "placed");
+        }
+        return placed;
     }
 
     /**
