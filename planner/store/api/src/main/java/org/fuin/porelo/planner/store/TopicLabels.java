@@ -10,35 +10,43 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The topic labels every repository of a project carries, the same for every project, with their
- * colors and descriptions; an item's labels on its tracker, the topic labels the planner sets and
- * any label of the person's own, which it shows and keeps but never sets; and the default labels
- * GitHub gives a new repository, which no repository of a project keeps since an issue's type and
- * the reason it was closed say what they said.
+ * The planner's labels every repository of a project carries, the same for every project, with
+ * their colors and descriptions: seven topic labels and two platform labels, {@code windows} (WSL
+ * included, which has no label of its own) and {@code macos}, which a write sets as it sets a
+ * topic; an item's labels on its tracker, the topic labels the planner sets and any label of the
+ * person's own, which it shows and keeps but never sets; and the default labels GitHub gives a new
+ * repository, which no repository of a project keeps since an issue's type and the reason it was
+ * closed say what they said.
  */
 public final class TopicLabels {
 
     /**
-     * One topic label as every repository carries it.
+     * One of the planner's labels as every repository carries it.
      *
      * @param name its name
      * @param color its color, six lower-case hexadecimal digits
      * @param description its description
+     * @param platform whether it names a platform rather than a topic, so a screen shows it apart
      */
-    public record Label(String name, String color, String description) {}
+    public record Label(String name, String color, String description, boolean platform) {}
 
-    /** The topic labels, in their order. */
+    /** The color both platform labels carry. */
+    private static final String PLATFORM = "bfdadc";
+
+    /** The planner's labels, the seven topics, then the two platforms, in their order. */
     public static final List<Label> ALL =
             List.of(
-                    new Label("documentation", "0075ca", "Guides, references and decisions"),
-                    new Label("security", "b60205", "A guard, a secret or a trust boundary"),
-                    new Label("tests", "fbca04", "Tests and what runs them"),
-                    new Label("build", "5319e7", "Building, packaging, releasing and CI"),
-                    new Label("dependencies", "0366d6", "A dependency moved or pinned"),
-                    new Label("performance", "d4c5f9", "Time, memory or size"),
-                    new Label("usability", "c2e0c6", "What a person sees, reads or types"));
+                    new Label("documentation", "0075ca", "Guides, references and decisions", false),
+                    new Label("security", "b60205", "A guard, a secret or a trust boundary", false),
+                    new Label("tests", "fbca04", "Tests and what runs them", false),
+                    new Label("build", "5319e7", "Building, packaging, releasing and CI", false),
+                    new Label("dependencies", "0366d6", "A dependency moved or pinned", false),
+                    new Label("performance", "d4c5f9", "Time, memory or size", false),
+                    new Label("usability", "c2e0c6", "What a person sees, reads or types", false),
+                    new Label("windows", PLATFORM, "Runs on or concerns Windows", true),
+                    new Label("macos", PLATFORM, "Runs on or concerns macOS", true));
 
-    /** The topic labels' names, in their order. */
+    /** The planner's labels' names, in their order. */
     public static final List<String> NAMES = ALL.stream().map(Label::name).toList();
 
     /**

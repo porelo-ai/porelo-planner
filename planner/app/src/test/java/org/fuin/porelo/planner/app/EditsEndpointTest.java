@@ -1295,6 +1295,31 @@ class EditsEndpointTest {
         written.clear();
         send(
                         "PUT",
+                        "/issues/AB1/text",
+                        "{\"labels\": [\"windows\", \"tests\"], \"seen\": "
+                                + Seens.of(current)
+                                + "}")
+                .andExpect(status().isOk());
+        assertThat(written)
+                .as("a platform label set as a topic label is, after the topics")
+                .containsExactly(
+                        new TextEdit(
+                                TextEdit.Kind.ISSUE,
+                                null,
+                                Map.of(),
+                                java.util.Set.of(),
+                                List.of("tests", "windows")));
+        written.clear();
+        send(
+                        "PUT",
+                        "/issues/AB1/text",
+                        "{\"labels\": [\"linux\"], \"seen\": " + Seens.of(current) + "}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("LabelNotAllowed"))
+                .andExpect(jsonPath("$.parameters.label").value("linux"));
+        written.clear();
+        send(
+                        "PUT",
                         "/stories/ST1/text",
                         "{\"labels\": [\"bug\"], \"seen\": " + Seens.of(current) + "}")
                 .andExpect(status().isUnprocessableContent())

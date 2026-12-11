@@ -312,7 +312,8 @@
   "faults": [],
   "labels": {
     "ST294": ["usability"],
-    "PJ74": ["documentation", "needs-design"]
+    "PJ74": ["documentation", "needs-design"],
+    "FC03": ["usability", "windows"]
   },
   "stories": [
     {

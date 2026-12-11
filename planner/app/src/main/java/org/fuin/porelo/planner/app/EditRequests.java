@@ -674,7 +674,9 @@ final class EditRequests {
                 // The name is repeated only when it is one a tracker could hold.
                 parameters.put("label", TopicLabels.wellFormed(name) ? name : "");
                 throw new org.fuin.porelo.planner.core.Moves.Refused(
-                        "LabelNotAllowed", "The planner sets only the topic labels.", parameters);
+                        "LabelNotAllowed",
+                        "The planner sets only its topic and platform labels.",
+                        parameters);
             }
             if (labels.contains(name)) {
                 throw Edits.refused(id, "labels", "A label is named twice.");

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -73,5 +74,33 @@ class TopicLabelsTest {
         assertThat(TopicLabels.same(List.of("tests"), List.of("tests", "needs-design")))
                 .as("a label left out")
                 .isFalse();
+    }
+
+    @Test
+    void thePlannersLabelsAreTheSevenTopicsThenTheTwoPlatformsEachWithItsColorAndDescription() {
+        // Harm: a platform label missing from the set the correction walks and an edit checks, or
+        // one in another color or wording than the one every repository carries.
+        assertThat(TopicLabels.ALL)
+                .extracting(
+                        TopicLabels.Label::name,
+                        TopicLabels.Label::color,
+                        TopicLabels.Label::description,
+                        TopicLabels.Label::platform)
+                .containsExactly(
+                        tuple("documentation", "0075ca", "Guides, references and decisions", false),
+                        tuple("security", "b60205", "A guard, a secret or a trust boundary", false),
+                        tuple("tests", "fbca04", "Tests and what runs them", false),
+                        tuple("build", "5319e7", "Building, packaging, releasing and CI", false),
+                        tuple("dependencies", "0366d6", "A dependency moved or pinned", false),
+                        tuple("performance", "d4c5f9", "Time, memory or size", false),
+                        tuple("usability", "c2e0c6", "What a person sees, reads or types", false),
+                        tuple("windows", "bfdadc", "Runs on or concerns Windows", true),
+                        tuple("macos", "bfdadc", "Runs on or concerns macOS", true));
+        assertThat(TopicLabels.topic(List.of("macos", "tests", "windows")))
+                .containsExactly("tests", "windows", "macos");
+        assertThat(TopicLabels.refused(List.of("tests", "linux"))).isEqualTo("linux");
+        assertThat(TopicLabels.after(List.of("Windows", "needs-design"), List.of("tests")))
+                .as("Windows carried is the platform label, taken off when left out")
+                .containsExactly("needs-design", "tests");
     }
 }

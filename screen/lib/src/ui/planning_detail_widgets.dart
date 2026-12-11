@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import '../client.dart' show planningTopicLabelOf, planningTopicLabels;
+import '../client.dart' show planningPlatformLabels, planningTopicLabelOf, planningTopicLabels;
 import '../models.dart';
 import '../story_work_order.dart' show PlanningEndKind, PlanningRunPlace, PlanningTaskRole, planningJudgment;
 import '../work_reply.dart' show validTaskLabel;
@@ -540,6 +540,20 @@ class _LabelsDialogState extends State<_LabelsDialog> {
 
   bool get _changed => _chosen.length != _before.length || !_chosen.containsAll(_before);
 
+  Widget _chips(List<String> labels) => Wrap(
+    spacing: Space.small,
+    runSpacing: Space.small,
+    children: [
+      for (final label in labels)
+        FilterChip(
+          key: Key('planning-label-choice $label'),
+          label: Text(label),
+          selected: _chosen.contains(label),
+          onSelected: (selected) => setState(() => selected ? _chosen.add(label) : _chosen.remove(label)),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final after = [..._kept, ..._ordered];
@@ -552,19 +566,18 @@ class _LabelsDialogState extends State<_LabelsDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: Space.normal,
           children: [
-            Wrap(
-              spacing: Space.small,
-              runSpacing: Space.small,
-              children: [
-                for (final label in planningTopicLabels)
-                  FilterChip(
-                    key: Key('planning-label-choice $label'),
-                    label: Text(label),
-                    selected: _chosen.contains(label),
-                    onSelected: (selected) => setState(() => selected ? _chosen.add(label) : _chosen.remove(label)),
-                  ),
-              ],
+            // The platforms are a group of their own under the topics, since an item is about one topic and may
+            // concern a platform beside it.
+            _chips([
+              for (final label in planningTopicLabels)
+                if (!planningPlatformLabels.contains(label)) label,
+            ]),
+            Text(
+              'Platforms',
+              key: const Key('planning-labels-platforms'),
+              style: Theme.of(context).textTheme.labelLarge,
             ),
+            _chips(planningPlatformLabels),
             if (_kept.isNotEmpty)
               Text(
                 planningShown('Kept as they are: ${_kept.join(', ')}', multiline: false),

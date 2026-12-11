@@ -1348,7 +1348,7 @@ String _failureWords(Object error) {
     // The labels' refusals name what they need in the screen's words, whatever words the planner sent.
     if (error.name == 'LabelNotAllowed') {
       final label = error.parameters['label'];
-      return 'The planner sets only the topic labels ${planningTopicLabels.join(', ')}'
+      return 'The planner sets only its topic and platform labels ${planningTopicLabels.join(', ')}'
           '${label is String && label.isNotEmpty ? '; $label is none of them' : ''}.';
     }
     if (error.name == 'LabelsNotKept') {

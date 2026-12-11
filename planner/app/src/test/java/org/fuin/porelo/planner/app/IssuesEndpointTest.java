@@ -331,7 +331,8 @@ class IssuesEndpointTest {
                         + "\"seen\": "
                         + Seens.of(current)
                         + ",\"labels\": ";
-        for (final String labels : List.of("[\"bug\"]", "[\"tests\",\"tests\"]", "\"tests\"")) {
+        for (final String labels :
+                List.of("[\"bug\"]", "[\"linux\"]", "[\"tests\",\"tests\"]", "\"tests\"")) {
             mvc.perform(
                             post("/projects/alpha/issues")
                                     .contentType(MediaType.APPLICATION_JSON)
@@ -352,12 +353,12 @@ class IssuesEndpointTest {
         mvc.perform(
                         post("/projects/alpha/issues")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(base + "[\"usability\",\"tests\"]}"))
+                                .content(base + "[\"macos\",\"usability\",\"tests\"]}"))
                 .andExpect(status().isCreated());
         assertThat(added)
-                .as("the labels handed to the store in their fixed order")
+                .as("the labels handed to the store in their fixed order, the platform last")
                 .extracting(NewIssue::labels)
-                .containsExactly(List.of("tests", "usability"));
+                .containsExactly(List.of("tests", "usability", "macos"));
     }
 
     @Test

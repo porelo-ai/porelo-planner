@@ -222,8 +222,8 @@ class PlanRepositoryWarning {
   /// The most warnings the window reads of one board.
   static const mostWarnings = 100;
 
-  /// How many topic labels there are, the most a list of them holds.
-  static const mostTopicLabels = 7;
+  /// How many labels the planner sets, topics and platforms, the most a list of them holds.
+  static const mostTopicLabels = 9;
 
   /// How many default labels GitHub gives a repository, the most a list of them holds.
   static const mostDefaultLabels = 8;

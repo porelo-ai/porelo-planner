@@ -212,6 +212,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "waitsOn": [],
           "link": "https://example.org/issues/FC03",
           "title": "Planning work",
+          "labels": ["usability", "windows"],
           "size": "M",
           "priority": "Medium",
           "rounds": 0,

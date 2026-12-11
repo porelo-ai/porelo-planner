@@ -775,7 +775,7 @@ paths:
         call; a member naming them, or a section whose heading is one of a part's, is refused (EditNotAllowed), and a
         body naming nothing is refused. A heading that stands twice in the story is refused when a section names it,
         with its lines, and nothing is written. The member labels sets the item's topic
-        labels (TopicLabels): a label outside them that the item carries stays, and a name outside them is refused
+        labels (TopicLabels, the seven topics and the platforms windows and macos): a label outside them that the item carries stays, and a name outside them is refused
         (LabelNotAllowed) before anything is written. On GitHub the item is
         read back after the write, since GitHub drops labels without an error for an account that may not set them;
         labels it carries other than every label sent - the topic labels asked and those of the person's own it
@@ -1269,7 +1269,7 @@ paths:
         unique match with their original text from getIssueParts. All paragraph targets and renames are checked
         against the body read before any replacement. An unknown member or a body naming nothing is refused
         (EditNotAllowed). The member labels sets the item's topic
-        labels (TopicLabels): a label outside them that the item carries stays, and a name outside them is refused
+        labels (TopicLabels, the seven topics and the platforms windows and macos): a label outside them that the item carries stays, and a name outside them is refused
         (LabelNotAllowed) before anything is written. On GitHub the item is
         read back after the write, since GitHub drops labels without an error for an account that may not set them;
         labels it carries other than every label sent - the topic labels asked and those of the person's own it
@@ -1732,7 +1732,8 @@ paths:
         move's refusal, never PartlySaved; the item parameter is empty because no issue exists yet. A store without
         creation in a state keeps the create followed by a move, whose failure is PartlySaved. The JSON body is at
         most 1048576 bytes. A composed GitHub issue body over 65536 characters is refused by the store, never cut.
-        The new issue's topic labels, when named, are set as an edit sets them: on GitHub a label the issue read back
+        The new issue's topic labels (the seven topics and the platforms windows and macos), when named, are set as an
+        edit sets them: on GitHub a label the issue read back
         does not carry is refused
         (LabelsNotKept, naming the repository and the new issue, which stands without it). A new open issue made
         above its story's priority, before review, raises the story in the same save to the highest priority of its
@@ -3771,7 +3772,7 @@ components:
                 type: urn:porelo-planner:LabelNotAllowed
                 title: LabelNotAllowed
                 status: 422
-                detail: The planner sets only the topic labels.
+                detail: The planner sets only its topic and platform labels.
                 parameters:
                   item: PL3
                   label: bug
@@ -4271,9 +4272,12 @@ components:
       items:
         $ref: '#/components/schemas/LabelName'
     TopicLabel:
-      description: One of the seven topic labels every repository of a project carries, the labels the planner sets.
+      description: >-
+        One of the nine labels every repository of a project carries, the labels the planner sets: the seven topic
+        labels and the two platform labels, windows (WSL included, which has no label of its own) and macos. Where
+        this description speaks of the topic labels, it means all nine.
       type: string
-      enum: [documentation, security, tests, build, dependencies, performance, usability]
+      enum: [documentation, security, tests, build, dependencies, performance, usability, windows, macos]
     TopicLabels:
       description: >-
         The topic labels an item carries after the write, each at most once: a topic label named is put on, one left
@@ -4281,7 +4285,7 @@ components:
         outside the topic labels is refused, as LabelNotAllowed on an edit and as IssueNotAllowed (field labels) on a
         new issue, and so is a name given twice (EditNotAllowed or IssueNotAllowed, field labels).
       type: array
-      maxItems: 7
+      maxItems: 9
       uniqueItems: true
       items:
         $ref: '#/components/schemas/TopicLabel'
@@ -6299,7 +6303,8 @@ components:
       description: >-
         What is wrong in one of the project's repositories itself, rather than in a story or an issue: for
         TopicLabels, its labels differ from the topic labels every repository of a project carries - documentation,
-        security, tests, build, dependencies, performance and usability, each with its color and description - or
+        security, tests, build, dependencies, performance, usability, windows and macos, each with its color and
+        description - or
         it still carries one of GitHub's eight default labels. Its own labels, those of neither list, are no part
         of it. It holds back no item and no work.
       type: object
@@ -6315,7 +6320,7 @@ components:
             known kind is TopicLabels.
         missing:
           type: array
-          maxItems: 7
+          maxItems: 9
           description: The topic labels the repository lacks, in the topic labels' order.
           items:
             $ref: '#/components/schemas/LabelName'
@@ -6327,7 +6332,7 @@ components:
             $ref: '#/components/schemas/LabelName'
         differing:
           type: array
-          maxItems: 7
+          maxItems: 9
           description: >-
             The topic labels the repository carries with another color or description, in the topic labels' order.
           items:

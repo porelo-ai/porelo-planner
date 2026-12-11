@@ -106,6 +106,36 @@ class RepositoryLabelsCorrectTest {
     }
 
     @Test
+    void aRepositoryLackingOnePlatformLabelAndHoldingTheOtherInAnotherColorIsSetRight() {
+        // Harm: a repository of a project left without windows, or with a macos of the person's
+        // own color, so a platform label the planner sets looks different in each repository.
+        for (final TopicLabels.Label each : TopicLabels.ALL) {
+            if (each.name().equals("windows")) {
+                continue;
+            }
+            memory.label(
+                    ALPHA,
+                    new Label(
+                            each.name(),
+                            each.name().equals("macos") ? "ffffff" : each.color(),
+                            each.description()));
+        }
+        labels.read(List.of("alpha"));
+        final RepositoryWarning warning = labels.warnings(List.of("alpha")).getFirst();
+        assertThat(warning.missing()).as("the platform label lacking").containsExactly("windows");
+        assertThat(warning.differing()).as("the other one's color").containsExactly("macos");
+
+        labels.correct("alpha", warning.calls());
+
+        assertThat(warning.calls())
+                .as("the calls the correction made")
+                .containsExactly(create(topic("windows")), update(topic("macos")));
+        assertThat(warningsAsTheTrackerHolds("alpha"))
+                .as("both platform labels in their one color and description afterwards")
+                .isEmpty();
+    }
+
+    @Test
     void aWholeCorrectionIsOneExecuteOfABatchPerCallWithoutExpectations() {
         // Harm: a correction made call by call costs a request per label, one guarded by an
         // expectation is refused for an issue's change that has nothing to do with labels, and

@@ -588,6 +588,39 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aPlatformLabelIsSavedAndReadBackWithoutAWarning() throws Exception {
+        // Harm: macos written by an edit read back as a label of the file's own, warned of as
+        // unknown, so every issue about a platform carries a warning.
+        final LocalDirectoryStore store = store();
+        final NewIssue.Added added =
+                store.createIssue(
+                        store.board().revision(),
+                        new NewIssue(
+                                "engine",
+                                "Run on a Mac",
+                                "The engine starts on macOS",
+                                "S",
+                                Worker.AGENT,
+                                null,
+                                null,
+                                null,
+                                null,
+                                List.of("windows")));
+
+        store.setText(
+                store.board().revision(),
+                added.id(),
+                new TextEdit(
+                        TextEdit.Kind.ISSUE, null, Map.of(), Set.of(), List.of("tests", "macos")));
+
+        final Issue read = store().board().issue(added.id()).orElseThrow();
+        assertThat(read.labels())
+                .as("windows taken off, macos put on")
+                .containsExactly("tests", "macos");
+        assertThat(read.warnings()).as("a platform label warns of nothing").isEmpty();
+    }
+
+    @Test
     void linkedOversizedAndSecondNamedFilesAreFaultsAndOtherEntriesDoNotWakePolling()
             throws Exception {
         // Harm: a placed link or hard link reads another file, or a huge file is read whole.

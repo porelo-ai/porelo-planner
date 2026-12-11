@@ -432,8 +432,22 @@ class PlanningRework {
 /// The priorities a story may have, the highest first, as the planner names them.
 const planningPriorities = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
 
-/// The topic labels every repository of a project carries, the only labels the planner sets on an item.
-const planningTopicLabels = ['documentation', 'security', 'tests', 'build', 'dependencies', 'performance', 'usability'];
+/// The planner's labels every repository of a project carries, the only labels the planner sets on an item: the seven
+/// topics, then the platforms of [planningPlatformLabels].
+const planningTopicLabels = [
+  'documentation',
+  'security',
+  'tests',
+  'build',
+  'dependencies',
+  'performance',
+  'usability',
+  ...planningPlatformLabels,
+];
+
+/// The platform labels among [planningTopicLabels], which the Labels dialog shows apart from the topics; `windows`
+/// includes WSL.
+const planningPlatformLabels = ['windows', 'macos'];
 
 /// The topic label [label] is, or null when it is none: a forge matches a label's name in any case, so `Tests` is the
 /// topic label `tests`.

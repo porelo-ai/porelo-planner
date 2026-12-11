@@ -715,7 +715,8 @@ public final class WorkRequests {
             }
         }
         if (!texts || TopicLabels.refused(labels) != null) {
-            throw NewIssues.refused("labels", "The labels must be topic labels, each named once.");
+            throw NewIssues.refused(
+                    "labels", "The labels must be topic or platform labels, each named once.");
         }
         return TopicLabels.topic(labels);
     }

@@ -363,6 +363,12 @@ void main() {
     expect(PlanCorrection.read({'kind': 'Move', 'choices': <String>[]}), isNull, reason: 'a Move picks one');
 
     expect(PlanRepositoryWarning.read(_labels())?.words, contains('it lacks documentation'));
+    // A repository lacking every one of the planner's labels, the platforms included, is still told.
+    expect(
+      PlanRepositoryWarning.read({..._labels(), 'missing': planningTopicLabels, 'differing': <String>[]})?.missing,
+      planningTopicLabels,
+      reason: 'all nine labels missing are read',
+    );
     for (final (value, why) in [
       ({..._labels(), 'repository': '/home/x:pw'}, 'a repository that is no name'),
       ({..._labels(), 'kind': 'topic labels'}, 'a kind that is no name'),

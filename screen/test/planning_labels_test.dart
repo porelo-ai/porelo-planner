@@ -596,7 +596,7 @@ void main() {
     await _choose(tester, 'PL1', ['tests']);
     expect(
       tester.widget<Text>(find.byKey(const Key('planning-labels-problem'))).data,
-      allOf(contains('bug'), contains('topic labels')),
+      allOf(contains('bug'), contains('topic and platform labels'), contains('macos')),
       reason: 'the screen names the label refused',
     );
   });
@@ -633,6 +633,47 @@ void main() {
       await source.setLabels('demo', 'PL1', ['tests'], {'PL1': again}, story: false),
       revision,
       reason: 'the same labels save nothing',
+    );
+  });
+
+  // Harm: a platform label hidden among the topics, or one carried as Windows sent beside windows or kept when left
+  // out, since the screen took it for a label of the person's own.
+  testWidgets('the platform labels are a group of their own, saved as the topics are', (tester) async {
+    final (source, board) = await _open(tester, data: _board(labels: ['tests', 'Windows', 'needs-design']));
+    await _show(tester, board, issue: 'PL1');
+    await tester.tap(find.byKey(const Key('planning-labels-edit PL1')));
+    await settle(tester);
+    expect(find.byKey(const Key('planning-labels-platforms')), findsOneWidget, reason: 'the platforms are named');
+    final heading = tester.getTopLeft(find.byKey(const Key('planning-labels-platforms'))).dy;
+    for (final label in planningPlatformLabels) {
+      expect(
+        tester.getTopLeft(find.byKey(Key('planning-label-choice $label'))).dy,
+        greaterThan(heading),
+        reason: '$label stands under the platforms\' heading',
+      );
+    }
+    expect(
+      tester.getTopLeft(find.byKey(const Key('planning-label-choice usability'))).dy,
+      lessThan(heading),
+      reason: 'the topics stand above it',
+    );
+    expect(
+      tester.widget<FilterChip>(find.byKey(const Key('planning-label-choice windows'))).selected,
+      isTrue,
+      reason: 'Windows carried is the platform label windows',
+    );
+    await tester.tap(find.byKey(const Key('planning-labels-cancel')));
+    await settle(tester);
+
+    await _choose(tester, 'PL1', ['windows', 'macos']);
+    expect(source.labelsCalls.single['labels'], [
+      'tests',
+      'macos',
+    ], reason: 'windows taken off, macos put on, in the planner\'s order');
+    expect(
+      _labelsOf(mockPlanningIssue(source.boards['demo']!, 'PL1')),
+      unorderedEquals(['needs-design', 'tests', 'macos']),
+      reason: 'the person\'s own label kept',
     );
   });
 }

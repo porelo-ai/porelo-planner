@@ -834,6 +834,9 @@ class MockStoreTest {
         assertThat(board.story("ST294").orElseThrow().labels())
                 .as("the mock story's labels")
                 .containsExactly("usability");
+        assertThat(board.issue("FC03").orElseThrow().labels())
+                .as("a mock issue carrying a platform label")
+                .containsExactly("usability", "windows");
 
         final Board labelled =
                 store.setText(
