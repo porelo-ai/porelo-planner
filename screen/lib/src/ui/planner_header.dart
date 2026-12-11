@@ -102,7 +102,7 @@ class PlannerHeader extends StatelessWidget {
           Expanded(
             child: switch (gap) {
               PlanningProjectsGap.notRead => Text(
-                'Reading the planner’s projects…',
+                'Waiting for Porelo to list the planner’s projects…',
                 key: const Key('planning-projects-reading'),
                 style: text.bodySmall,
                 maxLines: 2,

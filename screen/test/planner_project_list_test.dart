@@ -97,6 +97,25 @@ void main() {
       expect(list.value, isEmpty, reason: 'then the person has no project');
     });
 
+    // Harm: a planner Porelo lists to a moment after its start is asked again only after the whole period, while it
+    // already reads each board, so the person sees a page with no board in place of the read's progress.
+    test('asks a planner Porelo has not listed to yet again soon, not after its whole period', () async {
+      var reads = 0;
+      final list = PlannerProjectList(
+        period: () => const Duration(minutes: 1),
+        unlisted: () => const Duration(milliseconds: 100),
+      );
+      addTearDown(list.dispose);
+      list.use(() async {
+        if (++reads < 2) throw const PlanningRefusal('ProjectsNotAnswered', {}, 'Porelo has not listed yet.');
+        return [_entry('demo', 0)];
+      });
+      await _until(() => list.value != null, 'the list once Porelo answered');
+
+      expect(reads, 2, reason: 'asked again after the short wait');
+      expect(list.value, [_entry('demo', 0)], reason: 'the list Porelo gave');
+    });
+
     // Harm: an empty answer of a planner that lists nothing is taken for one not reached.
     test('is empty, not null, where the planner answers with no project', () async {
       final list = PlannerProjectList(period: () => Duration.zero);

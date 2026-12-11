@@ -15,11 +15,16 @@ typedef ReadProjects = Future<List<PlanningProjectEntry>> Function();
 /// is asked: a read asked for earlier waits for the period's end and answers for every ask made until then.
 class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<PlanningProjectEntry>?> {
   /// Takes the shortest time between two reads; [polls] reads again after each period, as for a planner that tells no
-  /// changes, where otherwise only a project still opening is read again after one.
-  PlannerProjectList({required this.period, this.polls = false});
+  /// changes, where otherwise only a project still opening is read again after one. A planner that answers that Porelo
+  /// has not listed the projects yet is asked again after [unlisted], the period where none is given.
+  PlannerProjectList({required this.period, this.polls = false, Duration Function()? unlisted})
+    : unlisted = unlisted ?? period;
 
   /// The shortest time between the start of one read and the start of the next, as the limits' polling gives it now.
   final Duration Function() period;
+
+  /// The wait before the list is asked again of a planner that Porelo has not listed the projects to yet.
+  final Duration Function() unlisted;
 
   /// Whether the list is read again after each period of itself.
   final bool polls;
@@ -63,8 +68,13 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
       _again = true;
       return;
     }
+    _beginWithin(period());
+  }
+
+  /// Begins a read once [wait] has passed since the last one began.
+  void _beginWithin(Duration wait) {
     final began = _began;
-    final left = began == null ? Duration.zero : period() - DateTime.now().difference(began);
+    final left = began == null ? Duration.zero : wait - DateTime.now().difference(began);
     if (left <= Duration.zero) return _begin();
     _timer = Timer(left, () {
       _timer = null;
@@ -101,7 +111,11 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
           // stay; only a planner not read yet has no projects.
           if (rows != null || _value == null) _set(rows, gap);
           final opening = _value?.any((row) => row.state == PlanningProjectState.opening) ?? false;
-          if (_again || polls || opening || (_value == null && gap == PlanningProjectsGap.notRead)) {
+          if (_value == null && gap == PlanningProjectsGap.notRead) {
+            // Porelo lists soon after the planner starts, which then reads each board: a whole period hides that read.
+            _again = false;
+            _beginWithin(unlisted());
+          } else if (_again || polls || opening) {
             _again = false;
             renew();
           }

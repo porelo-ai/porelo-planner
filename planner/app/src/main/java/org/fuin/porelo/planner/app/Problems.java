@@ -748,9 +748,11 @@ public class Problems {
             final String detail,
             final Map<String, ?> parameters) {
         // Its kind alone: the detail may repeat what the call carried. A board that loads is no
-        // refusal of the call, and an agent asks again every few seconds while it loads.
-        if ("BoardLoading".equals(name)) {
-            LOG.debug("Answered a call that the board loads ({})", status.value());
+        // refusal of the call, and an agent asks again every few seconds while it loads; nor is a
+        // list Porelo has not given yet, which the screen asks for again every second after a
+        // start.
+        if ("BoardLoading".equals(name) || "ProjectsNotAnswered".equals(name)) {
+            LOG.debug("Answered a call to ask again: {} ({})", name, status.value());
         } else {
             LOG.info("Refused a call: {} ({})", name, status.value());
         }

@@ -128,6 +128,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     this.poll = const Duration(milliseconds: 200),
     this.follow = const Duration(seconds: 2),
     this.listPeriod = const Duration(seconds: 20),
+    this.listUnlisted = const Duration(seconds: 1),
     String Function()? machineName,
     this._logLevel,
     this._tell,
@@ -182,8 +183,16 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// The shortest time between two reads of the planner's list of projects, before the limits' polling factor.
   final Duration listPeriod;
 
+  /// The wait before the list is asked again of a planner that Porelo has not listed the projects to yet, before the
+  /// limits' retries factor.
+  final Duration listUnlisted;
+
   /// The projects the planner reached lists: null while none answers.
-  late final projectList = PlannerProjectList(period: () => _limits().pollingOf(listPeriod), polls: true);
+  late final projectList = PlannerProjectList(
+    period: () => _limits().pollingOf(listPeriod),
+    polls: true,
+    unlisted: () => _limits().retryPauseOf(listUnlisted),
+  );
 
   final ConnectPlanner _connect;
 
