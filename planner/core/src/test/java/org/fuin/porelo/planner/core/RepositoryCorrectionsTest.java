@@ -116,6 +116,52 @@ class RepositoryCorrectionsTest {
     }
 
     @Test
+    void eachLabelsCorrectionIsQueuedUnderACommandIdOfItsOwn() {
+        // Harm: a Labels correction held unreached keeps its id in the outbox, which refuses every
+        // later Labels correction of any repository as a command it holds already.
+        final LabelStore store = new LabelStore(true, warning());
+        final java.util.Set<String> held = new java.util.HashSet<>();
+        final org.fuin.porelo.planner.store.DirectQueue direct =
+                new org.fuin.porelo.planner.store.DirectQueue(store);
+        final org.fuin.porelo.planner.store.CommandQueue outbox =
+                group -> {
+                    for (final org.fuin.porelo.planner.store.Command command : group.commands()) {
+                        if (!held.add(command.id())) {
+                            throw new IllegalArgumentException(
+                                    "The outbox holds the command " + command.id() + ".");
+                        }
+                    }
+                    return direct.submit(group);
+                };
+        final WorkRun run =
+                new WorkRun(
+                        store,
+                        new WorkRunTest.Memory(),
+                        java.time.Clock.fixed(
+                                java.time.Instant.parse("2026-01-01T00:00:00Z"),
+                                java.time.ZoneOffset.UTC),
+                        why -> {},
+                        outbox);
+
+        run.gate()
+                .labels(
+                        asked(),
+                        run.gate().labelsPreview(asked()).digest(OWN, "main"),
+                        OWN,
+                        "main");
+        store.changed = warning();
+        run.gate()
+                .labels(
+                        asked(),
+                        run.gate().labelsPreview(asked()).digest(OWN, "main"),
+                        OWN,
+                        "main");
+
+        assertThat(held).as("the command ids of the two corrections").hasSize(2);
+        assertThat(store.corrections).as("both corrections' calls").hasSize(2);
+    }
+
+    @Test
     void aConfirmMakesTheCallsAndASecondConfirmIsRefusedWithoutACall() {
         // Harm: a confirm sent twice wrote the labels twice, or a stale preview's calls were made.
         final LabelStore store = new LabelStore(true, warning());

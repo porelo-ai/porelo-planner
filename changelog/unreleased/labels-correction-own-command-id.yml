@@ -1,0 +1,2 @@
+title: A Labels correction is saved while an earlier one is held, since each carries a command id of its own, and a held one is shown among the held saves.
+type: fixed

@@ -515,13 +515,15 @@ public final class WorkRecordGate {
                             digest.getBytes(StandardCharsets.UTF_8))) {
                         throw WorkRefusal.correctionChanged();
                     }
-                    // Labels are no item of a story, so no save in flight holds them.
+                    // Labels are no item of a story, so no save in flight holds them. The
+                    // command's id is the group's own, as an earlier one held stays in the outbox.
+                    final String group = UUID.randomUUID().toString();
                     return run.written(
                             new CommandGroup(
-                                    UUID.randomUUID().toString(),
+                                    group,
                                     List.of(
                                             new Command.CorrectLabels(
-                                                    "labels",
+                                                    group + "/0",
                                                     asked.repository(),
                                                     preview.calls()))));
                 });
