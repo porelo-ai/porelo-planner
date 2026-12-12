@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords.Unanswered;
 import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -833,7 +834,7 @@ class PoreloTaskRecordsTest {
     // all of them.
     @Test
     void recordsAndTheirCallsAreReadOverAllTheirPages() throws Exception {
-        final String first = page(record("t-1", 5), "{\"asOf\":\"a\",\"task\":\"t-2\"}");
+        final String first = page(record("t-1", 5), cursor("t-2"));
         final String second = page(record("t-2", null), null);
         porelo.answers(
                 call ->
@@ -875,7 +876,135 @@ class PoreloTaskRecordsTest {
                                         "since",
                                         "2026-11-01T00:00:00Z",
                                         "from",
-                                        Map.of("asOf", "a", "task", "t-2"))));
+                                        FakePorelo.map(cursor("t-2")))));
+    }
+
+    /** Refuses an unknown record identity before a required field can be omitted from a call. */
+    // Harm: a malformed follow-up hides the invalid record behind a daemon parameter refusal.
+    @ParameterizedTest
+    @ValueSource(strings = {"task", "startedAt"})
+    void callsAreNotAskedWithoutTheRecordsRequiredText(final String field) throws Exception {
+        for (final JsonNode value :
+                List.of(
+                        NODES.nullNode(),
+                        NODES.numberNode(7),
+                        NODES.booleanNode(true),
+                        NODES.arrayNode(),
+                        NODES.objectNode())) {
+            callsAreNotAskedWithIdentity(field, value);
+        }
+        callsAreNotAskedWithIdentity(field, null);
+    }
+
+    private void callsAreNotAskedWithIdentity(final String field, final @Nullable JsonNode value)
+            throws Exception {
+        final ObjectNode one = record("t-1", 5);
+        if (value == null) {
+            one.remove(field);
+        } else {
+            one.set(field, value);
+        }
+        porelo.asked.clear();
+        porelo.answers(
+                call ->
+                        FakePorelo.map(
+                                call.method().equals("Records")
+                                        ? page(one, null)
+                                        : "{\"toolCalls\":[]}"));
+
+        assertThat(refusal())
+                .as("the unknown identity field is named")
+                .contains("record 0 field " + field + " is no string");
+        assertThat(porelo.asked)
+                .as("no RecordCalls is sent with an unknown identity")
+                .extracting(FakePorelo.Asked::method)
+                .containsExactly("Records");
+    }
+
+    /** Keeps an optional version from being silently dropped when it is not text. */
+    // Harm: a page from another version of the record can be joined to the first one.
+    @Test
+    void callsAreNotAskedWithANonTextRecordVersion() throws Exception {
+        callsAreNotAskedWithIdentity("updatedAt", NODES.numberNode(7));
+    }
+
+    /** Allows the optional version to be absent or null without changing the identity. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void callsKeepTheirRequiredTextWhenTheVersionIsUnknown(final boolean explicitNull)
+            throws Exception {
+        final ObjectNode one = record("t-1", 5);
+        if (explicitNull) {
+            one.putNull("updatedAt");
+        } else {
+            one.remove("updatedAt");
+        }
+        porelo.answers(
+                call ->
+                        FakePorelo.map(
+                                call.method().equals("Records")
+                                        ? page(one, null)
+                                        : "{\"toolCalls\":[]}"));
+
+        records().since("porelo-planner", SINCE);
+
+        assertThat(porelo.asked.get(1).parameters())
+                .as("the required strings and integer position, with no optional version")
+                .containsExactlyInAnyOrderEntriesOf(
+                        Map.of(
+                                "project", "porelo-planner",
+                                "task", "t-1",
+                                "startedAt", "2026-11-02T10:00:00Z",
+                                "from", 5));
+    }
+
+    /** Refuses an invalid named cursor before forwarding it as Records.from. */
+    // Harm: a malformed cursor turns a bad answer into a malformed daemon request.
+    @Test
+    void recordsAreNotAskedWithAMalformedCursor() throws Exception {
+        final ObjectNode one = record("t-1", null);
+        final List<JsonNode> invalid = new ArrayList<>();
+        invalid.add(NODES.textNode("cursor"));
+        invalid.add(NODES.numberNode(7));
+        invalid.add(NODES.booleanNode(true));
+        invalid.add(NODES.arrayNode());
+        for (final String field : List.of("asOf", "startedAt", "task")) {
+            final ObjectNode missing = (ObjectNode) JSON.readTree(cursor("t-2"));
+            missing.remove(field);
+            invalid.add(missing);
+            for (final JsonNode value :
+                    List.of(
+                            NODES.nullNode(),
+                            NODES.numberNode(7),
+                            NODES.booleanNode(true),
+                            NODES.arrayNode(),
+                            NODES.objectNode())) {
+                final ObjectNode wrong = (ObjectNode) JSON.readTree(cursor("t-2"));
+                wrong.set(field, value);
+                invalid.add(wrong);
+            }
+        }
+        for (final JsonNode next : invalid) {
+            porelo.asked.clear();
+            porelo.answers(
+                    call ->
+                            FakePorelo.map(
+                                    call.parameters().containsKey("from")
+                                            ? "{\"records\":[]}"
+                                            : page(one, next.toString())));
+
+            assertThat(refusal())
+                    .as("the malformed cursor is named")
+                    .contains("field next is no RecordsFrom cursor");
+            assertThat(porelo.asked).as("no request forwards a malformed cursor").hasSize(1);
+        }
+    }
+
+    private static String cursor(final String task) {
+        return "{\"asOf\":\"2026-11-03T00:00:00Z\","
+                + "\"startedAt\":\"2026-11-02T10:00:00Z\",\"task\":\""
+                + task
+                + "\"}";
     }
 
     private static Map<String, Object> calls(final int from) {
@@ -921,7 +1050,7 @@ class PoreloTaskRecordsTest {
     // Prevents pages that repeat or never end from holding a thread or the memory for ever.
     @Test
     void pagesThatDoNotGoOnOrAreTooManyOrTooSlowFailTheReading() throws Exception {
-        porelo.answer(page(record("t-1", null), "{\"task\":\"t-1\"}"));
+        porelo.answer(page(record("t-1", null), cursor("t-1")));
         assertThat(refusal()).as("the same next twice").contains("do not go on");
 
         final String same = page(record("t-1", 5), null);
@@ -935,7 +1064,7 @@ class PoreloTaskRecordsTest {
 
         final ObjectNode endless = record("t-1", null);
         final int[] page = {0};
-        porelo.answers(call -> FakePorelo.map(page(endless, "{\"task\":\"t-" + page[0]++ + "\"}")));
+        porelo.answers(call -> FakePorelo.map(page(endless, cursor("t-" + page[0]++))));
         assertThat(refusal()).as("ever another page").contains("more than 1000 pages");
 
         final long[] now = {0};

@@ -46,8 +46,18 @@ public final class StartsOverCalls implements PoreloStarts {
         this.agents = new PoreloAgents(calls);
     }
 
+    /** The run modes Porelo's Start takes. */
+    private static final Set<String> MODES = Set.of("SHELL", "AGENT", "UNATTENDED");
+
     @Override
     public Outcome start(final Offer offer) {
+        if (!MODES.contains(offer.order().mode())) {
+            return new Outcome.Refused(
+                    new Refusal.Other(
+                            "InvalidMode",
+                            List.of(new Parameter("parameter", "mode")),
+                            "The run mode is none of SHELL, AGENT or UNATTENDED"));
+        }
         final Map<String, Object> parameters = parameters(offer);
         final Set<String> noModel = agents.takingNoModel();
         if (noModel != null

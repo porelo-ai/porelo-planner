@@ -163,11 +163,18 @@ public final class PoreloTaskRecords implements TaskRecords {
                 final Map<String, Object> page = page("Records", asked);
                 final JsonNode listed = array(page, "records");
                 final Object next = page.get("next");
+                if (next != null
+                        && (!(next instanceof Map<?, ?> cursor)
+                                || !(cursor.get("asOf") instanceof String)
+                                || !(cursor.get("startedAt") instanceof String)
+                                || !(cursor.get("task") instanceof String))) {
+                    throw new Unanswered("Porelo's field next is no RecordsFrom cursor");
+                }
                 if (next != null && (listed.isEmpty() || next.equals(from))) {
                     throw new Unanswered("Porelo's pages of task records do not go on");
                 }
                 for (final JsonNode record : listed) {
-                    whole(record);
+                    whole(record, records.size());
                     records.add(
                             new Fields(records.size(), record, saidUnknown).record(project, since));
                 }
@@ -177,7 +184,7 @@ public final class PoreloTaskRecords implements TaskRecords {
         }
 
         /** Adds the calls of later pages to a record's first ones. */
-        private void whole(final JsonNode record) {
+        private void whole(final JsonNode record, final int index) {
             JsonNode next = record.get("toolCallsNext");
             if (!(record instanceof ObjectNode kept)
                     || next == null
@@ -195,9 +202,14 @@ public final class PoreloTaskRecords implements TaskRecords {
                 // As Records answered them, unchanged: a text written otherwise names no record.
                 for (final String name : List.of("task", "startedAt", "updatedAt")) {
                     final JsonNode value = kept.get(name);
-                    if (value != null && value.isTextual()) {
-                        asked.put(name, value.textValue());
+                    if (name.equals("updatedAt") && (value == null || value.isNull())) {
+                        continue;
                     }
+                    if (value == null || !value.isTextual()) {
+                        throw new Unanswered(
+                                "Porelo's record " + index + " field " + name + " is no string");
+                    }
+                    asked.put(name, value.textValue());
                 }
                 asked.put("from", at);
                 final Map<String, Object> page = page("RecordCalls", asked);

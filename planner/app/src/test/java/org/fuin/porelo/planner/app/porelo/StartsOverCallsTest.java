@@ -15,6 +15,8 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** How the planner's offer is handed to Porelo's Start and its answer read. */
 class StartsOverCallsTest {
@@ -57,6 +59,10 @@ class StartsOverCallsTest {
     }
 
     private static PoreloStarts.Offer offer(final String certified) {
+        return offer(certified, "UNATTENDED");
+    }
+
+    private static PoreloStarts.Offer offer(final String certified, final String mode) {
         final Role role =
                 new Role(
                         "author",
@@ -76,7 +82,7 @@ class StartsOverCallsTest {
                                 "claude",
                                 "opus",
                                 "high",
-                                "UNATTENDED",
+                                mode,
                                 "build it",
                                 List.of("main"),
                                 "",
@@ -91,6 +97,47 @@ class StartsOverCallsTest {
                 240,
                 true,
                 certified);
+    }
+
+    /** Refuses a mode outside the wire enum before it reaches Start. */
+    // Harm: a project can name a nonblank mode that the daemon's strict reading refuses.
+    @ParameterizedTest
+    @ValueSource(strings = {"", "unattended", "UNKNOWN"})
+    void aModeOutsideTheContractIsNotSent(final String mode) {
+        final Stream calls = new Stream();
+
+        assertThat(new StartsOverCalls(calls).start(offer(null, mode)))
+                .as("an unknown enum value settles as refused rather than being retried")
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Outcome.Refused.class,
+                        refused ->
+                                assertThat(refused.refusal())
+                                        .as("the invalid field is named without its value")
+                                        .isInstanceOfSatisfying(
+                                                PoreloStarts.Refusal.Other.class,
+                                                other ->
+                                                        assertThat(other.parameters())
+                                                                .as("the field that prevents Start")
+                                                                .containsExactly(
+                                                                        new PoreloStarts.Parameter(
+                                                                                "parameter",
+                                                                                "mode"))));
+        assertThat(calls.asked).as("no malformed Start is sent").isEmpty();
+    }
+
+    /** Sends every declared mode as its enum's string value. */
+    @ParameterizedTest
+    @ValueSource(strings = {"SHELL", "AGENT", "UNATTENDED"})
+    void eachContractModeIsSentUnchanged(final String mode) {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+
+        new StartsOverCalls(calls).start(offer(null, mode));
+
+        assertThat(calls.asked)
+                .as("the mode remains a valid enum string")
+                .singleElement()
+                .satisfies(p -> assertThat(p).as("the mode").containsEntry("mode", mode));
     }
 
     // Harm: a start without its key, its stock or its steps, so it is made twice or never found.

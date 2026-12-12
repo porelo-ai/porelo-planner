@@ -1,0 +1,2 @@
+title: Invalid task record pages and unknown run modes report their fields before another daemon call is made.
+type: fixed
