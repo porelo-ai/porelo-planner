@@ -7,8 +7,8 @@ import java.util.List;
  * A project whose stories and issues a tracker keeps, as its own repository's files name it: the
  * workflow and the work rules stay files there, read by the store that knows Git and handed in.
  *
- * @param forge the forge's origin, {@code https://<host>}, taken from the own repository's address
- *     Porelo listed, never from the project's files
+ * @param forge the forge's origin, {@code https://<host>[:<port>]}, taken from the own repository's
+ *     address Porelo listed, never from the project's files
  * @param owner the owner both the own repository and the tracker's project belong to
  * @param kind the tracker's kind, as {@code planner.yml} names it
  * @param project the tracker's project within the owner, as {@code planner.yml} names it

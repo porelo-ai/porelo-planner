@@ -69,6 +69,48 @@ class ChosenTokenTest {
     }
 
     @Test
+    void theTokenIsNeverSentToAnotherPortOfGitHubsHost() throws IOException {
+        // Harm: the CI's GitHub token handed to whatever answers on another port of github.com,
+        // a service that is not GitHub's API.
+        final ForgeTokens tokens =
+                ForgeTokens.fromVariable(environment(), "GH_TOKEN", LimitFactors.DEFAULT);
+
+        assertThatThrownBy(() -> tokens.token(URI.create("https://github.com:8443"), "repo"))
+                .as("another port of github.com")
+                .isInstanceOf(StoreException.class)
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(SECRET));
+        assertThat(dir.resolve("asked")).as("Porelo was asked").doesNotExist();
+    }
+
+    @Test
+    void anotherPortOfGitHubsHostIsRefusedBeforeGitIsRunWithTheToken() throws IOException {
+        // Harm: Git's credential helper set up to hand GH_TOKEN to another port of github.com.
+        final LentLogin login =
+                LentLogin.fromVariable(environment(), "GH_TOKEN", LimitFactors.DEFAULT);
+
+        assertThatThrownBy(() -> login.config(new CloneUrl("https://github.com:8443/o/r.git")))
+                .as("another port of github.com")
+                .isInstanceOf(GitFailure.class)
+                .satisfies(e -> assertThat(e.getMessage()).doesNotContain(SECRET));
+    }
+
+    @Test
+    void aMissingTokenForAForgeWithItsOwnPortNamesTheOriginWithThatPort() throws IOException {
+        // Harm: the window offered to hand on a token for the forge's default port, which the
+        // planner never asks with, so the token handed on never reaches the forge refused.
+        final ForgeTokens tokens =
+                ForgeTokens.fromVariable(environment(), "GH_TOKEN", LimitFactors.DEFAULT);
+
+        assertThatThrownBy(() -> tokens.token(URI.create("https://ghes.example:8443"), "repo"))
+                .isInstanceOfSatisfying(
+                        StoreException.NoForgeAccess.class,
+                        missing ->
+                                assertThat(missing.subject())
+                                        .as("the origin, port included")
+                                        .isEqualTo("https://ghes.example:8443"));
+    }
+
+    @Test
     void gitIsGivenTheTokenThroughItsEnvironmentAndNoArgument() throws Exception {
         // Harm: the token in a command line, readable by every account; or Git asked for no login.
         final Map<String, String> environment = environment();

@@ -87,12 +87,15 @@ public final class ForgeTokens {
                 || address.getRawUserInfo() != null
                 || address.getRawQuery() != null
                 || address.getRawFragment() != null
-                || address.getPort() != -1) {
+                || address.getPort() == 443) {
             return refused;
         }
         try {
             return new StoreException.NoForgeAccess(
-                    "https://" + host.toLowerCase(Locale.ROOT), null);
+                    "https://"
+                            + host.toLowerCase(Locale.ROOT)
+                            + (address.getPort() == -1 ? "" : ":" + address.getPort()),
+                    null);
         } catch (final IllegalArgumentException noOrigin) {
             return refused;
         }

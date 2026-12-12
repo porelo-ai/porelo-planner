@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.store;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -17,7 +18,8 @@ class StoreExceptionTest {
                 "https://github.com/org",
                 "https://github.com?token=x",
                 "https://github.com#x",
-                "https://github.com:8443",
+                "https://github.com:443",
+                "https://github.com:8443/",
                 "https://GitHub.com",
                 "github.com"
             })
@@ -52,6 +54,17 @@ class StoreExceptionTest {
         assertThatThrownBy(() -> new StoreException.NoForgeAccess("https://github.com", right))
                 .as("the right %s", right)
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aForgeAccessRefusalTakesAnOriginWithItsOwnPort() {
+        // Harm: no token can ever be handed on for an Enterprise Server answering on a port of
+        // its own, as the refusal that would offer one cannot be made.
+        final StoreException.NoForgeAccess refusal =
+                new StoreException.NoForgeAccess("https://ghes.example:8443", null);
+        assertThat(refusal.subject())
+                .as("the forge's address, port included")
+                .isEqualTo("https://ghes.example:8443");
     }
 
     @ParameterizedTest

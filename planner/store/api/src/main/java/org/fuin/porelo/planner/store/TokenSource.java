@@ -70,8 +70,12 @@ public interface TokenSource {
     default void refresh(final URI origin) {}
 
     /**
-     * Refuses any address but an {@code https} origin without user, port, path, query or fragment,
-     * so a token is never asked for, or sent to, an address a changed file slipped in.
+     * Refuses any address but an {@code https} origin without user, path, query or fragment, so a
+     * token is never asked for, or sent to, an address a changed file slipped in. A port other than
+     * https's own stays part of the origin, as an Enterprise Server may answer on one; the token is
+     * bound to the whole origin, port included, so it never goes to another port of the host. A
+     * port is one TCP can name, 1 to 65535; https's own, 443, is left out, so one origin has one
+     * form.
      *
      * @param origin the address
      * @return the same address
@@ -84,15 +88,26 @@ public interface TokenSource {
                         && host != null
                         && host.equals(host.toLowerCase(Locale.ROOT))
                         && origin.getRawUserInfo() == null
-                        && origin.getPort() == -1
+                        && ownPort(origin.getPort())
                         && (origin.getRawPath() == null || origin.getRawPath().isEmpty())
                         && origin.getRawQuery() == null
                         && origin.getRawFragment() == null
-                        && origin.toString().equals("https://" + host);
+                        && origin.toString()
+                                .equals(
+                                        "https://"
+                                                + host
+                                                + (origin.getPort() == -1
+                                                        ? ""
+                                                        : ":" + origin.getPort()));
         if (!plain) {
             throw new IllegalArgumentException(
-                    "A forge is an https origin without user, port, path, query or fragment");
+                    "A forge is an https origin without user, path, query or fragment");
         }
         return origin;
+    }
+
+    /** Whether a URI's port is none or one an origin names: 1 to 65535, https's own left out. */
+    private static boolean ownPort(final int port) {
+        return port == -1 || port >= 1 && port <= 65535 && port != 443;
     }
 }

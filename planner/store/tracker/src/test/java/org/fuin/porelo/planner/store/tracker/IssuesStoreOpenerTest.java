@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.tracker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
@@ -53,8 +54,12 @@ class IssuesStoreOpenerTest {
                     Duration.ofSeconds(1));
 
     private static TrackedProject project(final String board) {
+        return project(URI.create("https://github.com"), board);
+    }
+
+    private static TrackedProject project(final URI forge, final String board) {
         return new TrackedProject(
-                URI.create("https://github.com"),
+                forge,
                 "example-org",
                 IssuesStoreOpener.KIND,
                 "7",
@@ -84,6 +89,18 @@ class IssuesStoreOpenerTest {
         }
         assertThat(opened.get()).as("no tracker was opened").isZero();
         assertThat(asked.get()).as("no token was asked").isZero();
+    }
+
+    // Harm: a project on an Enterprise Server answering on a port of its own is refused as a
+    // board on another host, though board and forge share the origin, port included.
+    @Test
+    void aBoardOnTheForgesOwnPortIsTaken() {
+        final TrackedProject project =
+                project(
+                        URI.create("https://ghes.example:8443"),
+                        "https://ghes.example:8443/orgs/example-org/projects/7");
+
+        assertThatCode(() -> opener.open(project, () -> project)).doesNotThrowAnyException();
     }
 
     // Harm: a locked vault leaves the person's token held for adapter projects, so calls go on

@@ -246,7 +246,7 @@ public final class ProjectFile {
         }
         final Set<String> working = StoryState.working(rules);
         return new TrackedProject(
-                home == null ? null : URI.create("https://" + home.getHost()),
+                home == null ? null : forge(home),
                 tracker.owner(),
                 tracker.kind(),
                 tracker.project(),
@@ -408,14 +408,16 @@ public final class ProjectFile {
                             + "([A-Za-z0-9][A-Za-z0-9._-]*)/[A-Za-z0-9._-]+");
 
     /**
-     * The https host and owner a repository stands under, {@code https://<host>/<owner>}: a tracker
-     * is asked with the token of the own repository's host, so every repository must stand there.
-     * The one rule for an address a tracked project may name, also for whatever makes a project
-     * tracked.
+     * The https origin and owner a repository stands under, {@code
+     * https://<host>[:<port>]/<owner>}: a tracker is asked with the token of the own repository's
+     * origin, so every repository must stand there. A port is kept when the address names one other
+     * than https's own, as an Enterprise Server may answer on one; an address naming 443 itself is
+     * refused, so one origin has one form. The one rule for an address a tracked project may name,
+     * also for whatever makes a project tracked.
      *
      * @param own the own repository's name, for a refusal
      * @param url a repository's clone URL
-     * @return its host and owner, in lower case
+     * @return its origin and owner, in lower case
      * @throws StoreException.Unreadable when a tracked project may not name it
      */
     public static URI home(final String own, final CloneUrl url) {
@@ -442,7 +444,8 @@ public final class ProjectFile {
         if (!"https".equals(uri.getScheme())
                 || uri.getHost() == null
                 || uri.getUserInfo() != null
-                || uri.getPort() != -1
+                || !(uri.getPort() == -1
+                        || uri.getPort() >= 1 && uri.getPort() <= 65535 && uri.getPort() != 443)
                 || uri.getQuery() != null
                 || uri.getFragment() != null
                 || parts.length != 3
@@ -456,8 +459,15 @@ public final class ProjectFile {
         return URI.create(
                 "https://"
                         + uri.getHost().toLowerCase(java.util.Locale.ROOT)
+                        + (uri.getPort() == -1 ? "" : ":" + uri.getPort())
                         + "/"
                         + parts[1].toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** The forge's origin of a repository's home, its port kept. */
+    private static URI forge(final URI home) {
+        return URI.create(
+                "https://" + home.getHost() + (home.getPort() == -1 ? "" : ":" + home.getPort()));
     }
 
     /**

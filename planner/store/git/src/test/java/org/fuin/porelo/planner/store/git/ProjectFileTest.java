@@ -323,6 +323,26 @@ class ProjectFileTest {
     }
 
     @Test
+    void aTrackedProjectOnAForgeWithAPortOfItsOwnIsHandedOnWithThatPort() throws Exception {
+        // Harm: a project on an Enterprise Server answering on a port of its own can never be
+        // opened, or its forge is taken without the port, so the token is asked for, and the
+        // board's address checked against, another service of the host.
+        final String text = TRACKED.replace("https://github.com/", "https://ghes.example:8443/");
+        final CloneUrl own = new CloneUrl("https://ghes.example:8443/porelo-ai/porelo-project.git");
+
+        final org.fuin.porelo.planner.store.TrackedProject project =
+                ProjectFile.read(tracked(text), own, "main", 10).tracked();
+
+        assertThat(project).as("a tracker named").isNotNull();
+        assertThat(project.forge())
+                .as("the own repository's origin, port included")
+                .isEqualTo(java.net.URI.create("https://ghes.example:8443"));
+        assertThat(project.board())
+                .isEqualTo("https://ghes.example:8443/orgs/porelo-ai/projects/7");
+        assertThat(project.owner()).isEqualTo("porelo-ai");
+    }
+
+    @Test
     void aLocalTrackerIsHandedOnWithoutForgeOrOwner() throws Exception {
         // Harm: a project kept in a local directory cannot open, or is asked of a forge.
         final String text =
@@ -401,7 +421,9 @@ class ProjectFileTest {
                 "git@github.com:other-org/porelo-frontend.git|another owner by ssh",
                 "git@github.com:porelo-ai/team/porelo-frontend.git|a deeper path by ssh",
                 "ssh://git@github.com/porelo-ai/porelo-frontend|an ssh URL",
-                "https://github.com:8443/porelo-ai/porelo-frontend|a port",
+                "https://github.com:8443/porelo-ai/porelo-frontend|another port of the host",
+                "https://github.com:443/porelo-ai/porelo-frontend|https's own port spelled out",
+                "https://github.com:0/porelo-ai/porelo-frontend|a port no connection reaches",
             })
     void aTrackedProjectsRepositoryElsewhereThanItsOwnIsRefused(
             final String central, final String why) throws Exception {

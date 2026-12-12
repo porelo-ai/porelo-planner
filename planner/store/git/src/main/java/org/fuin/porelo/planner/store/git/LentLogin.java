@@ -119,10 +119,15 @@ final class LentLogin {
         return new LentLogin(null, null, Map.copyOf(environment), limits, variable);
     }
 
-    /** Whether the address is on GitHub, the one forge a chosen token is sent to. */
+    /**
+     * Whether the address is on GitHub, the one forge a chosen token is sent to: its host and
+     * https's own port, so a service on another port of the host never gets it.
+     */
     private static boolean github(final String address) {
         try {
-            return "github.com".equalsIgnoreCase(new URI(address).getHost());
+            final URI uri = new URI(address);
+            return "github.com".equalsIgnoreCase(uri.getHost())
+                    && (uri.getPort() == -1 || uri.getPort() == 443);
         } catch (final URISyntaxException e) {
             return false;
         }

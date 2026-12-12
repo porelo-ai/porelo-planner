@@ -124,6 +124,23 @@ class TokenHoldTest {
     }
 
     @Test
+    void anOriginWithItsOwnPortIsHeldApartFromTheHostsDefaultPort() {
+        // Harm: a token held for one port of a host sent to another port of it, which is another
+        // service; or one port's refusal dropping the other's token.
+        final URI plain = URI.create("https://ghe.example");
+        final URI ported = URI.create("https://ghe.example:8443");
+        saving(
+                () -> {
+                    assertThat(tokens.token(plain)).isEqualTo("ghe.example-1");
+                    assertThat(tokens.token(ported)).as("asked apart").isEqualTo("ghe.example-2");
+                    tokens.refused(ported);
+                    assertThat(tokens.token(plain)).as("kept").isEqualTo("ghe.example-1");
+                    assertThat(tokens.token(ported)).as("anew").isEqualTo("ghe.example-3");
+                    return "";
+                });
+    }
+
+    @Test
     void aSavesOwnLockedAnswerDropsEveryForgesToken() {
         // Harm: a forge whose token is held written to after the vault was found locked.
         saving(() -> tokens.token(OTHER));
