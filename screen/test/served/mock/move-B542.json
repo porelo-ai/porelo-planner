@@ -1,5 +1,8 @@
 {
-  "revision" : "mock@2",
-  "moved" : [ "B542" ],
+  "save" : "00000000-0000-4000-8000-000000000001",
+  "items" : [ {
+    "id" : "B542",
+    "state" : "QUEUED"
+  } ],
   "stopped" : [ ]
 }

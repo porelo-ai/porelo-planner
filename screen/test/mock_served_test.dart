@@ -185,10 +185,11 @@ void main() {
       reason: 'the issue\'s fields as the mock serves them',
     );
     expect(
-      '${(moved.revision, moved.moved)}',
-      '${('mock@2', ['B542'])}',
-      reason: 'the move\'s answer as the mock gives it',
+      '${[for (final item in moved.items) (item.id, item.state)]}',
+      '${[('B542', 'QUEUED')]}',
+      reason: 'the move\'s queued answer as the mock gives it',
     );
+    expect(moved.save, isNotEmpty, reason: 'the save the board tells the end of');
     expect(mock.unexpected, isEmpty, reason: 'the screen called only what the mock recorded');
   });
 }

@@ -84,7 +84,8 @@ void main() {
   test('starting a priority clears the earlier move notice', () async {
     final (source, board) = await _open();
     await board.move('S1', 'Finished');
-    expect(board.moveNotice, isNotNull);
+    await pumpEventQueue();
+    expect(board.moveNotice, isNotNull, reason: 'the board shows the save written');
     source.priorityFailure = const PlanningRefusal('MoveNotAllowed');
 
     expect(await board.setPriority('S1', 'Low'), isFalse);

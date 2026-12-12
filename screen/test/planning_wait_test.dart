@@ -239,7 +239,7 @@ void main() {
     backend.moveHeld = saved;
     final saving = board.moveIssue(moved, 'Review');
     await settle(tester);
-    expect(board.saving, isTrue, reason: 'the window still has a save in progress');
+    expect(board.pending, isNotEmpty, reason: 'the window still has a save in progress');
     expect(
       find.text('A change from this window is still being saved.'),
       findsOneWidget,

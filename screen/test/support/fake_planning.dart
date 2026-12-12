@@ -102,6 +102,8 @@ class FakePlanningSource implements PlanningSource {
     'repositories': ?board['repositories'],
     'repositoryWarnings': ?board['repositoryWarnings'],
     'open': ?board['open'],
+    // The fake writes each save before it answers, so its queue never holds one.
+    'pendingSaves': const <Object>[],
   });
 
   /// Replaces the board, as another person's change would, and tells every watch.
@@ -205,8 +207,10 @@ class FakePlanningSource implements PlanningSource {
     return PlanningCorrectionSaved.from({'revision': board['revision']});
   }
 
+  /// Writes the moves at once, as a planner whose queue was empty writes them before the board is announced, and
+  /// answers the save queued.
   @override
-  Future<PlanningMoveResult> saveMoves(
+  Future<PlanningSaveQueued> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {
@@ -248,7 +252,13 @@ class FakePlanningSource implements PlanningSource {
     }
     final next = 'r${saves.length + 1}';
     replace({...board, 'stories': stories, 'revision': next});
-    return PlanningMoveResult.from({'revision': next, 'moved': moved});
+    return PlanningSaveQueued.from({
+      'save': 'save-${saves.length}',
+      'items': [
+        for (final id in {for (final move in moves) move.id, ...moved}) {'id': id, 'state': 'QUEUED'},
+      ],
+      'stopped': const <Object>[],
+    });
   }
 
   /// Every new issue asked of it: the project, repository, title, what must be true, size and the board's revision

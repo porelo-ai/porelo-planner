@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
@@ -281,21 +283,21 @@ void main() {
     expect(host.led, [(_build, 'far')], reason: 'the machine of that name, not this computer');
   });
 
-  // Harm: leading to another machine drops a save that is still out without asking.
-  testWidgets('leading to another machine asks first while a save is unanswered, and Stay leads nowhere', (
+  // Harm: leading to another machine drops a move the planner has not taken yet without asking.
+  testWidgets('leading to another machine asks first while a move is being sent, and Stay leads nowhere', (
     tester,
   ) async {
     final host = await _show(tester, [_open('checkout', 1), _elsewhere]);
-    _source.moveFailure = mockRefusal('TimedOut', const {});
     _source.boards['checkout']!['stories'] = [
       {'id': 'StoryOne', 'title': 'A story', 'state': 'Ready', 'issues': <Map<String, dynamic>>[]},
     ];
     _source.push('checkout', _source.boards['checkout']!);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
-    await tester.runAsync(() => _boards.selected!.move('StoryOne', 'Done'));
+    _source.moveGate = Completer<void>();
+    final moving = _boards.selected!.move('StoryOne', 'Done');
     await settle(tester);
-    expect(_boards.selected!.pending['StoryOne']?.unanswered, isTrue, reason: 'the planner did not answer the save');
+    expect(_boards.selected!.sendsMoves, isTrue, reason: 'the planner has not answered the move');
 
     await _openMenu(tester);
     await tester.tap(find.byKey(const Key('planning-project-item far')));
@@ -305,12 +307,14 @@ void main() {
     await settle(tester);
     expect(host.led, isEmpty, reason: 'Keep editing leads nowhere');
 
+    _source.moveGate!.complete();
+    await moving;
+    await settle(tester);
     await _openMenu(tester);
     await tester.tap(find.byKey(const Key('planning-project-item far')));
     await settle(tester);
-    await tester.tap(find.byKey(const Key('planning-leave')));
-    await settle(tester);
-    expect(host.led, [(_build, 'far')], reason: 'Leave anyway leads there');
+    expect(find.byType(AlertDialog), findsNothing, reason: 'a move the planner queued asks nothing');
+    expect(host.led, [(_build, 'far')], reason: 'it leads there');
   });
 
   // Harm: a project this planner lists but the window shows no board of is offered, and choosing it changes nothing.
