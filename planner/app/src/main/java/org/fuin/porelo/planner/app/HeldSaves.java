@@ -144,6 +144,47 @@ interface HeldSaves {
      *
      * @return the groups
      */
+    /**
+     * Sends a held window's group whose write the tracker did not tell again on the planner's own
+     * judgment, only while its one untold try, its newest, ended at the time given.
+     *
+     * @param group the group's id
+     * @param tried when its untold try ended, as judged
+     * @return what became of it
+     * @throws IllegalStateException when it runs, or no longer stands as judged
+     */
+    default CommandOutcome resendUntold(final String group, final java.time.Instant tried) {
+        throw new IllegalStateException("The project sends no group " + group + " again.");
+    }
+
+    /**
+     * The clock the saves' tries are timed by, which the tracker's lag after a try is measured by.
+     *
+     * @return the clock
+     */
+    default java.time.Clock clock() {
+        return java.time.Clock.systemUTC();
+    }
+
+    /**
+     * Takes a held group the board shows written out of the held saves and keeps it written, its
+     * state then reading saved; where no group is kept written it is dropped.
+     *
+     * @param group the group's id
+     * @param revision the revision of the board that showed it written
+     * @param items the items it wrote or made
+     * @param tries the group's tries as it was judged by; it is kept written only while it still
+     *     holds exactly these, held
+     * @throws IllegalStateException when it runs, or no longer stands as judged
+     */
+    default void landed(
+            final String group,
+            final String revision,
+            final List<String> items,
+            final List<CommandOutbox.Try> tries) {
+        drop(group);
+    }
+
     List<CommandOutbox.Group> groups();
 
     /**

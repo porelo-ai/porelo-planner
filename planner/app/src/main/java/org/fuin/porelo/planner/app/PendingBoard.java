@@ -147,6 +147,7 @@ final class PendingBoard {
                 story.closedAt(),
                 story.warnings(),
                 story.version(),
-                story.labels());
+                story.labels(),
+                story.created());
     }
 }

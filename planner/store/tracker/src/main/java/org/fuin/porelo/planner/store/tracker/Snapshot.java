@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,6 +129,7 @@ public record Snapshot(
      *     was given
      * @param authorAssociation how that account stands to the repository, or null when none known
      *     was given
+     * @param created when it was made, or null where the tracker told no time
      */
     public record Unlisted(
             String nodeId,
@@ -136,7 +138,30 @@ public record Snapshot(
             String title,
             @Nullable String type,
             @Nullable String author,
-            @Nullable String authorAssociation) {
+            @Nullable String authorAssociation,
+            @Nullable Instant created) {
+
+        /**
+         * An issue whose tracker told no time it was made.
+         *
+         * @param nodeId its node id
+         * @param repository the project's repository whose list gave it
+         * @param number its number in its repository
+         * @param title its title
+         * @param type the name of its issue type, or null when it has none
+         * @param author the login of the account that opened it, or null
+         * @param authorAssociation how that account stands to the repository, or null
+         */
+        public Unlisted(
+                final String nodeId,
+                final String repository,
+                final int number,
+                final String title,
+                final @Nullable String type,
+                final @Nullable String author,
+                final @Nullable String authorAssociation) {
+            this(nodeId, repository, number, title, type, author, authorAssociation, null);
+        }
 
         /**
          * An issue whose author is not known.

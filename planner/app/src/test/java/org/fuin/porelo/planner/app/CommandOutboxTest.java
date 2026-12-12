@@ -602,11 +602,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":8", "\"format\":9");
+        edit("\"format\":10", "\"format\":11");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":9", "\"format\":8");
+        edit("\"format\":11", "\"format\":10");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
@@ -677,10 +677,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":8", "\"format\":8,\"extra\":1"),
-                        good.replace("\"format\":8", "\"format\":8,\"format\":8"),
+                        good.replace("\"format\":10", "\"format\":10,\"extra\":1"),
+                        good.replace("\"format\":10", "\"format\":10,\"format\":10"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":8", "\"format\":1"),
+                        good.replace("\"format\":10", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -1403,6 +1403,76 @@ class CommandOutboxTest {
     }
 
     @Test
+    void onlyAWriteTheTrackerDidNotTellIsKeptUntoldWithItsBeginAndAFormerTryIsTold()
+            throws IOException {
+        // Harm: a part the tracker told written is judged as a write it did not tell and sent
+        // again on its own; a create's look has no begin to search from and takes an older issue
+        // of the title for the try's; or a try kept before begins were kept is taken as untold
+        // and its create made a second time.
+        final Ticking clock = new Ticking();
+        final CommandOutbox outbox = timed(clock);
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        outbox.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        outbox.begin("c1");
+        outbox.refused(
+                "c1",
+                new StoreException.PartlySaved("porelo-lib", List.of(), "the tracker did not say"),
+                true,
+                null,
+                true);
+        outbox.begin("c2");
+        outbox.refused(
+                "c2",
+                new StoreException.PartlySaved("porelo-lib", List.of(), "the tracker wrote part"),
+                true,
+                null);
+        outbox.close();
+
+        final CommandOutbox again = timed(clock);
+        again.open(ids -> BEFORE);
+        assertThat(again.tries("g1"))
+                .as("untold, with when its write began")
+                .singleElement()
+                .satisfies(
+                        tried -> {
+                            assertThat(tried.untold()).isTrue();
+                            assertThat(tried.begins()).isTrue();
+                            assertThat(tried.begun()).isBefore(tried.at());
+                        });
+        assertThat(again.tries("g2"))
+                .as("a part told written is no untold try")
+                .singleElement()
+                .satisfies(
+                        tried -> {
+                            assertThat(tried.why().name()).isEqualTo("PartlySaved");
+                            assertThat(tried.untold()).isFalse();
+                        });
+        again.close();
+
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        former.put("format", 8);
+        begunless(former);
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
+        final CommandOutbox upgraded = timed(clock);
+        upgraded.open(ids -> BEFORE);
+        assertThat(upgraded.tries("g1"))
+                .as("a try of form 8 is told, its begin not known")
+                .singleElement()
+                .satisfies(
+                        tried -> {
+                            assertThat(tried.untold()).isFalse();
+                            assertThat(tried.begins()).isFalse();
+                        });
+        upgraded.close();
+        assertThat(Files.readString(file()))
+                .as("written in the new form")
+                .contains("\"format\":10", "\"untold\":false");
+    }
+
+    @Test
     void everyTryOfAHeldGroupIsKeptWithItsTimeAndResultAcrossAResendAndARestart() {
         // Harm: the person cannot tell how often and when a held save was tried, because a resend
         // overwrites the try before it or a restart forgets it.
@@ -1428,15 +1498,22 @@ class CommandOutboxTest {
 
         final CommandOutbox again = timed(clock);
         again.open(ids -> BEFORE);
+        // The clock is read once at each begin, for the try's begin, and once at each end: c1's
+        // begin reads START, so c2's three tries begin at +1, +3 and +5 and end at +2, +4 and +6.
         assertThat(again.tries("g1"))
                 .extracting(
                         CommandOutbox.Try::at, CommandOutbox.Try::result, each -> each.why().name())
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(START, State.REFUSED, "Changed"),
                         org.assertj.core.groups.Tuple.tuple(
-                                START.plusSeconds(1), State.HELD, "Unreachable"),
+                                START.plusSeconds(2), State.REFUSED, "Changed"),
                         org.assertj.core.groups.Tuple.tuple(
-                                START.plusSeconds(2), State.HELD, "Busy"));
+                                START.plusSeconds(4), State.HELD, "Unreachable"),
+                        org.assertj.core.groups.Tuple.tuple(
+                                START.plusSeconds(6), State.HELD, "Busy"));
+        assertThat(again.tries("g1"))
+                .as("each try ended by its write keeps when that write began")
+                .extracting(CommandOutbox.Try::begun)
+                .startsWith(START.plusSeconds(1), START.plusSeconds(3));
         assertThat(again.tries("g1").getFirst().why().places())
                 .as("the try keeps its own reason")
                 .containsExactly("STATE");
@@ -1576,7 +1653,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":8", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
+                .contains("\"format\":10", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -1817,10 +1894,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":8");
+        assertThat(text).as("written in the new form").contains("\"format\":10");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":8", "\"format\":2"),
+                        text.replace("\"format\":10", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -2016,7 +2093,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file()));
-        assertThat(former.get("format").asInt()).as("written in form 8").isEqualTo(8);
+        assertThat(former.get("format").asInt()).as("written in form 10").isEqualTo(10);
         former.put("format", 4);
         former.remove("recordsDue");
         planless(former);
@@ -2035,7 +2112,7 @@ class CommandOutboxTest {
         assertThat(again.waiting()).containsExactly("g1");
         final CommandOutbox.Document written =
                 WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
-        assertThat(written.format()).as("written in the new form").isEqualTo(8);
+        assertThat(written.format()).as("written in the new form").isEqualTo(10);
         assertThat(written.recordsDue()).as("with no record due").isEmpty();
         assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
     }
@@ -2132,7 +2209,9 @@ class CommandOutboxTest {
         again.open(ids -> BEFORE);
         assertThat(again.waiting()).as("sent at once").containsExactly("g1");
         again.close();
-        assertThat(Files.readString(file())).as("written in the new form").contains("\"format\":8");
+        assertThat(Files.readString(file()))
+                .as("written in the new form")
+                .contains("\"format\":10");
 
         for (final String forged : List.of(waited, refusedWaiting())) {
             Files.writeString(file(), forged);
@@ -2161,6 +2240,7 @@ class CommandOutboxTest {
 
     /** Takes a file back to form 7: no window on its commands, no group kept written. */
     private static void windowless(final tools.jackson.databind.node.ObjectNode document) {
+        begunless(document);
         document.remove("written");
         document.get("entries")
                 .values()
@@ -2168,6 +2248,26 @@ class CommandOutboxTest {
                         each -> {
                             ((tools.jackson.databind.node.ObjectNode) each).remove("window");
                             ((tools.jackson.databind.node.ObjectNode) each).remove("behind");
+                        });
+    }
+
+    /** Takes a file back to form 8: no begin and no untold mark on its tries. */
+    private static void begunless(final tools.jackson.databind.node.ObjectNode document) {
+        document.get("entries")
+                .values()
+                .forEach(
+                        each -> {
+                            final tools.jackson.databind.JsonNode tries = each.get("tries");
+                            if (tries != null) {
+                                tries.values()
+                                        .forEach(
+                                                tried -> {
+                                                    ((tools.jackson.databind.node.ObjectNode) tried)
+                                                            .remove("begun");
+                                                    ((tools.jackson.databind.node.ObjectNode) tried)
+                                                            .remove("untold");
+                                                });
+                            }
                         });
     }
 
@@ -2325,7 +2425,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":8", "\"name\":true,\"plan\":false");
+                .contains("\"format\":10", "\"name\":true,\"plan\":false");
     }
 
     /** A file whose command is refused for the owner account and yet waits for the tracker. */

@@ -101,6 +101,7 @@ public final class BoardModel {
      * @param assignees the people it is assigned to
      * @param author who opened it, or null
      * @param authorAssociation the author's association with the repository
+     * @param created when the issue was made, or null where the tracker told no time
      */
     public record BoardIssue(
             String id,
@@ -123,7 +124,8 @@ public final class BoardModel {
             int labelCount,
             List<String> assignees,
             @Nullable String author,
-            String authorAssociation) {
+            String authorAssociation,
+            @Nullable Instant created) {
 
         /** Copies the lists and checks what must be given. */
         public BoardIssue {
@@ -140,6 +142,78 @@ public final class BoardModel {
             Objects.requireNonNull(blockedBy, "blockedBy");
             fieldOptions = List.copyOf(fieldOptions);
             if (labelCount < 0) throw new IllegalArgumentException("Expected a count of 0 or more");
+        }
+
+        /**
+         * An issue whose tracker told no time it was made.
+         *
+         * @param id the issue's id at its tracker
+         * @param databaseId the issue's numeric id, 0 where the tracker has none
+         * @param number the issue's number in its repository
+         * @param title the title
+         * @param body the body, or null
+         * @param state {@code OPEN} or {@code CLOSED}
+         * @param stateReason why it was closed, or null
+         * @param updatedAt when it last changed
+         * @param repository the repository, {@code <owner>/<name>}
+         * @param labels the labels read
+         * @param parentId the parent issue's id, or null
+         * @param subIssues the sub-issues
+         * @param blockedBy the issues that block it
+         * @param labelsPage whether labels were left unread
+         * @param issueType the issue's type, or null
+         * @param closedAt when it was closed, or null
+         * @param fieldOptions the issue fields' options
+         * @param labelCount how many labels there are
+         * @param assignees the people it is assigned to
+         * @param author who opened it, or null
+         * @param authorAssociation the author's association with the repository
+         */
+        public BoardIssue(
+                final String id,
+                final long databaseId,
+                final int number,
+                final String title,
+                final @Nullable String body,
+                final String state,
+                final @Nullable String stateReason,
+                final Instant updatedAt,
+                final String repository,
+                final List<String> labels,
+                final @Nullable String parentId,
+                final IssueRefs subIssues,
+                final IssueRefs blockedBy,
+                final PageInfo labelsPage,
+                final @Nullable String issueType,
+                final @Nullable Instant closedAt,
+                final List<IssueFieldOption> fieldOptions,
+                final int labelCount,
+                final List<String> assignees,
+                final @Nullable String author,
+                final String authorAssociation) {
+            this(
+                    id,
+                    databaseId,
+                    number,
+                    title,
+                    body,
+                    state,
+                    stateReason,
+                    updatedAt,
+                    repository,
+                    labels,
+                    parentId,
+                    subIssues,
+                    blockedBy,
+                    labelsPage,
+                    issueType,
+                    closedAt,
+                    fieldOptions,
+                    labelCount,
+                    assignees,
+                    author,
+                    authorAssociation,
+                    null);
         }
     }
 

@@ -223,7 +223,8 @@ final class ReadDependencies implements Dependencies {
                 item.waitsOn(),
                 item.version(),
                 item.labels(),
-                item.stateSince());
+                item.stateSince(),
+                item.created());
     }
 
     /**
@@ -295,7 +296,8 @@ final class ReadDependencies implements Dependencies {
                 item.closedAt(),
                 item.warnings(),
                 item.version(),
-                item.labels());
+                item.labels(),
+                item.created());
     }
 
     /**

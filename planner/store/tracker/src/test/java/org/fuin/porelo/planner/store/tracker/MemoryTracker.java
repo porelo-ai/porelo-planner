@@ -828,6 +828,7 @@ public final class MemoryTracker implements IssueTracker {
                 scope,
                 new Version(encode(partHashes(e))),
                 at,
+                at,
                 null,
                 e.title,
                 e.body,

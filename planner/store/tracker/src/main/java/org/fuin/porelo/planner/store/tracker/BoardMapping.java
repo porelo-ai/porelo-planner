@@ -56,7 +56,7 @@ final class BoardMapping {
     private static final Map<String, String> RENAMED_STATES =
             Map.of("Backlog check", "Preparing for Backlog");
 
-    static final String CUT_SHORT = "The issues outside the project were not all read";
+    static final String CUT_SHORT = Board.UNLISTED_CUT_SHORT;
 
     private BoardMapping() {}
 
@@ -394,21 +394,22 @@ final class BoardMapping {
             }
             unlisted.add(
                     new UnlistedIssue(
-                            id,
-                            repository,
-                            issue.title(),
-                            story ? UnlistedIssue.Kind.STORY : UnlistedIssue.Kind.ISSUE,
-                            URI.create(
-                                    read.forge()
-                                            + "/"
-                                            + read.project().owner()
-                                            + "/"
-                                            + repository
-                                            + "/issues/"
-                                            + issue.number()),
-                            // Tracker text outside the known form is left out.
-                            author(issue.author()),
-                            association(issue.authorAssociation())));
+                                    id,
+                                    repository,
+                                    issue.title(),
+                                    story ? UnlistedIssue.Kind.STORY : UnlistedIssue.Kind.ISSUE,
+                                    URI.create(
+                                            read.forge()
+                                                    + "/"
+                                                    + read.project().owner()
+                                                    + "/"
+                                                    + repository
+                                                    + "/issues/"
+                                                    + issue.number()),
+                                    // Tracker text outside the known form is left out.
+                                    author(issue.author()),
+                                    association(issue.authorAssociation()))
+                            .withCreated(issue.created()));
         }
         return unlisted;
     }
@@ -630,7 +631,8 @@ final class BoardMapping {
                 partial(item.valuesPage(), issue),
                 ItemView.unseen(issue.labelCount(), issue.labels().size()),
                 ItemView.unseen(item.valueCount(), item.values().size()),
-                statusSince(item.values(), fieldNames));
+                statusSince(item.values(), fieldNames),
+                issue.created());
     }
 
     /**

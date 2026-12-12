@@ -374,6 +374,19 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
+  /// Reads `GET /projects/{project}/saves/{save}`; an answer that is no save state is the planner's `BadAnswer`.
+  @override
+  Future<PlanSaveState> readSave(String project, String save) async {
+    final answer = await _calls.read(project, [
+      'saves',
+      PlanningJson.checked('save', save, PlanningJson.saveId),
+    ], revision: false);
+    if (answer['id'] is! String || answer['state'] is! String) {
+      throw const PlanningRefusal('BadAnswer', {}, 'the planner answered a save state that cannot be read');
+    }
+    return PlanSaveState.from(answer);
+  }
+
   @override
   Future<void> dropSave(String project, String save) async {
     await _calls.write(

@@ -753,7 +753,8 @@ final class BoardChangeWrites {
                 story.closedAt(),
                 story.warnings(),
                 story.version(),
-                story.labels());
+                story.labels(),
+                story.created());
     }
 
     private static Issue blocked(final Issue issue, final List<String> by) {
@@ -776,6 +777,7 @@ final class BoardChangeWrites {
                 issue.waitsOn(),
                 issue.version(),
                 issue.labels(),
-                issue.stateSince());
+                issue.stateSince(),
+                issue.created());
     }
 }

@@ -35,7 +35,7 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.BatchSaved.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.MovesQueued.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.MoveQueued.class, 3),
-                    Map.entry(org.fuin.porelo.planner.app.answers.SaveState.class, 5),
+                    Map.entry(org.fuin.porelo.planner.app.answers.SaveState.class, 6),
                     Map.entry(org.fuin.porelo.planner.app.answers.HeldSave.class, 12),
                     Map.entry(org.fuin.porelo.planner.app.answers.HeldSaveList.class, 1),
                     Map.entry(org.fuin.porelo.planner.app.answers.SaveQueued.class, 3),

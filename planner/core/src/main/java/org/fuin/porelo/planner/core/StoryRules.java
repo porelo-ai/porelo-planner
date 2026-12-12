@@ -429,7 +429,8 @@ public final class StoryRules {
                                                     priced.closedAt(),
                                                     priced.warnings(),
                                                     priced.version(),
-                                                    priced.labels());
+                                                    priced.labels(),
+                                                    priced.created());
                                 })
                         .toList(),
                 board.issues().stream()

@@ -682,6 +682,103 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * Sends a held window's group again on the planner's own judgment, each command with the
+     * versions it was judged on, only while it stands as judged: its one untold try, its newest,
+     * ended at the time given, and the tracker's lag after it passed by the outbox's own clock. A
+     * group tried again since, by a resend of the person's or an earlier one of the planner's, is
+     * left as it is, so the planner sends a group again on its own at most once.
+     *
+     * @param group the group's id
+     * @param tried when its untold try ended, as judged
+     * @return what became of it
+     * @throws StoreException.Busy while the runner drains; the group stays as it was
+     * @throws IllegalStateException when another thread runs the group, or it no longer stands as
+     *     judged
+     */
+    CommandOutcome resendUntold(final String group, final java.time.Instant tried) {
+        enter();
+        try {
+            if (!take(group)) {
+                throw new IllegalStateException("The group " + group + " runs already.");
+            }
+            try {
+                final boolean asJudged =
+                        outbox.pending().stream()
+                                .filter(each -> !each.earlier() && each.id().equals(group))
+                                .findFirst()
+                                .flatMap(UnknownOutcomes::judgeable)
+                                .map(CommandOutbox.Try::at)
+                                .filter(tried::equals)
+                                .isPresent();
+                if (!asJudged) {
+                    throw new IllegalStateException(
+                            "The group " + group + " was tried again since it was judged.");
+                }
+                // The lag is measured by the clock the try was timed by, whatever the caller's.
+                if (outbox.clock().instant().isBefore(tried.plus(UnknownOutcomes.LAG))) {
+                    throw new IllegalStateException(
+                            "The group " + group + " was tried too recently to be sent again.");
+                }
+                outbox.resendUntold(group);
+                try {
+                    return run(group, false);
+                } finally {
+                    outbox.resentUntold(group);
+                }
+            } finally {
+                hand(group);
+            }
+        } finally {
+            leave();
+        }
+    }
+
+    /**
+     * Keeps a held group the board shows written as written, never while it runs or the runner
+     * drains, and only while it stands as judged: held, with exactly the tries it was judged by.
+     * The check and the write happen under one take of the group, so a resend begun between the
+     * judgment and here leaves the group to its own outcome.
+     *
+     * @param group the group's id
+     * @param revision the revision of the board that showed it written
+     * @param items the items it wrote or made
+     * @param tries the group's tries as it was judged by
+     * @throws StoreException.Busy while the runner drains; the group stays as it was
+     * @throws IllegalStateException when the group runs, was tried again since it was judged, or
+     *     the outbox holds it no longer or not held
+     */
+    void landed(
+            final String group,
+            final String revision,
+            final List<String> items,
+            final List<CommandOutbox.Try> tries) {
+        enter();
+        try {
+            if (!take(group)) {
+                throw new IllegalStateException("The group " + group + " runs already.");
+            }
+            try {
+                final boolean asJudged =
+                        outbox.pending().stream()
+                                .filter(each -> !each.earlier() && each.id().equals(group))
+                                .findFirst()
+                                .filter(HeldSaveLines::stopped)
+                                .filter(each -> each.tries().equals(tries))
+                                .isPresent();
+                if (!asJudged) {
+                    throw new IllegalStateException(
+                            "The group " + group + " was tried again since it was judged.");
+                }
+                outbox.landed(group, revision, items);
+            } finally {
+                hand(group);
+            }
+        } finally {
+            leave();
+        }
+    }
+
+    /**
      * Removes a held group from the outbox, never while it runs or the runner drains.
      *
      * @param group the group's id
@@ -1354,7 +1451,7 @@ final class CommandRunner implements CommandQueue {
                         cause = failed.why();
                     }
                     case CommandWritten.Unknown unknown -> {
-                        state = outbox.refused(command.id(), unknown.why(), true, board);
+                        state = outbox.refused(command.id(), unknown.why(), true, board, true);
                         cause = unknown.why();
                     }
                     case CommandWritten.Partly partly -> {

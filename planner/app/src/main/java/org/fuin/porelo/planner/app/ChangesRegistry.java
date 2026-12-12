@@ -661,6 +661,7 @@ public final class ChangesRegistry implements AutoCloseable {
     private void settle(
             final String project, final @Nullable PlanningStore wrote, final @Nullable Board read) {
         final int dropped;
+        final int settled;
         try {
             final PlanningStore store = projects.store(project);
             if (wrote != null && wrote != store) {
@@ -673,12 +674,24 @@ public final class ChangesRegistry implements AutoCloseable {
                 return;
             }
             final Board board = read == null ? store.board() : read;
+            final HeldSaves saves = held.of(project);
+            final java.util.Optional<java.time.Instant> readAt = store.boardReadAt(board);
             // One judgment at a time per project, so a save's and a read's never drop a save twice.
             synchronized (settling.computeIfAbsent(project, name -> new Object())) {
-                dropped =
-                        HeldSettling.settle(
-                                project, held.of(project), board, store.boardReadAt(board));
+                settled = HeldSettling.settle(project, saves, board, readAt, saves.clock());
             }
+            // Outside the judgment's lock: a resend waits for the work record's lock, under which
+            // a save may tell this registry. The runner sends a group only as it was judged.
+            dropped =
+                    settled
+                            + HeldSettling.resend(
+                                    project,
+                                    saves,
+                                    board,
+                                    readAt,
+                                    // The lag is measured by the clock the tries are timed by.
+                                    saves.clock(),
+                                    (group, tried) -> resentAlone(project, saves, group, tried));
         } catch (final Refusal gone) {
             // The project left meanwhile; its saves are judged no more.
             return;
@@ -708,6 +721,23 @@ public final class ChangesRegistry implements AutoCloseable {
                     LogText.of(project),
                     LogText.of(String.valueOf(e.getMessage())));
         }
+    }
+
+    /**
+     * Sends a held window's group whose write the tracker did not tell again, as a person's resend
+     * is sent: after every run's save in flight that writes one of its items.
+     */
+    private org.fuin.porelo.planner.store.CommandOutcome resentAlone(
+            final String project,
+            final HeldSaves saves,
+            final CommandOutbox.Group group,
+            final java.time.Instant tried) {
+        final java.util.Set<String> items = new java.util.HashSet<>();
+        group.commands().forEach(told -> items.add(told.target()));
+        return projects.given(project)
+                .work()
+                .gate()
+                .aloneAfter(items, () -> saves.resendUntold(group.id(), tried));
     }
 
     /**

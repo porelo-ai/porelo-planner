@@ -314,4 +314,36 @@ class QueuedSavesTest {
         assertThat(again.waiting()).containsExactly("g1");
         assertThat(again.window("g1")).as("queued by no window").isEmpty();
     }
+
+    @Test
+    void aGroupKeptWrittenInTheFormBeforeNotesReadsWithNoNote() throws IOException {
+        // Harm: saves kept written by the planner before the update refused as unreadable, or told
+        // to the person as found or sent again by the planner though they were written as sent.
+        final Tracker tracker = new Tracker();
+        final CommandOutbox first = outbox(tracker);
+        first.keep("g1", "", "r1", List.of("AA1"), Map.of());
+        first.close();
+        final Path file = directory.resolve(CommandOutbox.FILE);
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file));
+        assertThat(former.get("format").asInt()).as("written in form 10").isEqualTo(10);
+        former.put("format", 9);
+        former.get("written")
+                .values()
+                .forEach(each -> ((tools.jackson.databind.node.ObjectNode) each).remove("note"));
+        Files.writeString(file, WorkRecord.JSON.writeValueAsString(former));
+
+        final CommandOutbox again = outbox(tracker);
+
+        assertThat(again.saved("g1"))
+                .as("kept, with no note")
+                .hasValueSatisfying(
+                        saved -> assertThat(saved.note()).isEqualTo(CommandOutbox.Note.NONE));
+        again.keep("g2", "", "r2", List.of("AA1"), Map.of());
+        assertThat(Files.readString(file))
+                .as("written in the new form")
+                .contains("\"format\":10", "\"note\":\"NONE\"");
+        again.close();
+    }
 }

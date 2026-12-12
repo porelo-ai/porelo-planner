@@ -690,7 +690,8 @@ public final class IssueMapping {
                 issue.waitsOn(),
                 issue.version(),
                 issue.labels(),
-                issue.stateSince());
+                issue.stateSince(),
+                issue.created());
     }
 
     /** The warnings with one more, each kind once. */
@@ -877,7 +878,8 @@ public final class IssueMapping {
                 ItemVersions.of(item),
                 labels(item),
                 // Only a Status the project holds has a time; the state's default has none.
-                item.fields().containsKey(FieldNames.STATUS) ? item.statusSince() : null);
+                item.fields().containsKey(FieldNames.STATUS) ? item.statusSince() : null,
+                item.created());
     }
 
     /** An owner's or a repository's name as GitHub allows it in an address. */
@@ -1143,7 +1145,8 @@ public final class IssueMapping {
                 closedAt,
                 warnings,
                 ItemVersions.of(item),
-                labels(item));
+                labels(item),
+                item.created());
     }
 
     /**

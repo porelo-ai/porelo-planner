@@ -1090,6 +1090,50 @@ class PlanHeldTry {
   final PlanHeldAnswer? answer;
 }
 
+/// Where one save stands, as `GET /projects/{project}/saves/{save}` answers.
+@immutable
+class PlanSaveState {
+  /// Reads the fields the planner reports; a note is kept only on a save written whole, and only with words.
+  PlanSaveState.from(Map<String, dynamic> map)
+    : id = _planText(map, 'id'),
+      state = _planText(map, 'state'),
+      revision = _planText(map, 'revision'),
+      note = map['state'] == 'SAVED' && map['note'] is String && (map['note'] as String).trim().isNotEmpty
+          ? map['note'] as String
+          : null;
+
+  /// The save's id.
+  final String id;
+
+  /// QUEUED, SAVING, SAVED or HELD.
+  final String state;
+
+  /// The revision a written save left; empty otherwise.
+  final String revision;
+
+  /// What the planner says of a held save it settled or resent itself, which it then wrote whole; null otherwise.
+  final String? note;
+}
+
+/// A note the planner gave on a held save it settled or resent itself, as the window shows it once: [words] on one
+/// line, made safe to show.
+@immutable
+class PlanHeldNote {
+  /// Takes the save's id and the planner's note, made safe and bounded on one line.
+  PlanHeldNote(this.id, String note) : words = _boundedLine(planningShown(note.trim(), multiline: false));
+
+  /// The id of the save the note is about.
+  final String id;
+
+  /// The note as shown.
+  final String words;
+
+  /// The most characters a note shows.
+  static const most = 512;
+
+  static String _boundedLine(String text) => text.length <= most ? text : '${text.substring(0, most - 1)}…';
+}
+
 /// A save the planner keeps for the person, a group of commands not written whole: refused before it wrote, or held
 /// after a command that may stand in part. Every one can be dropped; one that is [resendable] can be resent. A line
 /// may fold several saves of one field, value and source: [saves] names each, and the line acts on all of them.

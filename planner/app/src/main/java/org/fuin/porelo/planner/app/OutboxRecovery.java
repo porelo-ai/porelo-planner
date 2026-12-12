@@ -75,10 +75,18 @@ final class OutboxRecovery {
                 board = boards.apply(named(list));
             }
             final Entry settledNow = settled(entry, board);
-            // A try begun before the stop ends here when the repair holds it.
+            // A try begun before the stop ends here when the repair holds it; one the board cannot
+            // show is untold, its begin lost with the run that began it.
             final Entry after =
                     settledNow.state() == State.HELD
-                            ? entry.ended(State.HELD, settledNow.why(), clock.instant())
+                            ? entry.ended(
+                                    new CommandOutbox.Try(
+                                            clock.instant(),
+                                            State.HELD,
+                                            settledNow.why(),
+                                            CommandOutbox.Answer.NONE,
+                                            CommandOutbox.NOW,
+                                            !showable(OutboxStates.command(entry))))
                             : settledNow;
             next.add(after);
             settled.put(entry.id(), after.state());

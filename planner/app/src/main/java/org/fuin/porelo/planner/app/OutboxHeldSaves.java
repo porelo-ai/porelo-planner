@@ -147,6 +147,26 @@ final class OutboxHeldSaves implements HeldSaves {
     }
 
     @Override
+    public CommandOutcome resendUntold(final String group, final java.time.Instant tried) {
+        return runner.resendUntold(group, tried);
+    }
+
+    @Override
+    public java.time.Clock clock() {
+        return outbox.clock();
+    }
+
+    @Override
+    public void landed(
+            final String group,
+            final String revision,
+            final List<String> items,
+            final List<CommandOutbox.Try> tries) {
+        // Through the runner, so it never meets the group's run or a closing outbox.
+        runner.landed(group, revision, items, tries);
+    }
+
+    @Override
     public void drop(final String group) {
         // Through the runner, so a drop never meets the group's run or a closing outbox.
         runner.drop(group);

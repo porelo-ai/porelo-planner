@@ -356,6 +356,7 @@ class TrackerBoardReaderTest {
                 scope,
                 issue.version(),
                 issue.updated(),
+                issue.created(),
                 issue.author(),
                 issue.title(),
                 issue.body(),

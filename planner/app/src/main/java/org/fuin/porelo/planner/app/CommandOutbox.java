@@ -59,9 +59,11 @@ final class CommandOutbox implements AutoCloseable {
      * with no forge's answer on its tries, one of form 3 or earlier with no caller on its commands,
      * one of form 4 or earlier with no record due, one of form 5 or earlier with no command waiting
      * for the tracker, one of form 6 or earlier with no plan's events due, one of form 7 or earlier
-     * with no window on its commands and no group kept written.
+     * with no window on its commands and no group kept written, one of form 8 or earlier with no
+     * begin and no untold mark on its tries, one of form 9 or earlier with no note on a group kept
+     * written.
      */
-    static final int FORMAT = 8;
+    static final int FORMAT = 10;
 
     /** The fixed id a Labels correction's command once had, before each had one of its own. */
     static final String LEGACY_LABELS_ID = "labels";
@@ -214,14 +216,33 @@ final class CommandOutbox implements AutoCloseable {
      *     is kept done
      * @param why why it was refused or held
      * @param answer the forge's own answer that refused it, {@link Answer#NONE} when it gave none
+     * @param begun when its write began, in UTC; {@link #NOW} when not known, as for a try ended at
+     *     an open after a stop or one kept by a form before begins were kept
+     * @param untold whether the tracker did not tell whether its write stands: held for an outcome
+     *     not known, never for a part the tracker told written
      */
-    record Try(Instant at, State result, Why why, Answer answer) {
+    record Try(Instant at, State result, Why why, Answer answer, Instant begun, boolean untold) {
 
-        /** Whether it is one the file may keep: refused or held, with a sound reason and answer. */
+        /** A try of a told outcome whose begin is not kept. */
+        Try(final Instant at, final State result, final Why why, final Answer answer) {
+            this(at, result, why, answer, NOW, false);
+        }
+
+        /**
+         * Whether it is one the file may keep: refused or held, with a sound reason and answer,
+         * begun not after it ended, and untold only when held.
+         */
         boolean sound() {
             return (result == State.REFUSED || result == State.HELD)
                     && why.sound()
-                    && answer.sound();
+                    && answer.sound()
+                    && !begun.isAfter(at)
+                    && (!untold || result == State.HELD);
+        }
+
+        /** Whether its begin is known. */
+        boolean begins() {
+            return !begun.equals(NOW);
         }
     }
 
@@ -575,9 +596,14 @@ final class CommandOutbox implements AutoCloseable {
 
         /** The entry with its state taken as a try's end, the try kept with the forge's answer. */
         Entry ended(final State next, final Why because, final Instant at, final Answer answer) {
+            return ended(new Try(at, next, because, answer));
+        }
+
+        /** The entry with its state taken as the end of the try given. */
+        Entry ended(final Try tried) {
             final List<Try> more = new ArrayList<>(tries);
-            more.add(new Try(at, next, because, answer));
-            return to(next, because).tried(more);
+            more.add(tried);
+            return to(tried.result(), tried.why()).tried(more);
         }
     }
 
@@ -628,6 +654,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param left the version it left of each item it wrote, by item id; kept for a window's group,
      *     and for another only while a group queued behind it is pending, and only for an item
      *     whose version showed its write alone
+     * @param note how the planner itself ended it after the tracker did not tell whether its write
+     *     stood, {@link Note#NONE} for a group written as it was sent
      */
     record Saved(
             String group,
@@ -635,7 +663,8 @@ final class CommandOutbox implements AutoCloseable {
             Instant at,
             String revision,
             List<String> items,
-            Map<String, String> left) {
+            Map<String, String> left,
+            Note note) {
 
         /** Copies the items and the versions. */
         Saved {
@@ -643,10 +672,33 @@ final class CommandOutbox implements AutoCloseable {
             left = Map.copyOf(left);
         }
 
+        /** A group written as it was sent. */
+        Saved(
+                final String group,
+                final String window,
+                final Instant at,
+                final String revision,
+                final List<String> items,
+                final Map<String, String> left) {
+            this(group, window, at, revision, items, left, Note.NONE);
+        }
+
         /** The same group, the versions it left no more kept. */
         Saved forgotten() {
-            return left.isEmpty() ? this : new Saved(group, window, at, revision, items, Map.of());
+            return left.isEmpty()
+                    ? this
+                    : new Saved(group, window, at, revision, items, Map.of(), note);
         }
+    }
+
+    /** How the planner itself ended a group kept written after the tracker told nothing of it. */
+    enum Note {
+        /** Written as it was sent: nothing to tell. */
+        NONE,
+        /** Found written on a board read after its untold try. */
+        FOUND,
+        /** Sent again on its own after its untold try, and written. */
+        RESENT
     }
 
     /**
@@ -940,6 +992,13 @@ final class CommandOutbox implements AutoCloseable {
     private List<Saved> written = List.of();
 
     private final Map<String, Command> live = new HashMap<>();
+
+    /** The groups the planner sends again on its own after an untold try, while they run. */
+    private final Set<String> resentUntold = new HashSet<>();
+
+    /** When each command begun in this run began, by its id, until it ends. */
+    private final Map<String, Instant> started = new HashMap<>();
+
     private boolean opened;
     private boolean closed;
 
@@ -957,6 +1016,15 @@ final class CommandOutbox implements AutoCloseable {
      * @param created what it made, for a create whose making was kept; null otherwise
      */
     record Unnamed(String caller, Command command, CommandOutcome.@Nullable Created created) {}
+
+    /**
+     * The clock this outbox's tries are timed by.
+     *
+     * @return the clock
+     */
+    Clock clock() {
+        return clock;
+    }
 
     /**
      * The repository and branch this outbox's own groups are written to.
@@ -1344,7 +1412,8 @@ final class CommandOutbox implements AutoCloseable {
                         clock.instant(),
                         revision,
                         List.copyOf(new java.util.LinkedHashSet<>(items)),
-                        needed.contains(group) || !window.isEmpty() ? versions : Map.of());
+                        needed.contains(group) || !window.isEmpty() ? versions : Map.of(),
+                        resentUntold.contains(group) ? Note.RESENT : Note.NONE);
         next.add(saved);
         List<Saved> kept =
                 next.size() > MOST_WRITTEN
@@ -1457,7 +1526,9 @@ final class CommandOutbox implements AutoCloseable {
                     entry.to(State.IN_FLIGHT, Why.NONE)
                             .planned(plan.getOrDefault(id, PlanDue.NONE)));
         }
+        final Instant at = clock.instant();
         replaceEach(begun, false);
+        ids.forEach(id -> started.put(id, at));
     }
 
     /**
@@ -1503,6 +1574,7 @@ final class CommandOutbox implements AutoCloseable {
             }
         }
         replaceEach(written, true, due);
+        ids.forEach(started::remove);
     }
 
     /**
@@ -1564,6 +1636,27 @@ final class CommandOutbox implements AutoCloseable {
             final Throwable cause,
             final boolean mayHaveWritten,
             final @Nullable Board board) {
+        return refused(id, cause, mayHaveWritten, board, false);
+    }
+
+    /**
+     * Ends a command the store's call failed for, as {@link #refused(String, Throwable, boolean,
+     * Board)} does; one held whose outcome the tracker did not tell keeps its try marked untold,
+     * with when it began.
+     *
+     * @param id the command's id
+     * @param cause what the call threw
+     * @param mayHaveWritten whether the command may stand in part
+     * @param board the board read after the failure, or null when none was read
+     * @param untold whether the tracker did not tell whether the command stands
+     * @return the state the command took
+     */
+    synchronized State refused(
+            final String id,
+            final Throwable cause,
+            final boolean mayHaveWritten,
+            final @Nullable Board board,
+            final boolean untold) {
         running();
         final int at = inFlight(id);
         final Entry entry = entries.get(at);
@@ -1577,9 +1670,10 @@ final class CommandOutbox implements AutoCloseable {
                 due.add(mark);
             }
             replaceEach(Map.of(at, entry.to(State.DONE, Why.NONE)), true, due);
+            started.remove(id);
             return State.DONE;
         }
-        return ended(at, may ? State.HELD : State.REFUSED, why, Answer.of(cause));
+        return ended(at, may ? State.HELD : State.REFUSED, why, Answer.of(cause), may && untold);
     }
 
     /**
@@ -1598,7 +1692,8 @@ final class CommandOutbox implements AutoCloseable {
                 at,
                 entry.resumed() ? State.HELD : State.REFUSED,
                 new Why("Changed", OutboxRecovery.subject(entry.target()), "", places),
-                Answer.NONE);
+                Answer.NONE,
+                false);
     }
 
     /**
@@ -1630,6 +1725,7 @@ final class CommandOutbox implements AutoCloseable {
             }
         }
         replace(at(of.getFirst().id()), held, false);
+        of.forEach(entry -> started.remove(entry.id()));
     }
 
     /**
@@ -1882,6 +1978,89 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
+     * Takes a held window's group whose untold write the board shows written out of the file and
+     * keeps it written, in one write of the file, as a group the runner wrote whole is kept: its
+     * state then reads saved with the items it wrote or made. Only a group of this source with a
+     * command refused or held and none waiting or begun.
+     *
+     * @param group the group's id
+     * @param revision the revision of the board that showed it written, empty for none
+     * @param items the items it wrote or made, each an item's id
+     * @throws IllegalStateException for a group not held
+     */
+    synchronized void landed(final String group, final String revision, final List<String> items) {
+        running();
+        final List<Entry> of = group(group);
+        if (of.stream().noneMatch(e -> e.state() == State.REFUSED || e.state() == State.HELD)
+                || of.stream()
+                        .anyMatch(e -> e.state() == State.QUEUED || e.state() == State.IN_FLIGHT)) {
+            throw new IllegalStateException("The group " + group + " is not held.");
+        }
+        final List<Entry> left = entries.stream().filter(e -> !e.group().equals(group)).toList();
+        final Set<String> ids = new HashSet<>();
+        of.forEach(e -> ids.add(e.id()));
+        final List<RecordDue> due =
+                recordsDue.stream().filter(mark -> !ids.contains(mark.id())).toList();
+        final List<Saved> next = new ArrayList<>();
+        written.stream().filter(saved -> !saved.group().equals(group)).forEach(next::add);
+        final boolean shown =
+                revision.length() <= 200 && revision.chars().allMatch(c -> c >= '!' && c <= '~');
+        next.add(
+                new Saved(
+                        group,
+                        of.getFirst().window(),
+                        clock.instant(),
+                        shown ? revision : "",
+                        List.copyOf(new java.util.LinkedHashSet<>(items)),
+                        Map.of(),
+                        Note.FOUND));
+        List<Saved> kept =
+                next.size() > MOST_WRITTEN
+                        ? next.subList(next.size() - MOST_WRITTEN, next.size())
+                        : next;
+        Document document = new Document(FORMAT, project, source, left, earlier, due, kept);
+        while (worst(document) > MOST - RESERVE && kept.size() > 1) {
+            kept = kept.subList(1, kept.size());
+            document = new Document(FORMAT, project, source, left, earlier, due, kept);
+        }
+        final List<Saved> settled = List.copyOf(kept);
+        disk.write(
+                document,
+                MOST,
+                () -> {
+                    of.forEach(e -> live.remove(e.id()));
+                    entries = left;
+                    recordsDue = due;
+                    written = settled;
+                });
+        LOG.info(
+                "Kept the held group {} of project {} written, as the board shows it",
+                LogText.of(group),
+                LogText.of(project));
+    }
+
+    /**
+     * Sends a held group again on the planner's own judgment after an untold try, as {@link
+     * #resend(String)} does; kept written by this run, it is noted as sent again on its own.
+     *
+     * @param group the group's id
+     * @throws IllegalStateException for a group not held, or one kept from another source
+     */
+    synchronized void resendUntold(final String group) {
+        resend(group);
+        resentUntold.add(group);
+    }
+
+    /**
+     * Ends the planner's own resend of a group: a later write of it is noted no more.
+     *
+     * @param group the group's id
+     */
+    synchronized void resentUntold(final String group) {
+        resentUntold.remove(group);
+    }
+
+    /**
      * Sends a held group again: its refused and held commands wait again, each with the versions it
      * was judged on; one held may stand in part from before.
      *
@@ -1893,6 +2072,7 @@ final class CommandOutbox implements AutoCloseable {
      */
     synchronized void resend(final String group) {
         running();
+        resentUntold.remove(group);
         for (final Earlier each : earlier) {
             if (each.entries().stream().anyMatch(e -> e.group().equals(group))) {
                 throw new IllegalStateException(
@@ -2021,10 +2201,25 @@ final class CommandOutbox implements AutoCloseable {
      * wait after it. One begun with it keeps its own state: the runner ends each command of a write
      * by its own outcome, and the next open settles one left begun.
      */
-    private State ended(final int at, final State state, final Why why, final Answer answer) {
+    private State ended(
+            final int at,
+            final State state,
+            final Why why,
+            final Answer answer,
+            final boolean untold) {
         final Entry entry = entries.get(at);
         final List<Entry> ended = new ArrayList<>();
-        ended.add(entry.ended(state, why, clock.instant(), answer));
+        final Instant now = clock.instant();
+        final Instant begun = started.getOrDefault(entry.id(), NOW);
+        ended.add(
+                entry.ended(
+                        new Try(
+                                now,
+                                state,
+                                why,
+                                answer,
+                                begun.isAfter(now) ? NOW : begun,
+                                untold)));
         for (int after = at + 1;
                 after < entries.size() && entries.get(after).group().equals(entry.group());
                 after++) {
@@ -2032,6 +2227,7 @@ final class CommandOutbox implements AutoCloseable {
             ended.add(later.state() == State.QUEUED ? later.to(State.HELD, why) : later);
         }
         replace(at, ended, false);
+        started.remove(entry.id());
         return state;
     }
 

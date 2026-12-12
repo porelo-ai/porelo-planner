@@ -353,11 +353,14 @@ extension BoardCommands on PlanningBoard {
     final name = project;
     actionBusy = true;
     _changed();
+    // The save leaves the list by the person's own drop or resend: its state is not read for a note.
+    _ownHeldEnds.add(save);
     try {
       await call(source, name);
       if (_sameBoard(source, name)) await _readHeldSaves();
       return true;
     } catch (error) {
+      _ownHeldEnds.remove(save);
       if (_sameBoard(source, name)) {
         heldSavesProblem = planningFailureWords(error);
         reportActionProblem(error);
@@ -613,6 +616,8 @@ extension BoardCommands on PlanningBoard {
       snapshot = null;
       _heldSaves = const [];
       heldSavesReported = false;
+      heldNotes = const [];
+      _ownHeldEnds.clear();
       _savesEventsRead = _savesEvents;
       _shownSynthetic = false;
       _readSince = null;

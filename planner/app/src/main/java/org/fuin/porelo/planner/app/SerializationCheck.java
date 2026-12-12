@@ -521,7 +521,8 @@ final class SerializationCheck {
                 List.of(
                         new CommandOutbox.RecordDue(
                                 entries.getLast().id(), "AA2", List.of("AA3"), true, true)),
-                // A window's group written whole, with the version it left of its item.
+                // A window's group written whole, with the version it left of its item, sent again
+                // by the planner on its own after the tracker told nothing.
                 List.of(
                         new CommandOutbox.Saved(
                                 "00000000-0000-0000-0000-000000000099",
@@ -529,7 +530,8 @@ final class SerializationCheck {
                                 WHEN,
                                 "rev-1",
                                 List.of("AA1"),
-                                Map.of("AA1", "v2"))));
+                                Map.of("AA1", "v2"),
+                                CommandOutbox.Note.RESENT)));
     }
 
     private static CommandOutbox.Entry entry(

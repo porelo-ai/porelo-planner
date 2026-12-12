@@ -41,6 +41,11 @@ class BoardWalksTest {
                     entry("app.MoveService", "maps the board once per step of a staged move"),
                     entry("app.PendingBoard", "lays the queued states over the board once"),
                     entry("app.PlanService", "keys the board's items once for a plan's facts"),
+                    entry(
+                            "app.UnknownOutcomes",
+                            "looks a held create up by its title over all items, only for a held"
+                                    + " save whose write the tracker did not tell, past the lag:"
+                                    + " once per judgment and once per such save in an answer"),
                     entry("app.WorkService", "filters the stories once for the stories' page"),
                     entry("app.WorkViews", "the board answer's own one walk, and one per detail"),
                     entry("app.mock.MockSeed", "the mock board, built once from its seed"),

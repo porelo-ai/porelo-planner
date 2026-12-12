@@ -850,6 +850,7 @@ final class StandInTracker implements IssueTracker {
                 new ScopeRef(scope(e.repository)),
                 version(e),
                 at,
+                at,
                 null,
                 e.title,
                 e.body,

@@ -45,6 +45,7 @@ import org.jspecify.annotations.Nullable;
  *     read holds
  * @param statusSince when GitHub last changed the project's Status value of the item, or null when
  *     it told none
+ * @param created when the tracker made the issue, or null when it told none
  */
 public record ItemView(
         String itemId,
@@ -72,7 +73,66 @@ public record ItemView(
         boolean partial,
         int unseenLabels,
         int unseenValues,
-        @Nullable Instant statusSince) {
+        @Nullable Instant statusSince,
+        @Nullable Instant created) {
+
+    /** An item whose tracker told no time it made its issue. */
+    public ItemView(
+            final String itemId,
+            final String issueId,
+            final String repository,
+            final int number,
+            final String title,
+            final String body,
+            final boolean open,
+            final @Nullable String stateReason,
+            final Map<String, String> fields,
+            final List<String> labels,
+            final @Nullable String parentIssueId,
+            final List<String> subIssueIds,
+            final List<String> blockedByIds,
+            final URI link,
+            final Instant updatedAt,
+            final boolean archived,
+            final List<Blocker> blockers,
+            final int unseenBlockers,
+            final @Nullable String issueType,
+            final @Nullable Instant closedAt,
+            final int subIssueCount,
+            final int blockerCount,
+            final boolean partial,
+            final int unseenLabels,
+            final int unseenValues,
+            final @Nullable Instant statusSince) {
+        this(
+                itemId,
+                issueId,
+                repository,
+                number,
+                title,
+                body,
+                open,
+                stateReason,
+                fields,
+                labels,
+                parentIssueId,
+                subIssueIds,
+                blockedByIds,
+                link,
+                updatedAt,
+                archived,
+                blockers,
+                unseenBlockers,
+                issueType,
+                closedAt,
+                subIssueCount,
+                blockerCount,
+                partial,
+                unseenLabels,
+                unseenValues,
+                statusSince,
+                null);
+    }
 
     /** An item whose Status value carries no change time. */
     public ItemView(
@@ -391,7 +451,8 @@ public record ItemView(
                 partial,
                 unseenLabels,
                 unseenValues,
-                statusSince);
+                statusSince,
+                created);
     }
 
     /**
@@ -427,7 +488,8 @@ public record ItemView(
                 partial,
                 unseenLabels,
                 unseenValues,
-                statusSince);
+                statusSince,
+                created);
     }
 
     /**

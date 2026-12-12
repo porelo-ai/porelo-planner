@@ -103,7 +103,9 @@ final class OutboxFile {
         if (format.intValue() > FORMAT) {
             throw unavailable("The outbox was written by a newer planner.");
         }
-        if (format.intValue() < FORMAT && !upgraded(tree, format.intValue())) {
+        if (format.intValue() < 8 && !upgraded(tree, format.intValue())
+                || format.intValue() < 9 && !begunless(tree)
+                || format.intValue() < FORMAT && !noteless(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -238,6 +240,63 @@ final class OutboxFile {
                 }
             }
         }
+    }
+
+    /**
+     * Gives each try of form 8 or earlier, which kept neither when it began nor whether its outcome
+     * was told, a begin not known and a told outcome: such a try is never judged as untold by the
+     * planner, so its save stays held for the person as it was.
+     *
+     * @return false when a try holds what its form did not keep
+     */
+    static boolean begunless(final JsonNode tree) {
+        final List<JsonNode> lists = new ArrayList<>();
+        lists.add(tree.get("entries"));
+        final JsonNode kept = tree.get("earlier");
+        if (kept != null && kept.isArray()) {
+            kept.values().forEach(each -> lists.add(each.get("entries")));
+        }
+        for (final JsonNode list : lists) {
+            if (list == null || !list.isArray()) {
+                return false;
+            }
+            for (final JsonNode entry : list.values()) {
+                final JsonNode tries = entry.get("tries");
+                if (tries == null || !tries.isArray()) {
+                    return false;
+                }
+                for (final JsonNode each : tries.values()) {
+                    if (!(each instanceof ObjectNode tried)
+                            || tried.has("begun")
+                            || tried.has("untold")) {
+                        return false;
+                    }
+                    tried.set("begun", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
+                    tried.put("untold", false);
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Gives each group kept written by a file of form 9 or earlier, which kept no note, none: it
+     * was written as it was sent, or nothing tells otherwise.
+     *
+     * @return false when a group kept written holds what its form did not keep
+     */
+    static boolean noteless(final JsonNode tree) {
+        final JsonNode written = tree.get("written");
+        if (written == null || !written.isArray()) {
+            return false;
+        }
+        for (final JsonNode each : written.values()) {
+            if (!(each instanceof ObjectNode saved) || saved.has("note")) {
+                return false;
+            }
+            saved.put("note", CommandOutbox.Note.NONE.name());
+        }
+        return true;
     }
 
     /** Gives each try of form 2 no forge's answer; false for tries not of that form. */

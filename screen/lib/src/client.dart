@@ -376,6 +376,9 @@ abstract interface class PlanningSource {
   /// Reads the held saves in the planner's line order.
   Future<List<PlanHeldSave>> listHeldSaves(String project);
 
+  /// Reads where the save [save] stands, by its id; one no longer kept, or never taken, is refused as `NoSuchSave`.
+  Future<PlanSaveState> readSave(String project, String save);
+
   /// Drops a save of the board's held saves, as its id [save] names it, writing nothing; one that runs, was sent again
   /// or is gone is refused.
   Future<void> dropSave(String project, String save);

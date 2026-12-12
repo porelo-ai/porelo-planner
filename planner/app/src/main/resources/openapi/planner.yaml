@@ -5576,7 +5576,8 @@ components:
     SaveState:
       description: >-
         Where a queued save stands: QUEUED while it waits, SAVING while it is being written, SAVED once written whole
-        with the revision it left, HELD once it was refused or held for the person, with the reason.
+        with the revision it left, and a note when the planner itself ended it after the tracker told nothing, HELD
+        once it was refused or held for the person, with the reason.
       type: object
       required: [id, state, items]
       properties:
@@ -5596,6 +5597,14 @@ components:
           maxLength: 512
           description: >-
             Why the save is held, in the words `GET /projects/{project}/saves` carries for it; present exactly when HELD.
+        note:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          maxLength: 512
+          description: >-
+            Words for the person on how the planner itself ended the save after the tracker did not tell whether its
+            write stood: found written on the tracker, or sent again on its own and written. Present only when SAVED
+            and so ended; absent for a save written as it was sent, and for every other state.
         items:
           type: array
           description: The items the save writes, each once, in the order of its commands.

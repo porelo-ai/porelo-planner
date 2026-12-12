@@ -1120,6 +1120,19 @@ final class WritePaths {
                                 + " read already holds: a write of the outbox alone, which asks no"
                                 + " store or tracker and takes no lock of the work record."));
         all.add(
+                new Entry(
+                        "a held save of an untold write sent again on its own",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No operation makes it: a board read past the tracker's lag after a window's"
+                                + " save held untold sends that save again once, as resendSave of"
+                                + " a call sends it, through the same lock user"
+                                + " WorkRecordGate.afterFlight and the same runner; its counts are"
+                                + " that entry's. Keeping such a save written when the board shows it"
+                                + " is a write of the outbox alone, as a held save leaving on its own"
+                                + " is."));
+        all.add(
                 undriven(
                         "endPlan",
                         "It writes the plan's log alone, under the record's lock, and asks no"

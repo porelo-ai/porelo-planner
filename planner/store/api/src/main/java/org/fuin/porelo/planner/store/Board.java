@@ -50,6 +50,13 @@ public record Board(
     private static final Pattern OWNER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,99}");
 
     /**
+     * How a fault starts that says the open issues outside the project were not all read: on a
+     * board with it, {@link #unlisted()} does not hold every open issue of its repositories.
+     */
+    public static final String UNLISTED_CUT_SHORT =
+            "The issues outside the project were not all read";
+
+    /**
      * A board without a warning about a repository itself.
      *
      * @param revision the commits it was read from

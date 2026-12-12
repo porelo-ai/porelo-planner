@@ -298,6 +298,7 @@ public class HeldSavesService {
                         why == null
                                 ? HeldReasons.of("", "")
                                 : HeldReasons.of(why.name(), HeldSaveLines.clean(why.subject())),
+                        null,
                         items);
             }
             final boolean saving =
@@ -313,6 +314,7 @@ public class HeldSavesService {
                                 : org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED,
                         null,
                         null,
+                        null,
                         items);
             }
         }
@@ -324,6 +326,7 @@ public class HeldSavesService {
                     org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
                     null,
                     HeldReasons.of(why.name(), HeldSaveLines.clean(why.subject())),
+                    null,
                     refused.get().items());
         }
         java.util.Optional<CommandOutbox.Saved> kept = saves.written(id);
@@ -334,6 +337,7 @@ public class HeldSavesService {
                 return new org.fuin.porelo.planner.app.answers.SaveState(
                         id,
                         org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
+                        null,
                         null,
                         null,
                         working.get());
@@ -350,7 +354,26 @@ public class HeldSavesService {
                 org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED,
                 saved.revision().isEmpty() ? null : saved.revision(),
                 null,
+                note(saved.note()),
                 saved.items());
+    }
+
+    /** Fixed words for the person on how the planner itself ended a save, none for no note. */
+    static final String FOUND_WRITTEN =
+            "The tracker did not say whether the save was written; the planner found it written"
+                    + " there.";
+
+    /** Fixed words for a save the planner sent again on its own and saw written. */
+    static final String SENT_AGAIN =
+            "The tracker did not say whether the save was written; the planner sent it again on"
+                    + " its own, and it was written.";
+
+    private static @Nullable String note(final CommandOutbox.Note note) {
+        return switch (note) {
+            case NONE -> null;
+            case FOUND -> FOUND_WRITTEN;
+            case RESENT -> SENT_AGAIN;
+        };
     }
 
     /** The group of the id, when it is refused or held. */

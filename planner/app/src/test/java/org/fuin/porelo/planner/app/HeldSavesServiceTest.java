@@ -59,6 +59,9 @@ class HeldSavesServiceTest {
 
     private final List<String> dropped = new ArrayList<>();
 
+    /** The groups kept written, by id. */
+    private final Map<String, CommandOutbox.Saved> written = new java.util.HashMap<>();
+
     /** Whether the project's lock was held at each resend the outbox wrote. */
     private final List<Boolean> locked = new ArrayList<>();
 
@@ -137,6 +140,11 @@ class HeldSavesServiceTest {
                     public void drop(final String group) {
                         dropped.add(group);
                         kept.removeIf(each -> each.id().equals(group));
+                    }
+
+                    @Override
+                    public java.util.Optional<CommandOutbox.Saved> written(final String group) {
+                        return java.util.Optional.ofNullable(written.get(group));
                     }
 
                     @Override
@@ -353,6 +361,55 @@ class HeldSavesServiceTest {
                 "The project holds no such save.",
                 Map.of("project", "alpha", "save", WINDOW));
         assertThat(dropped).as("nothing dropped").isEmpty();
+    }
+
+    private static CommandOutbox.Saved saved(final String id, final CommandOutbox.Note note) {
+        return new CommandOutbox.Saved(
+                id, "", java.time.Instant.EPOCH, "r2", List.of("ST1"), Map.of(), note);
+    }
+
+    @Test
+    void aSaveThePlannerEndedOnItsOwnIsAnsweredSavedWithItsNote() {
+        // Harm: the planner found a held save written, or sent it again by itself, and the window
+        // shows it saved like any other, so the person never learns what the planner did.
+        written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.FOUND));
+        written.put(QUEUED, saved(QUEUED, CommandOutbox.Note.RESENT));
+
+        final org.fuin.porelo.planner.app.answers.SaveState found = service.state("alpha", WINDOW);
+        final org.fuin.porelo.planner.app.answers.SaveState sent = service.state("alpha", QUEUED);
+
+        assertThat(found.state())
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+        assertThat(found.note()).isEqualTo(HeldSavesService.FOUND_WRITTEN);
+        assertThat(sent.note()).isEqualTo(HeldSavesService.SENT_AGAIN);
+        assertThat(found.reason()).as("no reason beside a save written").isNull();
+    }
+
+    @Test
+    void aSaveWrittenAsItWasSentIsAnsweredSavedWithNoNote() {
+        // Harm: a save written at once is told as one the planner had to find or send again.
+        written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.NONE));
+
+        final org.fuin.porelo.planner.app.answers.SaveState state = service.state("alpha", WINDOW);
+
+        assertThat(state.state())
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+        assertThat(state.note()).isNull();
+    }
+
+    @Test
+    void aHeldSaveCarriesNoNote() {
+        // Harm: a held save is told as found written or sent again while it still waits for the
+        // person.
+        kept.add(group(WINDOW, CommandOutbox.State.HELD, false, ""));
+        written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.FOUND));
+
+        final org.fuin.porelo.planner.app.answers.SaveState state = service.state("alpha", WINDOW);
+
+        assertThat(state.state())
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD);
+        assertThat(state.reason()).isNotNull();
+        assertThat(state.note()).isNull();
     }
 
     @Test

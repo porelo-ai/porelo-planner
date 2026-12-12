@@ -31,6 +31,8 @@ import org.jspecify.annotations.Nullable;
  *     part of it
  * @param labels its labels on the tracker, in the store's order, each once: the topic labels and
  *     any label of the person's own; empty for a store that holds none
+ * @param created when the story was made on its tracker, or null when its store cannot tell: never
+ *     a read time or a guess
  */
 public record Story(
         String id,
@@ -45,7 +47,8 @@ public record Story(
         @Nullable Instant closedAt,
         List<Warning> warnings,
         Version version,
-        List<String> labels) {
+        List<String> labels,
+        @Nullable Instant created) {
 
     /** The priorities a story may have, the highest first. */
     public static final List<String> PRIORITIES =
@@ -58,6 +61,78 @@ public record Story(
         issues = List.copyOf(issues);
         issues.forEach(Ids::issue);
         warnings = Warning.offerable(warnings);
+    }
+
+    /**
+     * A story whose store cannot tell when it was made.
+     *
+     * @param id the story's id
+     * @param title its title
+     * @param state its state
+     * @param priority its priority
+     * @param size its size, or null
+     * @param issues the ids of the issues it needs, in its order
+     * @param description its body
+     * @param link where a person reads it, if known
+     * @param issuesWhole whether {@code issues} holds every issue its head names
+     * @param closedAt when it was closed as completed, or null
+     * @param warnings what the store could not read in it
+     * @param version its own stored edit basis
+     * @param labels its labels, in the store's order
+     */
+    public Story(
+            final String id,
+            final String title,
+            final String state,
+            final String priority,
+            final @Nullable String size,
+            final List<String> issues,
+            final String description,
+            final @Nullable URI link,
+            final boolean issuesWhole,
+            final @Nullable Instant closedAt,
+            final List<Warning> warnings,
+            final Version version,
+            final List<String> labels) {
+        this(
+                id,
+                title,
+                state,
+                priority,
+                size,
+                issues,
+                description,
+                link,
+                issuesWhole,
+                closedAt,
+                warnings,
+                version,
+                labels,
+                null);
+    }
+
+    /**
+     * This story with when it was made on its tracker given.
+     *
+     * @param made when it was made, or null when it cannot be told
+     * @return the story
+     */
+    public Story withCreated(final @Nullable Instant made) {
+        return new Story(
+                id,
+                title,
+                state,
+                priority,
+                size,
+                issues,
+                description,
+                link,
+                issuesWhole,
+                closedAt,
+                warnings,
+                version,
+                labels,
+                made);
     }
 
     /**
@@ -333,7 +408,8 @@ public record Story(
                 closedAt,
                 warnings,
                 version,
-                labels);
+                labels,
+                created);
     }
 
     /**
@@ -356,7 +432,8 @@ public record Story(
                 closedAt,
                 warnings,
                 version,
-                labels);
+                labels,
+                created);
     }
 
     /**
@@ -379,7 +456,8 @@ public record Story(
                 closedAt,
                 warnings,
                 version,
-                labels);
+                labels,
+                created);
     }
 
     /**
@@ -402,6 +480,7 @@ public record Story(
                 closedAt,
                 warnings,
                 version,
-                labels);
+                labels,
+                created);
     }
 }

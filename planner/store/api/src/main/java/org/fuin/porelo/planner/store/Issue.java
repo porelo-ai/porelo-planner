@@ -37,6 +37,8 @@ import org.jspecify.annotations.Nullable;
  *     any label of the person's own; empty for a store that holds none
  * @param stateSince when the issue entered its state, or null when its store cannot tell: never a
  *     read time, a file time or a guess
+ * @param created when the issue was made on its tracker, or null when its store cannot tell: never
+ *     a read time or a guess
  */
 public record Issue(
         String id,
@@ -57,7 +59,8 @@ public record Issue(
         List<Wait> waitsOn,
         Version version,
         List<String> labels,
-        @Nullable Instant stateSince) {
+        @Nullable Instant stateSince,
+        @Nullable Instant created) {
 
     /** Checks the ids, the repository's name, the priority and the labels and copies the lists. */
     public Issue {
@@ -93,6 +96,72 @@ public record Issue(
                     "The priority of " + id + " is none of " + Story.PRIORITIES);
         }
         warnings = Warning.offerable(warnings);
+    }
+
+    /**
+     * An issue whose store cannot tell when it was made.
+     *
+     * @param id the id
+     * @param repository the repository
+     * @param title the title
+     * @param state the state
+     * @param size the size, or null
+     * @param blockedBy the blockers
+     * @param parent the parent, or null
+     * @param link the link, or null
+     * @param text the text
+     * @param worker the worker
+     * @param risk the risk
+     * @param estimate the estimate, or null
+     * @param minutes the minutes taken, or null
+     * @param priority the priority, or null
+     * @param warnings the warnings
+     * @param waitsOn the waits outside the board
+     * @param version the version
+     * @param labels the labels
+     * @param stateSince when it entered its state, or null
+     */
+    public Issue(
+            final String id,
+            final String repository,
+            final String title,
+            final String state,
+            final @Nullable String size,
+            final List<String> blockedBy,
+            final @Nullable String parent,
+            final @Nullable URI link,
+            final String text,
+            final Worker worker,
+            final Risk risk,
+            final @Nullable Double estimate,
+            final @Nullable Double minutes,
+            final @Nullable String priority,
+            final List<Warning> warnings,
+            final List<Wait> waitsOn,
+            final Version version,
+            final List<String> labels,
+            final @Nullable Instant stateSince) {
+        this(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                null);
     }
 
     /**
@@ -401,7 +470,8 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                stateSince);
+                stateSince,
+                created);
     }
 
     /**
@@ -430,7 +500,8 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                null);
+                null,
+                created);
     }
 
     /**
@@ -459,7 +530,38 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                since);
+                since,
+                created);
+    }
+
+    /**
+     * This issue with when it was made on its tracker given.
+     *
+     * @param made when it was made, or null when it cannot be told
+     * @return the issue
+     */
+    public Issue withCreated(final @Nullable Instant made) {
+        return new Issue(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                made);
     }
 
     /**
@@ -549,7 +651,8 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                stateSince);
+                stateSince,
+                created);
     }
 
     /**
@@ -578,7 +681,8 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                stateSince);
+                stateSince,
+                created);
     }
 
     /**
@@ -609,7 +713,8 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                stateSince);
+                stateSince,
+                created);
     }
 
     /**
@@ -638,7 +743,8 @@ public record Issue(
                 waits,
                 version,
                 labels,
-                stateSince);
+                stateSince,
+                created);
     }
 
     /**
@@ -667,7 +773,8 @@ public record Issue(
                 waitsOn,
                 version,
                 labels,
-                stateSince);
+                stateSince,
+                created);
     }
 
     /**

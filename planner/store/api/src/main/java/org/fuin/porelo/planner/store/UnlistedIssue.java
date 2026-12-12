@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -21,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  *     null when it named none the planner knows
  * @param version its own edit basis: its id, title, kind, author and the author's standing, an
  *     unlisted issue being open
+ * @param created when it was made on its tracker, or null when its store cannot tell: never a read
+ *     time or a guess; no part of its version
  */
 public record UnlistedIssue(
         String id,
@@ -30,7 +33,8 @@ public record UnlistedIssue(
         URI link,
         @Nullable String author,
         @Nullable String authorAssociation,
-        Version version) {
+        Version version,
+        @Nullable Instant created) {
 
     /**
      * A login as a forge gives it: letters, digits and single hyphens inside, at most 39, and an
@@ -78,6 +82,41 @@ public record UnlistedIssue(
         if (authorAssociation != null && !ASSOCIATIONS.contains(authorAssociation)) {
             throw new IllegalArgumentException("An author's association is none the forge names");
         }
+    }
+
+    /**
+     * An issue whose store cannot tell when it was made.
+     *
+     * @param id its tracker reference
+     * @param repository the name of the repository that holds it
+     * @param title its title, as the forge holds it
+     * @param kind whether the forge marks it as a story or as an issue
+     * @param link where a person reads it on the forge
+     * @param author the login of the account that opened it, or null
+     * @param authorAssociation how that account stands to the repository, or null
+     * @param version its own edit basis
+     */
+    public UnlistedIssue(
+            final String id,
+            final String repository,
+            final String title,
+            final Kind kind,
+            final URI link,
+            final @Nullable String author,
+            final @Nullable String authorAssociation,
+            final Version version) {
+        this(id, repository, title, kind, link, author, authorAssociation, version, null);
+    }
+
+    /**
+     * This issue with when it was made on its tracker given.
+     *
+     * @param made when it was made, or null when it cannot be told
+     * @return the issue
+     */
+    public UnlistedIssue withCreated(final @Nullable Instant made) {
+        return new UnlistedIssue(
+                id, repository, title, kind, link, author, authorAssociation, version, made);
     }
 
     /**
