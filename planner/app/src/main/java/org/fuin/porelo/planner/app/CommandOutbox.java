@@ -63,6 +63,12 @@ final class CommandOutbox implements AutoCloseable {
      */
     static final int FORMAT = 8;
 
+    /** The fixed id a Labels correction's command once had, before each had one of its own. */
+    static final String LEGACY_LABELS_ID = "labels";
+
+    /** The kind of a Labels correction's command in the file. */
+    static final String LABELS_KIND = "labels";
+
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
 
@@ -1017,6 +1023,74 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
+     * The entries with every command named as its group's: a Labels correction once kept the fixed
+     * id {@code labels}, which no held-save list tells, so such a command takes the id {@code
+     * <group>/<place>} every other command has, its place among its group's commands, or the next
+     * free one. Only a command of the Labels kind is named anew; entries already named so stay as
+     * they are, so a second open changes nothing.
+     *
+     * @param entries the entries as read
+     * @return the same entries, a Labels correction of the fixed id named anew
+     */
+    static List<Entry> ownIds(final List<Entry> entries) {
+        if (entries.stream().noneMatch(CommandOutbox::legacyLabels)) {
+            return entries;
+        }
+        final Set<String> taken = new HashSet<>();
+        entries.forEach(entry -> taken.add(entry.id()));
+        final Map<String, Integer> places = new HashMap<>();
+        final List<Entry> named = new ArrayList<>(entries.size());
+        for (final Entry entry : entries) {
+            final int place = places.merge(entry.group(), 1, Integer::sum) - 1;
+            if (!legacyLabels(entry)) {
+                named.add(entry);
+                continue;
+            }
+            int free = place;
+            while (taken.contains(entry.group() + "/" + free)) {
+                free++;
+            }
+            final String id = entry.group() + "/" + free;
+            taken.add(id);
+            named.add(
+                    new Entry(
+                            entry.group(),
+                            id,
+                            entry.kind(),
+                            entry.target(),
+                            entry.judged(),
+                            entry.changes(),
+                            entry.state(),
+                            entry.why(),
+                            entry.resumed(),
+                            entry.story(),
+                            entry.caller(),
+                            entry.tries(),
+                            entry.notBefore(),
+                            entry.plan(),
+                            entry.window(),
+                            entry.behind()));
+        }
+        return List.copyOf(named);
+    }
+
+    /**
+     * The commands kept aside, each Labels correction of the fixed id named as in {@link #ownIds}.
+     */
+    static List<Earlier> ownIdsKept(final List<Earlier> kept) {
+        final List<Earlier> next = new ArrayList<>(kept.size());
+        for (final Earlier each : kept) {
+            final List<Entry> named = ownIds(each.entries());
+            next.add(named == each.entries() ? each : new Earlier(each.source(), named));
+        }
+        return List.copyOf(next);
+    }
+
+    private static boolean legacyLabels(final Entry entry) {
+        return LEGACY_LABELS_ID.equals(entry.id()) && LABELS_KIND.equals(entry.kind());
+    }
+
+    /**
      * Reads the file and settles every command the planner stopped in the middle of against a fresh
      * read of the items they name; writes the result before it answers.
      *
@@ -1032,8 +1106,9 @@ final class CommandOutbox implements AutoCloseable {
             throw new IllegalStateException("The outbox is open already.");
         }
         final Document read = disk.read();
-        List<Entry> now = read == null ? List.of() : read.entries();
-        List<Earlier> kept = read == null ? List.of() : read.earlier();
+        // Named before the source is judged, so a command kept aside is named as one of this one.
+        List<Entry> now = read == null ? List.of() : ownIds(read.entries());
+        List<Earlier> kept = read == null ? List.of() : ownIdsKept(read.earlier());
         List<RecordDue> due = read == null ? List.of() : read.recordsDue();
         List<Saved> saved = read == null ? List.of() : read.written();
         if (read != null && !read.source().equals(source)) {

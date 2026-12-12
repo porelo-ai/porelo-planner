@@ -182,6 +182,194 @@ class CommandOutboxTest {
         first.close();
     }
 
+    /** A Labels correction held since before each such command had an id of its own. */
+    private static final String HELD_LABELS_OF_OLD =
+            "{\"format\":8,\"project\":\"porelo\",\"source\":{\"repository\":\"git@github.com:porelo-ai/porelo-project.git\",\"branch\":\"\"},\"entries\":[{\"group\":\"0c69b05b-80ff-48cc-a9e4-b2423df6a543\",\"id\":\"labels\",\"kind\":\"labels\",\"target\":\"porelo-project\",\"judged\":{},\"changes\":{\"issueStates\":{},\"storyStates\":{},\"workers\":{},\"priorities\":{},\"issueReasons\":{},\"storyReasons\":{},\"values\":{},\"parts\":{},\"removed\":[],\"labels\":[],\"labelsSet\":false,\"ids\":[],\"calls\":[{\"action\":\"CREATE\",\"label\":\"windows\",\"set\":{\"color\":\"bfdadc\",\"description\":\"Runs on or concerns Windows\"}},{\"action\":\"CREATE\",\"label\":\"macos\",\"set\":{\"color\":\"bfdadc\",\"description\":\"Runs on or concerns macOS\"}}],\"text\":\"\",\"issues\":[],\"landings\":{}},\"state\":\"HELD\",\"why\":{\"name\":\"Unreachable\",\"subject\":\"porelo-project\",\"right\":\"\",\"places\":[]},\"resumed\":false,\"story\":\"\",\"caller\":\"\",\"tries\":[{\"at\":\"2026-12-11T21:22:41.874164074Z\",\"result\":\"HELD\",\"why\":{\"name\":\"Unreachable\",\"subject\":\"porelo-project\",\"right\":\"\",\"places\":[]},\"answer\":{\"status\":0,\"text\":\"\",\"requestId\":\"\"}}],\"notBefore\":\"1970-01-01T00:00:00Z\",\"plan\":{\"plan\":\"\",\"since\":0,\"moves\":[]},\"window\":\"\",\"behind\":[]}],\"earlier\":[],\"recordsDue\":[],\"written\":[]}";
+
+    @Test
+    void aLabelsCorrectionHeldUnderTheOldFixedIdIsNamedAsItsGroupsAndCanBeDropped()
+            throws IOException {
+        // Harm: a Labels correction held under the id `labels` is never told in the held-save
+        // list, so the person can neither see nor drop it, and the planner warns of it on every
+        // board change, as an installed planner's outbox holds one today.
+        final String group = "0c69b05b-80ff-48cc-a9e4-b2423df6a543";
+        Files.createDirectories(file().getParent());
+        Files.writeString(file(), HELD_LABELS_OF_OLD, java.nio.charset.StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(
+                file(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        final CommandOutbox outbox =
+                new CommandOutbox(
+                        Map.of("XDG_STATE_HOME", directory.toString()),
+                        directory,
+                        "porelo",
+                        "git@github.com:porelo-ai/porelo-project.git",
+                        "",
+                        PrivateFiles.ofSystem());
+
+        outbox.open(ids -> BEFORE);
+
+        assertThat(outbox.pending())
+                .as("the held correction, its command named as its group's first")
+                .singleElement()
+                .satisfies(
+                        held -> {
+                            assertThat(held.id()).isEqualTo(group);
+                            assertThat(held.commands())
+                                    .extracting(CommandOutbox.Told::id)
+                                    .containsExactly(group + "/0");
+                        });
+        assertThat(Files.readString(file()))
+                .as("the file keeps the new name")
+                .contains("\"id\":\"" + group + "/0\"")
+                .doesNotContain("\"id\":\"labels\"");
+        outbox.drop(group);
+        assertThat(outbox.pending()).as("dropped by the person").isEmpty();
+    }
+
+    private static final String OLD_GROUP = "0c69b05b-80ff-48cc-a9e4-b2423df6a543";
+
+    private static final String OLD_SOURCE = "git@github.com:porelo-ai/porelo-project.git";
+
+    private static CommandOutbox.Entry labelsEntry(final String group, final String id) {
+        return OutboxStates.entry(
+                        group,
+                        new Command.CorrectLabels(id, "porelo-project", List.of()),
+                        OLD_SOURCE,
+                        "",
+                        "")
+                .to(State.HELD, CommandOutbox.Why.NONE);
+    }
+
+    private void writeOld(final String text) throws IOException {
+        Files.createDirectories(file().getParent());
+        Files.writeString(file(), text, java.nio.charset.StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(
+                file(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+    }
+
+    private CommandOutbox oldOutbox(final String repository) {
+        return new CommandOutbox(
+                Map.of("XDG_STATE_HOME", directory.toString()),
+                directory,
+                "porelo",
+                repository,
+                "",
+                PrivateFiles.ofSystem());
+    }
+
+    @Test
+    void twoLabelsCorrectionsHeldUnderTheOldFixedIdAreEachNamedAsTheirGroups() {
+        // Harm: with two corrections held under `labels`, the second keeps the fixed id or both
+        // take one name, so one of them stays untold or the two cannot be told apart.
+        final List<CommandOutbox.Entry> named =
+                CommandOutbox.ownIds(
+                        List.of(labelsEntry("ga", "labels"), labelsEntry("gb", "labels")));
+
+        assertThat(named).extracting(CommandOutbox.Entry::id).containsExactly("ga/0", "gb/0");
+    }
+
+    @Test
+    void aLabelsCorrectionOfTheOldFixedIdTakesTheNextFreeNameBesideOneNamedSoAlready() {
+        // Harm: a correction named anew takes the id another command of its group already has,
+        // so dropping or settling one reaches the other.
+        final List<CommandOutbox.Entry> named =
+                CommandOutbox.ownIds(
+                        List.of(labelsEntry("ga", "labels"), labelsEntry("ga", "ga/0")));
+
+        assertThat(named).extracting(CommandOutbox.Entry::id).containsExactly("ga/1", "ga/0");
+    }
+
+    @Test
+    void onlyALabelsCorrectionOfTheOldFixedIdIsNamedAnew() {
+        // Harm: a command of another kind whose id is `labels` is renamed, so a held save's
+        // command changes its name under the person.
+        final CommandOutbox.Entry move =
+                OutboxStates.entry("ga", move("labels", "AA1", "Building"), OLD_SOURCE, "", "");
+        final List<CommandOutbox.Entry> entries = List.of(move);
+
+        assertThat(CommandOutbox.ownIds(entries)).as("left as it is").isSameAs(entries);
+    }
+
+    @Test
+    void aLabelsCorrectionNamedAnewKeepsItsNameAtTheNextOpen() throws IOException {
+        // Harm: a second open names the correction again, so its id moves between starts and a
+        // drop asked by the old one misses it.
+        writeOld(HELD_LABELS_OF_OLD);
+        final CommandOutbox first = oldOutbox(OLD_SOURCE);
+        first.open(ids -> BEFORE);
+        first.close();
+        final String written = Files.readString(file());
+
+        final CommandOutbox second = oldOutbox(OLD_SOURCE);
+        second.open(ids -> BEFORE);
+
+        assertThat(second.pending())
+                .singleElement()
+                .satisfies(
+                        held ->
+                                assertThat(held.commands())
+                                        .extracting(CommandOutbox.Told::id)
+                                        .containsExactly(OLD_GROUP + "/0"));
+        assertThat(Files.readString(file()))
+                .as("the file as the first open left it")
+                .isEqualTo(written);
+    }
+
+    @Test
+    void aLabelsCorrectionOfTheOldFixedIdKeptAsideForAnotherSourceIsNamedAsItsGroups()
+            throws IOException {
+        // Harm: a correction held under `labels` in a file of another repository is kept aside
+        // with the fixed id, so it is never told and the person can never see or drop it.
+        writeOld(HELD_LABELS_OF_OLD);
+        final CommandOutbox outbox = oldOutbox("git@github.com:porelo-ai/porelo.git");
+
+        outbox.open(ids -> BEFORE);
+
+        assertThat(outbox.pending())
+                .singleElement()
+                .satisfies(
+                        held -> {
+                            assertThat(held.earlier()).as("kept aside").isTrue();
+                            assertThat(held.commands())
+                                    .extracting(CommandOutbox.Told::id)
+                                    .containsExactly(OLD_GROUP + "/0");
+                        });
+        assertThat(Files.readString(file())).doesNotContain("\"id\":\"labels\"");
+    }
+
+    @Test
+    void aLabelsCorrectionOfTheOldFixedIdAlreadyKeptAsideIsNamedAsItsGroups() throws IOException {
+        // Harm: a correction kept aside under `labels` before this planner read the file stays
+        // untold for good, since nothing reads it as a command of this source again.
+        final tools.jackson.databind.node.ObjectNode document =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(HELD_LABELS_OF_OLD);
+        final tools.jackson.databind.node.ObjectNode earlier = WorkRecord.JSON.createObjectNode();
+        earlier.set("source", document.get("source").deepCopy());
+        earlier.set("entries", document.get("entries").deepCopy());
+        document.putArray("entries");
+        document.putArray("earlier").add(earlier);
+        final tools.jackson.databind.node.ObjectNode source =
+                (tools.jackson.databind.node.ObjectNode) document.get("source");
+        source.put("repository", "git@github.com:porelo-ai/porelo.git");
+        writeOld(WorkRecord.JSON.writeValueAsString(document));
+        final CommandOutbox outbox = oldOutbox("git@github.com:porelo-ai/porelo.git");
+
+        outbox.open(ids -> BEFORE);
+
+        assertThat(outbox.pending())
+                .singleElement()
+                .satisfies(
+                        held -> {
+                            assertThat(held.earlier()).as("kept aside").isTrue();
+                            assertThat(held.source().repository()).isEqualTo(OLD_SOURCE);
+                            assertThat(held.commands())
+                                    .extracting(CommandOutbox.Told::id)
+                                    .containsExactly(OLD_GROUP + "/0");
+                        });
+        assertThat(Files.readString(file())).doesNotContain("\"id\":\"labels\"");
+    }
+
     private Path file() {
         return directory.resolve(CommandOutbox.FILE);
     }

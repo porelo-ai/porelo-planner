@@ -559,6 +559,49 @@ class HeldChangesTest {
     }
 
     @Test
+    void aHeldSaveThatCannotBeToldIsWarnedOfOncePerRunNotOncePerAnswer() {
+        // Harm: every board frame answers the held-save list again, so a save the list cannot
+        // tell fills the planner's log with the same warning, thousands of times a day.
+        final String save = "6b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
+        final CommandOutbox.Told told = refused(save, 0, "AA1", "Building");
+        final CommandOutbox.Group untold =
+                new CommandOutbox.Group(
+                        new CommandOutbox.Source("porelo-lib", ""),
+                        save,
+                        List.of(
+                                new CommandOutbox.Told(
+                                        "not-a-command-id",
+                                        told.kind(),
+                                        told.target(),
+                                        told.state(),
+                                        told.why(),
+                                        told.places(),
+                                        told.changes(),
+                                        told.judged())),
+                        false,
+                        "");
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        final ch.qos.logback.classic.Logger log =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(HeldSaveLines.class);
+        log.addAppender(lines);
+        try {
+            for (int answer = 0; answer < 50; answer++) {
+                assertThat(answers(untold)).as("left out of the list").isEmpty();
+            }
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertThat(lines.list)
+                .filteredOn(line -> line.getFormattedMessage().contains(save))
+                .as("one warning for fifty answers")
+                .hasSize(1);
+    }
+
+    @Test
     void theBoardFreeCountOfHeldSaveLinesIsTheNumberOfLinesAnswered() {
         // Harm: the list of projects counts each held save where the held-save list folds saves
         // of one change into one line, so the number beside a project is not the number of lines

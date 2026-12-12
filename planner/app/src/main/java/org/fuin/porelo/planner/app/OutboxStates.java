@@ -170,7 +170,7 @@ final class OutboxStates {
                 changes = ids(set.issues());
             }
             case Command.CorrectLabels labels -> {
-                kind = "labels";
+                kind = CommandOutbox.LABELS_KIND;
                 target = labels.repository();
                 final List<CallData> calls = new ArrayList<>();
                 for (final RepositoryWarning.Call call : labels.calls()) {
