@@ -45,6 +45,7 @@ import org.fuin.porelo.issues.api.model.LocalId;
 import org.fuin.porelo.issues.api.model.Part;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.NewIdea;
@@ -388,10 +389,8 @@ final class Batches {
             stories.add(set.story());
         }
         if (issue != null && board.story(issue).isEmpty()) {
-            for (final Story story : board.stories()) {
-                if (story.issues().contains(issue)) {
-                    stories.add(story.id());
-                }
+            for (final Story story : BoardIndex.of(board).stories(issue)) {
+                stories.add(story.id());
             }
         }
         return stories;
@@ -1038,12 +1037,9 @@ final class Batches {
         if (parent == null) {
             return null;
         }
-        for (final Story other : board.stories()) {
+        for (final Story other : BoardIndex.of(board).stories(issue)) {
             final Issue item = seen.find(other.id());
-            if (!other.id().equals(story)
-                    && other.issues().contains(issue)
-                    && item != null
-                    && parent.equals(item.ref())) {
+            if (!other.id().equals(story) && item != null && parent.equals(item.ref())) {
                 return other.id();
             }
         }
@@ -1056,8 +1052,8 @@ final class Batches {
      */
     private static @Nullable String alsoNeedsHolder(
             final Board board, final String issue, final String story) {
-        for (final Story other : board.stories()) {
-            if (!other.id().equals(story) && other.issues().contains(issue)) {
+        for (final Story other : BoardIndex.of(board).stories(issue)) {
+            if (!other.id().equals(story)) {
                 return other.id();
             }
         }

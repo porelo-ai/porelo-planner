@@ -75,6 +75,41 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- Porelo's growth kit: a change laid onto the board costs the change, not the board. -->
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-acceptance-kit</artifactId>
+            <version>0.5.1-SNAPSHOT</version>
+            <scope>test</scope>
+            <!-- Only the kit's growth package is used: it needs the JDK, JUnit Jupiter, opentest4j and JSpecify alone.
+                 Its Cucumber and suite engines would also run beside Jupiter on this module's test classpath. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.fuin.porelo</groupId>
+                    <artifactId>porelo-machines</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.cucumber</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-suite-api</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-suite-engine</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>com.hierynomus</groupId>
+                    <artifactId>sshj</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.bouncycastle</groupId>
+                    <artifactId>bcprov-jdk18on</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>

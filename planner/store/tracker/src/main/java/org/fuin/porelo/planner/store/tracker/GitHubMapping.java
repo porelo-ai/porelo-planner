@@ -66,17 +66,42 @@ final class GitHubMapping {
             final ProjectConfig config,
             final StoryStates states,
             final Map<String, Waited> waits) {
-        return IssueMapping.read(
-                items,
-                pastPage,
-                new IssueMapping.Mapping(
-                        config.workflow(),
-                        config.names(),
-                        config.forge(),
-                        config.project().owner(),
-                        config.work(),
-                        config.priorities()),
-                states,
-                waits);
+        return readPlaced(items, pastPage, config, states, waits).mapped();
+    }
+
+    /**
+     * Maps the items as {@link #read(Collection, Set, ProjectConfig, StoryStates, Map)} does, with
+     * each story's and issue's place in the board's order.
+     *
+     * @param items every item of the project
+     * @param pastPage the item ids of items read past one page of GitHub's answer
+     * @param config the project's repositories and workflow
+     * @param states derives an open story's state from its issues'
+     * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @return the stories, the issues and the faults, with their places
+     */
+    static IssueMapping.Placed readPlaced(
+            final Collection<ItemView> items,
+            final Set<String> pastPage,
+            final ProjectConfig config,
+            final StoryStates states,
+            final Map<String, Waited> waits) {
+        return IssueMapping.readPlaced(items, pastPage, mapping(config), states, waits);
+    }
+
+    /**
+     * What the project's items are mapped by.
+     *
+     * @param config the project's repositories and workflow
+     * @return the mapping
+     */
+    static IssueMapping.Mapping mapping(final ProjectConfig config) {
+        return new IssueMapping.Mapping(
+                config.workflow(),
+                config.names(),
+                config.forge(),
+                config.project().owner(),
+                config.work(),
+                config.priorities());
     }
 }

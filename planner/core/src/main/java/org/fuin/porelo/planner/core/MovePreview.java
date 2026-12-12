@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
@@ -93,14 +94,11 @@ public record MovePreview(
      */
     public static Map<String, String> versions(final Board board, final Set<String> targets) {
         final Map<String, String> versions = new java.util.TreeMap<>();
+        final BoardIndex index = BoardIndex.of(board);
         for (final String id : targets) {
             final List<String> held = new ArrayList<>();
-            board.issues().stream()
-                    .filter(item -> item.id().equals(id))
-                    .forEach(item -> held.add(item.version().value()));
-            board.stories().stream()
-                    .filter(item -> item.id().equals(id))
-                    .forEach(item -> held.add(item.version().value()));
+            index.issues(id).forEach(item -> held.add(item.version().value()));
+            index.storiesById(id).forEach(item -> held.add(item.version().value()));
             board.unlisted().stream()
                     .filter(item -> item.id().equals(id))
                     .forEach(item -> held.add(item.version().value()));

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Role;
@@ -808,9 +809,8 @@ public final class NextStep {
             final Board board, final Issue issue, final String target) {
         final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), board.work()).rules();
         final WorkRule source = rules.get(issue.state());
-        for (final Issue child : board.issues()) {
-            if (!issue.id().equals(child.parent())
-                    || !issue.repository().equals(child.repository())
+        for (final Issue child : BoardIndex.of(board).children(issue.id())) {
+            if (!issue.repository().equals(child.repository())
                     || board.workflow().closed().contains(child.state())) {
                 continue;
             }

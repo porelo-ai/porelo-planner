@@ -740,22 +740,13 @@ public final class WorkAnswers {
                 || !board.work().rules().containsKey(issue.state())) {
             return false;
         }
-        final List<org.fuin.porelo.planner.store.Story> mine =
-                board.stories().stream()
-                        .filter(
-                                s ->
-                                        s.issues().contains(issue.id())
-                                                || issue.parent() != null
-                                                        && s.issues().contains(issue.parent()))
-                        .toList();
         // The rule a hand move is let in by, so an issue moved beside an ended run reads as
         // elsewhere.
         return !WorkRun.held(snapshot)
                 .over(
                         issue.id(),
-                        mine.stream()
-                                .map(org.fuin.porelo.planner.store.Story::id)
-                                .collect(java.util.stream.Collectors.toSet()));
+                        org.fuin.porelo.planner.store.BoardIndex.of(board)
+                                .storyIds(issue.id(), issue.parent()));
     }
 
     static org.fuin.porelo.planner.app.answers.Issue issue(

@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
@@ -29,13 +30,12 @@ final class RunGuards {
     /** The issue and every issue below it, since a sub-issue takes its parent's worker. */
     static Set<String> withSubIssues(final Board board, final String issue) {
         final Set<String> found = new HashSet<>(Set.of(issue));
-        boolean grown = true;
-        while (grown) {
-            grown = false;
-            for (final Issue each : board.issues()) {
-                final String parent = each.parent();
-                if (parent != null && found.contains(parent) && found.add(each.id())) {
-                    grown = true;
+        final BoardIndex index = BoardIndex.of(board);
+        final java.util.ArrayDeque<String> pending = new java.util.ArrayDeque<>(found);
+        while (!pending.isEmpty()) {
+            for (final Issue each : index.children(pending.remove())) {
+                if (found.add(each.id())) {
+                    pending.add(each.id());
                 }
             }
         }

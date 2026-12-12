@@ -78,8 +78,8 @@ final class PageReads {
             final HttpServletRequest request,
             final List<T> items,
             final Function<AgentReads.Page<T>, R> answer) {
-        final String identity =
-                json.writeValueAsString(
+        final String scope =
+                selection(
                         List.of(
                                 project,
                                 operation,
@@ -88,14 +88,16 @@ final class PageReads {
                                 filters.repositories(),
                                 words.stream().distinct().sorted().toList()));
         try {
+            // The pager hands over an empty page or a page of one item, never a whole candidate.
             final AgentReads.Page<T> page =
                     AgentReads.page(
                             board.revision().value(),
-                            digest(identity),
+                            scope,
                             items,
                             limit(request),
                             scalar(request, "after"),
-                            candidate -> json.writeValueAsString(answer.apply(candidate)).length());
+                            candidate -> characters(answer.apply(candidate)),
+                            operation.equals("stories"));
             return answer.apply(page);
         } catch (final WorkRefusal refusal) {
             if (refusal.name().equals("InvalidName")) {
@@ -129,20 +131,18 @@ final class PageReads {
             final @Nullable String after,
             final List<T> items,
             final Function<AgentReads.Page<T>, R> answer) {
-        final String identity = json.writeValueAsString(List.of(project, operation, parts));
+        final String scope = selection(List.of(project, operation, parts));
         try {
             final AgentReads.Page<T> page =
                     AgentReads.pageBySize(
                             revisionKey,
-                            digest(identity),
+                            scope,
                             items,
                             after,
                             next ->
-                                    json.writeValueAsString(
-                                                    answer.apply(
-                                                            new AgentReads.Page<>(List.of(), next)))
-                                            .length(),
-                            item -> json.writeValueAsString(item).length());
+                                    characters(
+                                            answer.apply(new AgentReads.Page<>(List.of(), next))),
+                            this::characters);
             return answer.apply(page);
         } catch (final WorkRefusal refusal) {
             if (refusal.name().equals("InvalidName")) {
@@ -151,6 +151,29 @@ final class PageReads {
             }
             throw refusal;
         }
+    }
+
+    /**
+     * Measures one value as the wire carries it: an answer holding no item or one item, or a row
+     * alone. The one place the page code serializes to measure, so a page is never serialized whole
+     * to find its size.
+     *
+     * @param value the value
+     * @return its length in characters
+     */
+    private int characters(final Object value) {
+        return json.writeValueAsString(value).length();
+    }
+
+    /**
+     * Identifies a selection: the digest of its parts as the wire spells them, which a cursor is
+     * tied to.
+     *
+     * @param parts the project, the operation and what else selects the items
+     * @return the selection's digest
+     */
+    private String selection(final List<?> parts) {
+        return digest(json.writeValueAsString(parts));
     }
 
     /** The project, and the part a refusal names, such as a continuation of another selection. */

@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.Workers;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -642,9 +643,7 @@ final class BoardChangeWrites {
             for (final Joining each : joined) {
                 // The story it came from lost it by the same write.
                 final Set<String> changed = new LinkedHashSet<>(Set.of(each.issue()));
-                held.stories().stream()
-                        .filter(one -> one.issues().contains(each.issue()))
-                        .forEach(one -> changed.add(one.id()));
+                BoardIndex.of(held).stories(each.issue()).forEach(one -> changed.add(one.id()));
                 written.addAll(changed);
                 unwritten.removeAll(changed);
             }

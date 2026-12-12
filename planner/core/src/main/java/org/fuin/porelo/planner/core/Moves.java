@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.WorkRule;
@@ -241,12 +243,10 @@ public final class Moves {
                 continue;
             }
             affected.addAll(story.issues());
-            for (final Issue issue : board.issues()) {
-                final String parent = issue.parent();
-                if (parent != null && story.issues().contains(parent)) {
-                    affected.add(issue.id());
-                }
-            }
+            final BoardIndex index = BoardIndex.of(board);
+            final Set<Issue> below = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            story.issues().forEach(parent -> below.addAll(index.children(parent)));
+            below.stream().sorted(index.issueOrder()).forEach(issue -> affected.add(issue.id()));
         }
         return affected;
     }
@@ -272,9 +272,10 @@ public final class Moves {
             while (id != null && lineage.add(id)) {
                 id = parentOf(board, id);
             }
-            board.stories().stream()
-                    .filter(story -> story.issues().stream().anyMatch(lineage::contains))
-                    .forEach(story -> stories.add(story.id()));
+            final BoardIndex index = BoardIndex.of(board);
+            final Set<Story> holders = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            lineage.forEach(each -> holders.addAll(index.stories(each)));
+            holders.stream().sorted(index.storyOrder()).forEach(story -> stories.add(story.id()));
         }
         return stories;
     }
@@ -759,14 +760,29 @@ public final class Moves {
      */
     private static List<String> withSubIssues(final Board board, final List<String> issues) {
         final Set<String> all = new LinkedHashSet<>(issues);
-        final Map<String, @Nullable String> parents = new LinkedHashMap<>();
-        board.issues().forEach(each -> parents.put(each.id(), each.parent()));
+        final BoardIndex index = BoardIndex.of(board);
+        // Only an issue below one of them can join, so the passes read those alone: each id once,
+        // at the place of its first issue, under the parent of its last, in the board's order.
+        final Set<String> below = new HashSet<>();
+        final java.util.ArrayDeque<String> pending = new java.util.ArrayDeque<>(all);
+        while (!pending.isEmpty()) {
+            for (final Issue child : index.children(pending.remove())) {
+                if (below.add(child.id())) {
+                    pending.add(child.id());
+                }
+            }
+        }
+        final List<Issue> firsts =
+                below.stream()
+                        .map(id -> index.issues(id).getFirst())
+                        .sorted(index.issueOrder())
+                        .toList();
         boolean grew = true;
         while (grew) {
             grew = false;
-            for (final Map.Entry<String, @Nullable String> each : parents.entrySet()) {
-                final String parent = each.getValue();
-                if (parent != null && all.contains(parent) && all.add(each.getKey())) {
+            for (final Issue first : firsts) {
+                final String parent = index.issues(first.id()).getLast().parent();
+                if (parent != null && all.contains(parent) && all.add(first.id())) {
                     grew = true;
                 }
             }

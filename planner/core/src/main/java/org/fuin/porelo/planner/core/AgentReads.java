@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -68,12 +69,9 @@ public final class AgentReads {
             return (states.isEmpty() || states.contains(story.state()))
                     && (priorities.isEmpty() || priorities.contains(story.priority()))
                     && (repositories.isEmpty()
-                            || board.issues().stream()
-                                    .anyMatch(
-                                            issue ->
-                                                    story.issues().contains(issue.id())
-                                                            && repositories.contains(
-                                                                    issue.repository())));
+                            || story.issues().stream()
+                                    .flatMap(id -> BoardIndex.of(board).issues(id).stream())
+                                    .anyMatch(issue -> repositories.contains(issue.repository())));
         }
 
         /** Selects an issue by its own fields. */
@@ -108,23 +106,38 @@ public final class AgentReads {
             throw WorkRefusal.invalidPage();
         }
         final int start = after == null ? 0 : position(after, revision, scope, items.size());
-        Page<T> chosen = new Page<>(List.of(), null);
-        if (characters.applyAsInt(chosen) > PAGE_CHARACTERS) {
+        final int last = characters.applyAsInt(new Page<>(List.of(), null));
+        if (last > PAGE_CHARACTERS) {
             throw WorkRefusal.pageTooLarge();
         }
         final int end = start + Math.min(limit, items.size() - start);
-        for (int stop = start + 1; stop <= end; stop++) {
-            final Page<T> candidate =
-                    new Page<>(
-                            items.subList(start, stop),
-                            stop < items.size() ? cursor(revision, scope, stop) : null);
-            if (characters.applyAsInt(candidate) > PAGE_CHARACTERS) {
-                if (chosen.items().isEmpty()) chosen = candidate;
+        // Each item is measured once, alone, so a page of k items costs k measures, not k*k/2.
+        final int more =
+                characters.applyAsInt(
+                        new Page<>(
+                                List.of(),
+                                cursor(revision, scope, Math.min(start + 1, items.size()))));
+        long sum = 0;
+        int stop = start;
+        while (stop < end) {
+            final long next =
+                    sum
+                            + characters.applyAsInt(new Page<>(List.of(items.get(stop)), null))
+                            - last
+                            + (stop > start ? 1 : 0);
+            final int envelope = stop + 1 < items.size() ? more : last;
+            if (envelope + next > PAGE_CHARACTERS) {
+                if (stop == start) {
+                    stop++;
+                }
                 break;
             }
-            chosen = candidate;
+            sum = next;
+            stop++;
         }
-        return chosen;
+        return new Page<>(
+                items.subList(start, stop),
+                stop < items.size() ? cursor(revision, scope, stop) : null);
     }
 
     /**
@@ -383,9 +396,7 @@ public final class AgentReads {
             final List<OutlineIssue> issues = new ArrayList<>();
             for (final String id : story.issues()) {
                 // An id on two issues shows each, as the board's answer does.
-                board.issues().stream()
-                        .filter(issue -> issue.id().equals(id))
-                        .forEach(issue -> issues.add(outline(issue)));
+                BoardIndex.of(board).issues(id).forEach(issue -> issues.add(outline(issue)));
             }
             stories.add(
                     new OutlineStory(

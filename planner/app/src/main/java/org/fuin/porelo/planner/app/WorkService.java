@@ -337,7 +337,11 @@ public class WorkService {
     /** The stories and their board for HTTP pagination against the same revision. */
     public record Stories(
             Board board,
-            List<org.fuin.porelo.planner.app.answers.Story> stories,
+            List<org.fuin.porelo.planner.store.Story> stories,
+            java.util.function.Function<
+                            org.fuin.porelo.planner.store.Story,
+                            org.fuin.porelo.planner.app.answers.Story>
+                    mapped,
             org.fuin.porelo.planner.app.answers.OpenWork open) {}
 
     /** The unassigned issues and their board for HTTP pagination. */
@@ -386,21 +390,22 @@ public class WorkService {
                         (board, snapshot) -> {
                             final OpenWork.Counter counter = new OpenWork.Counter(board);
                             final Map<String, String> least = StoryRules.leastPriorities(board);
+                            final TaskHelds.Counts held = helds.in(project);
+                            // Only the stories a page takes are mapped, never the whole list.
                             return new Stories(
                                     board,
                                     board.stories().stream()
                                             .filter(story -> filters.matches(board, story))
-                                            .map(
-                                                    story ->
-                                                            WorkViews.story(
-                                                                    helds.in(project),
-                                                                    placed,
-                                                                    board,
-                                                                    story,
-                                                                    snapshot,
-                                                                    counter,
-                                                                    least.get(story.id())))
                                             .toList(),
+                                    story ->
+                                            WorkViews.story(
+                                                    held,
+                                                    placed,
+                                                    board,
+                                                    story,
+                                                    snapshot,
+                                                    counter,
+                                                    least.get(story.id())),
                                     WorkViews.open(counter.board()));
                         });
     }

@@ -28,6 +28,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
@@ -850,10 +851,9 @@ public final class LocalDirectoryStore implements PlanningStore {
             final String issue,
             final @Nullable String except,
             final String refused) {
-        for (final Story other : now.board().stories()) {
+        for (final Story other : BoardIndex.of(now.board()).stories(issue)) {
             final LocalItem item = now.items().get(other.id());
             if (!other.id().equals(except)
-                    && other.issues().contains(issue)
                     && (item == null || !item.links(ISSUES).contains(issue))) {
                 throw new StoreException.NotSavable(
                         refused,

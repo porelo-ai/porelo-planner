@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
@@ -693,18 +694,18 @@ public final class FieldsOfMany {
         }
 
         private boolean heldElsewhere(final String story, final String issue) {
-            return board.stories().stream()
-                    .anyMatch(other -> !other.id().equals(story) && other.issues().contains(issue));
+            return BoardIndex.of(board).stories(issue).stream()
+                    .anyMatch(other -> !other.id().equals(story));
         }
 
         /** The issue and its sub-issues, at any depth. */
         private Set<String> withSubIssues(final String issue) {
             final Set<String> all = new LinkedHashSet<>(Set.of(issue));
             final ArrayDeque<String> pending = new ArrayDeque<>(all);
+            final BoardIndex index = BoardIndex.of(board);
             while (!pending.isEmpty()) {
-                final String parent = pending.remove();
-                for (final Issue child : board.issues()) {
-                    if (parent.equals(child.parent()) && all.add(child.id())) {
+                for (final Issue child : index.children(pending.remove())) {
+                    if (all.add(child.id())) {
                         pending.add(child.id());
                     }
                 }

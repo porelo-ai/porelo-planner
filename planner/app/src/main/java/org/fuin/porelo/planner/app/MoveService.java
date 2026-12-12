@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.work.MoveSaved;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
@@ -856,8 +857,10 @@ public class MoveService {
         // An issue whose move failed vouches for nothing: a story is answered only when a save
         // that completed for one of its other issues answered it.
         moved.removeAll(failed);
+        // Each board's index is built once for the whole loop, not once per failed issue.
+        final List<BoardIndex> boards = List.of(BoardIndex.of(board), BoardIndex.of(after));
         for (final String issue : failed) {
-            unknown(versions, List.of(board, after), issue, moved);
+            unknown(versions, boards, issue, moved);
         }
         return new SavedMoves(
                 after,
@@ -967,14 +970,13 @@ public class MoveService {
      */
     private static void unknown(
             final Map<String, String> versions,
-            final List<Board> boards,
+            final List<BoardIndex> boards,
             final String issue,
             final Set<String> moved) {
         versions.remove(issue);
-        for (final Board board : boards) {
-            for (final Story story : board.stories()) {
-                if (story.issues().contains(issue)
-                        && !moved.contains(story.id())
+        for (final BoardIndex board : boards) {
+            for (final Story story : board.stories(issue)) {
+                if (!moved.contains(story.id())
                         && story.issues().stream()
                                 .noneMatch(
                                         other -> !other.equals(issue) && moved.contains(other))) {

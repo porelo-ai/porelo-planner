@@ -9,6 +9,7 @@ import java.util.Optional;
 import org.fuin.porelo.planner.app.answers.HeldChange;
 import org.fuin.porelo.planner.core.HeldValues;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TopicLabels;
@@ -346,7 +347,8 @@ final class HeldChanges {
         if (held == null) {
             return null;
         }
-        return held.issues().stream().filter(i -> i.id().equals(id)).findFirst().orElse(null);
+        final List<Issue> found = BoardIndex.of(held).issues(id);
+        return found.isEmpty() ? null : found.getFirst();
     }
 
     private @Nullable Story story(final String id) {
@@ -354,7 +356,8 @@ final class HeldChanges {
         if (held == null) {
             return null;
         }
-        return held.stories().stream().filter(s -> s.id().equals(id)).findFirst().orElse(null);
+        final List<Story> found = BoardIndex.of(held).storiesById(id);
+        return found.isEmpty() ? null : found.getFirst();
     }
 
     /** A text part's name as a field's: {@code WHAT_MUST_BE_TRUE} as {@code whatMustBeTrue}. */

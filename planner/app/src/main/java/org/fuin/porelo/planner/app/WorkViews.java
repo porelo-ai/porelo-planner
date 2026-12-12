@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.core.WorkRules;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
@@ -199,11 +200,10 @@ final class WorkViews {
                     final OpenWork.Counter counter = new OpenWork.Counter(board);
                     final Map<String, String> least = StoryRules.leastPriorities(board);
                     final List<ChangedItem> items = new ArrayList<>();
+                    final BoardIndex index = BoardIndex.of(board);
                     for (final String id : ids) {
-                        final List<Issue> issues =
-                                board.issues().stream().filter(i -> i.id().equals(id)).toList();
-                        final List<Story> stories =
-                                board.stories().stream().filter(s -> s.id().equals(id)).toList();
+                        final List<Issue> issues = index.issues(id);
+                        final List<Story> stories = index.storiesById(id);
                         final List<UnlistedIssue> unlisted =
                                 board.unlisted().stream().filter(u -> u.id().equals(id)).toList();
                         final int held = issues.size() + stories.size() + unlisted.size();
@@ -462,8 +462,8 @@ final class WorkViews {
         final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
         for (final String id : story.issues()) {
             // An id on two issues shows each, warned, so neither is hidden.
-            board.issues().stream()
-                    .filter(issue -> issue.id().equals(id))
+            BoardIndex.of(board)
+                    .issues(id)
                     .forEach(
                             issue ->
                                     issues.add(WorkAnswers.issue(board, issue, snapshot, minutes)));

@@ -157,10 +157,19 @@ public record Snapshot(
         }
     }
 
-    /** Copies the maps, keeping their order. */
+    /**
+     * Copies the maps, keeping their order; the items and views a board was mapped with, which no
+     * one changes, are kept as they are.
+     */
     public Snapshot {
-        items = Collections.unmodifiableMap(new LinkedHashMap<>(items));
-        raw = Collections.unmodifiableMap(new LinkedHashMap<>(raw));
+        items =
+                items instanceof LaidItems.ViewsById
+                        ? items
+                        : Collections.unmodifiableMap(new LinkedHashMap<>(items));
+        raw =
+                raw instanceof LaidItems
+                        ? raw
+                        : Collections.unmodifiableMap(new LinkedHashMap<>(raw));
         fieldFaults = List.copyOf(fieldFaults);
         fieldNames = Collections.unmodifiableMap(new LinkedHashMap<>(fieldNames));
         restFieldIds = Collections.unmodifiableMap(new LinkedHashMap<>(restFieldIds));

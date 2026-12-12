@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 
@@ -76,13 +77,12 @@ public final class Targets {
         ids.add(edit.story());
         before.stream().filter(id -> !after.contains(id)).forEach(ids::add);
         after.stream().filter(id -> !before.contains(id)).forEach(ids::add);
-        for (final Story other : board.stories()) {
-            if (!other.id().equals(edit.story())
-                    && other.issues().stream()
-                            .anyMatch(id -> after.contains(id) && !before.contains(id))) {
-                ids.add(other.id());
-            }
-        }
+        final BoardIndex index = BoardIndex.of(board);
+        after.stream()
+                .filter(id -> !before.contains(id))
+                .flatMap(id -> index.stories(id).stream())
+                .filter(other -> !other.id().equals(edit.story()))
+                .forEach(other -> ids.add(other.id()));
         return Set.copyOf(ids);
     }
 

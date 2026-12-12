@@ -193,8 +193,9 @@ public record Board(
     }
 
     /**
-     * Copies the lists and refuses an id twice, a state the workflow does not know or an owner that
-     * could name more than one.
+     * Copies the lists, holding stories and issues as {@link ItemList}s, which no one changes and
+     * which a board given them takes as they are, and refuses an id twice, a state the workflow
+     * does not know or an owner that could name more than one.
      */
     public Board {
         // The owner reaches Porelo's Start as part of an issue's reference.
@@ -202,8 +203,6 @@ public record Board(
             throw new IllegalArgumentException(
                     "Not a tracker's owner, " + owner.length() + " characters");
         }
-        stories = List.copyOf(stories);
-        issues = List.copyOf(issues);
         repositories = List.copyOf(repositories);
         faults = List.copyOf(faults);
         unlisted = List.copyOf(unlisted);
@@ -217,6 +216,106 @@ public record Board(
                 != repositories.size()) {
             throw new IllegalArgumentException("A board gives two repositories one folder");
         }
+        final Checked check = new Checked(workflow, repositories, unlisted);
+        if (stories instanceof ItemList<Story> heldStories
+                && issues instanceof ItemList<Issue> heldIssues) {
+            // Lists a board checked under the same workflow, repositories and offered issues need
+            // only their elements changed since checked.
+            if (!(check.holds(heldStories.check())
+                    && check.holds(heldIssues.check())
+                    && changedFit(workflow, names, heldStories, heldIssues))) {
+                checkAll(workflow, heldStories, heldIssues, names, unlisted);
+            }
+            stories = heldStories.checked(check);
+            issues = heldIssues.checked(check);
+        } else {
+            final List<Story> givenStories = List.copyOf(stories);
+            final List<Issue> givenIssues = List.copyOf(issues);
+            checkAll(workflow, givenStories, givenIssues, names, unlisted);
+            // Held as item lists, so each list holds its own half of the board's index.
+            stories = ItemList.of(givenStories).checked(check);
+            issues = ItemList.of(givenIssues).checked(check);
+        }
+        final Set<String> warned = new HashSet<>();
+        for (final RepositoryWarning warning : repositoryWarnings) {
+            // A correction names its repository and kind alone, so they name one warning.
+            if (!names.contains(warning.repository())
+                    || !warned.add(warning.repository() + "/" + warning.kind())) {
+                throw new IllegalArgumentException(
+                        "A repository's warning names one outside the project, or twice");
+            }
+        }
+    }
+
+    /**
+     * What a board checked its lists against: its workflow, its repositories and, by identity, its
+     * offered issues, whose ids its stories' and issues' must not take.
+     */
+    private record Checked(
+            Workflow workflow, List<ProjectRepository> repositories, List<UnlistedIssue> unlisted) {
+
+        private boolean holds(final @Nullable Object other) {
+            return other instanceof Checked given
+                    && given.unlisted == unlisted
+                    && given.workflow.equals(workflow)
+                    && given.repositories.equals(repositories);
+        }
+    }
+
+    /**
+     * Whether the stories and issues set, put in or taken out since checked keep the board as
+     * checked: each id put in was taken out as often, none of them on two items, and every state
+     * and repository put in is one the board knows.
+     */
+    private static boolean changedFit(
+            final Workflow workflow,
+            final List<String> names,
+            final ItemList<Story> stories,
+            final ItemList<Issue> issues) {
+        final List<String> storiesIn = new java.util.ArrayList<>();
+        final List<String> storiesOut = new java.util.ArrayList<>();
+        for (final Story story : stories.added()) {
+            if (twice(story.warnings()) || !knows(workflow, story.state(), story.warnings())) {
+                return false;
+            }
+            storiesIn.add(story.id());
+        }
+        for (final Story story : stories.removed()) {
+            if (twice(story.warnings())) {
+                return false;
+            }
+            storiesOut.add(story.id());
+        }
+        final List<String> issuesIn = new java.util.ArrayList<>();
+        final List<String> issuesOut = new java.util.ArrayList<>();
+        for (final Issue issue : issues.added()) {
+            if (twice(issue.warnings())
+                    || !names.contains(issue.repository())
+                    || !knows(workflow, issue.state(), issue.warnings())) {
+                return false;
+            }
+            issuesIn.add(issue.id());
+        }
+        for (final Issue issue : issues.removed()) {
+            if (twice(issue.warnings())) {
+                return false;
+            }
+            issuesOut.add(issue.id());
+        }
+        java.util.Collections.sort(storiesIn);
+        java.util.Collections.sort(storiesOut);
+        java.util.Collections.sort(issuesIn);
+        java.util.Collections.sort(issuesOut);
+        return storiesIn.equals(storiesOut) && issuesIn.equals(issuesOut);
+    }
+
+    /** Refuses an id twice, a state the workflow does not know or a repository not the board's. */
+    private static void checkAll(
+            final Workflow workflow,
+            final List<Story> stories,
+            final List<Issue> issues,
+            final List<String> names,
+            final List<UnlistedIssue> unlisted) {
         final Map<String, Story> storyIds = new LinkedHashMap<>();
         for (final Story story : stories) {
             final Story before = storyIds.put(story.id(), story);
@@ -252,15 +351,6 @@ public record Board(
                         "An issue names a repository outside the project");
             }
         }
-        final Set<String> warned = new HashSet<>();
-        for (final RepositoryWarning warning : repositoryWarnings) {
-            // A correction names its repository and kind alone, so they name one warning.
-            if (!names.contains(warning.repository())
-                    || !warned.add(warning.repository() + "/" + warning.kind())) {
-                throw new IllegalArgumentException(
-                        "A repository's warning names one outside the project, or twice");
-            }
-        }
     }
 
     /**
@@ -293,7 +383,7 @@ public record Board(
      * @return the story, if the board has it and its id names no other story
      */
     public Optional<Story> story(final String id) {
-        final List<Story> found = stories.stream().filter(story -> story.id().equals(id)).toList();
+        final List<Story> found = BoardIndex.of(this).storiesById(id);
         return found.size() == 1 ? Optional.of(found.getFirst()) : Optional.empty();
     }
 
@@ -349,7 +439,7 @@ public record Board(
                             + spoken(found.stream().map(Issue::repository).toList())
                             + "; it can be neither worked nor moved until one id is changed.");
         }
-        if (stories.stream().filter(story -> story.id().equals(id)).count() > 1) {
+        if (BoardIndex.of(this).storiesById(id).size() > 1) {
             return Optional.of(
                     id
                             + " names two stories; it can be neither worked nor moved until one id"
@@ -444,8 +534,9 @@ public record Board(
         return found.size() == 1 ? found.getFirst().parent() : null;
     }
 
+    /** The issues of an id, from the board's index kept with its lists, never by a walk of it. */
     private List<Issue> copies(final String id) {
-        return issues.stream().filter(issue -> issue.id().equals(id)).toList();
+        return BoardIndex.of(this).issues(id);
     }
 
     /** Names joined as words: {@code A and B}, {@code A, B and C}. */
@@ -458,6 +549,17 @@ public record Board(
 
     private static boolean twice(final List<Warning> warnings) {
         return Warning.has(warnings, Warning.ID_TWICE);
+    }
+
+    /** Whether {@link #known} lets the state of an item with these warnings stand. */
+    private static boolean knows(
+            final Workflow workflow, final String state, final List<Warning> warnings) {
+        if (state.isEmpty()
+                ? Warning.has(warnings, Warning.NO_STATE)
+                : Warning.anyAboutState(warnings)) {
+            return true;
+        }
+        return workflow.states().contains(state);
     }
 
     /**

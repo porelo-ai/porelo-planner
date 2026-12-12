@@ -134,6 +134,12 @@ public final class BodySections {
         }
     }
 
+    private static final java.util.regex.Pattern ONLY_HASHES =
+            java.util.regex.Pattern.compile("#*");
+
+    private static final java.util.regex.Pattern CLOSING_HASHES =
+            java.util.regex.Pattern.compile("[ \t]+#+$");
+
     /** The body's lines, in order. */
     private final List<Line> lines;
 
@@ -170,6 +176,32 @@ public final class BodySections {
      */
     public static BodySections read(final String body) {
         bounded(body);
+        final BodySections known = READ.get(body);
+        if (known != null) {
+            return known;
+        }
+        final BodySections read = parsed(body);
+        if (READ.size() >= MOST_HELD) {
+            READ.clear();
+        }
+        READ.put(body, read);
+        return read;
+    }
+
+    /**
+     * The bodies read last, by their text: a body is immutable, and a board read again maps the
+     * same bodies, so each is parsed once while it stands.
+     */
+    private static final java.util.Map<String, BodySections> READ =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** How many bodies {@link #READ} holds before it starts again, about four boards' worth. */
+    private static final int MOST_HELD = 10_000;
+
+    /** What {@link #ambiguity()} answered, once asked. */
+    private volatile @Nullable Optional<String> ambiguity;
+
+    private static BodySections parsed(final String body) {
         final List<Line> lines = new ArrayList<>();
         int at = 0;
         while (at < body.length()) {
@@ -754,6 +786,16 @@ public final class BodySections {
      *     the body can be written
      */
     public Optional<String> ambiguity() {
+        final Optional<String> known = ambiguity;
+        if (known != null) {
+            return known;
+        }
+        final Optional<String> found = ambiguityFound();
+        ambiguity = found;
+        return found;
+    }
+
+    private Optional<String> ambiguityFound() {
         final Optional<String> fences = fences();
         if (fences.isPresent()) {
             return fences;
@@ -1592,7 +1634,10 @@ public final class BodySections {
             return null;
         }
         final String rest = text.substring(after).strip();
-        final String name = rest.matches("#*") ? "" : rest.replaceFirst("[ \t]+#+$", "").strip();
+        final String name =
+                ONLY_HASHES.matcher(rest).matches()
+                        ? ""
+                        : CLOSING_HASHES.matcher(rest).replaceFirst("").strip();
         return new Shape(hashes, name);
     }
 

@@ -183,14 +183,14 @@ public final class MoveIssues {
         stages(board, asks, passing, refusals, runs);
         // A move through stages is judged in the batch by its last step, from the last state it
         // passes, so a target the rules allow only from that stage is not refused as a jump.
-        Board staged = board;
+        final Map<String, String> lastSteps = new LinkedHashMap<>();
         for (int i = 0; i < asks.size(); i++) {
             final Ask ask = asks.get(i);
             if (refusals[i] == null && !ask.through().isEmpty()) {
-                staged = moved(staged, ask.issue(), ask.through().getLast());
+                lastSteps.put(ask.issue(), ask.through().getLast());
             }
         }
-        final Board judgedOn = staged;
+        final Board judgedOn = moved(board, lastSteps);
         Moves.Planned planned = NOTHING;
         List<Moves.Move> moves = List.of();
         while (true) {
@@ -380,22 +380,36 @@ public final class MoveIssues {
                         }
                     }
                 }
-                for (final Ask each : members) {
-                    at = moved(at, each.issue(), state);
-                }
+                final Map<String, String> entered = new LinkedHashMap<>();
+                members.forEach(each -> entered.put(each.issue(), state));
+                at = moved(at, entered);
             }
         }
         return null;
     }
 
-    /** The board with one issue in another state, as a step of a move leaves it. */
-    private static Board moved(final Board board, final String id, final String state) {
+    /**
+     * The board with issues in other states, as a step of a move leaves them: one copy of the board
+     * for the whole step, never one per issue moved.
+     *
+     * @param board the board
+     * @param states each moved issue's new state, by id; none leaves the board as it is
+     * @return the board after the step
+     */
+    private static Board moved(final Board board, final Map<String, String> states) {
+        if (states.isEmpty()) {
+            return board;
+        }
         return new Board(
                 board.revision(),
                 board.workflow(),
                 board.stories(),
                 board.issues().stream()
-                        .map(issue -> issue.id().equals(id) ? issue.withState(state) : issue)
+                        .map(
+                                issue -> {
+                                    final @Nullable String state = states.get(issue.id());
+                                    return state == null ? issue : issue.withState(state);
+                                })
                         .toList(),
                 board.work(),
                 board.repositories(),

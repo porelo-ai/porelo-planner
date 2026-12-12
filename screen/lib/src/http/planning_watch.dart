@@ -519,10 +519,11 @@ class PlannerWatch {
       _setLoad(null);
       readFailed.value = null;
       final revision = json['revision'] as String;
-      final boardText = jsonEncode(json);
+      // A change frame always changes the board; only a whole board is compared, by its text, to the one held.
+      final boardText = kind == 'change' ? null : jsonEncode(json);
       final restored = _reconnecting;
       _reconnect(false);
-      if (revision == _last && boardText == _lastBoard && !restored) return;
+      if (boardText != null && revision == _last && boardText == _lastBoard && !restored) return;
       _last = revision;
       _lastBoard = boardText;
       renewed = true;

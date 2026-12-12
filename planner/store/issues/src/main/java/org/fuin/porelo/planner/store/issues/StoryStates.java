@@ -39,6 +39,16 @@ public interface StoryStates {
     }
 
     /**
+     * What the rule stands on now: while two calls answer the same object, the rule derives every
+     * state alike, so a story mapped under it stands as mapped.
+     *
+     * @return the rule's basis, this rule itself unless it follows another
+     */
+    default Object rule() {
+        return this;
+    }
+
+    /**
      * The project's rule as the mapping reads it, each call asking the project the supplier gives
      * at that moment, so a workflow read again counts at once.
      *
@@ -66,6 +76,11 @@ public interface StoryStates {
             @Override
             public java.util.Optional<String> fault() {
                 return project.get().fault();
+            }
+
+            @Override
+            public Object rule() {
+                return project.get();
             }
         };
     }

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
@@ -732,9 +733,8 @@ public record WorkProposal(
             if (!board.workflow().closed().contains(parent.state())) {
                 open.put(parent.id(), parent);
             }
-            for (final Issue child : board.issues()) {
-                if (parent.id().equals(child.parent())
-                        && parent.repository().equals(child.repository())
+            for (final Issue child : BoardIndex.of(board).children(parent.id())) {
+                if (parent.repository().equals(child.repository())
                         && !board.workflow().closed().contains(child.state())) {
                     open.put(child.id(), child);
                 }

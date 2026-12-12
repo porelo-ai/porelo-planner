@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Warning;
@@ -70,24 +72,30 @@ public record Choice(
             final Collection<Issue> issues) {
         final List<Risk> risks = new ArrayList<>(issues.stream().map(Issue::risk).toList());
         final Set<String> ids = new HashSet<>(issues.stream().map(Issue::id).toList());
-        for (final Issue part : board.issues()) {
-            if (part.warnings().stream().anyMatch(w -> w.concerns().contains(Warning.Concern.RISK))
-                    && under(board, part, ids)) {
-                risks.add(Risk.HARM);
-            }
+        if (riskBelow(BoardIndex.of(board), ids)) {
+            risks.add(Risk.HARM);
         }
         return of(state, rule, Risk.highest(risks));
     }
 
-    /** Whether one of the ids is a parent above the issue, its parents read up to a circle. */
-    private static boolean under(final Board board, final Issue part, final Set<String> ids) {
-        final Set<String> seen = new HashSet<>();
-        String parent = part.parent();
-        while (parent != null && seen.add(parent)) {
-            if (ids.contains(parent)) {
-                return true;
+    /**
+     * Whether an issue below one of the ids, at any depth, carries a warning about its risk. Below
+     * the first level a parent leads on only as the one issue of its id, as {@link Board#issue}
+     * reads it.
+     */
+    private static boolean riskBelow(final BoardIndex index, final Set<String> ids) {
+        final Set<String> expanded = new HashSet<>(ids);
+        final ArrayDeque<String> pending = new ArrayDeque<>(ids);
+        while (!pending.isEmpty()) {
+            for (final Issue part : index.children(pending.remove())) {
+                if (part.warnings().stream()
+                        .anyMatch(w -> w.concerns().contains(Warning.Concern.RISK))) {
+                    return true;
+                }
+                if (index.issues(part.id()).size() == 1 && expanded.add(part.id())) {
+                    pending.add(part.id());
+                }
             }
-            parent = board.issue(parent).map(Issue::parent).orElse(null);
         }
         return false;
     }

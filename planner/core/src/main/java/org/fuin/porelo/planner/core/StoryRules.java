@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
@@ -216,13 +218,20 @@ public final class StoryRules {
      * @return the stories' ids, in the board's order
      */
     public static Set<String> holding(final Board board, final Set<String> issues) {
-        final Set<String> stories = new LinkedHashSet<>();
-        for (final Story story : board.stories()) {
-            final Set<String> named = new HashSet<>(story.issues());
-            if (issues.stream().anyMatch(id -> under(board, id, named))) {
-                stories.add(story.id());
+        final BoardIndex index = BoardIndex.of(board);
+        // A story holds an issue when it names the issue or a parent above it, read as under()
+        // reads them; the stories naming one are found through the index, not by a walk.
+        final Set<Story> found = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (final String id : issues) {
+            @Nullable String at = id;
+            for (int depth = 0; at != null && depth < 64; depth++) {
+                found.addAll(index.stories(at));
+                final List<Issue> one = index.issues(at);
+                at = one.size() == 1 ? one.getFirst().parent() : null;
             }
         }
+        final Set<String> stories = new LinkedHashSet<>();
+        found.stream().sorted(index.storyOrder()).forEach(story -> stories.add(story.id()));
         return stories;
     }
 

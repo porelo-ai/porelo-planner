@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import java.util.List;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Dependencies;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
@@ -193,8 +194,8 @@ public final class Rules {
 
     /** Refuses an id that names both a story and an issue: no rule can tell which it means. */
     private static void single(final Board board, final String id) {
-        if (board.issues().stream().anyMatch(item -> item.id().equals(id))
-                && board.stories().stream().anyMatch(item -> item.id().equals(id))) {
+        final BoardIndex index = BoardIndex.of(board);
+        if (!index.issues(id).isEmpty() && !index.storiesById(id).isEmpty()) {
             throw new StoreException.NotSavable(
                     id,
                     id + " names both a story and an issue, so no rule can tell which it means.");

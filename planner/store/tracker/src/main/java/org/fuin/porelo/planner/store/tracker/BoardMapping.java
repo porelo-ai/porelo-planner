@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.tracker;
 
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -21,6 +22,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.ItemList;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.UnlistedIssue;
@@ -137,58 +139,72 @@ final class BoardMapping {
                 mapped(items, read, fieldNames, waits, states),
                 fieldNames,
                 restFieldIds,
-                repositoryIssues);
+                repositoryIssues,
+                states);
     }
 
-    /** Maps the items read to the board and the snapshot that holds it. */
+    /**
+     * Maps the items read to the board and the snapshot that holds it, keeping beside its items
+     * what lays a change of a few of them onto it without mapping it whole again.
+     */
     private static Snapshot snapshot(
             final ProjectConfig read,
             final List<String> faults,
             final ItemsRead current,
             final Map<String, String> fieldNames,
             final Map<String, Long> restFieldIds,
-            final List<Snapshot.Unlisted> repositoryIssues) {
+            final List<Snapshot.Unlisted> repositoryIssues,
+            final StoryStates states) {
         final List<String> allFaults = new ArrayList<>(faults);
         allFaults.addAll(current.faults());
         final IssueMapping.Mapped mapped = trackerVersions(current.mapped(), current);
+        final List<Snapshot.Unlisted> given = List.copyOf(repositoryIssues);
         final List<UnlistedIssue> unlistedIssues =
-                unlisted(read, current.items(), mapped, repositoryIssues, allFaults);
+                unlisted(read, current.items(), mapped, given, allFaults);
+        final List<String> boardFaults = List.copyOf(allFaults);
+        final byte[] rest = rest(read.shape(), boardFaults, current.waits(), unlistedIssues);
+        final long[] sum = new long[LANES];
+        for (final BoardModel.ProjectItem item : current.items().values()) {
+            plus(sum, digest(item, fieldNames));
+        }
         final Board board =
                 new Board(
-                        revision(
-                                read.shape(),
-                                current.items().values(),
-                                fieldNames,
-                                allFaults,
-                                current.waits(),
-                                unlistedIssues),
+                        revision(rest, current.items().size(), sum),
                         read.workflow(),
-                        mapped.stories(),
-                        mapped.issues(),
+                        ItemList.of(mapped.stories()),
+                        ItemList.of(mapped.issues()),
                         read.work(),
                         read.repositories(),
-                        allFaults,
+                        boardFaults,
                         read.project().owner(),
                         unlistedIssues);
-        final Map<String, ItemView> byId = new LinkedHashMap<>();
-        for (final ItemView view : current.views()) {
-            final String id = IssueMapping.idOf(view);
-            final ItemView before = id == null ? null : byId.get(id);
-            // An archived item of an id a live item holds too never takes the live one's writes.
-            if (id != null && (before == null || before.archived() && !view.archived())) {
-                byId.put(id, view);
-            }
-        }
+        final LaidItems laid =
+                LaidItems.whole(
+                        new LaidItems.Whole(
+                                read,
+                                fieldNames,
+                                states,
+                                current.items(),
+                                current.positioned(),
+                                current.overflowing(),
+                                current.storyPlaces(),
+                                current.issuePlaces(),
+                                current.waits()),
+                        board,
+                        rest,
+                        sum,
+                        given,
+                        List.copyOf(faults));
         return new Snapshot(
                 board,
-                byId,
+                laid.byId(),
                 read,
-                current.items(),
-                faults,
+                laid,
+                laid.fieldFaults(),
                 fieldNames,
                 restFieldIds,
                 current.waits(),
-                repositoryIssues);
+                given);
     }
 
     /**
@@ -207,6 +223,11 @@ final class BoardMapping {
         }
         if (delta.put().isEmpty() && delta.issues().isEmpty() && delta.waits().isEmpty()) {
             return newest;
+        }
+        // A change that keeps every link of the board is laid on its items alone.
+        final Snapshot laid = LaidItems.relaid(newest, delta, states);
+        if (laid != null) {
+            return laid;
         }
         // A delta lays items and waits only: the board keeps the fields it was read with.
         final ProjectConfig read = newest.config();
@@ -253,8 +274,7 @@ final class BoardMapping {
     }
 
     /** An item read by name, archived as a look's list named it, else as the tracker answered. */
-    private static BoardModel.ProjectItem archived(
-            final BoardModel.ProjectItem fresh, final Reread delta) {
+    static BoardModel.ProjectItem archived(final BoardModel.ProjectItem fresh, final Reread delta) {
         final Boolean listed = delta.archived().get(fresh.id());
         if (listed == null || listed == fresh.archived()) {
             return fresh;
@@ -399,19 +419,27 @@ final class BoardMapping {
      *
      * @param items the items by their ids, in GitHub's order
      * @param views the items the board maps
+     * @param positioned each item's view in the items' order, null for one the board leaves out
      * @param faults the faults of the items and their mapping, in that order
      * @param mapped the stories and issues
+     * @param storyPlaces each story's place in the board's order, in the stories' order
+     * @param issuePlaces each issue's place in the board's order, in the issues' order
      * @param missing the node ids of sub-issues named outside the project that no item of the list
      *     holds
      * @param waits the blockers that are no items of the board, by their node ids, as last read
+     * @param overflowing the ids of the items read past one page
      */
     private record ItemsRead(
             Map<String, BoardModel.ProjectItem> items,
             List<ItemView> views,
+            List<@Nullable ItemView> positioned,
             List<String> faults,
             IssueMapping.Mapped mapped,
+            List<IssueMapping.Place> storyPlaces,
+            List<IssueMapping.Place> issuePlaces,
             Set<String> missing,
-            Map<String, Waited> waits) {}
+            Map<String, Waited> waits,
+            Set<String> overflowing) {}
 
     private static boolean incomplete(
             final BoardModel.ProjectItem item, final BoardModel.BoardIssue issue) {
@@ -430,6 +458,7 @@ final class BoardMapping {
             final StoryStates states) {
         final List<String> faults = new ArrayList<>();
         final List<ItemView> views = new ArrayList<>();
+        final List<@Nullable ItemView> positioned = new ArrayList<>(items.size());
         final Set<String> overflowing = new HashSet<>();
         final Set<String> listed = new HashSet<>();
         for (final BoardModel.ProjectItem item : items.values()) {
@@ -438,17 +467,29 @@ final class BoardMapping {
                 listed.add(issue.id());
             }
             final ItemView view = view(item, read, fieldNames, faults, overflowing);
+            positioned.add(view);
             if (view != null) {
                 views.add(view);
             }
         }
-        final IssueMapping.Mapped mapped =
-                GitHubMapping.read(views, overflowing, read, states, waits);
+        final IssueMapping.Placed placed =
+                GitHubMapping.readPlaced(views, overflowing, read, states, waits);
+        final IssueMapping.Mapped mapped = placed.mapped();
         faults.addAll(mapped.faults());
         // A sub-issue the list holds lies in a repository the project does not plan: no lag.
         final Set<String> missing = new LinkedHashSet<>(mapped.outside());
         missing.removeAll(listed);
-        return new ItemsRead(items, views, faults, mapped, missing, waits);
+        return new ItemsRead(
+                items,
+                views,
+                positioned,
+                faults,
+                mapped,
+                placed.storyPlaces(),
+                placed.issuePlaces(),
+                missing,
+                waits,
+                Set.copyOf(overflowing));
     }
 
     /**
@@ -745,27 +786,43 @@ final class BoardMapping {
         return name;
     }
 
+    /** How many longs an item's digest is summed in. */
+    static final int LANES = 4;
+
     /**
-     * Digests, in a fixed order, the commit of the project's files, the board's faults, and every
-     * item's node id, issue, repository, number, title, body, labels, whether labels or field
-     * values lie past one page, change time, open and archived state and its reason, parent,
-     * sub-issues, blockers and field values, and every open issue outside the project the board
-     * names with its title and kind, so a change of any of them, a field's alone or a fault's
-     * included, gives another revision.
+     * The board's revision: a digest of the digest of its other parts, the number of its items and
+     * the sum of their digests. A sum depends on no order, and taking one item's digest out and
+     * another's in gives the sum of the board with that item changed, so a change of a few items
+     * costs a digest of those alone.
+     *
+     * @param rest the digest of the board's other parts, from {@link #rest}
+     * @param count how many items the board holds
+     * @param sum the sum of the items' digests, from {@link #digest}, each lane modulo 2^64
+     * @return the revision
      */
-    private static Revision revision(
+    static Revision revision(final byte[] rest, final int count, final long[] sum) {
+        final MessageDigest digest = sha256();
+        digest.update(rest);
+        add(digest, Integer.toString(count));
+        final ByteBuffer lanes = ByteBuffer.allocate(Long.BYTES * LANES);
+        for (final long lane : sum) {
+            lanes.putLong(lane);
+        }
+        digest.update(lanes.array());
+        return new Revision(HexFormat.of().formatHex(digest.digest()));
+    }
+
+    /**
+     * Digests the commit of the project's files, the board's faults, its waits and every open issue
+     * outside the project the board names with its title and kind, so a change of any of them, a
+     * fault's alone included, gives another revision.
+     */
+    static byte[] rest(
             final String commit,
-            final Iterable<BoardModel.ProjectItem> items,
-            final Map<String, String> fieldNames,
             final List<String> faults,
             final Map<String, Waited> waits,
             final List<UnlistedIssue> unlisted) {
-        final MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (final NoSuchAlgorithmException e) {
-            throw new IllegalStateException("Every Java runtime has SHA-256", e);
-        }
+        final MessageDigest digest = sha256();
         add(digest, commit);
         // The faults follow GitHub's order of the items, which may shift between two reads.
         add(
@@ -774,17 +831,48 @@ final class BoardMapping {
                         .map(fault -> fault.startsWith(CUT_SHORT) ? CUT_SHORT : fault)
                         .sorted()
                         .toList());
-        final Map<String, BoardModel.ProjectItem> sorted = new TreeMap<>();
-        items.forEach(item -> sorted.put(item.id(), item));
-        add(digest, Integer.toString(sorted.size()));
-        for (final BoardModel.ProjectItem item : sorted.values()) {
-            final BoardModel.BoardIssue issue = item.issue();
-            add(digest, item.id());
-            if (issue == null) {
-                // A tag no length-prefixed text begins with, so no id stands for it.
-                digest.update(NONE);
-                continue;
-            }
+        // A wait's state changes the board's, as a blocker on it closing offers its issue.
+        final Map<String, Waited> sortedWaits = new TreeMap<>(waits);
+        add(digest, Integer.toString(sortedWaits.size()));
+        for (final Map.Entry<String, Waited> wait : sortedWaits.entrySet()) {
+            add(digest, wait.getKey());
+            add(digest, wait.getValue().repository());
+            add(digest, Integer.toString(wait.getValue().number()));
+            addNullable(digest, String.valueOf(wait.getValue().closed()));
+        }
+        // An issue made outside the project, or a new title or author of one, is told to the window
+        // too.
+        final Map<String, UnlistedIssue> sortedUnlisted = new TreeMap<>();
+        unlisted.forEach(issue -> sortedUnlisted.put(issue.id(), issue));
+        add(digest, Integer.toString(sortedUnlisted.size()));
+        for (final UnlistedIssue issue : sortedUnlisted.values()) {
+            add(digest, issue.id());
+            add(digest, issue.title());
+            add(digest, issue.kind().name());
+            addNullable(digest, issue.author());
+            addNullable(digest, issue.authorAssociation());
+        }
+        return digest.digest();
+    }
+
+    /**
+     * Digests one item: its node id, issue, repository, number, title, body, labels, whether labels
+     * or field values lie past one page, change time, open and archived state and its reason,
+     * parent, sub-issues, blockers, field values, the time its Status was set and the tracker's own
+     * version, so a change of any of them gives another digest.
+     *
+     * @param item the item
+     * @param fieldNames the fields' names by their ids
+     * @return the digest, in {@link #LANES} longs
+     */
+    static long[] digest(final BoardModel.ProjectItem item, final Map<String, String> fieldNames) {
+        final MessageDigest digest = sha256();
+        final BoardModel.BoardIssue issue = item.issue();
+        add(digest, item.id());
+        if (issue == null) {
+            // A tag no length-prefixed text begins with, so no id stands for it.
+            digest.update(NONE);
+        } else {
             digest.update(SOME);
             add(digest, issue.id());
             add(digest, issue.repository());
@@ -816,29 +904,39 @@ final class BoardMapping {
                 add(digest, value.getKey());
                 add(digest, value.getValue());
             }
+            // The time its Status was set is the issue's time in its state, which the window shows,
+            // and a Status set again to the same value changes no other part.
+            final Instant since = statusSince(item.values(), fieldNames);
+            addNullable(digest, since == null ? null : since.toString());
+            // The tracker's own version is what the window sends back as seen; a tracker may change
+            // it while every other part stays.
+            addNullable(digest, item.version());
         }
-        // A wait's state changes the board's, as a blocker on it closing offers its issue.
-        final Map<String, Waited> sortedWaits = new TreeMap<>(waits);
-        add(digest, Integer.toString(sortedWaits.size()));
-        for (final Map.Entry<String, Waited> wait : sortedWaits.entrySet()) {
-            add(digest, wait.getKey());
-            add(digest, wait.getValue().repository());
-            add(digest, Integer.toString(wait.getValue().number()));
-            addNullable(digest, String.valueOf(wait.getValue().closed()));
+        final long[] lanes = new long[LANES];
+        ByteBuffer.wrap(digest.digest()).asLongBuffer().get(lanes);
+        return lanes;
+    }
+
+    /** Adds an item's digest to a sum, each lane modulo 2^64. */
+    static void plus(final long[] sum, final long[] one) {
+        for (int i = 0; i < LANES; i++) {
+            sum[i] += one[i];
         }
-        // An issue made outside the project, or a new title or author of one, is told to the window
-        // too.
-        final Map<String, UnlistedIssue> sortedUnlisted = new TreeMap<>();
-        unlisted.forEach(issue -> sortedUnlisted.put(issue.id(), issue));
-        add(digest, Integer.toString(sortedUnlisted.size()));
-        for (final UnlistedIssue issue : sortedUnlisted.values()) {
-            add(digest, issue.id());
-            add(digest, issue.title());
-            add(digest, issue.kind().name());
-            addNullable(digest, issue.author());
-            addNullable(digest, issue.authorAssociation());
+    }
+
+    /** Takes an item's digest out of a sum, each lane modulo 2^64. */
+    static void minus(final long[] sum, final long[] one) {
+        for (int i = 0; i < LANES; i++) {
+            sum[i] -= one[i];
         }
-        return new Revision(HexFormat.of().formatHex(digest.digest()));
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (final NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java runtime has SHA-256", e);
+        }
     }
 
     private static void add(final MessageDigest digest, final BoardModel.IssueRefs refs) {

@@ -74,6 +74,216 @@ public final class IssueMapping {
         }
     }
 
+    /** What one item's mapping reads of the rest of the board, as a whole mapping found it. */
+    public interface Around {
+
+        /**
+         * The item of an issue of the project's repositories, an archived one too.
+         *
+         * @param issueId the issue's node id
+         * @return the item, or null for none
+         */
+        @Nullable ItemView item(String issueId);
+
+        /**
+         * The id of such an item's issue.
+         *
+         * @param issueId the issue's node id
+         * @return the id, or null for none
+         */
+        @Nullable String idOf(String issueId);
+
+        /**
+         * Whether the id of such an item's issue names another item that is not archived too.
+         *
+         * @param issueId the issue's node id
+         * @return true for an id on two items
+         */
+        boolean twice(String issueId);
+
+        /**
+         * Whether an id names an item of the project's repositories, an archived one too.
+         *
+         * @param id the id
+         * @return true for one it names
+         */
+        boolean known(String id);
+
+        /**
+         * Whether an id names issues the board holds twice.
+         *
+         * @param id the id
+         * @return true for such an id
+         */
+        boolean twiceIssue(String id);
+
+        /**
+         * The issue of an id the board places once, as mapped.
+         *
+         * @param id the id
+         * @return the issue, or null for an id the board does not place so
+         */
+        @Nullable Issue placed(String id);
+    }
+
+    /**
+     * Where an item stands in the board's order: by priority, then rank, then its repository and
+     * number.
+     *
+     * @param priority the index of its priority among {@link Story#PRIORITIES}
+     * @param rank its rank, past {@link #MOST_RANK} for none readable
+     * @param repository its repository
+     * @param number its number
+     */
+    public record Place(int priority, int rank, String repository, int number)
+            implements Comparable<Place> {
+
+        @Override
+        public int compareTo(final Place other) {
+            int order = Integer.compare(priority, other.priority);
+            if (order == 0) {
+                order = Integer.compare(rank, other.rank);
+            }
+            if (order == 0) {
+                order = repository.compareTo(other.repository);
+            }
+            return order == 0 ? Integer.compare(number, other.number) : order;
+        }
+    }
+
+    /**
+     * The stories and issues an item set maps to, with the place of each in the board's order.
+     *
+     * @param mapped the stories, the issues and the faults
+     * @param storyPlaces each story's place, in the stories' order
+     * @param issuePlaces each issue's place, in the issues' order
+     */
+    public record Placed(Mapped mapped, List<Place> storyPlaces, List<Place> issuePlaces) {
+
+        /** Copies the lists. */
+        public Placed {
+            storyPlaces = List.copyOf(storyPlaces);
+            issuePlaces = List.copyOf(issuePlaces);
+        }
+    }
+
+    /**
+     * An item's place in the board's order.
+     *
+     * @param item the item
+     * @return its place
+     */
+    public static Place placeOf(final ItemView item) {
+        return new Place(priorityIndex(item), rankOf(item), item.repository(), item.number());
+    }
+
+    /**
+     * Maps one issue again, as a whole mapping maps it, when no link of the board has changed since
+     * the mapping before: its own item may hold another state, other fields or another text, but
+     * the same links, so whether its parent was cut as a circle or as a sub-issue's is taken from
+     * the issue as mapped before.
+     *
+     * @param item its item now
+     * @param config what the items are mapped by
+     * @param pastPage the item ids of items read past one page of the tracker's answer
+     * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @param around the rest of the board
+     * @param before the issue as mapped before
+     * @return the issue, with the correction of its state offered as a whole mapping offers it
+     */
+    public static Issue issueAgain(
+            final ItemView item,
+            final Mapping config,
+            final Set<String> pastPage,
+            final Map<String, Waited> waits,
+            final Around around,
+            final Issue before) {
+        final Workflow workflow = config.workflow();
+        final String id = Objects.requireNonNull(idOf(item));
+        Issue issue = issue(id, item, around, config, pastPage, waits);
+        if (hasKind(before.warnings(), Warning.PARENT_CIRCLE)) {
+            issue = relinked(issue, null, issue.blockedBy(), List.of(Warning.parentCircle()));
+        }
+        if (hasKind(before.warnings(), Warning.SUB_ISSUE_OF_SUB_ISSUE)) {
+            issue = relinked(issue, null, issue.blockedBy(), List.of(Warning.subIssueOfSubIssue()));
+        }
+        issue = cutDangling(issue, other -> around.placed(other) == null);
+        final Issue parent = issue.parent() == null ? null : around.placed(issue.parent());
+        if (parent != null) {
+            issue =
+                    issue.withWorkerAndRisk(
+                            parent.worker(), Risk.highest(List.of(issue.risk(), parent.risk())));
+        }
+        issue = outsideWorkflow(issue, workflow);
+        final Work work = config.work();
+        final Correction move = work == null ? null : Correction.ofState(workflow, work);
+        return issue.withWarnings(
+                offering(issue.warnings(), move, Set.of(Warning.STATE_OUTSIDE_WORKFLOW)));
+    }
+
+    /**
+     * Maps one story again, as a whole mapping maps it, from the board's issues as they stand.
+     *
+     * @param item its item now
+     * @param config what the items are mapped by
+     * @param pastPage the item ids of items read past one page of the tracker's answer
+     * @param states derives an open story's state from its issues'
+     * @param around the rest of the board, its issues as they stand
+     * @return the story, with the correction of its priority offered as a whole mapping offers it
+     */
+    public static Story storyAgain(
+            final ItemView item,
+            final Mapping config,
+            final Set<String> pastPage,
+            final StoryStates states,
+            final Around around) {
+        final Workflow workflow = config.workflow();
+        final Story story =
+                story(
+                        Objects.requireNonNull(idOf(item)),
+                        item,
+                        around,
+                        pastPage,
+                        config.repositories(),
+                        states,
+                        workflow,
+                        new LinkedHashSet<>());
+        final Work work = config.work();
+        final Correction priority =
+                work == null ? null : Correction.ofPriority(work, config.priorities());
+        return story.withWarnings(
+                offering(
+                        story.warnings(),
+                        priority,
+                        Set.of(Warning.NO_PRIORITY, Warning.UNKNOWN_PRIORITY)));
+    }
+
+    /**
+     * The fault a whole mapping names for an issue's item whose body's sections are unclear.
+     *
+     * @param item the item
+     * @return the fault, or empty for none
+     */
+    public static java.util.Optional<String> bodyFault(final ItemView item) {
+        return unclearBody(item).map(repair -> where(item) + repair);
+    }
+
+    /**
+     * Whether an item is a story of the project: typed Story, in the repository that holds the
+     * stories.
+     *
+     * @param config what the items are mapped by
+     * @param item the item
+     * @return true for a story
+     */
+    public static boolean isStoryOf(final Mapping config, final ItemView item) {
+        return storyOf(config, item);
+    }
+
+    private static boolean hasKind(final List<Warning> warnings, final String kind) {
+        return warnings.stream().anyMatch(warning -> warning.kind().equals(kind));
+    }
+
     /** The heading of a story's section that lists the issues of other stories it needs too. */
     public static final String ALSO_NEEDS = "Also needs";
 
@@ -168,6 +378,26 @@ public final class IssueMapping {
             final Mapping config,
             final StoryStates states,
             final Map<String, Waited> waits) {
+        return readPlaced(items, pastPage, config, states, waits).mapped();
+    }
+
+    /**
+     * Maps the items as {@link #read(Collection, Set, Mapping, StoryStates, Map)} does, and gives
+     * each story's and issue's place in the board's order beside it.
+     *
+     * @param items every item of the project
+     * @param pastPage the item ids of items read past one page of the tracker's answer
+     * @param config what the items are mapped by
+     * @param states derives an open story's state from its issues'
+     * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @return the stories, the issues and the faults, with their places
+     */
+    public static Placed readPlaced(
+            final Collection<ItemView> items,
+            final Set<String> pastPage,
+            final Mapping config,
+            final StoryStates states,
+            final Map<String, Waited> waits) {
         final Workflow workflow = config.workflow();
         final List<String> faults = new ArrayList<>();
         // A workflow the rule cannot read is the board's fault; its open stories get no state.
@@ -195,12 +425,13 @@ public final class IssueMapping {
                 named.merge(id, 1, Integer::sum);
             }
         }
-        final Context context = new Context(config, pastPage, waits);
+        final Context context = new Context(config);
         final List<ItemView> live = new ArrayList<>();
         for (final ItemView item : candidates) {
             final String id = Objects.requireNonNull(idOf(item));
             context.byIssueId.put(item.issueId(), item);
             context.idOf.put(item.issueId(), id);
+            context.ids.add(id);
             if (!item.archived()) {
                 live.add(item);
                 if (named.getOrDefault(id, 0) > 1) {
@@ -232,12 +463,14 @@ public final class IssueMapping {
 
         final Map<String, Issue> issues = new LinkedHashMap<>();
         for (final Map.Entry<String, ItemView> entry : issueItems.entrySet()) {
-            issues.put(entry.getKey(), issue(entry.getKey(), entry.getValue(), context, faults));
+            issues.put(
+                    entry.getKey(),
+                    issue(entry.getKey(), entry.getValue(), context, config, pastPage, waits));
         }
         final List<Map.Entry<Issue, ItemView>> twiceIssues = new ArrayList<>();
         for (final ItemView item : twiceIssueItems) {
             final String id = Objects.requireNonNull(context.idOf.get(item.issueId()));
-            final Issue issue = issue(id, item, context, faults);
+            final Issue issue = issue(id, item, context, config, pastPage, waits);
             // Its id names another item too: no issue can stand under it, nor it under one.
             twiceIssues.add(
                     Map.entry(
@@ -276,6 +509,8 @@ public final class IssueMapping {
 
         final Set<String> twiceIds = new HashSet<>();
         twiceIssues.forEach(entry -> twiceIds.add(entry.getKey().id()));
+        context.placed = issues;
+        context.twiceIds = twiceIds;
         final List<Map.Entry<Story, ItemView>> stories = new ArrayList<>();
         final Set<String> outside = new LinkedHashSet<>();
         for (final Map.Entry<String, ItemView> entry : storyItems.entrySet()) {
@@ -284,14 +519,11 @@ public final class IssueMapping {
                             story(
                                     entry.getKey(),
                                     entry.getValue(),
-                                    issues,
-                                    twiceIds,
+                                    context,
                                     pastPage,
-                                    context.idOf,
                                     config.repositories(),
                                     states,
                                     workflow,
-                                    faults,
                                     outside),
                             entry.getValue()));
         }
@@ -301,14 +533,11 @@ public final class IssueMapping {
                     story(
                             id,
                             item,
-                            issues,
-                            twiceIds,
+                            context,
                             pastPage,
-                            context.idOf,
                             config.repositories(),
                             states,
                             workflow,
-                            faults,
                             outside);
             stories.add(
                     Map.entry(
@@ -324,9 +553,10 @@ public final class IssueMapping {
         final Correction priority =
                 work == null ? null : Correction.ofPriority(work, config.priorities());
         final Comparator<ItemView> order = byPriorityThenRank();
+        final List<Map.Entry<Story, ItemView>> storyOrder =
+                stories.stream().sorted(Comparator.comparing(Map.Entry::getValue, order)).toList();
         final List<Story> sortedStories =
-                stories.stream()
-                        .sorted(Comparator.comparing(Map.Entry::getValue, order))
+                storyOrder.stream()
                         .map(Map.Entry::getKey)
                         .map(
                                 story ->
@@ -348,9 +578,10 @@ public final class IssueMapping {
                                                 Objects.requireNonNull(
                                                         issueItems.get(issue.id())))));
         all.addAll(twiceIssues);
+        final List<Map.Entry<Issue, ItemView>> issueOrder =
+                all.stream().sorted(Comparator.comparing(Map.Entry::getValue, order)).toList();
         final List<Issue> sortedIssues =
-                all.stream()
-                        .sorted(Comparator.comparing(Map.Entry::getValue, order))
+                issueOrder.stream()
                         .map(Map.Entry::getKey)
                         .map(
                                 issue ->
@@ -360,33 +591,74 @@ public final class IssueMapping {
                                                         move,
                                                         Set.of(Warning.STATE_OUTSIDE_WORKFLOW))))
                         .toList();
-        return new Mapped(sortedStories, sortedIssues, faults, List.copyOf(outside));
+        return new Placed(
+                new Mapped(sortedStories, sortedIssues, faults, List.copyOf(outside)),
+                storyOrder.stream().map(entry -> placeOf(entry.getValue())).toList(),
+                issueOrder.stream().map(entry -> placeOf(entry.getValue())).toList());
     }
 
     /**
      * What an item's mapping reads beside it: the project's items by their issues' node ids and
-     * their ids, the node ids of the items whose id names another item too, and those read past one
-     * page.
+     * their ids, the node ids of the items whose id names another item too, and, once the issues
+     * are mapped, those the board places and the ids of issues it holds twice.
      */
-    private static final class Context {
+    private static final class Context implements Around {
         private final Mapping config;
-        private final Set<String> pastPage;
-        private final Map<String, Waited> waits;
         private final Map<String, ItemView> byIssueId = new HashMap<>();
         private final Map<String, String> idOf = new HashMap<>();
+
+        /** The values of {@link #idOf}, so an Also-needs line is checked without a scan. */
+        private final Set<String> ids = new HashSet<>();
+
         private final Set<String> twice = new HashSet<>();
 
-        private Context(
-                final Mapping config, final Set<String> pastPage, final Map<String, Waited> waits) {
+        private Map<String, Issue> placed = Map.of();
+
+        private Set<String> twiceIds = Set.of();
+
+        private Context(final Mapping config) {
             this.config = config;
-            this.pastPage = pastPage;
-            this.waits = waits;
         }
 
         /** Whether an item is a story: typed Story, in the repository that holds the stories. */
         private boolean storyOf(final @Nullable ItemView item) {
-            return item != null && isStory(item) && item.repository().equals(config.own());
+            return IssueMapping.storyOf(config, item);
         }
+
+        @Override
+        public @Nullable ItemView item(final String issueId) {
+            return byIssueId.get(issueId);
+        }
+
+        @Override
+        public @Nullable String idOf(final String issueId) {
+            return idOf.get(issueId);
+        }
+
+        @Override
+        public boolean twice(final String issueId) {
+            return twice.contains(issueId);
+        }
+
+        @Override
+        public boolean known(final String id) {
+            return ids.contains(id);
+        }
+
+        @Override
+        public boolean twiceIssue(final String id) {
+            return twiceIds.contains(id);
+        }
+
+        @Override
+        public @Nullable Issue placed(final String id) {
+            return placed.get(id);
+        }
+    }
+
+    /** Whether an item is a story: typed Story, in the repository that holds the stories. */
+    private static boolean storyOf(final Mapping config, final @Nullable ItemView item) {
+        return item != null && isStory(item) && item.repository().equals(config.own());
     }
 
     /** The issue with another parent and other blockers, and the warnings added it lacks. */
@@ -474,9 +746,11 @@ public final class IssueMapping {
     private static Issue issue(
             final String id,
             final ItemView item,
-            final Context context,
-            final List<String> faults) {
-        final Workflow workflow = context.config.workflow();
+            final Around around,
+            final Mapping config,
+            final Set<String> pastPage,
+            final Map<String, Waited> waits) {
+        final Workflow workflow = config.workflow();
         final String status = item.fields().getOrDefault(FieldNames.STATUS, "");
         // Status is the truth, never GitHub's open or closed nor its close reason: an issue
         // without a Status stands in the workflow's first state, and none is written.
@@ -492,33 +766,33 @@ public final class IssueMapping {
         }
         String parent = null;
         if (item.parentIssueId() != null) {
-            final ItemView parentItem = context.byIssueId.get(item.parentIssueId());
+            final ItemView parentItem = around.item(item.parentIssueId());
             if (parentItem == null) {
                 warnings = withAdded(warnings, Warning.parentOutsideProject());
-            } else if (!context.storyOf(parentItem)) {
+            } else if (!storyOf(config, parentItem)) {
                 // Under a story it is the story's issue; under an issue, a Porelo sub-issue.
-                if (context.twice.contains(parentItem.issueId())) {
+                if (around.twice(parentItem.issueId())) {
                     warnings = withAdded(warnings, Warning.dependsOnUnplaced());
                 } else if (!parentItem.repository().equals(item.repository())) {
                     warnings = withAdded(warnings, Warning.parentInOtherRepository());
                 } else {
-                    parent = Objects.requireNonNull(context.idOf.get(parentItem.issueId()));
+                    parent = Objects.requireNonNull(around.idOf(parentItem.issueId()));
                 }
             }
         }
         final List<String> blockedBy = new ArrayList<>();
         final List<Wait> waitsOn = new ArrayList<>();
         for (final String blocker : item.blockedByIds()) {
-            final ItemView blocking = context.byIssueId.get(blocker);
+            final ItemView blocking = around.item(blocker);
             if (blocking == null) {
                 // No item of the project: the issue stays on the board and waits on it.
-                final URI forge = context.config.forge();
+                final URI forge = config.forge();
                 if (forge == null) {
                     warnings = withAdded(warnings, Warning.blockerOutsideProject());
                 } else {
-                    waitsOn.add(wait(item, blocker, context.waits, forge));
+                    waitsOn.add(wait(item, blocker, waits, forge));
                 }
-            } else if (context.storyOf(blocking)) {
+            } else if (storyOf(config, blocking)) {
                 warnings = withAdded(warnings, Warning.blockedByStory());
             } else if (blocking.archived()) {
                 if (blocking.open()) {
@@ -529,7 +803,7 @@ public final class IssueMapping {
                     // wait, as a closed blocker outside the project is.
                     waitsOn.add(
                             new Wait(
-                                    context.config.owner()
+                                    config.owner()
                                             + "/"
                                             + blocking.repository()
                                             + "#"
@@ -537,17 +811,17 @@ public final class IssueMapping {
                                     true,
                                     blocking.link()));
                 }
-            } else if (context.twice.contains(blocking.issueId())) {
+            } else if (around.twice(blocking.issueId())) {
                 warnings = withAdded(warnings, Warning.dependsOnUnplaced());
             } else {
-                blockedBy.add(Objects.requireNonNull(context.idOf.get(blocking.issueId())));
+                blockedBy.add(Objects.requireNonNull(around.idOf(blocking.issueId())));
             }
         }
         if (isStory(item)) {
             // Marked a story outside the repository that holds the stories: shown as an issue.
             warnings = withAdded(warnings, Warning.storyOutsideOwnRepository());
         }
-        if (context.pastPage.contains(item.itemId())) {
+        if (pastPage.contains(item.itemId())) {
             warnings = withAdded(warnings, Warning.pastOnePage());
         }
         // A blocker GitHub counts but does not name is one the person's login cannot read.
@@ -728,14 +1002,11 @@ public final class IssueMapping {
     private static Story story(
             final String id,
             final ItemView item,
-            final Map<String, Issue> issues,
-            final Set<String> twiceIds,
+            final Around around,
             final Set<String> pastPage,
-            final Map<String, String> idOf,
             final List<String> repositories,
             final StoryStates states,
             final Workflow workflow,
-            final List<String> faults,
             final Set<String> outside) {
         final List<String> own = new ArrayList<>();
         final List<Warning> warnings = new ArrayList<>();
@@ -744,8 +1015,8 @@ public final class IssueMapping {
             warnings.add(Warning.storyUnderIssue());
         }
         for (final String subIssueId : item.subIssueIds()) {
-            final String subId = idOf.get(subIssueId);
-            if (subId != null && (issues.containsKey(subId) || twiceIds.contains(subId))) {
+            final String subId = around.idOf(subIssueId);
+            if (subId != null && (around.placed(subId) != null || around.twiceIssue(subId))) {
                 if (!own.contains(subId)) {
                     own.add(subId);
                 }
@@ -778,8 +1049,8 @@ public final class IssueMapping {
                     matcher.matches() ? matcher.group(1).toLowerCase(Locale.ROOT) : "";
             final String named = repository + "#" + (matcher.matches() ? matcher.group(2) : "");
             final String neededId =
-                    repositories.contains(repository) && idOf.containsValue(named) ? named : null;
-            if (neededId != null && issues.containsKey(neededId)) {
+                    repositories.contains(repository) && around.known(named) ? named : null;
+            if (neededId != null && around.placed(neededId) != null) {
                 if (!own.contains(neededId)) {
                     own.add(neededId);
                 }
@@ -798,7 +1069,7 @@ public final class IssueMapping {
             whole = false;
         }
         for (final String part : own) {
-            final Issue issue = issues.get(part);
+            final Issue issue = around.placed(part);
             if (issue != null && issue.warnings().contains(Warning.pastOnePage())) {
                 // An issue of it read in part may have parts the story misses.
                 whole = false;
@@ -812,7 +1083,7 @@ public final class IssueMapping {
             }
         } else {
             final List<Issue> heldIssues =
-                    own.stream().map(issues::get).filter(Objects::nonNull).toList();
+                    own.stream().map(around::placed).filter(Objects::nonNull).toList();
             final List<String> held = heldIssues.stream().map(Issue::state).toList();
             // Only an issue in a state of the workflow tells the story's.
             final List<String> known = held.stream().filter(workflow.states()::contains).toList();
