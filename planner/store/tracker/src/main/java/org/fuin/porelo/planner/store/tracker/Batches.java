@@ -258,12 +258,6 @@ final class Batches {
             final Board board,
             final Map<IssueRef, List<Comment>> comments) {
         this.comments = Map.copyOf(comments);
-        final Map<String, List<String>> planned = new LinkedHashMap<>();
-        for (final Command command : commands) {
-            if (command instanceof Command.SetBlockers set) {
-                planned.put(set.issue(), set.blockedBy());
-            }
-        }
         final List<Translated> translated = new ArrayList<>();
         final List<String> unchanged = new ArrayList<>();
         final List<String> stale = new ArrayList<>();
@@ -287,8 +281,6 @@ final class Batches {
             final Map<IssueRef, Set<Part>> writes = Guards.written(each.commands(), seen);
             final Map<IssueRef, Set<Part>> guard = Guards.guarded(each.commands(), seen);
             each.extra().forEach((ref, parts) -> parts.forEach(p -> Guards.add(guard, ref, p)));
-            Guards.read(each.recheck(), seen, planned, board)
-                    .forEach((ref, parts) -> parts.forEach(p -> Guards.add(guard, ref, p)));
             if (Guards.moved(guard.keySet(), command.basis(), seen)) {
                 stale.add(command.id());
                 staleAsks.addAll(asked(command, board));

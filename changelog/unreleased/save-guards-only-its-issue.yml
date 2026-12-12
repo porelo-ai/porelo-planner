@@ -1,0 +1,2 @@
+title: A save is refused as changed only when the issue it writes changed, never for a blocker, parent or story issue its rule read, so a closed or archived blocker no longer holds a save for good.
+type: fixed

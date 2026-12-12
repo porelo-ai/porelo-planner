@@ -24,14 +24,14 @@ import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
 
 /**
- * Commands share a batch when a rule reads what another command writes and are one batch per item
- * otherwise; what the tracker then does with a stale item shows what the split is worth.
+ * Commands are one batch per item, and a rule's read of other items joins nothing and guards none
+ * of them; what the tracker then does with a stale item shows what the split is worth.
  */
 class BatchesJoinTest {
 
     private final BatchesRig rig = new BatchesRig();
 
-    /** What each move of the joined batch guards: its own parts and those the rule read. */
+    /** What a move guards of its own item: the parts it writes and those it reads of it. */
     private static Set<Part> moved() {
         return parts(
                 Part.Own.COLUMN,
@@ -46,10 +46,10 @@ class BatchesJoinTest {
         rig.tracker.asPerson(blocked, entry -> entry.blockedBy.add(blocker));
     }
 
-    // Harm: a move allowed because a blocker stood in its column, saved in a batch of its own,
-    // goes through after another command moved that blocker, which the rule had judged on.
+    // Harm: a move whose rule read a blocker is tied to that blocker's own move, or guards it, so a
+    // change to the blocker refuses a save that never writes it.
     @Test
-    void aRuleThatReadsWhatAnotherCommandWritesMakesOneBatch() {
+    void aRuleThatReadsWhatAnotherCommandWritesJoinsNothingAndGuardsOnlyItsOwnItem() {
         final IssueRef a = rig.tracker.seed("A", "Doing");
         final IssueRef b = rig.tracker.seed("B", "Doing");
         blocks(a, b);
@@ -59,21 +59,12 @@ class BatchesJoinTest {
                 plans.plan(moveReading(a.value(), "Done", a.value()), move(b.value(), "Done"));
 
         assertThat(plan.batches())
-                .as("one batch holding both commands")
-                .singleElement()
-                .satisfies(
-                        planned ->
-                                assertThat(planned.commands())
-                                        .as("the commands of the planner, in their order")
-                                        .containsExactly("move-" + a, "move-" + b));
-        assertThat(plan.batches().getFirst().batch().commands())
-                .as("the commands of both moves")
-                .hasSize(4);
+                .as("one batch for each item, in the commands' order")
+                .extracting(planned -> planned.commands())
+                .containsExactly(List.of("move-" + a), List.of("move-" + b));
         assertThat(BatchesRig.expected(plan.batches().getFirst().batch()))
-                .as(
-                        "each issue's written parts joined with the parts the rule read and what"
-                                + " a move reads of its item")
-                .containsOnly(Map.entry(a, moved()), Map.entry(b, moved()));
+                .as("the reading move guards its own item alone, never the blocker it read")
+                .containsOnly(Map.entry(a, moved()));
     }
 
     // Harm: a join where no rule reads what another writes ties unrelated items so that one
@@ -139,28 +130,22 @@ class BatchesJoinTest {
                                         .containsExactly("move-" + a, "worker-" + a));
     }
 
-    // Harm: a rule's read that stops at the first blocker misses the move of one further along the
-    // chain.
+    // Harm: a rule's read along a blocker chain guards the issues it reaches, so a change far along
+    // the chain refuses the move.
     @Test
-    void aJoinReachesAlongTheBlockerChain() {
+    void aRuleAlongTheBlockerChainGuardsNoIssueOfTheChain() {
         final IssueRef a = rig.tracker.seed("A", "Doing");
         final IssueRef b = rig.tracker.seed("B", "Doing");
         final IssueRef c = rig.tracker.seed("C", "Doing");
-        final IssueRef d = rig.tracker.seed("D", "Doing");
         blocks(a, b);
         blocks(b, c);
-        final BatchesRig.Plans plans = new BatchesRig.Plans(rig, a, b, c, d);
+        final BatchesRig.Plans plans = new BatchesRig.Plans(rig, a, b, c);
 
-        final Batches.Plan plan =
-                plans.plan(
-                        moveReading(a.value(), "Done", a.value()),
-                        move(c.value(), "Done"),
-                        move(d.value(), "Done"));
+        final Batch batch = BatchesRig.only(plans.plan(moveReading(a.value(), "Done", a.value())));
 
-        assertThat(plan.batches())
-                .as("a and c together, d apart")
-                .extracting(planned -> planned.commands())
-                .containsExactly(List.of("move-" + a, "move-" + c), List.of("move-" + d));
+        assertThat(BatchesRig.expected(batch))
+                .as("the move's own item alone")
+                .containsOnly(Map.entry(a, moved()));
     }
 
     // Harm: an item that changed at the tracker stops the saves of other items, or one that is
@@ -212,26 +197,24 @@ class BatchesJoinTest {
         assertThat(BatchesRig.issue(rig.tracker, a).column()).as("moved").isEqualTo("Doing");
     }
 
-    // Harm: a joined batch that writes the part of it that is not stale breaks the one-batch rule
-    // that a rule's judgment stands or falls whole.
+    // Harm: a save is refused for good because an issue its rule read changed at the tracker, as a
+    // closed blocker whose item GitHub archived did with every try.
     @Test
-    void aJoinedBatchWithOneStaleItemWritesNothing() {
+    void aBlockerChangedAtTheTrackerDoesNotRefuseTheMoveThatReadIt() {
         final IssueRef a = rig.tracker.seed("A", "Doing");
         final IssueRef b = rig.tracker.seed("B", "Doing");
         blocks(a, b);
         final BatchesRig.Plans plans = new BatchesRig.Plans(rig, a, b);
-        final Batch batch =
-                BatchesRig.only(
-                        plans.plan(
-                                moveReading(a.value(), "Done", a.value()),
-                                move(b.value(), "Done")));
+        final Batch batch = BatchesRig.only(plans.plan(moveReading(a.value(), "Done", a.value())));
         rig.tracker.asPerson(b, entry -> entry.column = "Backlog");
 
         final BatchResult result = rig.tracker.execute(batch);
 
-        assertThat(result).as("a conflict").isInstanceOf(BatchResult.Conflict.class);
-        assertThat(BatchesRig.issue(rig.tracker, a).open()).as("a untouched").isTrue();
-        assertThat(BatchesRig.issue(rig.tracker, b).open()).as("b untouched").isTrue();
+        assertThat(result).as("written").isInstanceOf(BatchResult.Written.class);
+        assertThat(BatchesRig.issue(rig.tracker, a).column()).as("a moved").isEqualTo("Done");
+        assertThat(BatchesRig.issue(rig.tracker, b).column())
+                .as("the person's column of b stands")
+                .isEqualTo("Backlog");
     }
 
     // Harm: a section written over a body a person edited meanwhile loses the person's words.

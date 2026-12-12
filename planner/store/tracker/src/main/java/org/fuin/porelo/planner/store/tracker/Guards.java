@@ -14,8 +14,6 @@ import org.fuin.porelo.issues.api.model.IssueId;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.Part;
 import org.fuin.porelo.planner.store.Basis;
-import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 
@@ -127,56 +125,6 @@ final class Guards {
         if (id instanceof IssueRef ref && !into.contains(ref)) {
             into.add(ref);
         }
-    }
-
-    /**
-     * Answers the parts a rule's read stands on: the links it walks, and the state of the items it
-     * reaches, which its judgment depends on.
-     *
-     * @param recheck the rule's read
-     * @param seen what the window saw
-     * @param planned the blockers the save plans, by the planner's id of the blocked issue
-     * @param board the board the store holds
-     * @return the parts, by issue
-     */
-    static Map<IssueRef, Set<Part>> read(
-            final Recheck recheck,
-            final Seen seen,
-            final Map<String, List<String>> planned,
-            final Board board) {
-        final RuleReads.Walk walk = RuleReads.walk(List.of(recheck), seen, planned, board);
-        final Map<IssueRef, Set<Part>> parts = new LinkedHashMap<>();
-        for (final IssueRef ref : walk.named()) {
-            final String id = seen.idOf(ref);
-            // Blockers the save plans are what the rule judged, not the tracker's; the command
-            // that writes them guards them itself, so other issues of the save stay apart from it.
-            if (walk.needs().contains(Recheck.Need.BLOCKERS)
-                    && (id == null || !planned.containsKey(id))) {
-                add(parts, ref, Part.Own.BLOCKED_BY);
-            }
-            if (walk.needs().contains(Recheck.Need.PARENT)) {
-                add(parts, ref, Part.Own.PARENT);
-            }
-            if (walk.needs().contains(Recheck.Need.STORY_ISSUES)) {
-                add(parts, ref, Part.Own.CHILDREN);
-            }
-        }
-        for (final IssueRef ref : walk.blockers()) {
-            add(parts, ref, Part.Own.BLOCKED_BY);
-            add(parts, ref, Part.Own.COLUMN);
-            add(parts, ref, Part.Own.OPEN);
-        }
-        for (final IssueRef ref : walk.storyIssues()) {
-            add(parts, ref, Part.Own.COLUMN);
-            add(parts, ref, Part.Own.OPEN);
-        }
-        for (final IssueRef ref : walk.parents()) {
-            add(parts, ref, Part.Own.COLUMN);
-            add(parts, ref, Part.Own.OPEN);
-            // A parent story's state comes from its issues; which they are must stand too.
-            add(parts, ref, Part.Own.CHILDREN);
-        }
-        return parts;
     }
 
     /**

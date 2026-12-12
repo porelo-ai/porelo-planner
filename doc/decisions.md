@@ -278,9 +278,12 @@ failure up to sixteen minutes; the board stays shown, marked unconfirmed, meanwh
 ## A save is judged by the tracker against what the person saw, and each command answered on its own
 
 A save's commands become batches of the tracker's commands, each batch guarded by expectations: the version of each issue
-it writes and of each issue its rule read, as the person saw them, and that the issue is still on the board. The adapter
-checks every expectation of a batch before its first write and refuses the batch as a conflict, naming the parts that
-changed, so a person's change made since is never written over; there is no read of the planner's own before or after.
+it writes, as the person saw it, and that the issue is still on the board. The adapter checks every expectation of a
+batch before its first write and refuses the batch as a conflict, naming the parts that changed, so a person's change
+made since is never written over. An issue a save's work rule reads - a blocker, a parent, a story's issues - is no
+expectation: the rule runs on those issues read fresh right before the write and refuses only when it is broken, since a
+guard on every issue a rule reaches refused saves for changes that had nothing to do with them, even on a closed issue
+whose item GitHub archived.
 A batch is written in order as far as it goes, and once a command fails nothing more of it is sent. Commands on items of
 their own go in batches of their own, so one conflict or refusal stops only the commands that depend on its item; all
 batches of a save go in one call.

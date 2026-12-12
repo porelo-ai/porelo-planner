@@ -127,7 +127,7 @@ resendSave, of a call
 
 resendSave, of a run
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
 taskEvent STARTED
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
@@ -135,11 +135,11 @@ taskEvent STARTED
 
 taskEvent STARTED, of a task started by hand
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
 taskEvent ENDED
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
 taskEvent STOPPED
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
