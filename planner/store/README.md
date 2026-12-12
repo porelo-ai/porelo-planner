@@ -7,5 +7,5 @@ adapter's cache; the planner holds its board in memory. Nothing outside the proj
 
 The stores share [private file checks and project locks](files/README.md) and the [shape of an issue item](issues/README.md), which carries no forge client.
 
-The tracker store's [board scale test](board-scale-test/README.md), built only under the profile `scale`, measures it at
-a real board's size against a fake GitHub.
+The tracker's [board scale test](board-scale-test/README.md) checks the board chain's growth in every build. The
+profile `scale` also measures the GitHub adapter against a fake GitHub at a real board's size.

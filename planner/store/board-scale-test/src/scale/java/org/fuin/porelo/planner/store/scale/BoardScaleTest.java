@@ -34,10 +34,10 @@ class BoardScaleTest {
     /** The first opening reads the board whole once, and says why. */
     @Test
     void theFirstOpeningReadsTheBoardWholeOnceAndLogsWhy() throws Exception {
-        try (ScaleRig rig = new ScaleRig("first-opening", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("first-opening", files)) {
             final Board board = rig.measure("first board", () -> rig.store().board());
 
-            final ScaleRig.Step step = rig.steps().getLast();
+            final GitHubScaleRig.Step step = rig.steps().getLast();
             assertThat(board.issues()).as("the board's issues").hasSizeGreaterThan(1000);
             assertThat(step.wholeReads())
                     .as("the whole reads logged, each with its cause")
@@ -51,12 +51,12 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void aQuietPollAnswersWithinASecondWithoutAWholeRead() throws Exception {
-        try (ScaleRig rig = new ScaleRig("quiet-poll", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("quiet-poll", files)) {
             opened(rig);
 
             rig.measure("quiet poll", () -> rig.store().poll());
 
-            final ScaleRig.Step step = rig.steps().getLast();
+            final GitHubScaleRig.Step step = rig.steps().getLast();
             assertThat(step.readWhole()).as("a whole read in the quiet poll: " + step).isFalse();
             assertThat(step.elapsedMillis())
                     .as("GitHub's time of the quiet poll, ms")
@@ -70,17 +70,17 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void anIssueAddedOnGitHubShowsAtTheNextPollWithoutAWholeRead() throws Exception {
-        try (ScaleRig rig = new ScaleRig("delta-poll", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("delta-poll", files)) {
             opened(rig);
             final String added =
                     Edits.newIssue(
-                            rig.board, ScaleRig.ORG + "/repo-01", "An issue a person adds", true);
+                            rig.board, GitHubScaleRig.ORG + "/repo-01", "An issue a person adds", true);
             rig.settle();
 
             final Board after =
                     rig.measure("poll after an issue added on GitHub", () -> rig.store().poll());
 
-            final ScaleRig.Step step = rig.steps().getLast();
+            final GitHubScaleRig.Step step = rig.steps().getLast();
             final String id = added.substring(added.indexOf('/') + 1);
             assertThat(after.issue(id))
                     .as("the issue added on GitHub, " + id + ", after the poll")
@@ -93,7 +93,7 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void aMoveIsSavedWithinTwoSecondsAndThreeRequests() throws Exception {
-        try (ScaleRig rig = new ScaleRig("move", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("move", files)) {
             final Board before = opened(rig);
             final Issue moved = open(before, 1).getFirst();
             final String to = other(moved.state());
@@ -105,10 +105,10 @@ class BoardScaleTest {
                                     .save(
                                             before.revision(),
                                             new Writes(Map.of(moved.id(), to), Map.of())));
-            final ScaleRig.Step save = rig.steps().getLast();
+            final GitHubScaleRig.Step save = rig.steps().getLast();
             rig.settle();
             rig.measure("poll after the save", () -> rig.store().poll());
-            final ScaleRig.Step poll = rig.steps().getLast();
+            final GitHubScaleRig.Step poll = rig.steps().getLast();
 
             assertThat(state(rig.fromGitHub(), moved.id()))
                     .as("the issue's state on GitHub")
@@ -127,7 +127,7 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void aSaveOfFortyIssuesIsDoneWithinTenSeconds() throws Exception {
-        try (ScaleRig rig = new ScaleRig("forty-issues", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("forty-issues", files)) {
             final Board before = opened(rig);
             final Map<String, String> moves = new LinkedHashMap<>();
             for (final Issue issue : open(before, 40)) {
@@ -137,7 +137,7 @@ class BoardScaleTest {
             rig.measure(
                     "save of 40 moves",
                     () -> rig.store().save(before.revision(), new Writes(moves, Map.of())));
-            final ScaleRig.Step save = rig.steps().getLast();
+            final GitHubScaleRig.Step save = rig.steps().getLast();
 
             final Board onGitHub = rig.fromGitHub();
             moves.forEach(
@@ -155,7 +155,7 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void aRestartedPlannerReadsTheAdaptersCachedBoardWithinTwoSeconds() throws Exception {
-        try (ScaleRig rig = new ScaleRig("planner-restart", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("planner-restart", files)) {
             opened(rig);
             rig.restartPlanner();
             rig.settle();
@@ -167,7 +167,7 @@ class BoardScaleTest {
                         return rig.store().poll();
                     });
 
-            final ScaleRig.Step step = rig.steps().getLast();
+            final GitHubScaleRig.Step step = rig.steps().getLast();
             assertThat(step.wholeReads())
                     .as("one first read from the adapter after the restart")
                     .hasSize(1);
@@ -176,7 +176,7 @@ class BoardScaleTest {
                     .contains("no board is held yet");
             assertThat(step.itemPages())
                     .as("GitHub item pages after a restart over the adapter's cache")
-                    .isLessThanOrEqualTo(ScaleRig.MOST_ITEM_PAGES);
+                    .isLessThanOrEqualTo(GitHubScaleRig.MOST_ITEM_PAGES);
             assertThat(step.elapsedMillis())
                     .as("GitHub's time of the restart's cached read and look, ms")
                     .isLessThan(2_000);
@@ -187,14 +187,14 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void aRestartedAdapterCostsTheNextPollNoWholeRead() throws Exception {
-        try (ScaleRig rig = new ScaleRig("adapter-restart", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("adapter-restart", files)) {
             opened(rig);
             rig.restartAdapter();
             rig.settle();
 
             rig.measure("poll after the adapter's restart", () -> rig.store().poll());
 
-            final ScaleRig.Step step = rig.steps().getLast();
+            final GitHubScaleRig.Step step = rig.steps().getLast();
             assertThat(step.readWhole())
                     .as("a whole read after the adapter's restart: " + step)
                     .isFalse();
@@ -204,7 +204,7 @@ class BoardScaleTest {
     /** GitHub's rate limit in a poll keeps the board, and the poll after it reads nothing whole. */
     @Test
     void aRateLimitInAPollKeepsTheBoardAndCostsNoWholeRead() throws Exception {
-        try (ScaleRig rig = new ScaleRig("rate-limit", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("rate-limit", files)) {
             failedPollKeepsTheBoard(rig, Fault.GRAPHQL_RATE_LIMIT);
         }
     }
@@ -213,12 +213,12 @@ class BoardScaleTest {
     @Test
     @Tag("target")
     void aCutConnectionInAPollKeepsTheBoardAndCostsNoWholeRead() throws Exception {
-        try (ScaleRig rig = new ScaleRig("cut-connection", files)) {
+        try (GitHubScaleRig rig = new GitHubScaleRig("cut-connection", files)) {
             failedPollKeepsTheBoard(rig, Fault.CUT);
         }
     }
 
-    private static void failedPollKeepsTheBoard(final ScaleRig rig, final Fault fault) {
+    private static void failedPollKeepsTheBoard(final GitHubScaleRig rig, final Fault fault) {
         final Board held = opened(rig);
         rig.github.faults().next(1, "GraphQL", fault);
 
@@ -231,11 +231,11 @@ class BoardScaleTest {
                         return null;
                     }
                 });
-        final ScaleRig.Step failed = rig.steps().getLast();
+        final GitHubScaleRig.Step failed = rig.steps().getLast();
         final int kept = rig.store().board().issues().size();
         rig.settle();
         rig.measure("poll after " + fault, () -> rig.store().poll());
-        final ScaleRig.Step after = rig.steps().getLast();
+        final GitHubScaleRig.Step after = rig.steps().getLast();
 
         assertThat(failed.kinds().keySet())
                 .as("the fault met in the poll: " + failed)
@@ -247,7 +247,7 @@ class BoardScaleTest {
     }
 
     /** The board read once and looked at once, so the store holds it and its tokens. */
-    private static Board opened(final ScaleRig rig) {
+    private static Board opened(final GitHubScaleRig rig) {
         rig.prepare(() -> rig.store().board());
         rig.settle();
         return rig.prepare(() -> rig.store().poll());
@@ -257,7 +257,7 @@ class BoardScaleTest {
     private static List<Issue> open(final Board board, final int count) {
         final List<Issue> open =
                 board.issues().stream()
-                        .filter(issue -> !ScaleRig.WORKFLOW.closed().contains(issue.state()))
+                        .filter(issue -> !GitHubScaleRig.WORKFLOW.closed().contains(issue.state()))
                         .limit(count)
                         .toList();
         assertThat(open).as("open issues on the board").hasSize(count);

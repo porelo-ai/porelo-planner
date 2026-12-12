@@ -10,15 +10,12 @@
     </parent>
     <artifactId>porelo-planner-board-scale-test</artifactId>
     <name>Porelo Planner Board Scale Test</name>
-    <description>The tracker store measured at a real board's size, over the GitHub adapter and a fake GitHub</description>
+    <description>The board chain checked for linear growth and allocation cost</description>
     <packaging>jar</packaging>
 
     <properties>
         <!-- Never published: it holds tests alone. -->
         <maven.deploy.skip>true</maven.deploy.skip>
-        <!-- Built in every build, so a change of the store or the adapter that breaks it fails at once; its cases
-             start a board of a real size and run only under the profile scale. -->
-        <skipTests>true</skipTests>
         <!-- The cases today's board path misses run only when asked, so the module stays green until they hold. -->
         <scale.targets>false</scale.targets>
         <scale.excluded>target</scale.excluded>
@@ -27,6 +24,51 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-acceptance-kit</artifactId>
+            <version>0.5.1-SNAPSHOT</version>
+            <scope>test</scope>
+            <!-- Only the kit's growth package is used: it needs the JDK, JUnit Jupiter, opentest4j and JSpecify alone.
+                 Its Cucumber and suite engines would also run beside Jupiter on this module's test classpath. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.fuin.porelo</groupId>
+                    <artifactId>porelo-machines</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.cucumber</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-suite-api</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-suite-engine</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>com.hierynomus</groupId>
+                    <artifactId>sshj</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.bouncycastle</groupId>
+                    <artifactId>bcprov-jdk18on</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-planner-app</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-test</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-planner-store-tracker</artifactId>
@@ -41,36 +83,17 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-adapter-github</artifactId>
-            <version>${porelo.adapter.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-adapter-http</artifactId>
-            <version>${porelo.adapter.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-forge-client-github</artifactId>
-            <version>${porelo.forge-client.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-forge-client-github-test</artifactId>
-            <version>${porelo.forge-client.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-build-api</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-issues-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -114,17 +137,89 @@
                 <configuration>
                     <excludedGroups>${scale.excluded}</excludedGroups>
                 </configuration>
+                <executions>
+                    <!-- A growth test measures time and CPU, which any test running beside it in the same JVM
+                         skews: the module's default run leaves the growth tests out, and they run after it in a
+                         fresh JVM of their own, alone. A plain verify runs both. -->
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/*GrowthTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>growth</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/*GrowthTest.java</include>
+                            </includes>
+                            <forkCount>1</forkCount>
+                            <reuseForks>false</reuseForks>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
 
     <profiles>
-        <!-- -Pscale runs the cases. -->
+        <!-- The GitHub adapter cases require unpublished artifacts installed by the operator. -->
         <profile>
             <id>scale</id>
-            <properties>
-                <skipTests>false</skipTests>
-            </properties>
+            <dependencies>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-adapter-github</artifactId>
+                <version>${porelo.adapter.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-adapter-http</artifactId>
+                <version>${porelo.adapter.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-forge-client-github</artifactId>
+                <version>${porelo.forge-client.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-forge-client-github-test</artifactId>
+                <version>${porelo.forge-client.version}</version>
+                <scope>test</scope>
+            </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>github-scale-sources</id>
+                                <phase>generate-test-sources</phase>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/scale/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
         <!-- -Dscale.targets=true runs the cases tagged "target" too, each printing its figures against its target. -->
         <profile>
