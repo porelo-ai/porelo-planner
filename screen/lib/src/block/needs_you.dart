@@ -6,12 +6,15 @@ import 'package:porelo_block/porelo_block.dart';
 
 import '../models.dart';
 import '../planning_board.dart';
+import '../project_work.dart';
+import '../hooks.dart';
 import '../story_work.dart';
 import '../ui/held_saves.dart';
 import '../ui/story_work_attention.dart';
 import '../ui/style.dart';
 import 'block_window.dart';
 import 'seen_marks.dart';
+import 'block_place.dart';
 
 /// One row of Needs you, from a machine's planning of one project.
 sealed class NeedsYouPanel implements BlockPanel {
@@ -124,6 +127,57 @@ class NeedsYouWork extends NeedsYouPanel {
   );
 }
 
+/// An item read from a hidden project's work; opening it selects its project before reading the story.
+class NeedsYouProjectItem extends NeedsYouPanel {
+  /// Shows the planner's item and opens its story through the window.
+  NeedsYouProjectItem({
+    required super.id,
+    required super.machine,
+    required super.provider,
+    required super.since,
+    required this.project,
+    required this.item,
+    required this.open,
+  });
+
+  @override
+  final String project;
+
+  /// The item the project's work names.
+  final ProjectWorkNeed item;
+
+  /// Opens the item's story on its own board.
+  final VoidCallback open;
+
+  @override
+  String get title => planningShown('${item.issue} needs you', multiline: false);
+
+  @override
+  String get words => '${item.issue} ${item.story} ${item.reason} $project $provider';
+
+  @override
+  BlockUrgency get urgency => BlockUrgency.waiting;
+
+  @override
+  Object get shown => (id, machine, since, title, item.story, item.reason);
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(planningShown('${item.issue} · ${item.story} · $project on $provider')),
+        Text(planningShown(item.reason)),
+        TextButton(onPressed: open, child: const Text('Open story')),
+      ],
+    ),
+  );
+
+  @override
+  Widget? resolved(BuildContext context) => Text(planningShown('${item.issue} no longer needs you.'));
+}
+
 /// The saves one project's planner holds for the person.
 class NeedsYouHeldSaves extends NeedsYouPanel {
   /// Shows [saves], held when the row was last read, through the board [live] names while it is read whole.
@@ -134,6 +188,7 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
     required super.since,
     required this.project,
     required this.saves,
+    this.notes = const [],
     required this.boards,
     required this.openLink,
   });
@@ -143,6 +198,9 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
 
   /// The saves held when the row was read.
   final List<PlanHeldSave> saves;
+
+  /// The notes on held saves the planner settled or resent on its own, not closed yet when the row was read.
+  final List<PlanHeldNote> notes;
 
   /// The boards, whose current one resends and drops them.
   final PlanningBoards boards;
@@ -160,7 +218,8 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
             !board.isDisposed &&
             board.live &&
             board.snapshot?.complete == true &&
-            board.heldSaves.isNotEmpty,
+            (board.heldSavesReported || board.heldSavesReadProblem != null) &&
+            (board.heldSaves.isNotEmpty || board.heldNotes.isNotEmpty || board.heldSavesReadProblem != null),
       )
       .firstOrNull;
 
@@ -171,10 +230,20 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
   BlockUrgency get urgency => BlockUrgency.waiting;
 
   @override
-  String get title => planningShown('Held saves (${saves.length}) · $project on $provider', multiline: false);
+  String get title => planningShown(
+    saves.isEmpty ? 'Held saves · $project on $provider' : 'Held saves (${saves.length}) · $project on $provider',
+    multiline: false,
+  );
 
   @override
-  Object get shown => (id, machine, since, title, Object.hashAll(saves.map(identityHashCode)));
+  Object get shown => (
+    id,
+    machine,
+    since,
+    title,
+    Object.hashAll(saves.map(identityHashCode)),
+    Object.hashAll(notes.map(identityHashCode)),
+  );
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -261,8 +330,39 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
         onSeen: () => _seen(entry.id, entry.machine, entry.attention),
       );
     }
+    // A project not shown has the items its work read names, while its listed count says any.
     for (final board in boards.sources) {
-      if (board.heldSaves.isEmpty) continue;
+      if (board.live || boards.entryOf(board)?.needsYou == 0) continue;
+      final work = boards.workOf(board)?.value;
+      if (work is! ProjectWorkKnown) continue;
+      final provider = boards.machineOf(board);
+      for (final item in work.read.needsYou) {
+        final id = 'reading $provider/${board.project}/${item.issue}';
+        rows[id] = NeedsYouProjectItem(
+          id: id,
+          machine: _machineOf(id, board),
+          provider: provider,
+          since: _sinceOf(id, null),
+          project: board.project,
+          item: item,
+          open: () => host.go(
+            BlockPlace(
+              machine: _machineOf(id, board),
+              place: planningPlaceWritten(
+                PlanningPlace(
+                  project: board.project,
+                  source: boards.sourceOf(board),
+                  story: item.story,
+                  issue: item.issue,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    for (final board in boards.sources) {
+      if (board.heldSaves.isEmpty && board.heldNotes.isEmpty && board.heldSavesReadProblem == null) continue;
       final provider = boards.machineOf(board);
       final id = 'held saves $provider/${board.project}';
       rows[id] = NeedsYouHeldSaves(
@@ -272,6 +372,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
         since: _sinceOf(id, null),
         project: board.project,
         saves: List.unmodifiable(board.heldSaves),
+        notes: board.heldNotes,
         boards: boards,
         openLink: host.openLink,
       );
@@ -304,7 +405,15 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
     final board = boards.sources
         .where((each) => boards.machineOf(each) == old.provider && each.project == old.project)
         .firstOrNull;
+    // A project not shown answers for its items by its listed count and its work read, not by a board it no longer reads.
+    if (board != null && !board.live) {
+      if (old is NeedsYouProjectItem || old is NeedsYouWork && old.row.issue != null) {
+        if (boards.entryOf(board)?.needsYou == 0) return false;
+        if (boards.workOf(board)?.value is ProjectWorkKnown) return false;
+      }
+    }
     if (board == null || !board.live || board.snapshot?.complete != true) return true;
+    if (old is NeedsYouHeldSaves && !board.heldSavesReported) return true;
     if (old is! NeedsYouWork) return false;
     final story = board.stories.where((each) => each.id == old.row.story.id).firstOrNull;
     return story != null && !board.endedCurrent(story);

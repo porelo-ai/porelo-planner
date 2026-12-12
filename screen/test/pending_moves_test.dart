@@ -51,16 +51,20 @@ void main() {
   test('a save out on a provider not shown still holds the leave', () async {
     final local = FakePlanningSource(smallBoard(), label: 'local');
     final other = _HeldSource(smallBoard(), label: 'other');
-    final client = FakePlanningClient([provider('local', local), provider('other', other)]);
+    final client = FakePlanningClient([provider('local', local), provider('other', other, project: 'second')]);
     final boards = PlanningBoards(client);
     addTearDown(boards.dispose);
     await pumpEventQueue();
-    final hidden = boards.at('other', 'demo')!;
-    expect(boards.selected, isNot(same(hidden)));
+    boards.select('second');
+    await pumpEventQueue();
+    final hidden = boards.selected!;
 
     final moving = hidden.move('S2', 'Finished');
     await pumpEventQueue();
+    boards.select('demo');
+    await pumpEventQueue();
 
+    expect(boards.selected, isNot(same(hidden)));
     expect(boards.hasPendingMoves, isTrue);
     other.gate.complete();
     await moving;

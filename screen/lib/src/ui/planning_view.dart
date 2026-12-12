@@ -158,6 +158,7 @@ class _BoardViewState extends State<BoardView> {
                         board: board,
                         host: model.settings.host,
                         provider: model.settings.machines[board] ?? '',
+                        work: model.settings.work,
                       ),
                       // Without the figures' line, a Reload's read stands on a line of its own.
                       if (!model.filter.offered && (board.snapshot != null || board.problem != null))

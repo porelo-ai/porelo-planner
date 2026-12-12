@@ -434,7 +434,7 @@ message, a fault or a log line.
 
 - **Held for saves:** A save asks neither Porelo for the token nor Git for the project's files while the planner holds
   them, in memory only, each at most the hold bound old, counted from the start of its ask. The hold bound is
-  `planner.github.poll-interval` (30 seconds by default) times the factor `polling`, so a larger factor lengthens it.
+  `planner.github.poll-interval` (three minutes by default) times the factor `polling`, so a larger factor lengthens it.
 - **Reads ask:** A poll, a look, a reload and a read of the board ask each time, and renew what is held.
 - **Renewed beside the saves:** At two thirds of the bound, both are asked anew if a save used them since; an idle
   project asks nobody. Where a refresh fails, the save that finds nothing held asks for itself, once within its call.

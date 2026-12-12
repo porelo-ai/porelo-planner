@@ -437,8 +437,9 @@ void main() {
 
     await tester.tap(find.byKey(const Key('story-work-stop AA1')));
     await settle(tester);
-    backend.boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE', run: _other, revision: 'r2');
-    await tester.runAsync(board.reload);
+    // The stream brings the board on which another run took the story.
+    backend.push('checkout', _board('NEXT_STEP_UNAVAILABLE', run: _other, revision: 'r2'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     expect(board.workOf(board.stories.single)?.run, _other, reason: 'the board now shows another run');
     await tester.tap(find.byKey(const Key('story-work-stop-confirm')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));

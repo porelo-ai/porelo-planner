@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../hooks.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
+import '../project_work.dart';
 
 /// What the planning screen hands the board page: the board, where the place stands and what the window gives for
 /// starting work, none of it kept by the page itself.
@@ -27,7 +29,11 @@ class BoardSettings {
     required this.machines,
     required this.unavailableMachines,
     required this.chooseDirectory,
+    required this.work,
   });
+
+  /// The running work of the board's project as the boards read it, or null where none is read.
+  final ValueListenable<ProjectWorkState>? work;
 
   /// The window's folder dialog, or null for the screen's typed path.
   final PlanningChooseDirectory? chooseDirectory;

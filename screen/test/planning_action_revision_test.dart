@@ -175,17 +175,21 @@ void main() {
     expect(source.priorities, hasLength(1));
   });
 
-  // Harm: a board read that failed during the retry is kept as the action's refusal and outlives the mended read.
-  test('a failed read during the retry leaves the changed item\'s refusal as the action answer', () async {
-    final (source, board) = await _open();
-    final next = smallBoard(revision: 'r2');
-    (next['stories'] as List).first['title'] = 'Renamed';
-    source.board = next;
-    source.storiesFailure = const PlanningRefusal('NoForgeAccess', {'address': 'https://github.com'});
+  // Harm: the stream opened anew for the retry fails, and its failure is kept as the action's refusal and outlives the
+  // mended stream.
+  test(
+    'a stream that fails when opened for the retry leaves the changed item\'s refusal as the action answer',
+    () async {
+      final (source, board) = await _open();
+      final next = smallBoard(revision: 'r2');
+      (next['stories'] as List).first['title'] = 'Renamed';
+      source.board = next;
+      source.storiesFailure = const PlanningRefusal('NoForgeAccess', {'address': 'https://github.com'});
 
-    expect(await board.setPriority('S1', 'Low'), isFalse);
+      expect(await board.setPriority('S1', 'Low'), isFalse);
 
-    expect(board.refusal?.name, 'ItemChanged');
-    expect(source.priorities, hasLength(1), reason: 'nothing sent on a board not read');
-  });
+      expect(board.refusal?.name, 'ItemChanged');
+      expect(source.priorities, hasLength(1), reason: 'nothing sent on a board not read');
+    },
+  );
 }

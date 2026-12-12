@@ -495,31 +495,97 @@ class HeldChangesTest {
 
     private static List<org.fuin.porelo.planner.app.answers.HeldSave> answers(
             final CommandOutbox.Group group) {
-        return HeldSaveLines.answers(
-                "alpha",
-                new HeldSaves() {
-                    @Override
-                    public List<CommandOutbox.Group> groups() {
-                        return List.of(group);
-                    }
+        return HeldSaveLines.answers("alpha", saves(group), BOARD, AT);
+    }
 
-                    @Override
-                    public org.fuin.porelo.planner.store.CommandOutcome resend(final String id) {
-                        throw new IllegalStateException(id);
-                    }
+    /** Held saves that give the groups and take no call. */
+    private static HeldSaves saves(final CommandOutbox.Group... groups) {
+        return new HeldSaves() {
+            @Override
+            public List<CommandOutbox.Group> groups() {
+                return List.of(groups);
+            }
 
-                    @Override
-                    public void drop(final String id) {
-                        throw new IllegalStateException(id);
-                    }
+            @Override
+            public org.fuin.porelo.planner.store.CommandOutcome resend(final String id) {
+                throw new IllegalStateException(id);
+            }
 
-                    @Override
-                    public org.fuin.porelo.planner.core.RefusedEventResave runs() {
-                        return HeldSaves.NO_RUNS;
-                    }
-                },
-                BOARD,
-                AT);
+            @Override
+            public void drop(final String id) {
+                throw new IllegalStateException(id);
+            }
+
+            @Override
+            public org.fuin.porelo.planner.core.RefusedEventResave runs() {
+                return HeldSaves.NO_RUNS;
+            }
+        };
+    }
+
+    /** A save the store refused, its one command moving the issue to the state given. */
+    private CommandOutbox.Group moved(final String save, final String issue, final String to) {
+        return new CommandOutbox.Group(
+                new CommandOutbox.Source("porelo-lib", ""),
+                save,
+                List.of(refused(save, 0, issue, to)),
+                false,
+                "");
+    }
+
+    private CommandOutbox.Told refused(
+            final String save, final int at, final String issue, final String to) {
+        final Command.Write move =
+                new Command.Write(
+                        "c" + at,
+                        issue,
+                        new Writes(
+                                Map.of(issue, to),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of()),
+                        Basis.of(BOARD),
+                        Recheck.none());
+        return new CommandOutbox.Told(
+                save + "/" + at,
+                "write",
+                issue,
+                CommandOutbox.State.REFUSED,
+                new org.fuin.porelo.planner.core.work.SaveFailure("Changed", issue, List.of()),
+                List.of(),
+                told(move).changes());
+    }
+
+    @Test
+    void theBoardFreeCountOfHeldSaveLinesIsTheNumberOfLinesAnswered() {
+        // Harm: the list of projects counts each held save where the held-save list folds saves
+        // of one change into one line, so the number beside a project is not the number of lines
+        // the person finds there.
+        final String both = "8d3f5a4b-6e7c-4d9b-bf0a-2b3c4d5e6f70";
+        final HeldSaves saves =
+                saves(
+                        moved("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "AA1", "Building"),
+                        moved("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e", "AA1", "Building"),
+                        moved("3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f", "AB2", "Building"),
+                        new CommandOutbox.Group(
+                                new CommandOutbox.Source("porelo-lib", ""),
+                                both,
+                                List.of(
+                                        refused(both, 0, "AA1", "Building"),
+                                        refused(both, 1, "AB2", "Done")),
+                                false,
+                                ""));
+
+        final int answered = HeldSaveLines.answers("alpha", saves, BOARD, AT).size();
+
+        assertThat(answered)
+                .as("two saves of one change folded, one of another, one of two commands")
+                .isEqualTo(3);
+        assertThat(HeldSaveLines.count("alpha", saves))
+                .as("the lines counted without a board")
+                .isEqualTo(answered);
     }
 
     private CommandOutbox.Told refused(final String subject) {

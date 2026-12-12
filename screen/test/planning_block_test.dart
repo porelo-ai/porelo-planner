@@ -6,6 +6,7 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/planning_machines.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 
@@ -300,7 +301,13 @@ void main() {
   testWidgets('a place shows the project it names, and a project chosen on the board stands', (tester) async {
     final client = FakePlanningClient([
       provider('one', FakePlanningSource(_figures(review: 0, left: 1), label: 'one'), project: 'first'),
-      provider('two', FakePlanningSource(_figures(review: 1, left: 1), label: 'two'), project: 'second'),
+      PlanningProvider(
+        name: 'two',
+        connected: true,
+        projects: ['second'],
+        source: FakePlanningSource(_figures(review: 1, left: 1), label: 'two'),
+        projectEntries: [PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: 1)],
+      ),
     ]);
     final block = _block(host, client);
     addTearDown(block.dispose);
@@ -364,10 +371,15 @@ void main() {
 
     final ids = block.commands(null).map((command) => command.id).toList();
     expect(ids.toSet(), hasLength(ids.length));
-    expect(ids.where((id) => id.startsWith('planning.open/')), hasLength(4));
+    expect(ids.where((id) => id.startsWith('planning.open/')), hasLength(2));
     final moves = ids.where((id) => id.startsWith('planning.moveIssue/'));
     expect(moves.where((id) => id.contains('/one/')), isNotEmpty);
-    expect(moves.where((id) => id.contains('/two/')), hasLength(moves.length ~/ 2));
+    expect(moves.where((id) => id.contains('/two/')), isEmpty, reason: 'the hidden board has never been read');
+    block.boards.select('demo', source: 'two');
+    await tester.pump(const Duration(seconds: 1));
+    final otherIds = block.commands(null).map((command) => command.id).toList();
+    expect(otherIds.toSet(), hasLength(otherIds.length));
+    expect(otherIds.where((id) => id.startsWith('planning.moveIssue/') && id.contains('/two/')), isNotEmpty);
   });
 
   // Harm: an order the planner took reads as failed, so the person starts the story's work a second time.

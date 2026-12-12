@@ -40,7 +40,8 @@ class ProjectsListTest {
             new ProjectFollow(porelo, rule, Duration.ofMillis(20), Duration.ofMillis(100));
 
     private final ProjectsController controller =
-            new ProjectsController(rule, planned, new WorkService(projects, changes), null);
+            new ProjectsController(
+                    rule, planned, new WorkService(projects, changes), projects::held, null);
 
     @AfterEach
     void close() {

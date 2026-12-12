@@ -367,7 +367,8 @@ class PlanPhase {
 class PlanWork {
   /// Reads the complete durable work record.
   PlanWork.from(Map<String, dynamic> map)
-    : run = map['run'] is String ? map['run'] as String : null,
+    : basis = _planBasis(map),
+      run = map['run'] is String ? map['run'] as String : null,
       _tasksReported = _planMapsReported(map['tasks']),
       tasks = _planList(map['tasks'], PlanWorkTask.from),
       coordinator = map['coordinator'] is String ? map['coordinator'] as String : null,
@@ -378,6 +379,9 @@ class PlanWork {
       readingRounds = map['readingRounds'] is int ? map['readingRounds'] as int : null,
       issueReadingRounds = _planList(map['issueReadingRounds'], PlanIssueReadingRounds.from),
       issues = _planList(map['issues'], PlanWorkIssue.from);
+
+  /// The record as the planner sent it, in one text: two records are the same work exactly when their texts are equal.
+  final String basis;
 
   /// The run the planner drew when the work started, compared only for equality; null from a planner without it.
   final String? run;
@@ -2933,7 +2937,8 @@ class PlanningIssueDetail {
 class PlanWorkRule {
   /// Reads the fields reported by the daemon.
   PlanWorkRule.from(Map<String, dynamic> map)
-    : state = _planText(map, 'state'),
+    : basis = _planBasis(map),
+      state = _planText(map, 'state'),
       from = _planStrings(map['from']),
       done = _planText(map, 'done'),
       then = map['then'] is String ? map['then'] as String : null,
@@ -2958,7 +2963,14 @@ class PlanWorkRule {
 
   /// Each agent's model, in the rule's order of preference.
   final Map<String, String> models;
+
+  /// The rule as the planner sent it, in one text: two rules are the same exactly when their texts are equal.
+  final String basis;
 }
+
+/// [map] in one text, for telling whether two answers of the planner are equal; a value JSON has no form for is
+/// written as its own text.
+String _planBasis(Map<String, dynamic> map) => jsonEncode(map, toEncodable: (value) => '$value');
 
 /// The authoritative outcome of a reading decision.
 class ReadingResolution {

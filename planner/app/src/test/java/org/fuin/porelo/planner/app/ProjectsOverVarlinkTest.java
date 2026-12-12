@@ -132,7 +132,8 @@ class ProjectsOverVarlinkTest {
                         projects, changes, Duration.ofMillis(20), Duration.ofSeconds(1));
         final ProjectRule rule = new ProjectRule(planned);
         final ProjectsController controller =
-                new ProjectsController(rule, planned, new WorkService(projects, changes), null);
+                new ProjectsController(
+                        rule, planned, new WorkService(projects, changes), projects::held, null);
         final PoreloConnection connection =
                 new PoreloConnection(runtime, PrivateFiles.ofSystem(), LimitFactors.DEFAULT);
         follow =

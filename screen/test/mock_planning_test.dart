@@ -137,7 +137,7 @@ void main() {
     expect(detail.whatMustBeTrue, ['The work meets the issue description.']);
     expect(detail.subIssuesReported, isTrue);
     expect(detail.subIssues, isEmpty);
-    final listed = (await source.listIssues('demo')).issues.single;
+    final listed = (await source.watchStories('demo').first).noStory.single;
     expect(listed.id, 'B900');
     expect(listed.whatMustBeTrue, isNull);
     final raw = mockPlanningNoStoryIssues(source.board('demo')).single;
@@ -161,7 +161,7 @@ void main() {
       worker: IssueWorker.manual,
     );
     expect(added.id, 'B901');
-    final issues = (await source.listIssues('demo')).issues;
+    final issues = (await source.watchStories('demo').first).noStory;
     expect(issues.map((issue) => issue.id), containsAll(['B900', 'B901']));
     final created = issues.singleWhere((issue) => issue.id == added.id);
     expect(created.title, 'New idea');
@@ -368,7 +368,7 @@ void main() {
   test('a provider without planning says so on every read', () async {
     final source = MockPlanningSource()..unsupported = true;
 
-    await expectLater(source.stories('demo'), throwsA(isA<PlanningUnsupported>()));
+    await expectLater(source.watchStories('demo').first, throwsA(isA<PlanningUnsupported>()));
     expect(planningUnsupported(const PlanningUnsupported('this backend has no planning')), isTrue);
   });
 

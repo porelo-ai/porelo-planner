@@ -434,6 +434,8 @@ class StoryWork extends ChangeNotifier {
   /// Reads the proposal and agent list from the same captured machine.
   Future<void> load() async {
     if (_disposed || starting || tasks.isNotEmpty) return;
+    // The machine chosen last is read first: its board, once live, asks for the proposal itself.
+    if (_awaitingBoard) return _boardChanged();
     // Nothing started yet: the proposal is asked on the board as it stands now, as a change of machine does.
     revision = board.snapshot?.revision ?? '';
     if (!current) {
@@ -470,7 +472,7 @@ class StoryWork extends ChangeNotifier {
       }
       if (answer.revision != revision) {
         problem = 'The planning revision changed. Reopen Start work.';
-        unawaited(board.reload());
+        unawaited(board.reload(fresh: true));
         return;
       }
       for (final repo in answer.repositories) {
@@ -531,21 +533,16 @@ class StoryWork extends ChangeNotifier {
     }
   }
 
-  /// Changes the machine and re-asks its own proposal at its own revision.
+  /// Changes the machine and re-asks its own proposal at its own revision. The chosen machine's board becomes the one
+  /// its boards follow, its stream opened and the one followed before let go; a board not read yet is waited for,
+  /// and its proposal asked once it stands live and whole.
   void changeMachine(PlanningBoard next) {
     if (_disposed || starting || tasks.isNotEmpty || !machines.containsKey(next) || next.isDisposed) return;
-    final id = story.id;
     _generation++;
     _stopFollowing();
     board = next;
     backend = next.backend;
     project = next.project;
-    revision = next.snapshot?.revision ?? '';
-    final reported = next.stories.where((each) => each.id == id).firstOrNull;
-    story = reported ?? PlanStory.from({'id': id});
-    _stopFollowing = next.follow(_changed);
-    final working = next.states.where((state) => state.kind == 'WORKING');
-    if (!working.any((state) => state.name == to) && working.isNotEmpty) to = working.first.name;
     proposal = null;
     repositories.clear();
     passedOver.clear();
@@ -553,13 +550,62 @@ class StoryWork extends ChangeNotifier {
     issueRounds.clear();
     agents = [];
     mode = null;
+    problem = null;
+    _awaitingBoard = true;
+    _stopFollowing = next.follow(_boardChanged);
+    next.selectThis?.call();
+    _boardChanged();
+  }
+
+  /// Whether the board of the machine chosen last has not stood live and whole since it was chosen.
+  bool _awaitingBoard = false;
+
+  /// Whether the board of the machine chosen last cannot be read: [problem] says why, and nothing is waited for.
+  bool get boardUnread => _awaitingBoard && !busy && problem != null;
+
+  void _boardChanged() {
+    if (_disposed) return;
+    if (_awaitingBoard) {
+      final next = board;
+      if (next.isDisposed || !next.live || next.snapshot?.complete != true || next.snapshot!.revision.isEmpty) {
+        // A board still coming is waited for. One that cannot be read is not: its words say why, a stream that ended
+        // though the board names no problem and a planner without the project's planning too, and the person chooses
+        // it again, another machine, or cancels.
+        final why =
+            next.problem ??
+            (next.unsupported
+                ? 'The planner of this machine has no planning for the project. Choose another machine or cancel.'
+                : switch (next.lostError) {
+                    final lost? =>
+                      'The planning of this machine could not be read: ${planningFailureWords(lost)}. '
+                          'Choose it again to retry, choose another machine, or cancel.',
+                    null => null,
+                  });
+        busy = why == null;
+        problem = why;
+        _changed();
+        return;
+      }
+      _awaitingBoard = false;
+      _machineRead(next);
+    }
+    _changed();
+  }
+
+  /// Takes the story, the working state and the proposal from the chosen machine's board, now read.
+  void _machineRead(PlanningBoard next) {
+    final id = story.id;
+    revision = next.snapshot?.revision ?? '';
+    final reported = next.stories.where((each) => each.id == id).firstOrNull;
+    story = reported ?? PlanStory.from({'id': id});
+    final working = next.states.where((state) => state.kind == 'WORKING');
+    if (!working.any((state) => state.name == to) && working.isNotEmpty) to = working.first.name;
     busy = false;
+    problem = null;
     if (reported == null) {
       problem = 'The planner did not report story $id.';
-      _changed();
     } else if (working.isEmpty) {
       problem = 'No working state was reported by the planner.';
-      _changed();
     } else {
       unawaited(load());
     }
@@ -776,7 +822,7 @@ class StoryWork extends ChangeNotifier {
           origin.unavailableActions['StartStoryWork'] = problem!;
         }
         if (planningRefused(error, 'ItemChanged') || planningRefused(error, 'BasisIncomplete')) {
-          unawaited(origin.reload());
+          unawaited(origin.reload(fresh: true));
         }
         if (planningRefused(error, 'ReworkNeedsFindings')) findingsRefused = problem;
       }
@@ -1147,7 +1193,7 @@ class ReadingDecision extends ChangeNotifier {
           'ReworkNeedsFindings',
           'SaveRefused',
         ].any((name) => planningRefused(error, name))) {
-          unawaited(row.board.reload());
+          unawaited(row.board.reload(fresh: true));
         }
       }
     } finally {
@@ -1226,7 +1272,7 @@ class ReadingDecision extends ChangeNotifier {
           'ReworkNeedsFindings',
           'SaveRefused',
         ].any((name) => planningRefused(error, name))) {
-          unawaited(row.board.reload());
+          unawaited(row.board.reload(fresh: true));
         }
       }
     } finally {

@@ -912,12 +912,6 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   }
 
   @override
-  Future<PlanIssueList> listIssues(String project) async {
-    final current = board(project);
-    return PlanIssueList.from({'revision': current['revision'], 'issues': mockPlanningNoStoryIssues(current)});
-  }
-
-  @override
   Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
     if (moveFailure case final failure?) throw failure;
     final current = board(project);
@@ -957,7 +951,51 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     return board(project)['revision'] as String;
   }
 
-  /// Takes a held save of this mock off the board; any other id is refused as NoSuchSave.
+  /// The held saves this mock keeps for [project], in the order they were held, as the planner's own read answers.
+  @override
+  Future<List<PlanHeldSave>> listHeldSaves(String project) async => [
+    for (final held in (board(project)['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>())
+      PlanHeldSave.from(held),
+  ];
+
+  /// The save states this mock answers by id, for the saves it settled itself.
+  final Map<String, Map<String, dynamic>> _saveStates = {};
+
+  /// The save ids read one by one, in order.
+  final List<String> saveReads = [];
+
+  /// Takes the held save [save] of [project] off the held list as the planner does when it settles or resends it on
+  /// its own, answering it as SAVED with [note] where one is given, and announces the board.
+  void settleHeld(String project, String save, {String? note}) {
+    final held = _held.remove(save) ?? (throw StateError('The mock holds no held save $save.'));
+    boards[project] = _withoutHeld(board(project), save);
+    _saveStates[save] = {
+      'id': save,
+      'state': 'SAVED',
+      'revision': board(project)['revision'],
+      'items': [for (final move in held.moves) move['id']],
+      'note': ?note,
+    };
+    _announce(project);
+  }
+
+  /// Answers a save this mock settled itself, a queued one as it stands and a held one as HELD; any other id is
+  /// refused as NoSuchSave.
+  @override
+  Future<PlanSaveState> readSave(String project, String save) async {
+    saveReads.add(save);
+    if (failure case final failure?) throw failure;
+    if (_saveStates[save] case final state?) return PlanSaveState.from(state);
+    if (_queued[save] case final queued? when queued.project == project) {
+      return PlanSaveState.from({'id': save, 'state': queued.state, 'items': <String>[]});
+    }
+    if (_held[save] case final held? when held.project == project) {
+      return PlanSaveState.from({'id': save, 'state': 'HELD', 'items': <String>[]});
+    }
+    throw mockRefusal('NoSuchSave', {'save': save});
+  }
+
+  /// Takes a held save of this mock off its list; any other id is refused as NoSuchSave.
   @override
   Future<void> dropSave(String project, String save) async {
     final current = board(project);
@@ -1009,19 +1047,6 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       'faults': current['faults'] ?? <dynamic>[],
       'reasons': current['reasons'] ?? false,
       'tracker': ?current['tracker'],
-      'heldSaves': current['heldSaves'] ?? <dynamic>[],
-      'pendingSaves': current['pendingSaves'] ?? <dynamic>[],
-    });
-  }
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async {
-    final current = board(project);
-    return PlanningSnapshot.from({
-      'stories': mockVersionedStories(current),
-      'revision': current['revision'],
-      'open': current['open'],
-      'heldSaves': current['heldSaves'] ?? <dynamic>[],
       'pendingSaves': current['pendingSaves'] ?? <dynamic>[],
     });
   }

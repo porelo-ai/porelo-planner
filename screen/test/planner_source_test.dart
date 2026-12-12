@@ -344,11 +344,10 @@ void main() {
   test('a read and a write go straight to the project with no PUT before them', () async {
     final (planner, source) = await _started();
     planner.routes['PUT /projects/demo/stories/ST1/priority'] = () => _Reply(200, {'revision': 'r2'});
-    await source.stories('demo');
+    await source.planningWorkflow('demo');
     await source.setPriority('demo', 'ST1', 'High', _seen);
     expect(planner.targets, [
       'GET /projects/demo/workflow',
-      'GET /projects/demo/stories',
       'PUT /projects/demo/stories/ST1/priority',
     ], reason: 'the first call of the project is its own, nothing gives the project first');
   });
@@ -420,135 +419,9 @@ void main() {
     final (planner, source) = await _started();
     planner.routes['GET /projects/demo/workflow'] = () =>
         _Reply.problem('NoSuchProject', {'project': 'demo'}, 'The planner does not list project demo', 404);
-    final refusal = await _refusal(source.stories('demo'));
+    final refusal = await _refusal(source.planningWorkflow('demo'));
     expect(refusal.name, 'NoSuchProject', reason: 'the planner\'s answer reaches the screen as it is');
     expect(planner.targets, ['GET /projects/demo/workflow'], reason: 'nothing tells the planner the project');
-  });
-
-  // Harm: later pages are hidden, or stale pages are mixed into the displayed board.
-  for (final stories in [true, false]) {
-    final path = stories ? 'stories' : 'issues';
-    test('$path follows every next cursor at the first revision', () async {
-      final (planner, source) = await _started();
-      var page = 0;
-      planner.routes['GET /projects/demo/$path'] = () {
-        page++;
-        return _Reply(200, {
-          'revision': 'r1',
-          path: [stories ? _story('ST$page', 'Backlog') : _issue('PR$page', 'Backlog')],
-          'next': page == 1 ? 'opaque+/=cursor' : null,
-        });
-      };
-      final ids = stories
-          ? (await source.stories('demo')).stories.map((story) => story.id).toList()
-          : (await source.listIssues('demo')).issues.map((issue) => issue.id).toList();
-      expect(ids, stories ? ['ST1', 'ST2'] : ['PR1', 'PR2'], reason: 'every page contributes once');
-      final calls = planner.calls.where((call) => Uri.parse(call.target).path == '/projects/demo/$path').toList();
-      expect(Uri.parse(calls.last.target).queryParameters['after'], 'opaque+/=cursor', reason: 'the cursor is opaque');
-      if (!stories) {
-        expect(Uri.parse(calls.last.target).queryParameters['story'], 'none', reason: 'the selection survives paging');
-      }
-    });
-
-    for (final mismatch in [false, true]) {
-      final change = mismatch ? 'a revision mismatch' : 'PageChanged';
-      test('$path restarts the whole read after $change', () async {
-        final (planner, source) = await _started();
-        var page = 0;
-        planner.routes['GET /projects/demo/$path'] = () {
-          page++;
-          if (page == 2) {
-            planner.workflowRevision = 'r2';
-            if (!mismatch) return _Reply.problem('PageChanged', {}, 'Read again from the start.', 409);
-          }
-          return _Reply(200, {
-            'revision': page == 1 ? 'r1' : 'r2',
-            path: [stories ? _story('ST$page', 'Backlog') : _issue('PR$page', 'Backlog')],
-            'next': page == 1 || page == 3 ? 'next-page' : null,
-          });
-        };
-        final ids = stories
-            ? (await source.stories('demo')).stories.map((story) => story.id).toList()
-            : (await source.listIssues('demo')).issues.map((issue) => issue.id).toList();
-        expect(ids, stories ? ['ST3', 'ST4'] : ['PR3', 'PR4'], reason: 'all old pages are discarded');
-        expect(page, 4, reason: 'one complete restart');
-        if (stories) {
-          expect(
-            planner.calls.where((call) => call.target == '/projects/demo/workflow').length,
-            2,
-            reason: 'workflow restarts with the stories',
-          );
-        }
-      });
-    }
-
-    test('$path stops after one restart when the board keeps changing', () async {
-      final (planner, source) = await _started();
-      var pages = 0;
-      planner.routes['GET /projects/demo/$path'] = () {
-        pages++;
-        return pages.isEven
-            ? _Reply.problem('PageChanged', {}, 'Read again from the start.', 409)
-            : _Reply(200, {
-                'revision': 'r1',
-                path: [stories ? _story('ST1', 'Backlog') : _issue('PR1', 'Backlog')],
-                'next': 'next-page',
-              });
-      };
-      final refusal = await _refusal(stories ? source.stories('demo') : source.listIssues('demo'));
-      expect(refusal.name, 'RevisionMoved', reason: 'the window cannot present mixed pages');
-      expect(pages, 4, reason: 'bounded retry');
-    });
-
-    test('$path refuses a repeated next cursor', () async {
-      final (planner, source) = await _started();
-      planner.routes['GET /projects/demo/$path'] = () => _Reply(200, {
-        'revision': 'r1',
-        path: [stories ? _story('ST1', 'Backlog') : _issue('PR1', 'Backlog')],
-        'next': 'same-page',
-      });
-      final refusal = await _refusal(stories ? source.stories('demo') : source.listIssues('demo'));
-      expect(refusal.name, 'BadAnswer', reason: 'a repeated cursor must not hang the window');
-    });
-
-    test('$path refuses a board of endless new cursors', () async {
-      final (planner, source) = await _started();
-      var page = 0;
-      planner.routes['GET /projects/demo/$path'] = () {
-        page++;
-        return _Reply(200, {
-          'revision': 'r1',
-          path: [stories ? _story('ST1', 'Backlog') : _issue('PR1', 'Backlog')],
-          'next': 'page-$page',
-        });
-      };
-      final refusal = await _refusal(stories ? source.stories('demo') : source.listIssues('demo'));
-      expect(refusal.name, 'BadAnswer', reason: 'a planner that never ends its pages must not hang the window');
-      expect(page, 1001, reason: 'the first page and at most 1000 more');
-    });
-  }
-
-  // Harm: the window's Needs you count unknown, or wrong, though the planner answered it.
-  test('the stories read carries the board\'s open work as the planner answers it', () async {
-    final (planner, source) = await _started();
-    planner.routes['GET /projects/demo/stories'] = () => _Reply(200, {
-      ..._stories(planner.storiesRevision),
-      'open': {
-        'states': [
-          {'name': 'Backlog', 'issues': 1},
-        ],
-        'blocked': 0,
-        'sizes': <Object>[],
-        'unsized': 1,
-        'left': 1,
-        'minutes': null,
-        'unestimated': 1,
-        'review': 4,
-      },
-    });
-    final snapshot = await source.stories('demo');
-    expect(snapshot.open?.review, 4, reason: 'the board\'s review count');
-    expect(snapshot.open?.left, 1, reason: 'the issues left to build');
   });
 
   // Harm: a move of one issue proposes and starts the work of the whole story, so agents start on issues nobody moved.
@@ -1516,18 +1389,17 @@ void main() {
     final refusal = await _refusal(source.saveMoves('demo', const [], _seen, digest: _digest));
     expect(refusal.name, 'NotOffered');
     expect(refusal.notOffered, isTrue);
-    expect((await source.stories('demo')).revision, 'r1');
+    expect((await source.planningWorkflow('demo')).revision, 'r1');
   });
 
-  // Harm: the screen shows a board that is not the planner's, with states, kinds or stories lost on the way.
-  test('the workflow and the stories make one snapshot with the planner\'s states, columns and stories', () async {
-    final (_, source) = await _started();
+  // Harm: the screen shows a board whose workflow is not the planner's, with states, kinds or rules lost on the way,
+  // or reads the stories beside the stream.
+  test('the workflow read carries the planner\'s states, columns and rules and reads no stories', () async {
+    final (planner, source) = await _started();
 
-    final board = await source.stories('demo');
     final workflow = await source.planningWorkflow('demo');
 
-    for (final snapshot in [board, workflow]) {
-      expect(snapshot.complete, isTrue, reason: 'states, phases and stories are all reported');
+    for (final snapshot in [workflow]) {
       expect(snapshot.revision, 'r1');
       expect(
         [for (final state in snapshot.states) '${state.name}:${state.kind}'],
@@ -1537,24 +1409,8 @@ void main() {
       expect([for (final phase in snapshot.phases) phase.name], ['Plan', 'Build']);
       expect(snapshot.work.single.state, 'Building', reason: 'the work rules arrive');
       expect(snapshot.faults, ['a fault'], reason: 'the workflow faults arrive');
-      expect([for (final story in snapshot.stories) '${story.id}:${story.state}'], ['ST1:Backlog', 'ST2:Building']);
-      expect(snapshot.stories.first.issues.single.id, 'PR1', reason: 'each story keeps its issues');
     }
-  });
-
-  // Harm: a board mixes the workflow of one revision with the stories of another.
-  test('a snapshot whose two reads disagree on the revision is read again, then refused', () async {
-    final (planner, source) = await _started();
-    planner.storiesRevision = 'r2';
-
-    final refusal = await _refusal(source.stories('demo'));
-
-    expect(refusal.name, 'RevisionMoved', reason: 'two disagreeing reads never make a board');
-    expect(
-      planner.targets.where((target) => target == 'GET /projects/demo/workflow').length,
-      2,
-      reason: 'the source reads once more before it refuses',
-    );
+    expect(planner.targets, ['GET /projects/demo/workflow'], reason: 'no stories are paged beside the stream');
   });
 
   // Harm: the window's count of items that ask the person stands while the planner's stream brings new boards.
@@ -1594,6 +1450,50 @@ void main() {
 
     expect(revisions, ['r1', 'r2', 'r3'], reason: 'the first board, then each new revision once');
   });
+
+  // Harm: the window's Needs you count unknown, or wrong, though the planner answered it.
+  test(
+    'the stream\'s board carries the board\'s open work as the planner answers it, with no read beside it',
+    () async {
+      final (planner, source) = await _started();
+      final streams = _Streams(planner, first: false);
+      final boards = <PlanningSnapshot>[];
+      final watching = source.watchStories('demo').listen(boards.add);
+      addTearDown(watching.cancel);
+      await _until(() => streams.opened.isNotEmpty, 'the stream');
+
+      streams.opened.last.add(
+        _event(
+          'r1',
+          more: {
+            'open': {
+              'states': [
+                {'name': 'Backlog', 'issues': 1},
+              ],
+              'blocked': 0,
+              'sizes': <Object>[],
+              'unsized': 1,
+              'left': 1,
+              'minutes': null,
+              'unestimated': 1,
+              'review': 4,
+            },
+          },
+        ),
+      );
+      await _until(() => boards.isNotEmpty, 'the first board');
+
+      expect(boards.single.open?.review, 4, reason: 'the board\'s review count');
+      expect(boards.single.open?.left, 1, reason: 'the issues left to build');
+      expect(
+        planner.targets.where(
+          (target) => target.startsWith('GET /projects/demo/stories') || target.startsWith('GET /projects/demo/issues'),
+        ),
+        isEmpty,
+        reason: 'the figures come from the stream\'s frame alone',
+      );
+    },
+  );
 
   // Harm: a board told locked after the vault opened, or told open while it is still locked.
   test('a change sets the vault locked or open, and one without the key keeps it', () async {
@@ -2289,7 +2189,7 @@ void main() {
           )
         : _Reply(200, _workflow(planner.workflowRevision));
 
-    final read = source.stories('demo');
+    final read = source.planningWorkflow('demo');
     await _until(() => watch.loading.value != null, 'the read told from the answer');
     final told = watch.loading.value;
     loading = false;
@@ -2330,7 +2230,7 @@ void main() {
       headers: {'content-type': 'application/problem+json', 'retry-after': '1'},
     );
     Object? failed;
-    final read = source.stories('demo').then<Object?>((_) => null, onError: (Object error) => failed = error);
+    final read = source.planningWorkflow('demo').then<Object?>((_) => null, onError: (Object error) => failed = error);
     await _until(() => planner.targets.contains('GET /projects/demo/workflow'), 'the first ask');
 
     await watching.cancel();
@@ -3016,67 +2916,6 @@ void main() {
     );
   });
 
-  // Harm: a list read from the wrong path or with fields lost hides issues or changes their meaning.
-  test('issues in no story are requested by query and retain every issue list field', () async {
-    final (planner, source) = await _started();
-    planner.routes['GET /projects/demo/issues'] = () => _Reply(200, {
-      'revision': 'r7',
-      'issues': [
-        {
-          ..._issue('B900', 'Backlog'),
-          'size': 'S',
-          'blockedBy': ['PR1'],
-          'parent': 'PR2',
-          'link': 'https://example.org/issues/B900',
-          'worker': 'AGENT',
-          'rounds': 2,
-          'roundsMost': 4,
-          'atWork': true,
-          'needsYou': true,
-          'readingStopped': true,
-          'noRunHere': false,
-          'attention': 'STOPPED',
-          'findings': [
-            {'number': 1, 'severity': 'BLOCKING', 'text': 'Fix the save', 'file': 'lib/board.dart', 'line': 8},
-          ],
-        },
-        {..._issue('PR3', 'Finished'), 'worker': 'MANUAL'},
-        {..._issue('PR4', 'Building'), 'noRunHere': true},
-      ],
-    });
-    final list = await source.listIssues('demo');
-    expect(planner.targets, contains('GET /projects/demo/issues?story=none'));
-    expect(list.revision, 'r7');
-    expect(list.reported, isTrue);
-    expect(list.supplied, isTrue);
-    expect(list.issues.map((issue) => issue.id), ['B900', 'PR3', 'PR4']);
-    final issue = list.issues.first;
-    expect(issue.repository, 'repo');
-    expect(issue.title, 'Issue B900');
-    expect(issue.state, 'Backlog');
-    expect(issue.size, 'S');
-    expect(issue.blockedBy, ['PR1']);
-    expect(issue.blockedByReported, isTrue);
-    expect(issue.parent, 'PR2');
-    expect(issue.link, 'https://example.org/issues/B900');
-    expect(issue.worker, IssueWorker.agent);
-    expect(issue.rounds, 2);
-    expect(issue.roundsMost, 4);
-    expect(issue.atWork, isTrue);
-    expect(issue.needsYou, isTrue);
-    expect(issue.readingStopped, isTrue);
-    expect(issue.noRunHere, isFalse);
-    expect(list.issues[1].worker, IssueWorker.manual);
-    expect(list.issues[2].noRunHere, isTrue);
-    expect(issue.attention, 'STOPPED');
-    final finding = issue.findings.single;
-    expect(finding.number, 1);
-    expect(finding.severity, 'BLOCKING');
-    expect(finding.text, 'Fix the save');
-    expect(finding.file, 'lib/board.dart');
-    expect(finding.line, 8);
-  });
-
   // Harm: an append writes a different story or drops the revision that protects its other issues.
   test('setting a story issue list sends the whole list and board revision to the encoded story path', () async {
     final (planner, source) = await _started();
@@ -3170,7 +3009,6 @@ void main() {
       });
       final absent = what == 'no worker';
       final calls = <String, Future<IssueWorker?> Function()>{
-        'the board': () async => (await source.stories('demo')).stories.single.issues.single.worker,
         'a story': () async => (await source.getStory('demo', 'ST1')).story!.issues.single.worker,
         'a story\'s issues': () async => (await source.listStoryIssues('demo', 'ST1')).issues.last.worker,
         'an issue': () async => (await source.getIssue('demo', 'PR1')).issue!.worker,
@@ -3300,7 +3138,7 @@ void main() {
   test('an answer larger than the bound is refused', () async {
     final (_, source) = await _started(maxBody: 64);
 
-    final refusal = await _refusal(source.stories('demo'));
+    final refusal = await _refusal(source.planningWorkflow('demo'));
 
     expect(refusal.name, 'AnswerTooLarge');
   });
@@ -3312,7 +3150,7 @@ void main() {
     planner.routes['GET /projects/demo/stories/ST9'] = () =>
         _Reply.problem('NoSuchStory', {'story': 'ST9'}, 'The project has no such story.', 404);
 
-    await source.stories('demo');
+    await source.planningWorkflow('demo');
     await _refusal(source.getStory('demo', 'ST9'));
 
     expect(planner.calls, isNotEmpty);
@@ -3789,7 +3627,7 @@ void main() {
     final (planner, source) = await _started();
 
     final refusals = [
-      await _refusal(source.stories('..')),
+      await _refusal(source.planningWorkflow('..')),
       await _refusal(source.getStory('demo', '..')),
       await _refusal(source.listStoryIssues('demo', '.')),
       await _refusal(source.getIssue('demo', '../x')),

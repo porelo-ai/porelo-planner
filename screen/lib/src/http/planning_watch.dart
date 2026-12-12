@@ -154,7 +154,12 @@ class PlannerWatch {
 
   /// The revision answered last, null before the first board.
   String? _last;
+
+  /// The text of the whole board answered last; null after a change, whose merged board is [_lastMerged].
   String? _lastBoard;
+
+  /// The board a change answered last, written out only when a whole board of its revision follows.
+  Map<String, dynamic>? _lastMerged;
   HttpClientRequest? _request;
   StreamSubscription<List<int>>? _reading;
 
@@ -519,13 +524,27 @@ class PlannerWatch {
       _setLoad(null);
       readFailed.value = null;
       final revision = json['revision'] as String;
-      // A change frame always changes the board; only a whole board is compared, by its text, to the one held.
+      // A change frame always changes the board; only a whole board is compared, by its text, to the one held, and a
+      // board a change left is written out for that alone.
       final boardText = kind == 'change' ? null : jsonEncode(json);
       final restored = _reconnecting;
       _reconnect(false);
-      if (boardText != null && revision == _last && boardText == _lastBoard && !restored) return;
+      if (boardText != null && revision == _last && !restored) {
+        final held =
+            _lastBoard ??
+            switch (_lastMerged) {
+              final merged? => jsonEncode(merged),
+              null => null,
+            };
+        if (boardText == held) {
+          _lastBoard = boardText;
+          _lastMerged = null;
+          return;
+        }
+      }
       _last = revision;
       _lastBoard = boardText;
+      _lastMerged = boardText == null ? json : null;
       renewed = true;
       replies.add(snapshot);
       watches.boardMoved();

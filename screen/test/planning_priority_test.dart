@@ -20,6 +20,8 @@ class _Source extends FakePlanningSource {
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
     final watch = StreamController<PlanningSnapshot>();
+    // A stream opened anew brings the board first, as the planner's does; the first one the test feeds.
+    if (watches.containsKey(project)) watch.add(versioned(board));
     watches[project] = watch;
     return watch.stream;
   }

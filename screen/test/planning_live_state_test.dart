@@ -240,9 +240,8 @@ void main() {
   });
 
   // Harm: a move or a Start offered on a board that is not the one shown.
-  test('a board arriving after a reconnect during a reload stays stale until the reload ends', () async {
-    final read = Completer<void>();
-    final source = _HeldRead(read.future);
+  test('a reload during a reconnect waits for the stream\'s next board and offers no move until it is shown', () async {
+    final source = _Source();
     final board = PlanningBoard(source, 'demo');
     source.send('demo');
     await pumpEventQueue();
@@ -252,20 +251,16 @@ void main() {
 
     final reloading = board.reload();
     await pumpEventQueue();
-    expect(board.saving, isTrue, reason: 'the reload waits for its read');
-    source.board = smallBoard(revision: 'r2');
-    source.reconnect('demo', false);
-    source.send('demo');
-    await pumpEventQueue();
-    expect(board.snapshot!.revision, 'r1', reason: 'the streamed board is held back during the reload');
-    expect(board.live, isFalse, reason: 'a held-back board does not make the watch live');
-    expect(board.catchingUp, isTrue, reason: 'catching up ends only with a board that is shown');
+    expect(board.saving, isTrue, reason: 'the reload waits for the stream\'s next board');
+    expect(board.live, isFalse, reason: 'the board shown is not the stream\'s newest');
     board.move('S1', 'Finished');
     expect(board.pending, isEmpty, reason: 'no move is offered on a board that is not shown');
 
-    read.complete();
+    source.board = smallBoard(revision: 'r2');
+    source.reconnect('demo', false);
+    source.send('demo');
     await reloading;
-    expect(board.snapshot!.revision, 'r2', reason: 'the reload shows the newest board');
+    expect(board.snapshot!.revision, 'r2', reason: 'the reload shows the stream\'s next board');
     expect(board.catchingUp, isFalse, reason: 'the shown board ends catching up');
     expect(board.live, isTrue, reason: 'the watch is live once its board is shown');
     board.dispose();
@@ -516,17 +511,6 @@ class _OwnWatches extends FakePlanningSource implements PlanningReconnect {
     }
     changes.dispose();
     await super.close();
-  }
-}
-
-class _HeldRead extends _Source {
-  _HeldRead(this.held);
-  final Future<void> held;
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async {
-    await held;
-    return super.stories(project);
   }
 }
 

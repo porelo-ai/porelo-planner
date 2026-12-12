@@ -40,25 +40,27 @@ enum PlanningProjectState {
 @immutable
 class PlanningProjectEntry {
   /// Takes the entry; a project planned elsewhere carries its [host] and never a count, and a project planned here
-  /// its [needsYou] count only once its board is read.
-  PlanningProjectEntry({required this.name, required this.state, this.needsYou, this.host}) {
-    if (!state.plannedHere && needsYou != null) {
-      throw ArgumentError.value(needsYou, 'needsYou', 'A project planned elsewhere has no count of this planner');
+  /// its [needsYou] and [atWork] counts where the planner knows them.
+  PlanningProjectEntry({required this.name, required this.state, this.needsYou, this.atWork, this.host}) {
+    if (!state.plannedHere && (needsYou != null || atWork != null)) {
+      throw ArgumentError.value(state, 'state', 'A project planned elsewhere has no count of this planner');
     }
     if ((state == PlanningProjectState.elsewhere) != (host != null)) {
       throw ArgumentError.value(host, 'host', 'Only a project planned elsewhere names its host, and it must');
     }
   }
 
-  /// Reads one entry of GET /projects: `name`, `state`, `needsYou` and `host`.
+  /// Reads one entry of GET /projects: `name`, `state`, `needsYou`, `atWork` and `host`.
   factory PlanningProjectEntry.fromJson(Map<String, dynamic> json) {
     final state = PlanningProjectState.named(json['state']);
     final needsYou = json['needsYou'];
+    final atWork = json['atWork'];
     final host = json['host'];
     // A number of another kind, a negative count or a host that is no text is no answer this screen takes in.
     if (json['name'] is! String ||
         state == null ||
         (needsYou != null && (needsYou is! int || needsYou < 0)) ||
+        (atWork != null && (atWork is! int || atWork < 0)) ||
         (host != null && host is! String)) {
       throw FormatException('The planner listed a project this screen cannot read', json);
     }
@@ -66,6 +68,7 @@ class PlanningProjectEntry {
       name: json['name'] as String,
       state: state,
       needsYou: needsYou as int?,
+      atWork: atWork as int?,
       host: host as String?,
     );
   }
@@ -76,8 +79,12 @@ class PlanningProjectEntry {
   /// What the planner says of it.
   final PlanningProjectState state;
 
-  /// How many items need the person, for a project planned here whose board is read; null where it is not known.
+  /// How many issues a run of the planner raised for the person, from its work record without a board read and
+  /// without the held saves; null where it is not known.
   final int? needsYou;
+
+  /// How many of the planner's runs are at work in the project, from its work record; null where it is not known.
+  final int? atWork;
 
   /// The host that plans it, as the organization's list names it, for a project planned elsewhere.
   final String? host;
@@ -88,10 +95,11 @@ class PlanningProjectEntry {
       other.name == name &&
       other.state == state &&
       other.needsYou == needsYou &&
+      other.atWork == atWork &&
       other.host == host;
 
   @override
-  int get hashCode => Object.hash(name, state, needsYou, host);
+  int get hashCode => Object.hash(name, state, needsYou, atWork, host);
 }
 
 /// Why the projects of a planner are not known.

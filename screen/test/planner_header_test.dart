@@ -92,16 +92,23 @@ void main() {
       reason: 'the machine is named',
     );
     expect(find.byKey(const Key('planning-project-count')), findsOneWidget, reason: 'the shown project has its count');
-    expect(find.text('3'), findsOneWidget, reason: 'the count is the planner\'s Needs-you count of the shown project');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('planning-project-count'))).data,
+      '0',
+      reason: 'the shown board has no items asking the person, whatever the list counted for it',
+    );
     await _openMenu(tester);
     expect(find.byKey(const Key('planning-project-item checkout')), findsOneWidget);
     expect(find.byKey(const Key('planning-project-item other')), findsOneWidget);
-    expect(find.text('Needs you: 3'), findsOneWidget, reason: 'each project says what needs the person');
-    expect(find.text('Needs you: 0'), findsOneWidget, reason: 'a count of none is shown, not left out');
+    expect(
+      find.text('Needs you: 0'),
+      findsNWidgets(2),
+      reason: 'the board supplies its count and the list the hidden one',
+    );
     expect(find.byKey(const Key('planning-project-item far')), findsNothing, reason: 'no other machine\'s project');
     expect(
       tester.widget<Text>(find.byKey(const Key('planning-project-item-count checkout'))).data,
-      '3',
+      '0',
       reason: 'each project\'s own count stands beside its name',
     );
   });
@@ -253,6 +260,19 @@ void main() {
   // Harm: a screen reader says "1 need you".
   testWidgets('a count of one is read as needing the person in the singular', (tester) async {
     await _show(tester, [_open('checkout', 1), _open('other', 5)]);
+    _source.push('checkout', {
+      ..._board(),
+      'stories': [
+        {
+          'id': 'S1',
+          'state': 'Ready',
+          'issues': [
+            {'id': 'I1', 'state': 'Ready', 'needsYou': true},
+          ],
+        },
+      ],
+    });
+    await settle(tester);
     await _openMenu(tester);
 
     Finder labelled(String label) =>

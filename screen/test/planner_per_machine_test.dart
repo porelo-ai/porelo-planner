@@ -87,13 +87,13 @@ void main() {
 
     await a.reach();
     await b.reach();
-    await a.providers.single.source.stories('demo');
+    await a.providers.single.source.planningWorkflow('demo');
 
     expect(connected, ['a-id', 'b-id'], reason: 'each planner connects to its own machine, once');
     expect(a.notReached, isNull, reason: 'the refusal of the build box is not said of the laptop');
     expect(b.notReached, allOf(contains('Build box'), contains('The build box says no.'), isNot(contains('Laptop'))));
     expect(b.providers, isEmpty, reason: 'nothing of the laptop\'s board is shown for the build box');
-    expect(planner.calls.map((call) => call.$2), contains('/projects/demo/stories'));
+    expect(planner.calls.map((call) => call.$2), contains('/projects/demo/workflow'), reason: 'the call reached A');
   });
 
   // Harm: a command for machine B runs on this computer or on machine A, as one for the whole window would.

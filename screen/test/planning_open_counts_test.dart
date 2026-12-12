@@ -95,13 +95,13 @@ void main() {
     expect(boards.review.value, 1, reason: 'R1 alone stands in review; the two issues in review do not count');
   });
 
-  // Harm: a wrong Needs you or Open work count, one project counted twice from two machines, or a partial or old sum
-  // shown as the whole.
-  test('the boards add up each project once and stay unknown while any project is not known or not live', () async {
+  // Harm: a hidden project's retained figures replace the shown board's current figures, or a board that stopped
+  // answering keeps saying what is open.
+  test('board-only totals describe the selected project and become unknown when it stops answering', () async {
     final local = MockPlanningSource()
       ..boards['alpha'] = _board(_open(review: 2, left: 3))
       ..boards['beta'] = _board(_open(review: 1, left: 4));
-    final remote = MockPlanningSource()..boards['alpha'] = _board(_open(review: 2, left: 3));
+    final remote = MockPlanningSource()..boards['alpha'] = _board(_open(review: 1, left: 5));
     final client = FakePlanningClient([
       provider('local', local, project: 'alpha'),
       provider('local2', local, project: 'beta'),
@@ -117,17 +117,25 @@ void main() {
     expect(boards.review.value, isNull, reason: 'nothing read yet');
     await pumpEventQueue();
 
-    expect(boards.review.value, 3, reason: 'alpha once and beta');
-    expect(boards.open.value, 7, reason: 'the issues left to build of alpha once and beta');
+    expect(boards.review.value, 2, reason: 'the selected alpha board supplies its review count');
+    expect(boards.open.value, 3, reason: 'the selected alpha board supplies its issues left');
 
     local.fail(StateError('gone'));
     await pumpEventQueue();
 
-    expect(boards.review.value, isNull, reason: 'beta is served by the machine that stopped answering alone');
-    expect(boards.open.value, isNull, reason: 'its last figures no longer say what is open');
+    // The other machine that plans alpha supplies the board once the shown one stopped answering.
+    expect(boards.sourceOf(boards.selected!), 'remote');
+    expect(boards.review.value, 1, reason: 'the figures are the other machine\'s, never the failed board\'s');
+    expect(boards.open.value, 5);
+
+    remote.fail(StateError('gone'));
+    await pumpEventQueue();
+
+    expect(boards.review.value, isNull, reason: 'no board of alpha answers any more');
+    expect(boards.open.value, isNull, reason: 'the last figures no longer say what is open');
   });
 
-  test('a project without figures leaves the counts unknown', () async {
+  test('a hidden project without figures leaves the shown board counts known', () async {
     final local = MockPlanningSource()..boards['alpha'] = _board(_open(review: 2, left: 3));
     final silent = MockPlanningSource()..boards['gamma'] = _board(null);
     final boards = PlanningBoards(
@@ -140,7 +148,7 @@ void main() {
     });
     await pumpEventQueue();
 
-    expect(boards.review.value, isNull, reason: 'gamma said nothing, so 2 would be a partial sum');
+    expect(boards.review.value, 2, reason: 'gamma is hidden and the selected alpha board is known');
   });
 
   // Harm: a count once known turns into "?" while a move is saved, so every move blanks the window's figures.

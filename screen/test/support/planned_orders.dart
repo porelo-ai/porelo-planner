@@ -88,7 +88,7 @@ PlanningTaskOrder discussionOrder({String offer = '00000000-0000-4000-8000-00000
 Future<List<PlanningTaskOrder>> plannedOrders() async {
   final source = MockPlanningSource('planner');
   final proposal = await source.proposeStoryWork('demo', 'ST291', 'In analysis');
-  final board = await source.stories('demo');
+  final board = await source.watchStories('demo').first;
   final request = StoryWorkRequest(
     project: 'demo',
     story: 'ST291',

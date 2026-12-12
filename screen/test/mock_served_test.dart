@@ -137,7 +137,7 @@ void main() {
     final (mock, source) = await _started();
     final reference = PlanningSnapshot.from(mockPlanningBoard());
 
-    final read = await source.stories('demo');
+    final read = await source.watchStories('demo').first.timeout(const Duration(seconds: 10));
 
     expect(read.revision, 'mock@1', reason: 'the revision the mock serves first');
     expect(read.states, isNotEmpty, reason: 'the workflow\'s states were read');
@@ -157,7 +157,11 @@ void main() {
 
     final watched = await source.watchStories('demo').first.timeout(const Duration(seconds: 10));
 
-    expect(_shown(watched), _shown(await source.stories('demo')), reason: 'the event carries the board the reads do');
+    expect(
+      _shown(watched),
+      _shown(PlanningSnapshot.from(mockPlanningBoard())),
+      reason: 'the event carries the board the window\'s mock tests assert',
+    );
     expect(
       [for (final issue in watched.noStory) '${issue.id} ${issue.repository} ${issue.state}'],
       [

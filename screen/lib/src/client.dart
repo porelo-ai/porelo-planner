@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 import 'story_work_order.dart';
+import 'planning_machines.dart';
 
 /// The planning service refused a call, with its own name for the refusal and what it sent with it.
 ///
@@ -51,7 +52,13 @@ class PlanningUnsupported implements Exception {
 /// is one provider.
 class PlanningProvider {
   /// Takes the provider's stable name, whether it answers now, its projects and its source.
-  const PlanningProvider({required this.name, required this.connected, required this.projects, required this.source});
+  const PlanningProvider({
+    required this.name,
+    required this.connected,
+    required this.projects,
+    required this.source,
+    this.projectEntries = const [],
+  });
 
   /// The provider's stable name, shown beside its answers.
   final String name;
@@ -61,6 +68,9 @@ class PlanningProvider {
 
   /// The projects it lists.
   final List<String> projects;
+
+  /// The planner's project counts, absent until its list supplies them.
+  final List<PlanningProjectEntry> projectEntries;
 
   /// Where its planning is read and written.
   final PlanningSource source;
@@ -259,9 +269,6 @@ abstract interface class PlanningSource {
   /// Reads a project's workflow.
   Future<PlanningSnapshot> planningWorkflow(String project);
 
-  /// Reads a project's stories and revision.
-  Future<PlanningSnapshot> stories(String project);
-
   /// Has the provider fetch [project]'s repositories now instead of at its next poll; answers the revision after it,
   /// or null for a tracked project that holds no board yet, whose read goes on and whose board comes on the watch.
   Future<String?> refreshProject(String project);
@@ -342,9 +349,6 @@ abstract interface class PlanningSource {
 
   /// Reads exactly the issues of one story.
   Future<PlanIssueList> listStoryIssues(String project, String story);
-
-  /// Reads the board's issues in no story at one revision.
-  Future<PlanIssueList> listIssues(String project);
 
   /// Replaces a story's whole issue list, preserving its supplied order, against the versions [seen].
   Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen);

@@ -156,6 +156,8 @@ class _StoryWorkSteps {
 
   String? _whereProblem() {
     if (work.busy && work.proposal == null) return 'Waiting for the planner’s answer.';
+    // The chosen machine's board that cannot be read says why once, here, under the step.
+    if (work.boardUnread) return work.problem;
     // A refusal is the answer; a board that moved since leaves it as it stands. A proposal the window holds goes stale
     // as well, so its problem comes first and the stale line after it.
     if (work.problem case final problem?) return !work.current && work.proposal != null ? '$problem\n$_stale' : problem;
@@ -212,15 +214,13 @@ class _StoryWorkSteps {
               for (final source in work.machines.entries)
                 DropdownMenuItem(
                   value: source.key,
-                  enabled:
-                      !source.key.isDisposed &&
-                      source.key.live &&
-                      source.key.snapshot?.complete == true &&
-                      source.key.snapshot!.revision.isNotEmpty,
+                  enabled: !source.key.isDisposed && !source.key.unsupported,
+                  // Named by its machine alone: another machine's board is read once chosen, and only the board of
+                  // the work says that its planning is not live.
                   child: Text(
-                    source.key.live && source.key.snapshot?.complete == true
-                        ? source.value
-                        : '${source.value} — planning not live',
+                    identical(source.key, work.board) && !(source.key.live && source.key.snapshot?.complete == true)
+                        ? '${source.value} — planning not live'
+                        : source.value,
                   ),
                 ),
               for (final machine in work.unavailableMachines)
@@ -257,7 +257,7 @@ class _StoryWorkSteps {
       if (work.busy) _waiting('Waiting for the planner’s answer…'),
       // Only a proposal the window holds goes stale; a refused or missing one has nothing to go stale.
       if (!work.current && work.proposal != null) const Text(_stale),
-      if (work.problem case final problem?) ...[
+      if (work.problem case final problem? when !work.boardUnread) ...[
         Text(problem, key: const Key('story-work-error')),
         TextButton(
           key: const Key('story-work-retry'),

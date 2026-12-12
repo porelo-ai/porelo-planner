@@ -1054,12 +1054,18 @@ void main() {
     expect(find.text('Other provider story'), findsOneWidget);
     backend.moveGate = Completer<void>();
     other.moveGate = Completer<void>();
+    client.choose('local');
+    await settle(tester);
     unawaited(localBoard.move('StoryOne', 'Done'));
+    client.choose('other-provider');
     await settle(tester);
     expect(find.text('A story'), findsOneWidget);
     expect(find.text('Other provider story'), findsNothing);
     expect(localBoard.pending.keys, ['StoryOne']);
+    boards.select('checkout', source: 'other-provider');
+    await settle(tester);
     unawaited(otherBoard.move('StoryOne', 'Done'));
+    boards.select('checkout');
     await settle(tester);
     expect(find.text('Other provider story'), findsOneWidget);
     expect(find.text('A story'), findsNothing);

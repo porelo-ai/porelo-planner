@@ -20,10 +20,8 @@ Map<String, dynamic> _labels([String repository = 'repo-a']) => {
   'correction': {'kind': 'Labels', 'choices': <String>[]},
 };
 
-/// A source that counts the board's reads, so a test sees the board read again.
+/// A source that counts its streams, so a test sees the stream opened anew for the board.
 class _Counting extends MockPlanningSource {
-  int reads = 0;
-
   /// The watches opened on it so far.
   int opened = 0;
 
@@ -45,15 +43,9 @@ class _Counting extends MockPlanningSource {
     );
     return replies.stream;
   }
-
-  @override
-  Future<PlanningSnapshot> stories(String project) {
-    reads++;
-    return super.stories(project);
-  }
 }
 
-/// A source that counts the board's reads and, while [unshown], keeps a save from every watch.
+/// A source that counts its streams and, while [unshown], keeps a save from every watch.
 class _Unshown extends _Counting {
   bool unshown = false;
 
@@ -239,7 +231,6 @@ void main() {
         backend.answerGate!.complete();
         turns(async);
         unawaited(confirming);
-        expect(backend.reads, 0, reason: 'nothing is read at the answer');
         if (!shown) {
           expect(board.repositoryWarnings, isNotEmpty, reason: 'the watch has until the deadline');
           expect(backend.opened, 1);
@@ -249,7 +240,6 @@ void main() {
         }
         async.elapse(const Duration(milliseconds: 200));
         turns(async);
-        expect(backend.reads, 0, reason: 'a read beside the watch cannot bring the warnings');
         expect(backend.opened, shown ? 1 : 2, reason: 'the watch opened anew only for the board that never came');
         expect(board.repositoryWarnings, isEmpty, reason: 'the warning it set right is gone');
         expect(board.actionProblem, isNull);
@@ -309,7 +299,7 @@ void main() {
       'warning': 'TopicLabels',
       'reason': 'The warning no longer stands on it.',
     });
-    final reads = backend.reads;
+    final opened = backend.opened;
 
     await tester.tap(find.byKey(const Key('planning-correction-confirm')));
     await _answered(tester);
@@ -317,7 +307,7 @@ void main() {
     final said = boards.selected!.actionProblem;
     expect(said, startsWith('repo-a was not set right: '), reason: 'said as the screen words it');
     expect(said, isNot(contains('urn:')));
-    expect(backend.reads, greaterThan(reads), reason: 'the board is read again');
+    expect(backend.opened, greaterThan(opened), reason: 'the stream is opened anew for the board');
     expect(boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
   });
 

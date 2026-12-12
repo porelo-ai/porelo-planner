@@ -23,15 +23,19 @@ public class ProjectsController {
     /** What the mock mode lists, so the window's tests meet the states a person meets. */
     private static final List<ProjectRow> MOCK_ROWS =
             List.of(
-                    row("any", "open", 1, null),
-                    row("elsewhere", "elsewhere", null, "mock-host"),
-                    row("later", "unknown", null, null));
+                    row("any", "open", 1, 0, null),
+                    // A second open project, so the window's tests meet one shown and one not.
+                    row("other", "open", 0, 0, null),
+                    row("elsewhere", "elsewhere", null, null, "mock-host"),
+                    row("later", "unknown", null, null, null));
 
     private final ProjectRule rule;
 
     private final PlannedProjects planned;
 
     private final WorkService work;
+
+    private final HeldSavesOf held;
 
     private final @Nullable MockMode mock;
 
@@ -41,6 +45,7 @@ public class ProjectsController {
      * @param rule decides which projects this planner plans
      * @param planned opens what the rule plans
      * @param work reads what asks the person in an open project
+     * @param held gives each project the saves its outbox keeps for the person
      * @param mock present only in the mock mode, which reaches no Porelo and lists three projects
      *     of its own
      */
@@ -48,10 +53,12 @@ public class ProjectsController {
             final ProjectRule rule,
             final PlannedProjects planned,
             final WorkService work,
+            final HeldSavesOf held,
             final @Nullable MockMode mock) {
         this.rule = rule;
         this.planned = planned;
         this.work = work;
+        this.held = held;
         this.mock = mock;
     }
 
@@ -99,25 +106,38 @@ public class ProjectsController {
         final String name = standing.name();
         return switch (standing) {
             case ProjectRule.Standing.Elsewhere elsewhere ->
-                    row(name, "elsewhere", null, elsewhere.host());
-            case ProjectRule.Standing.Unknown unknown -> row(name, "unknown", null, null);
+                    row(name, "elsewhere", null, null, elsewhere.host());
+            case ProjectRule.Standing.Unknown unknown -> row(name, "unknown", null, null, null);
             case ProjectRule.Standing.Planned here -> {
                 final PlannedProjects.State state =
                         planned.state(name).orElse(PlannedProjects.State.OPENING);
                 yield switch (state) {
-                    case OPEN -> row(name, "open", needsYou(name), null);
-                    case OPENING -> row(name, "opening", null, null);
-                    case VAULT_LOCKED -> row(name, "vaultLocked", null, null);
-                    case UNREADABLE -> row(name, "unreadable", null, null);
+                    case OPEN ->
+                            row(
+                                    name,
+                                    "open",
+                                    count(
+                                            () ->
+                                                    work.itemsAskingPerson(name)
+                                                            + HeldSaveLines.count(
+                                                                    name, held.of(name))),
+                                    count(() -> work.runsAtWork(name)),
+                                    null);
+                    case OPENING -> row(name, "opening", null, null, null);
+                    case VAULT_LOCKED -> row(name, "vaultLocked", null, null, null);
+                    case UNREADABLE -> row(name, "unreadable", null, null, null);
                 };
             }
         };
     }
 
-    /** The count, or none while the board cannot be read; the row is open all the same. */
-    private @Nullable Integer needsYou(final String name) {
+    /**
+     * A count from the project's work record and its outbox, or none while either cannot be read;
+     * the row is open all the same.
+     */
+    private static @Nullable Integer count(final java.util.function.IntSupplier counted) {
         try {
-            return work.itemsAskingPerson(name);
+            return counted.getAsInt();
         } catch (final RuntimeException e) {
             return null;
         }
@@ -127,7 +147,8 @@ public class ProjectsController {
             final String name,
             final String state,
             final @Nullable Integer needsYou,
+            final @Nullable Integer atWork,
             final @Nullable String host) {
-        return new ProjectRow(name, ProjectRow.StateEnum.fromValue(state), needsYou, host);
+        return new ProjectRow(name, ProjectRow.StateEnum.fromValue(state), needsYou, atWork, host);
     }
 }

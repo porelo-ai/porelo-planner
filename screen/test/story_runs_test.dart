@@ -28,14 +28,7 @@ class _Source extends FakePlanningSource {
   bool holdReads = false;
   Object? decisionError;
   Object? stopError;
-  bool reloadFails = false;
   int stops = 0;
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async {
-    if (reloadFails) throw const PlanningRefusal('Unreachable');
-    return super.stories(project);
-  }
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>

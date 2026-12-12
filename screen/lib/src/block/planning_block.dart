@@ -110,7 +110,18 @@ class PlanningBlock implements Block {
     final rows = machine.isThisComputer
         ? (client is LocalPlanner ? (client as LocalPlanner).projectList.value : null)
         : _others[machine.id]?.projectList?.value;
-    return rows?.fold<int>(0, (sum, row) => sum + (row.needsYou ?? 0));
+    if (rows == null) return null;
+    final shown = machine.isThisComputer ? boards : _others[machine.id]?.boards;
+    var total = 0;
+    for (final row in rows.where((row) => row.state.plannedHere)) {
+      final board = shown?.selected;
+      final count = board != null && board.project == row.name && board.live && shown!.isShown(board)
+          ? shown.needsCount(board)
+          : row.needsYou;
+      if (count == null) return null;
+      total += count;
+    }
+    return total;
   }
 
   void _logged(String words) => host.log(BlockLogLevel.warn, words);
@@ -142,6 +153,7 @@ class PlanningBlock implements Block {
   /// The boards, kept while the page is not shown.
   late final boards = PlanningBoards(
     client,
+    watching: false,
     press: _press,
     chooseDiscussion: _chooseDiscussion,
     keys: keys,
@@ -154,6 +166,12 @@ class PlanningBlock implements Block {
 
   /// The page's context, where a form the person asked for on it is shown.
   BuildContext? _page;
+
+  /// The place of the page drawn last, which names the machine and project shown while the window holds no place.
+  BlockPlace? _shownPlace;
+
+  /// The boards of the machine shown, the only ones that hold a stream.
+  PlanningBoards? _shownBoards;
 
   final _byMachine = <String, ValueNotifier<List<BlockEntry>>>{};
   final _none = ValueNotifier<List<BlockEntry>>(const []);
@@ -183,15 +201,14 @@ class PlanningBlock implements Block {
     if (client case final LocalPlanner planner when _about.value.firstOrNull != planner.about) {
       _about.value = [planner.about];
     }
-    final place = planningPlaceOf((host.place ?? _planning.drawn)?.place);
+    final place = planningPlaceOf((host.place ?? _shownPlace ?? _planning.drawn)?.place);
     final project = place.project;
-    _followWorks();
     final machines = host.machines.value;
     // A machine the window no longer lists or watches has no planner to ask, unless its page is open; each other watched machine's planner is
     // reached at once, since its list gives the counts of its rows as well as its boards' projects.
     _others.removeWhere((id, other) {
-      final listed = machines.any((machine) => machine.id == id && !machine.isThisComputer);
-      final gone = !listed || (!_watched(machines, id) && host.place?.machine != id);
+      // The open page's planner stays, so the page can say that the window lists its machine no longer.
+      final gone = !_watched(machines, id) && host.place?.machine != id;
       if (gone) other.leave();
       return gone;
     });
@@ -201,6 +218,7 @@ class PlanningBlock implements Block {
       }
     }
     _selectKept(project, place);
+    _followWorks();
     for (final machine in machines) {
       final shown = machine.watched ? _entriesOf(machine, place, project) : const <BlockEntry>[];
       final notifier = _byMachine.putIfAbsent(machine.id, () => ValueNotifier(const []));
@@ -213,16 +231,35 @@ class PlanningBlock implements Block {
   }
 
   /// The board shows the selected project, so a saved place or the count of reviews selects the one it names, once
-  /// per place, on the boards of the machine the place names: another machine's once its boards are made.
+  /// per place, on the boards of the machine the place names: another machine's once its boards are made. A place that
+  /// names a story selects its project too, so the story is read from that project's own board and stream.
   void _selectKept(String? project, PlanningPlace place) {
-    final at = host.place;
+    final at = host.place ?? _shownPlace;
+    final machine = at?.machine ?? _planning.drawn?.machine;
+    final here = machine == null || machine == listedMachine(host, null)?.id;
+    final shown = here ? boards : _others[machine]?.boards;
+    // Only the shown machine's boards follow their selected project: every other machine's stream is let go first.
+    // The selected project's stream stays open while the planning page is not shown: Needs you resends and drops its
+    // held saves only on a live board, whose held saves only that stream's saves events tell; the keys its running
+    // plans want and the tasks of the window's other pages come from its work, read when the stream's frame changed
+    // it; and a project not followed would read its work only on a change of its listed count.
+    if (!identical(shown, _shownBoards)) {
+      _shownBoards = shown;
+      for (final each in [boards, for (final other in _others.values) other.boards]) {
+        if (!identical(each, shown)) each.watching = false;
+      }
+      shown?.watching = true;
+    }
     final key = at == null ? null : '${at.machine}\u0000${at.place}';
-    if (key == _selectedAt) return;
-    final other = at?.machine;
-    final shown = other == null || other == listedMachine(host, null)?.id ? boards : _others[other]?.boards;
-    if (shown == null) return;
+    if (key == _selectedAt || shown == null) return;
+    // Taken as applied before the boards tell of the choice, so their notice does not choose again; a project they do
+    // not hold yet stays chosen and is shown once they do.
     _selectedAt = key;
-    if (project != null && place.story == null && shown.selected?.project != project) shown.select(project);
+    final selected = shown.selected;
+    if (project != null &&
+        (selected?.project != project || place.source != null && shown.sourceOf(selected!) != place.source)) {
+      shown.select(project, source: place.source);
+    }
   }
 
   static bool _watched(List<BlockMachine> machines, String id) =>
@@ -246,7 +283,11 @@ class PlanningBlock implements Block {
         id: 'planning',
         // While stories wait for review the row of this computer opens them; else a text of its own, since of two rows
         // with one place the window leaves the second out.
-        place: shown && _reached && (boards.review.value ?? 0) > 0
+        place:
+            shown &&
+                _reached &&
+                ((boards.review.value ?? 0) > 0 ||
+                    boards.sources.any((board) => !boards.isShown(board) && (boards.needsCount(board) ?? 0) > 0))
             ? planningPlaceWritten(_reviewPlace())
             : '${planningPlaceWritten(const PlanningPlace())}?view=board',
         label: name,
@@ -298,7 +339,9 @@ class PlanningBlock implements Block {
     }
 
     final shown = boards.selected;
-    final board = shown != null && reviewing(shown) ? shown : boards.sources.where(reviewing).firstOrNull;
+    final board = shown != null && reviewing(shown)
+        ? shown
+        : boards.sources.where((board) => (boards.needsCount(board) ?? 0) > 0).firstOrNull;
     return PlanningPlace(
       project: board?.project,
       source: board == null ? null : boards.sourceOf(board),
@@ -326,6 +369,9 @@ class PlanningBlock implements Block {
     final other = _otherOf(place);
     final planning = other?.planning ?? _planning;
     planning.drawn = place;
+    _shownPlace = place;
+    final at = planningPlaceOf((host.place ?? place).place);
+    _selectKept(at.project, at);
     return Builder(
       builder: (context) {
         _page = context;
@@ -466,17 +512,33 @@ class PlanningBlock implements Block {
   /// The running work of each project a board shows or a task asks about, by its source, read while the block lives.
   final _works = <(PlanningSource, String), ProjectWork>{};
 
+  /// The listener the block keeps on each work in [_works], removed when the work is let go.
+  final _workListeners = <ProjectWork, VoidCallback>{};
+
+  void _letGoOfWork(ProjectWork work) {
+    if (_workListeners.remove(work) case final listener?) work.removeListener(listener);
+  }
+
   /// The running work of [project] of [source], started where the planner plans the project; null where it does not,
   /// since a project it never plans would be asked for again and again.
   ProjectWork? _workOf(PlanningSource source, String project) {
     if (!_plans(source, project)) return null;
-    return _works.putIfAbsent((source, project), () {
-      final work = ProjectWork(source, project);
-      work
-        ..addListener(() => _workChanged(work))
-        ..start();
+    for (final shown in [boards, for (final other in _others.values) other.boards]) {
+      final board = shown.sources
+          .where((board) => identical(board.backend, source) && board.project == project)
+          .firstOrNull;
+      if (board == null) continue;
+      final work = shown.workOf(board);
+      if (work != null && !identical(_works[(source, project)], work)) {
+        if (_works[(source, project)] case final before?) _letGoOfWork(before);
+        _works[(source, project)] = work;
+        void listener() => _workChanged(work);
+        _workListeners[work] = listener;
+        work.addListener(listener);
+      }
       return work;
-    });
+    }
+    return null;
   }
 
   /// Lets go of the work of a planner reached again, and of a project its planner no longer plans.
@@ -484,7 +546,7 @@ class PlanningBlock implements Block {
     _works.removeWhere((key, work) {
       final (source, project) = key;
       final gone = !_plans(source, project);
-      if (gone) work.dispose();
+      if (gone) _letGoOfWork(work);
       return gone;
     });
   }
@@ -597,9 +659,11 @@ class PlanningBlock implements Block {
 
   @override
   Future<void> refresh() async {
+    final other = (host.place ?? _shownPlace ?? _planning.drawn)?.machine;
+    final shown = other == null || other == listedMachine(host, null)?.id ? boards : _others[other]?.boards;
     await Future.wait([
       if (client case final LocalPlanner planner) planner.refresh() else _reach(),
-      for (final board in boards.sources) board.reloadPlanning(),
+      if (shown?.selected case final board?) board.reloadPlanning(),
     ]);
   }
 
@@ -613,6 +677,9 @@ class PlanningBlock implements Block {
     host.machines.removeListener(_changed);
     _needsYou.dispose();
     client.removeListener(_changed);
+    for (final work in _works.values) {
+      _letGoOfWork(work);
+    }
     boards.removeListener(_changed);
     boards.dispose();
     keys.dispose();
@@ -621,9 +688,6 @@ class PlanningBlock implements Block {
     if (client case final LocalPlanner planner) {
       planner.projectList.removeListener(_changed);
       if (_own) planner.dispose();
-    }
-    for (final work in _works.values) {
-      work.dispose();
     }
     _works.clear();
     for (final other in _others.values) {
@@ -652,6 +716,7 @@ class _MachineBoards {
     );
     boards = PlanningBoards(
       planner,
+      watching: false,
       press: block._press,
       chooseDiscussion: block._chooseDiscussion,
       keys: block.keys,

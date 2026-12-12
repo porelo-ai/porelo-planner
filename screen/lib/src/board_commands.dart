@@ -81,7 +81,8 @@ extension BoardCommands on PlanningBoard {
       if (snapshot?.revision == revision) {
         final (PlanningSnapshot, int) reply;
         try {
-          reply = await _read();
+          // A stale refusal takes the first board of the stream opened anew; the refusal stands until it comes.
+          reply = await _read(fresh: true);
         } catch (_) {
           // The board read's own failure reaches the person through the watch; the action stays refused as stale.
           Error.throwWithStackTrace(error, stack);
@@ -652,7 +653,8 @@ extension BoardCommands on PlanningBoard {
 
   /// Reads the board again from the planner's store, without a fetch, once a save under way has ended: the project's
   /// store was opened anew on another directory, whose board stands in for the one shown. A watch that ended, as on a
-  /// directory refused, is opened anew; a live one is read beside. Nothing is read once another board is shown.
+  /// directory refused, is opened anew; a live one too, keeping the board shown until the first board of the stream
+  /// opened anew comes. Nothing is read once another board is shown.
   Future<void> readAgain() async {
     final source = backend;
     final name = project;
@@ -660,7 +662,7 @@ extension BoardCommands on PlanningBoard {
       await _nextChange();
     }
     if (_disposed || !_sameBoard(source, name)) return;
-    if (live) return reload();
+    if (live) return reload(fresh: true);
     return retry();
   }
 
@@ -679,7 +681,7 @@ extension BoardCommands on PlanningBoard {
   /// that is down or a board whose watch failed has its watch opened anew, whose first answer is the board read anew.
   /// The board shown keeps taking moves meanwhile.
   Future<void> reloadPlanning() async {
-    if (_disposed || saving || fetching) return;
+    if (_disposed || !_following || saving || fetching) return;
     _beginAction();
     if (live) return reload(fetch: true);
     final source = backend;
@@ -726,7 +728,7 @@ extension BoardCommands on PlanningBoard {
   /// view's choices. While a save runs, a move is asked about or a story action waits for the planner, it waits for
   /// their end, so their answer reaches the board they were made on.
   Future<void> _reopen() async {
-    if (_disposed) return;
+    if (_disposed || !_following) return;
     if (saving || question != null || actionBusy) {
       _reopenQueued = true;
       _changed();
@@ -960,14 +962,14 @@ extension BoardCommands on PlanningBoard {
     _changed();
   }
 
-  /// Says why a correction of [id] was refused, in the screen's words, and reads the board again, since the warning
-  /// it set right may have changed or gone.
+  /// Says why a correction of [id] was refused, in the screen's words, and takes the first board of the stream opened
+  /// anew, since the warning it set right may have changed or gone.
   Future<void> _correctionFailed(PlanningSource source, String name, String id, Object error) async {
     _keepRefusal(error, action: true);
     final words = planningShown('$id was not set right: ${planningFailureWords(error)}');
     if (planningUnsupported(error)) unavailableActions['SaveCorrection'] = planningFailureWords(error);
     try {
-      final reply = await _read();
+      final reply = await _read(fresh: true);
       if (_sameBoard(source, name)) _acceptNewest(reply.$1, reply.$2);
     } catch (readError) {
       if (_sameBoard(source, name)) {
@@ -1029,7 +1031,7 @@ extension BoardCommands on PlanningBoard {
       moveProblem = planningFailureWords(error);
       if (error is PlanningRefusal && {'ItemChanged', 'BasisIncomplete', 'PartlySaved'}.contains(error.name)) {
         try {
-          final reply = await _read();
+          final reply = await _read(fresh: true);
           if (!_sameBoard(source, name)) return;
           _acceptNewest(reply.$1, reply.$2, reconcile: error.name != 'PartlySaved');
         } catch (readError) {
@@ -1283,7 +1285,7 @@ extension BoardCommands on PlanningBoard {
       // The board the gesture began on is gone; the person moves again on the one read now. A refused correction
       // reads the board too, since the warning it set right may have changed or gone.
       if (stale || corrects != null) {
-        await reload();
+        await reload(fresh: true);
         // The words stand on the board read again, where the refusal left the card.
         if (_cardRefusals[key] case final said? when snapshot != null) {
           _cardRefusals[key] = (words: said.words, state: _stateOfKey(snapshot!, key));
@@ -1374,8 +1376,9 @@ extension BoardCommands on PlanningBoard {
   /// provider first fetches the repositories, so the board read is what they hold now, not what it last polled.
   ///
   /// Without [fetch] it also runs while a Reload fetches or reads, as after a refusal for a stale revision, whose
-  /// board is newer than the one the Reload's read may bring.
-  Future<void> reload({bool fetch = false}) async {
+  /// board is newer than the one the Reload's read may bring. With [fresh] the stream is opened anew and its first
+  /// board taken, as after such a refusal; without it the board the open stream showed last stands.
+  Future<void> reload({bool fetch = false, bool fresh = false}) async {
     if (_disposed || saving || fetch && (fetching || _reloading)) return;
     final generation = _generation;
     if (fetch && _tellsReads && snapshot == null) {
@@ -1421,9 +1424,9 @@ extension BoardCommands on PlanningBoard {
       final name = project;
       _reloading = true;
       try {
-        // With the workflow, so a mended fault or a changed workflow shows.
+        // With the workflow, so a mended fault or a changed workflow shows. A live stream's board is the board read.
         final shown = await _readBeside(source, name, workflow: true);
-        if (!shown || !_sameBoard(source, name)) return;
+        if (!_sameBoard(source, name) || !shown && _streamedBoard(source, name) == null) return;
         final faults = snapshot?.faults ?? const <String>[];
         problem = faults.isEmpty ? null : planningShown(faults.join('\n'));
         // A word of a move made or refused since the Reload began stays: the board read may not have seen it.
@@ -1445,8 +1448,11 @@ extension BoardCommands on PlanningBoard {
     _changed();
     try {
       if (_disposed || generation != _generation) return;
-      final reply = await _read();
-      if (_disposed || generation != _generation) return;
+      final source = backend;
+      final name = project;
+      final reply = await _read(fresh: fresh);
+      // A stream opened anew moves the generation; its board is still this board's.
+      if (!_sameBoard(source, name) || !fresh && generation != _generation) return;
       moveProblem = null;
       _clearRefusal();
       _acceptNewest(reply.$1, reply.$2);

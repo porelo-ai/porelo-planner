@@ -60,22 +60,15 @@ class _RefusedReload extends MockPlanningSource {
 class _ReadingFirst extends MockPlanningSource {
   final load = ValueNotifier<PlanningLoad?>(null);
   final watches = <StreamController<PlanningSnapshot>>[];
-  var storyReads = 0;
-  var holdStories = false;
 
-  Future<PlanningSnapshot> whole(String project) => super.stories(project);
+  /// The whole board of [project] as the planner's stream sends it.
+  Future<PlanningSnapshot> whole(String project) async => PlanningSnapshot.from(planningSummary(board(project)));
 
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
     final watch = StreamController<PlanningSnapshot>();
     watches.add(watch);
     return PlanningWatch(watch.stream, ValueNotifier(false), loading: load, tellsReads: true);
-  }
-
-  @override
-  Future<PlanningSnapshot> stories(String project) {
-    storyReads++;
-    return holdStories ? Completer<PlanningSnapshot>().future : super.stories(project);
   }
 }
 
@@ -517,7 +510,7 @@ void main() {
   // Harm: a Reload pressed while the planner still reads a large project's first board fails as "the planner did
   // not answer", though the read goes on and its board would come over the watch.
   testWidgets('a Reload before the first board opens the watch anew and shows the board it brings', (tester) async {
-    final backend = _ReadingFirst()..holdStories = true;
+    final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
     final boards = PlanningBoards(client);
     addTearDown(() async {
@@ -571,8 +564,7 @@ void main() {
     await settle(tester);
     final board = boards.sources.single;
     expect(board.snapshot, isNotNull, reason: 'the first board');
-    backend.holdStories = true;
-    final read = backend.storyReads;
+    final opened = backend.watches.length;
     final refreshed = backend.refreshes.length;
 
     unawaited(board.reload(fetch: true));
@@ -580,7 +572,7 @@ void main() {
     await tester.pump(const Duration(seconds: 31));
 
     expect(backend.refreshes.length, refreshed + 1, reason: 'the planner asked to read the board anew');
-    expect(backend.storyReads, read, reason: 'no read of the board held before the read');
+    expect(backend.watches, hasLength(opened), reason: 'no second read of the board held before the read');
     expect(board.moveProblem, isNull, reason: 'no failure shown for a read that goes on');
   });
 

@@ -235,7 +235,9 @@ paths:
         project of this computer on its own, with no window: it opens it and follows it. A project planned here
         answers its state, `open`, `opening` while it is read or tried again, `unreadable` when its repository cannot
         be read as a project's, or `vaultLocked` while its open waits for the person's vault, and, once open, its
-        `needsYou` count of the items that ask the person, the length of getProjectWork's needsYou. A project another
+        `needsYou` count of the items that ask the person and of its held saves, the length of getProjectWork's
+        needsYou plus the number of lines listHeldSaves answers, read from the work record and the outbox with no
+        board read. A project another
         host carries answers `elsewhere` and `host`, the name Porelo's list gives that host, and no count. A project
         whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. Until Porelo
         first answers the planner answers ProjectsNotAnswered (503), so that a person with no project is told from
@@ -4533,7 +4535,19 @@ components:
           type: integer
           minimum: 0
           maximum: 2147483647
-          description: How many items ask the person; only for an open project whose board is read.
+          description: >-
+            How many items ask the person: the issues a run of the planner raised for the person, from its work
+            record, plus the lines of the project's held saves as listHeldSaves answers them, from its outbox, with
+            no board read; only for an open project, and absent while either cannot be read. An issue a person took
+            over by hand since counts until the project's board is read.
+        atWork:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            How many runs of the planner are at work in the project, from its work record, with no board read; only
+            for an open project.
         host:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string

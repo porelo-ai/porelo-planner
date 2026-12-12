@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
@@ -280,6 +281,8 @@ public class WorkService {
             // The windows see the run at once, not after the wait for the first pass.
             changes.saved(project, given);
         }
+        // The run goes on with no window, so its project stays read and polled.
+        changes.keepRunning(project);
         LOG.info(
                 "Offered {} tasks for story {} of project {} toward {}",
                 order.tasks().size(),
@@ -749,38 +752,58 @@ public class WorkService {
 
     /**
      * Reads every run of the project that is at work or asks the person, with its keys wanted and
-     * left.
+     * left: judged on the board the project's store holds, or from the work record alone while it
+     * holds none, so a project the window does not show is never read for it.
      */
     public ProjectWorkReply getProjectWork(final String project) {
-        return projects.work(project)
-                .view(
-                        (board, snapshot) ->
-                                ProjectWorks.of(
-                                        board,
-                                        snapshot,
-                                        helds.in(project),
-                                        stocks,
-                                        project,
-                                        handover.placed(project)));
+        final WorkRun work = projects.work(project);
+        if (projects.store(project).held().isEmpty()) {
+            return ProjectWorks.of(
+                    null,
+                    work.snapshot(),
+                    helds.in(project),
+                    stocks,
+                    project,
+                    handover.placed(project));
+        }
+        return work.view(
+                (board, snapshot) ->
+                        ProjectWorks.of(
+                                board,
+                                snapshot,
+                                helds.in(project),
+                                stocks,
+                                project,
+                                handover.placed(project)));
     }
 
     /**
-     * Counts the items of the project that ask the person, reading no key stock, so a list of
-     * projects never waits on Porelo for keys it does not show.
+     * Counts the items of the project that ask the person, from the work record alone, reading
+     * neither the board nor a key stock, so a list of projects loads no project.
      */
     public int itemsAskingPerson(final String project) {
-        return projects.work(project)
-                .view(
-                        (board, snapshot) ->
-                                ProjectWorks.of(
-                                                board,
-                                                snapshot,
-                                                helds.in(project),
-                                                KeyStocks.unavailable(),
-                                                project,
-                                                null)
-                                        .needsYou()
-                                        .size());
+        return recordAlone(project).needsYou().size();
+    }
+
+    /**
+     * Counts the project's runs with a task at work, from the work record alone, reading neither
+     * the board nor a key stock.
+     */
+    public int runsAtWork(final String project) {
+        return (int)
+                recordAlone(project).runs().stream()
+                        .filter(run -> run.tasks().stream().anyMatch(ProjectWorkTask::atWork))
+                        .count();
+    }
+
+    private ProjectWorkReply recordAlone(final String project) {
+        return ProjectWorks.of(
+                null,
+                projects.work(project).snapshot(),
+                helds.in(project),
+                KeyStocks.unavailable(),
+                project,
+                null);
     }
 
     /** The ends of the stocks of plans and presses that are over, shared with the starts. */

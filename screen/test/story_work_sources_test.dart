@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/planning.dart';
@@ -74,7 +75,83 @@ class _Source extends MockPlanningSource {
   }
 }
 
+/// A planner whose stream ends before it brings a board, and says no problem of its own.
+class _EndingSource extends _Source {
+  @override
+  Stream<PlanningSnapshot> watchStories(String project) => const Stream<PlanningSnapshot>.empty();
+}
+
 void main() {
+  // Harm: Start work on a machine whose stream ended keeps saying it waits for the planner and that the planner did not
+  // report the story, never why, so the person waits for an answer that cannot come.
+  testWidgets('Start work on a chosen machine whose stream ended says why once and waits for nothing', (tester) async {
+    final first = _Source()..boards['demo'] = _board('first');
+    final second = _EndingSource()..boards['demo'] = _board('second');
+    first.work.proposals['story'] = _proposal('first-model');
+    late PlanningBoard a, b;
+    late StoryWork work;
+    await tester.runAsync(() async {
+      a = PlanningBoard(first, 'demo');
+      b = PlanningBoard(second, 'demo');
+      await Future<void>.delayed(Duration.zero);
+      work = planningStoryWork(a, a.stories.single, 'Building', machines: {a: 'first', b: 'second'});
+    });
+    addTearDown(() async {
+      work.dispose();
+      a.dispose();
+      b.dispose();
+      await first.end();
+      await second.end();
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle(tester);
+
+    work.changeMachine(b);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle(tester);
+
+    expect(find.textContaining('The planning of this machine could not be read'), findsOneWidget, reason: 'once');
+    expect(find.textContaining('Waiting for the planner'), findsNothing);
+    expect(find.textContaining('did not report'), findsNothing);
+    expect(find.byKey(const Key('story-work-retry')), findsNothing, reason: 'choosing the machine again retries');
+    expect(tester.widget<TextButton>(find.byKey(const Key('story-work-cancel'))).onPressed, isNotNull);
+    expect(
+      tester.widget<DropdownButton<PlanningBoard>>(find.byKey(const Key('story-work-machine'))).onChanged,
+      isNotNull,
+      reason: 'another machine can be chosen',
+    );
+  });
+
+  // Harm: a machine chosen whose stream ends before its board leaves the dialog waiting without a word, and the person
+  // cannot tell whether to wait, retry or choose another machine.
+  test('a machine chosen whose stream ends says why, and the first machine can be chosen again', () async {
+    final first = _Source()..boards['demo'] = _board('first');
+    final second = _EndingSource()..boards['demo'] = _board('second');
+    first.work.proposals['story'] = _proposal('first-model');
+    final a = PlanningBoard(first, 'demo');
+    final b = PlanningBoard(second, 'demo');
+    await Future<void>.delayed(Duration.zero);
+    expect(b.live, isFalse);
+    final work = planningStoryWork(a, a.stories.single, 'Building', machines: {a: 'first', b: 'second'});
+    await work.load();
+
+    work.changeMachine(b);
+    await Future<void>.delayed(Duration.zero);
+    expect(work.problem, contains('could not be read'), reason: 'the ended stream is said');
+    expect(work.proposal, isNull, reason: 'no proposal is waited on, so Cancel stays open');
+
+    work.changeMachine(a);
+    await Future<void>.delayed(Duration.zero);
+    expect(identical(work.board, a), isTrue, reason: 'the person went back to the first machine');
+    expect(work.problem, isNull);
+    work.dispose();
+    a.dispose();
+    b.dispose();
+    await first.end();
+    await second.end();
+  });
+
   // Harm: choices are sent to the old machine or use the versions it showed after changing providers.
   test('changing machine re-proposes and sends its repository choice with the versions it shows', () async {
     final first = _Source()..boards['demo'] = _board('first');

@@ -30,12 +30,12 @@ class _Source extends MockPlanningSource {
   bool takeOutOnPreviewChange = false;
   bool b902TimesOut = false;
   int previews = 0;
-  int boardReads = 0;
-  int listReads = 0;
-  Object? boardReadFailure;
 
-  /// The revision every read of the issues in no story answers instead of the board's, while set.
-  String? listRevision;
+  /// The streams opened after the first, each of which brings the whole board.
+  int boardReads = -1;
+
+  /// What every stream opened after the first fails with, while set.
+  Object? boardReadFailure;
 
   /// Whether a save reaches no watch, as when the planner's stream loses its change.
   bool unshown = false;
@@ -72,10 +72,10 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<PlanningSnapshot> stories(String project) {
+  Stream<PlanningSnapshot> watchStories(String project) {
     boardReads++;
-    if (boardReadFailure case final error?) return Future.error(error);
-    return super.stories(project);
+    if (boardReadFailure case final error? when boardReads > 0) return Stream.error(error);
+    return super.watchStories(project);
   }
 
   @override
@@ -133,15 +133,6 @@ class _Source extends MockPlanningSource {
     }
     if (answerGate case final gate?) await gate.future;
     return saved;
-  }
-
-  @override
-  Future<PlanIssueList> listIssues(String project) async {
-    listReads++;
-    return PlanIssueList.from({
-      'revision': listRevision ?? board(project)['revision'],
-      'issues': mockPlanningNoStoryIssues(board(project)),
-    });
   }
 
   @override
@@ -214,7 +205,6 @@ void main() {
     });
     await _turn();
     expect(board.noStoryIn('Backlog').map((issue) => issue.id), ['B900', 'B901']);
-    expect(source.listReads, 0, reason: 'the watch\'s board names them');
   });
 
   // Harm: an issue in no story in a state outside the workflow cannot be moved into it, or its unanswered move is
@@ -260,7 +250,7 @@ void main() {
     source.takeOutOnPreviewChange = true;
     await board.moveIssue('I1', 'Finished');
     expect(source.previews, 2);
-    expect(source.listReads, 1, reason: 'the board read again names the issues in no story');
+    expect(source.boardReads, 1, reason: 'the stream opened anew names the issues in no story');
     expect(board.noStory.map((issue) => issue.id), contains('I1'));
     expect(board.question?.again, isTrue);
     await board.confirmMove();
@@ -269,27 +259,12 @@ void main() {
     expect(board.moveProblem, isNull);
   });
 
-  // Harm: a list of issues in no story that never stands at the stories' revision is read without end, or a board is
-  // shown with another revision's issues.
-  test('a board read whose issues in no story never match its revision is refused after three reads', () async {
-    final (source, board) = await _opened();
-    source.boards['demo'] = {...source.board('demo'), 'revision': 'r2'};
-    source.listRevision = 'ahead';
-    await board.reload();
-    expect(source.boardReads, 3);
-    expect(source.listReads, 3);
-    expect(board.moveProblem, contains('changed while it was read'));
-    expect(board.snapshot!.revision, 'r1', reason: 'the board shown stands');
-    expect(board.noStory.map((issue) => issue.id), ['B900']);
-  });
-
   // Harm: a board read beside the watch, as after a refusal, shows no issue in no story, so they vanish from the
   // screen and a move of one is refused as gone.
   test('a board read again names the issues in no story at once', () async {
     final (source, board) = await _opened();
-    await board.reload();
+    await board.reload(fresh: true);
     expect(board.noStory.map((issue) => issue.id), ['B900']);
-    expect(source.listReads, 1, reason: 'read beside the stories, whose answer names none');
     source.boards['demo'] = {
       ...source.board('demo'),
       'revision': 'r2',
@@ -298,10 +273,9 @@ void main() {
         _stamped({..._looseIssue(), 'id': 'B901'}),
       ],
     };
-    await board.reload();
+    await board.reload(fresh: true);
     expect(board.snapshot!.revision, 'r2');
     expect(board.noStory.map((issue) => issue.id), ['B900', 'B901']);
-    expect(source.listReads, 2);
   });
 
   // Harm: a saved assignment is reported as unsaved and the person may repeat it.
@@ -318,11 +292,94 @@ void main() {
       expect(source.boardReads, 0, reason: 'the watch has until the deadline');
       async.elapse(const Duration(milliseconds: 2));
       turns(async);
-      expect(source.boardReads, 1);
+      expect(source.boardReads, greaterThan(0), reason: 'the stream was opened anew');
       expect(board.moveProblem, contains('Saved, but planning could not be read again:'));
       expect(board.moveProblem, contains('read failed'));
       expect(board.moveRefusal, isNull, reason: 'the write was accepted');
       expect(source.lists, hasLength(1));
+    }),
+  );
+
+  // Harm: a saved assignment whose stream is lost before it shows the change is said as not read again, and the board
+  // stays without a stream until the person reloads it.
+  test(
+    'a saved hang whose stream is lost opens the stream anew once and shows the change',
+    () => fakeAsync((async) {
+      final (source, board) = _open(readWait: const Duration(milliseconds: 20));
+      turns(async);
+      source.unshown = true;
+      unawaited(board.hangIssue('B900', 'S1'));
+      turns(async);
+      source.unshown = false;
+      source.fail(StateError('connection lost'));
+      turns(async);
+      expect(source.boardReads, 1, reason: 'the lost stream was opened anew once');
+      expect(board.live, isTrue);
+      expect(board.moveProblem, isNull);
+      expect(board.noStory, isEmpty, reason: 'the board of the stream opened anew shows the issue hung');
+      async.elapse(const Duration(milliseconds: 200));
+      turns(async);
+      expect(source.boardReads, 1);
+    }),
+  );
+
+  // Harm: each save waiting on a lost stream opens it anew on its own, so the planner reads the whole board once for
+  // every one of them.
+  test(
+    'two saved hangs waiting on a lost stream share one opening of it',
+    () => fakeAsync((async) {
+      final (source, board) = _open(readWait: const Duration(milliseconds: 20));
+      turns(async);
+      // The board with a second issue in no story, shown before the hangs.
+      source.push('demo', {
+        ...source.boards['demo']!,
+        'revision': 'r2',
+        'issues': [
+          _looseIssue(),
+          _stamped({..._looseIssue(), 'id': 'B901'}),
+        ],
+      });
+      turns(async);
+      expect(board.noStory.map((issue) => issue.id), ['B900', 'B901']);
+      source.unshown = true;
+      unawaited(board.hangIssue('B900', 'S1'));
+      turns(async);
+      unawaited(board.hangIssue('B901', 'S2'));
+      turns(async);
+      expect(source.lists, hasLength(2), reason: 'both hangs were saved');
+      source.unshown = false;
+      source.fail(StateError('connection lost'));
+      turns(async);
+      expect(source.boardReads, 1, reason: 'one opening for both saves');
+      expect(board.moveProblem, isNull);
+      expect(board.noStory, isEmpty);
+    }),
+  );
+
+  // Harm: a save's wait for its board outlives the stream let go while the project was not shown, so on return it
+  // holds back the new stream's check of its first board for ever and says the save not read again long after.
+  test(
+    'a saved hang waiting when the board is let go waits no more once the board is followed again',
+    () => fakeAsync((async) {
+      final (source, board) = _open(readWait: const Duration(milliseconds: 20));
+      turns(async);
+      source.unshown = true;
+      unawaited(board.hangIssue('B900', 'S1'));
+      turns(async);
+      source.unshown = false;
+      board.watch(false);
+      source.boards['demo'] = {...source.boards['demo']!, 'revision': 'later'};
+      board.watch(true);
+      turns(async);
+      expect(board.snapshot!.revision, 'later');
+      final reads = source.boardReads;
+      source.boardReadFailure = const PlanningRefusal('Unreachable', {}, 'read failed');
+      source.fail(StateError('connection lost'));
+      turns(async);
+      async.elapse(const Duration(milliseconds: 200));
+      turns(async);
+      expect(source.boardReads, reads, reason: 'no save waits on the stream any more');
+      expect(board.moveProblem, isNull, reason: 'no save is said as not read again');
     }),
   );
 
@@ -425,7 +482,6 @@ void main() {
       async.elapse(const Duration(milliseconds: 80));
       turns(async);
       expect(source.boardReads, 0);
-      expect(source.listReads, 0);
       expect(board.moveProblem, isNull);
     }),
   );
@@ -544,7 +600,7 @@ void main() {
     source.previewChangesOnce = true;
     await board.moveIssue('B900', 'Finished');
     expect(source.previews, 2);
-    expect(source.listReads, 1);
+    expect(source.boardReads, 1, reason: 'the stream opened anew names the issues in no story');
     expect(board.question?.again, isTrue, reason: 'the changed preview needs a fresh confirmation');
     await board.confirmMove();
     expect(board.noStoryIn('Finished').map((issue) => issue.id), ['B900']);

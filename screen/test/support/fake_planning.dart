@@ -117,6 +117,7 @@ class FakePlanningSource implements PlanningSource {
 
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
+    if (storiesFailure case final failure?) return Stream.error(failure);
     late final StreamController<PlanningSnapshot> replies;
     StreamSubscription<Map<String, dynamic>>? changes;
     replies = StreamController<PlanningSnapshot>(
@@ -133,14 +134,8 @@ class FakePlanningSource implements PlanningSource {
   Future<PlanningSnapshot> planningWorkflow(String project) async =>
       PlanningSnapshot.from({'states': board['states'], 'phases': board['phases'], 'work': ?board['work']});
 
-  /// Thrown by the next story reads instead of answering, while set.
+  /// What every stream of the board opened while set fails with, in place of its first board.
   Object? storiesFailure;
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async {
-    if (storiesFailure case final failure?) throw failure;
-    return _stories();
-  }
 
   /// Every preview asked of it: the project, the moves and the board's revision when it arrived.
   final List<(String, List<PlanningMove>, String)> previews = [];
@@ -405,10 +400,6 @@ class FakePlanningSource implements PlanningSource {
 
   @override
   Future<PlanIssueList> listStoryIssues(String project, String story) async => _notServed('ListStoryIssues');
-
-  @override
-  Future<PlanIssueList> listIssues(String project) async =>
-      PlanIssueList.from({'revision': board['revision'], 'issues': _noStory(board)});
 
   @override
   Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async =>

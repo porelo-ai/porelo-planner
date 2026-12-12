@@ -129,8 +129,24 @@ class PlannedProjectsTest {
         until(() -> projects.known("alpha"), "the open");
         until(() -> planned.state("alpha").equals(Optional.of(PlannedProjects.State.OPEN)), "open");
         assertThat(changes.followedNames())
-                .as("the projects polled with no window")
-                .containsExactly("alpha");
+                .as("no project polled with no window and no run at work")
+                .isEmpty();
+    }
+
+    @Test
+    void anOpenedProjectWithNoRunAtWorkIsNeitherReadNorPolledWithoutAWindow() throws Exception {
+        // Harm: the planner reads and polls every project it plans from its start, though no
+        // window shows it and no run of its own works there, which costs a GitHub request per
+        // project and poll.
+        final PlannedProjects planned = planned(SOON, SOON);
+        planned.plan("alpha", REPOSITORY);
+        planned.plan("beta", REPOSITORY + ".beta");
+        until(
+                () -> planned.state("alpha").equals(Optional.of(PlannedProjects.State.OPEN)),
+                "alpha");
+        until(() -> planned.state("beta").equals(Optional.of(PlannedProjects.State.OPEN)), "beta");
+
+        assertThat(changes.followedNames()).as("the projects polled").isEmpty();
     }
 
     @Test
@@ -311,6 +327,8 @@ class PlannedProjectsTest {
 
         assertThat(retired).as("the old store retired once").hasSize(1);
         assertThat(projects.known("alpha")).as("the new one is known").isTrue();
-        assertThat(changes.followedNames()).as("followed once").containsExactly("alpha");
+        assertThat(changes.followedNames())
+                .as("not followed with no window and no run at work")
+                .isEmpty();
     }
 }

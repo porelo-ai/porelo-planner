@@ -157,7 +157,7 @@ public class StoreConfiguration {
     @Bean(destroyMethod = "close")
     @Lazy
     public TokenHold tokenHold(
-            @Value("${planner.github.poll-interval:30s}") final Duration interval,
+            @Value("${planner.github.poll-interval:3m}") final Duration interval,
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return tokenHold(
@@ -506,7 +506,7 @@ public class StoreConfiguration {
     public ChangesRegistry changesRegistry(
             final Projects projects,
             @Value("${planner.poll-interval:3m}") final Duration interval,
-            @Value("${planner.github.poll-interval:30s}") final Duration probed,
+            @Value("${planner.github.poll-interval:3m}") final Duration probed,
             final ObjectProvider<LimitFactors> limits,
             final HeldSavesOf held) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);

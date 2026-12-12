@@ -63,6 +63,17 @@ Map<String, dynamic> _derivedBoard() {
   return board;
 }
 
+/// A mock planner that counts the streams opened on it.
+class _CountedSource extends MockPlanningSource {
+  int opened = 0;
+
+  @override
+  Stream<PlanningSnapshot> watchStories(String project) {
+    opened++;
+    return super.watchStories(project);
+  }
+}
+
 Finder _cardText(String story, String text) =>
     find.descendant(of: find.byKey(Key('planning-story $story')), matching: find.text(text));
 
@@ -135,8 +146,8 @@ void main() {
     expect(board.moveNotice, contains('already shows S1 in Done'));
   });
 
-  // Harm: a card stays "Saving…" for ever once the watch missed the board that showed its save written.
-  testWidgets('a save whose end the watch missed is read again until the card ends, past a failed read too', (
+  // Harm: a card stays "Saving…" for ever once the watch that was to show its save written is lost.
+  testWidgets('a save whose end a lost watch missed is read again until the card ends, past a failed read too', (
     tester,
   ) async {
     final source = MockPlanningSource()
@@ -152,6 +163,7 @@ void main() {
     source.endSaveWritten(source.queuedSaves.single);
     source.quiet = false;
     source.failure = StateError('planning is away');
+    source.fail(StateError('connection lost'));
     await tester.pump(board.readWait * 2);
     await settle(tester);
     expect(board.movingWords('S1'), 'Saving…', reason: 'nothing showed the end yet, and the read failed');
@@ -162,6 +174,31 @@ void main() {
     }
     expect(board.movingWords('S1'), isNull, reason: 'a later read showed the save ended');
     expect(board.stories.firstWhere((story) => story.id == 'S1').state, 'Done');
+  });
+
+  // Harm: a move held for hours behind the tracker's limit reopens the live stream again and again, each time a whole
+  // read for the planner, while that stream lists the save and would show its end itself.
+  testWidgets('a save the live stream lists as pending opens no stream anew while it waits', (tester) async {
+    final source = _CountedSource()
+      ..boards['checkout'] = _board()
+      ..queueMoves = true;
+    final boards = await _show(tester, source);
+    final board = boards.selected!;
+    final opened = source.opened;
+
+    await board.move('S1', 'Done');
+    await settle(tester);
+    expect(board.pendingSaves, hasLength(1), reason: 'the live stream lists the save');
+    for (var wait = 0; wait < 8; wait++) {
+      await tester.pump(board.readWait * 16);
+      await settle(tester);
+    }
+    expect(source.opened, opened, reason: 'the stream that lists the save stays the only one');
+    expect(board.movingWords('S1'), 'Saving…');
+    source.endSaveWritten(source.queuedSaves.single);
+    await settle(tester);
+    expect(board.movingWords('S1'), isNull, reason: 'the stream showed the save ended');
+    expect(source.opened, opened);
   });
 
   // Harm: a card reads "saved" from a board that only shows another's move, before its own save is written.

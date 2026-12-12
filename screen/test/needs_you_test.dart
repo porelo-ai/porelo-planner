@@ -137,7 +137,7 @@ class _HeldWatch extends _Planning {
   final waiting = StreamController<PlanningSnapshot>.broadcast();
   PlanningSnapshot? _sent;
 
-  // The board and the running work each watch; a watch that opens later is told the board sent last.
+  // A watch that opens later is told the board sent last, so reopening retains the same board.
   @override
   Stream<PlanningSnapshot> watchStories(String project) async* {
     if (_sent case final sent?) yield sent;
@@ -614,8 +614,19 @@ void main() {
       expect(env.block.decorate(other), isEmpty, reason: '$other');
     }
 
+    // The run's work changed on the board, so the work is read again, and the planner serves none.
     env.planning.projectWork.remove('demo');
-    env.planning.push('demo', _snapshot('later'));
+    final later = _snapshot('later');
+    env.planning.push('demo', {
+      ...later,
+      'stories': [
+        for (final story in (later['stories'] as List).cast<Map<String, dynamic>>())
+          {
+            ...story,
+            'work': {'atWork': false, 'comment': 'The run ended.'},
+          },
+      ],
+    });
     await _turn();
     expect(env.block.decorate(on('builder')), isEmpty, reason: 'unknown work names no task');
   });
@@ -709,7 +720,7 @@ void main() {
     env.window.tasks('/run/builder.sock').value = [builderRow('k1', 'demo')];
     env.block.decorate(BlockTask(machine: '/run/builder.sock', project: 'demo', name: 'porelo-demo-repo'));
     await _turn();
-    expect(env.planning.watchers, greaterThan(1), reason: 'the board and the work each watch');
+    expect(env.planning.watchers, 1, reason: 'the board and the work share the selected project\'s watch');
 
     env.block.dispose();
     await _turn();
@@ -738,7 +749,18 @@ void main() {
     await _turn();
     env.planning.reads = 0;
 
-    env.planning.push('demo', _snapshot('later'));
+    // A frame whose story work changed, the only kind the shown project reads its work again for.
+    final later = _snapshot('later');
+    env.planning.push('demo', {
+      ...later,
+      'stories': [
+        for (final story in (later['stories'] as List).cast<Map<String, dynamic>>())
+          {
+            ...story,
+            'work': {'atWork': true, 'comment': 'Changed by the run.'},
+          },
+      ],
+    });
     await _turn();
 
     expect(env.planning.reads, 1, reason: 'one read for the change, by the class alone');

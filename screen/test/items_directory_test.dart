@@ -11,10 +11,15 @@ const _chosen = '/home/person/planning';
 class _Source extends Fake implements PlanningSource {
   final watches = <StreamController<PlanningSnapshot>>[];
   final fetches = <String>[];
+
+  /// Each stream opened anew after the first, which reads the board from the store again.
   final reads = <String>[];
+
+  /// The tracker the store keeps now, whose board a stream opened anew brings first.
+  Map<String, dynamic> kept = _local(_kept);
   final calls = <(String, String?, Map<String, String>)>[];
 
-  /// A read waits for it while set, as a save under way holds the board.
+  /// The first board of a stream opened anew waits for it while set.
   Completer<void>? hold;
 
   /// What the next directory call answers; held back while set.
@@ -27,6 +32,12 @@ class _Source extends Fake implements PlanningSource {
   Stream<PlanningSnapshot> watchStories(String project) {
     final watch = StreamController<PlanningSnapshot>(sync: true);
     watches.add(watch);
+    if (watches.length > 1) {
+      // A stream opened anew brings the whole board as the store holds it now first, as the planner's does.
+      reads.add('board');
+      final first = _board(kept);
+      unawaited((hold?.future ?? Future<void>.value()).then((_) => watch.add(first)));
+    }
     return watch.stream;
   }
 
@@ -37,24 +48,14 @@ class _Source extends Fake implements PlanningSource {
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async {
-    reads.add('workflow');
-    await hold?.future;
-    return _board(_local(_kept));
-  }
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async {
-    reads.add('stories');
-    await hold?.future;
-    return _board(_local(_kept));
-  }
+  Future<PlanningSnapshot> planningWorkflow(String project) async => _board(kept);
 
   @override
   Future<PlanningTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
     calls.add((project, directory, seen));
     await answer?.future;
     if (refuse case final refusal?) throw refusal;
+    kept = _local(directory ?? _kept);
     return PlanningTracker.local(directory ?? _kept, _kept);
   }
 }
@@ -291,27 +292,25 @@ void main() {
   testWidgets('after a choice on a live board the board is read once a save under way has ended', (tester) async {
     final (source, board) = _shown(_local(_kept));
     await _show(tester, board, choose: (_) async => _chosen);
-    await board.reload();
-    final one = source.reads.length;
-    source.reads.clear();
     final held = Completer<void>();
     source.hold = held;
-    final reloading = board.reload();
+    final reloading = board.reload(fresh: true);
     await tester.pump();
-    expect(board.saving, isTrue, reason: 'a read that holds the board as a save does');
-    final before = source.reads.length;
+    expect(board.saving, isTrue, reason: 'a board read anew holds the board as a save does');
+    expect(source.reads, hasLength(1), reason: 'its stream was opened anew');
 
     await tester.tap(find.byKey(_choose));
     await tester.pump();
     await tester.pump();
     expect(source.calls.single.$2, _chosen);
-    expect(source.reads, hasLength(before), reason: 'nothing read while the save is under way');
+    expect(source.reads, hasLength(1), reason: 'nothing read while the save is under way');
 
     source.hold = null;
     held.complete();
     await reloading;
     await tester.pumpAndSettle();
-    expect(source.reads, hasLength(2 * one), reason: 'the read under way, then one more once it ended');
+    expect(source.reads, hasLength(2), reason: 'the read under way, then one more once it ended');
+    expect(find.text('Planning kept in $_chosen'), findsOne, reason: 'the board of the directory chosen is shown');
     expect(source.fetches, isEmpty, reason: 'with no fetch');
   });
 

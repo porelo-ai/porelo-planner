@@ -27,6 +27,7 @@ class PlannerHeader extends StatelessWidget {
     required this.choose,
     required this.leave,
     required this.showable,
+    this.shownCount,
     super.key,
   });
 
@@ -47,6 +48,9 @@ class PlannerHeader extends StatelessWidget {
 
   /// Whether a board of [name] can be shown here, so that only a choice that changes something is offered.
   final bool Function(String name) showable;
+
+  /// The shown board's Needs-you count; other projects retain the counts in the planner's list.
+  final int? Function()? shownCount;
 
   /// The machine of the window that is the host [entry] names, or null where none is; never this computer itself,
   /// and a machine that is reached before one that is not.
@@ -77,7 +81,16 @@ class PlannerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final projects = view.projects;
+    final projects = view.projects?.map((entry) {
+      if (entry.name != project || shownCount == null || entry.state != PlanningProjectState.open) return entry;
+      return PlanningProjectEntry(
+        name: entry.name,
+        state: entry.state,
+        needsYou: shownCount!(),
+        atWork: entry.atWork,
+        host: entry.host,
+      );
+    }).toList();
     final entry = projects?.where((each) => each.name == project).firstOrNull;
     final gap = view.gap;
     return Row(

@@ -81,11 +81,13 @@ extension SaveTracker on PlanningBoard {
 
   /// Reads the board whole for every answered write once the watch failed or ended, which brings no board any more.
   void _watchLost() {
+    if (!_following) return;
     for (final write in _writes.toList()) {
       if (write.waiting) unawaited(_readForSave(write));
     }
-    // No watch is left to bring the end of a save this window sent, so the board is read at once.
-    if (_pending.values.any((move) => move.save != null)) _awaitSettled(now: true);
+    // No watch is left to bring the end of a save this window sent, so the board is read at once: the first time only,
+    // so a stream that fails again on each opening is opened again only after the settle read's growing wait.
+    if (_pending.values.any((move) => move.save != null)) _awaitSettled(now: !_settleReading && _settleTries == 0);
   }
 
   /// Reads the board whole once for [write], whose change the watch did not show; a failed read is said, the save
@@ -93,19 +95,27 @@ extension SaveTracker on PlanningBoard {
   Future<void> _readForSave(_SaveWait write) async {
     write.deadline?.cancel();
     write.deadline = null;
-    if (write.reading || !_writes.contains(write)) return;
-    if (write.streamOnly && !write.reopened && _sameBoard(write.source, write.name) && _watching != null) {
-      // A read beside the watch lacks the change; the watch opened anew brings the board with it.
-      write.reopened = true;
-      write.deadline = Timer(readWait, () => unawaited(_readForSave(write)));
-      if (!reopening) unawaited(_reopen());
-      return;
-    }
+    if (!_following || write.reading || !_writes.contains(write)) return;
+    // The window reads no board beside its stream: a stream that stands is opened anew at once, even while an
+    // operation runs, and its first board is the whole board with the change.
+    final fresh =
+        (write.streamOnly || _streamedBoard(write.source, write.name) != null) &&
+        _sameBoard(write.source, write.name) &&
+        _watching != null;
+    // A stream that failed or ended is opened anew once for the saves waiting on it, which share that opening; one
+    // that fails again on it is opened again by the settle read's growing wait or the person's Reload.
+    final reopens = !fresh && _watching == null && _lostError != null && !_lostReopened;
+    if (reopens) _lostReopened = true;
     write.reading = true;
     try {
       // A board of another revision streamed while the read ran supersedes it: the read is made once more.
       for (var attempt = 0; attempt < 2 && _sameBoard(write.source, write.name); attempt++) {
-        final shown = await _readBeside(write.source, write.name);
+        final shown = await _readBeside(
+          write.source,
+          write.name,
+          fresh: fresh && attempt == 0,
+          reopensLost: reopens && attempt == 0,
+        );
         if (shown || saving || !_writes.contains(write) || !_unsatisfied(write)) break;
       }
     } catch (error) {
@@ -209,6 +219,8 @@ extension SaveTracker on PlanningBoard {
   /// ended too, as written and changed since; a board that names no pending saves decides nothing that way. A save the
   /// board does not show ended yet is read once past [readWait], at once without a watch; after that read, only a later
   /// board ends it.
+  ///
+  /// While the last read of the held saves failed, a save ended is not said as written, since it may be held.
   void _settleSaves({bool decisive = false}) {
     final board = snapshot;
     if (board == null) return;
@@ -225,7 +237,7 @@ extension SaveTracker on PlanningBoard {
         open = true;
         continue;
       }
-      if (board.heldSaves.any((held) => held.id == save || held.saves.contains(save))) {
+      if (heldSaves.any((held) => held.id == save || held.saves.contains(save))) {
         // The held save's card and the card's own words say why; nothing of it is lost.
         _pending.remove(entry.key);
         continue;
@@ -233,10 +245,14 @@ extension SaveTracker on PlanningBoard {
       // Ended only where a board shows it so: a board read after the answer, one that listed it before, or one of a
       // revision other than the one shown at the answer that lists it nowhere; a planner that names no pending saves
       // shows it by the card's place alone.
-      if (decisive && board.pendingSavesReported ||
+      final shownEnded =
+          decisive && board.pendingSavesReported ||
           _listedSaves.contains(save) ||
           board.pendingSavesReported && move.answeredAt != null && board.revision != move.answeredAt ||
-          !board.pendingSavesReported && _reportedState(board, entry.key, move) == move.to) {
+          !board.pendingSavesReported && _reportedState(board, entry.key, move) == move.to;
+      // The held saves come from their own read: while the stream told a change of them that no read covers yet,
+      // the save may be held, so it ends once that read is made.
+      if (shownEnded && !_heldSavesStale) {
         _pending.remove(entry.key);
         written.add(move);
         continue;
@@ -244,7 +260,7 @@ extension SaveTracker on PlanningBoard {
       open = true;
     }
     if (written.isNotEmpty) {
-      _addNotice(_savedNotice(written));
+      if (_heldSavesReadFailure == null) _addNotice(_savedNotice(written));
       // The first board of a watch opened anew is judged against the board that showed these saves written.
       if (board.revision.isNotEmpty) _landed.add(board.revision);
     }
@@ -253,16 +269,31 @@ extension SaveTracker on PlanningBoard {
       _settleDeadline = null;
       _settleTries = 0;
     } else if (!decisive && !_settleReading) {
-      // Without a watch, no board would bring the end; with one, a board it missed is read whole all the same, so no
-      // card stays saving for ever.
-      _awaitSettled(now: _watching == null && !reopening);
+      if (_settleNeedsRead) {
+        // Without a watch, no board would bring the end; with one, a save it neither lists nor shows ended is read
+        // on a stream opened anew all the same, so no card stays saving for ever.
+        _awaitSettled(now: _watching == null && !reopening);
+      } else {
+        // The live stream lists every open save as pending, so it shows each one's end itself; a save held for hours,
+        // as behind a tracker's limit, opens no stream anew meanwhile.
+        _settleDeadline?.cancel();
+        _settleDeadline = null;
+      }
     }
+  }
+
+  /// Whether a save this window sent is open and the stream does not show its end by itself: no live stream stands,
+  /// or the save is neither listed as pending on the board it shows nor shown ended.
+  bool get _settleNeedsRead {
+    if (_streamedBoard(backend, project) == null) return true;
+    final listed = {for (final save in snapshot?.pendingSaves ?? const <PlanningPendingSave>[]) save.id};
+    return _pending.values.any((move) => move.save != null && !listed.contains(move.save));
   }
 
   /// Reads the board whole once past [readWait], or [now], while a save this window sent is neither listed nor shown
   /// ended.
   void _awaitSettled({bool now = false}) {
-    if (_disposed || _settleDeadline != null && !now) return;
+    if (_disposed || !_following || _settleDeadline != null && !now) return;
     _settleDeadline?.cancel();
     // Each read that left a save open doubles the wait before the next, up to sixteen times [readWait].
     final wait = now ? Duration.zero : readWait * (1 << (_settleTries < 4 ? _settleTries : 4));
@@ -270,21 +301,33 @@ extension SaveTracker on PlanningBoard {
       _settleDeadline = null;
       final source = backend;
       final name = project;
-      if (_disposed || !_pending.values.any((move) => move.save != null)) return;
+      if (_disposed || !_following || !_pending.values.any((move) => move.save != null) || !_settleNeedsRead) return;
       _settleReading = true;
       try {
-        // A board of another revision streamed while the read ran supersedes it: the read is made once more.
+        // The window reads no board beside its stream: one that stands but missed the save's board is opened anew,
+        // sharing a stream a write's own wait opened, and its first board is the whole board read after the save. A
+        // stream that failed or ended is opened anew too, paced by this read's own growing wait. A board of another
+        // revision streamed while the read ran supersedes it: the read is made once more. The held saves are read in
+        // case an event was missed too.
+        final streamed = _streamedBoard(source, name) != null;
+        var shown = false;
         for (var attempt = 0; attempt < 2 && _sameBoard(source, name); attempt++) {
-          if (await _readBeside(source, name)) break;
+          shown = await _readBeside(source, name, fresh: streamed && attempt == 0, reopensLost: true);
+          if (shown) break;
         }
-        if (_sameBoard(source, name)) _settleSaves(decisive: true);
+        if (_sameBoard(source, name)) await _readHeldSaves();
+        // Only a board read after the save, and shown, decides a save it lists nowhere as written.
+        if (_sameBoard(source, name)) _settleSaves(decisive: shown);
       } catch (error) {
         if (_sameBoard(source, name)) _addProblem('Planning could not be read again: ${planningFailureWords(error)}');
       } finally {
         _settleReading = false;
       }
       // A save still open, after a read that failed too, is read again later, never left saving for ever.
-      if (!_disposed && _sameBoard(source, name) && _pending.values.any((move) => move.save != null)) {
+      if (!_disposed &&
+          _sameBoard(source, name) &&
+          _pending.values.any((move) => move.save != null) &&
+          _settleNeedsRead) {
         _settleTries++;
         _awaitSettled();
       }
@@ -386,9 +429,10 @@ extension SaveTracker on PlanningBoard {
       }
       final detail = planningFailureWords(error);
       if (error.name == 'ItemChanged' || error.name == 'BasisIncomplete' || error.name == 'PreviewChanged') {
-        // Never saved unseen: the board is read again and the move previewed and asked about anew.
+        // Never saved unseen: the stream is opened anew, its first board taken, and the move previewed and asked
+        // about anew.
         try {
-          final reply = await _read();
+          final reply = await _read(fresh: true);
           if (!_sameBoard(source, name)) return;
           _acceptNewest(reply.$1, reply.$2);
           if (!identical(_pending[key], shown)) return;
@@ -438,7 +482,7 @@ extension SaveTracker on PlanningBoard {
       // A refused correction reads the board again, since the warning it set right may have changed or gone.
       if (corrects) {
         try {
-          final reply = await _read();
+          final reply = await _read(fresh: true);
           if (_sameBoard(source, name)) _acceptNewest(reply.$1, reply.$2, reconcile: false);
         } catch (readError) {
           if (_sameBoard(source, name)) moveProblem = '$moveProblem\n${planningFailureWords(readError)}';

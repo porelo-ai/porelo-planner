@@ -1,0 +1,2 @@
+title: The planner reads and polls a project's board only while the window shows it or a run works in it, and counts the other projects from their work records and held saves.
+type: changed

@@ -198,19 +198,23 @@ class MockModeTest {
     }
 
     @Test
-    void theMockListsThreeProjectsOneOpenOneElsewhereAndOneUnknown() throws Exception {
-        // Harm: the window's tests of the project switcher see no row to show, or the same state
-        // three times, and never meet the states a person meets.
+    void theMockListsTwoOpenProjectsOneElsewhereAndOneUnknown() throws Exception {
+        // Harm: the window's tests of the project switcher see no row to show, the same state
+        // every time, or no second open project to leave unshown, and never meet the states a
+        // person meets.
         final JsonNode rows = json(call(runtime, "GET", "/projects", null));
 
         assertThat(rows.valueStream().map(r -> r.path("state").asString()).toList())
-                .as("the states of the three mock projects")
-                .containsExactly("open", "elsewhere", "unknown");
+                .as("the states of the four mock projects")
+                .containsExactly("open", "open", "elsewhere", "unknown");
         assertThat(rows.get(0).path("needsYou").asInt(-1))
-                .as("the open project's count")
+                .as("the first open project's count")
                 .isGreaterThanOrEqualTo(0);
-        assertThat(rows.get(1).path("host").asString()).as("the host elsewhere").isNotBlank();
-        assertThat(rows.get(2).has("host")).as("no host while unknown").isFalse();
+        assertThat(rows.get(1).path("atWork").asInt(-1))
+                .as("the second open project's runs at work")
+                .isGreaterThanOrEqualTo(0);
+        assertThat(rows.get(2).path("host").asString()).as("the host elsewhere").isNotBlank();
+        assertThat(rows.get(3).has("host")).as("no host while unknown").isFalse();
     }
 
     @Test

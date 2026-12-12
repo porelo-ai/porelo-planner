@@ -3,8 +3,8 @@ import 'package:porelo_planning/src/planning.dart';
 
 import 'support/fake_planning.dart';
 
-/// A provider whose save is queued and not written yet, and whose story read after it fails, so the board shows what
-/// it took from the reply alone.
+/// A provider whose save is queued and not written yet, and whose stream opened anew after it fails, so the board shows
+/// what it took from the reply alone.
 class _ReplyOnlySource extends FakePlanningSource {
   _ReplyOnlySource(super.board);
 

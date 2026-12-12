@@ -25,9 +25,6 @@ class _Source extends Fake implements PlanningSource {
 
   @override
   Future<PlanningSnapshot> planningWorkflow(String project) async => _board();
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async => _board();
 }
 
 /// A window that hands a token on when the test answers.

@@ -125,12 +125,14 @@ What it answers:
   30 s, and reads the board again by itself once it is open, whether it was opened in the window or with
   `porelo vault unlock`. It has no unlock of its own.
 - **It plans the projects Porelo lists on its computer, with no window.** It follows porelod's list of projects
-  (`WatchProjects`) and opens and polls each project of it that it plans, trying one again about every 30 s while its
-  vault is locked or its remote unreachable. A project a host other than this computer carries is left out, and
+  (`WatchProjects`) and opens each project of it that it plans, trying one again about every 30 s while its vault is
+  locked or its remote unreachable. It reads and polls a project's board only while a window shows that project or a
+  run of the planner works in it, every three minutes by default. A project a host other than this computer carries is left out, and
   `GET /projects` answers it as `elsewhere` with that host's name; one whose host Porelo has not said yet is answered
   `unknown` and not planned until it has, and an absent host after an earlier answer keeps that answer. A list that
   cannot be read closes nothing and is asked for again. `GET /projects` answers every project of the list with its
-  state and, once open, its needs-you count, with an `ETag`. A `projects.json` an earlier planner left in the state
+  state and, once open, its needs-you count and its runs at work, both from the work record without reading a board,
+  with an `ETag`. A `projects.json` an earlier planner left in the state
   directory is deleted once at the start.
 - **The sockets** are `porelo-planner/planner.sock` and `porelo-planner/tasks.sock` in the account's runtime
   directory (`XDG_RUNTIME_DIR`, else `/run/user/<uid>`), bound once the planner holds the folder's lock

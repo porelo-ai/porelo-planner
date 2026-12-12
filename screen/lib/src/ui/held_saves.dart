@@ -25,6 +25,63 @@ const _narrow = 600.0;
 const planningHeldSavesExplanation =
     'Saves made on the board that GitHub did not accept. Nothing is lost: each waits here until you resend or drop it.';
 
+/// Why the held saves could not be read, in at most three lines, until a read succeeds.
+class _HeldReadProblem extends StatelessWidget {
+  const _HeldReadProblem({required this.project, required this.words});
+
+  final String project;
+  final String words;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: Space.small),
+    child: Text(
+      planningShown('The held saves could not be read: $words', multiline: false),
+      key: Key('held-saves-read-problem $project'),
+      // Wrapped as a note is, so a narrow window keeps the planner's words.
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+}
+
+/// The notes the planner gave on held saves it settled or resent on its own, each in at most three lines with a Close.
+class _HeldNotes extends StatelessWidget {
+  const _HeldNotes({required this.board});
+
+  final PlanningBoard board;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final note in board.heldNotes)
+        Padding(
+          padding: const EdgeInsets.only(top: Space.small),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  note.words,
+                  key: Key('held-save-note ${note.id}'),
+                  // Wrapped, so a narrow window keeps the words; a note is bounded, so three lines hold most of it.
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              IconButton(
+                key: Key('held-save-note-close ${note.id}'),
+                tooltip: 'Close',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () => board.closeHeldNote(note.id),
+              ),
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
 /// The saves the planner keeps for the person on one board, as the "Held saves" section of Needs you: its title and
 /// what it is, Resend all and Drop all at its top right, and one card per held save, titled by its change, with its
 /// issue as a link, its Held, reason and tries, Details in place, Resend where the planner resends it, and Drop. It
@@ -47,8 +104,28 @@ class PlanningHeldSavesView extends StatelessWidget {
     listenable: board,
     builder: (context, _) {
       final saves = board.heldSaves;
-      if (saves.isEmpty) return const SizedBox.shrink();
       final project = board.project;
+      final readProblem = board.heldSavesReadProblem;
+      if (saves.isEmpty) {
+        if (board.heldNotes.isEmpty && readProblem == null) return const SizedBox.shrink();
+        // Saves the planner settled or resent on its own left the list: their notes stand where the list stood, and a
+        // list that could not be read says so there, though it names no save.
+        return Card(
+          key: Key('held-save-notes $project'),
+          child: Padding(
+            padding: const EdgeInsets.all(Space.normal),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Whose saves the notes speak of, as the area says while saves are held.
+                _HeldSavesHead(project: project, machine: machine, count: null, actions: const []),
+                if (readProblem != null) _HeldReadProblem(project: project, words: readProblem),
+                if (board.heldNotes.isNotEmpty) _HeldNotes(board: board),
+              ],
+            ),
+          ),
+        );
+      }
       // A save the planner says would set an issue back is resent only one by one, by its own Resend anyway.
       final resendable = [
         for (final save in saves)
@@ -94,6 +171,9 @@ class PlanningHeldSavesView extends StatelessWidget {
                 linkOf: _linkOf,
                 openLink: openLink,
               ),
+              if (board.heldNotes.isNotEmpty) _HeldNotes(board: board),
+              if (readProblem != null && readProblem != board.actionProblem)
+                _HeldReadProblem(project: project, words: readProblem),
               if (board.heldSavesProblem case final problem? when problem == board.actionProblem)
                 Padding(
                   padding: const EdgeInsets.only(top: Space.small),
@@ -224,8 +304,9 @@ class _HeldSavesHead extends StatelessWidget {
   final String project;
   final String? machine;
 
-  /// How many held saves the section shows, said in its title, since the window counts the section as one row.
-  final int count;
+  /// How many held saves the section shows, said in its title, since the window counts the section as one row; null
+  /// where none is left and only notes or a failed read stand, which the title then counts not and explains not.
+  final int? count;
   final List<Widget> actions;
 
   @override
@@ -234,13 +315,19 @@ class _HeldSavesHead extends StatelessWidget {
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(planningHeldSavesTitle(project, machine, count: count), style: theme.textTheme.titleMedium),
-        const SizedBox(height: Space.tight),
         Text(
-          planningHeldSavesExplanation,
-          key: Key('held-saves-explanation $project'),
-          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          planningHeldSavesTitle(project, machine, count: count),
+          key: Key('held-saves-title $project'),
+          style: theme.textTheme.titleMedium,
         ),
+        if (count != null) ...[
+          const SizedBox(height: Space.tight),
+          Text(
+            planningHeldSavesExplanation,
+            key: Key('held-saves-explanation $project'),
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
       ],
     );
     if (actions.isEmpty) return words;

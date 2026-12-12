@@ -44,7 +44,8 @@ final class ProjectWorks {
     /**
      * Answers the project's running work.
      *
-     * @param board the board as it stands
+     * @param board the board as it stands, or null for an answer from the work record alone, which
+     *     counts an issue a person took over by hand since its run asked, and starts no task
      * @param snapshot the project's runs
      * @param held the held items Porelo's records gave, by task
      * @param stocks the key stocks the person certified ahead
@@ -54,7 +55,7 @@ final class ProjectWorks {
      *     the person, and why the plan starts nothing
      */
     static ProjectWorkReply of(
-            final Board board,
+            final @Nullable Board board,
             final Snapshot snapshot,
             final TaskHelds.Counts held,
             final KeyStocks stocks,
@@ -137,7 +138,7 @@ final class ProjectWorks {
     }
 
     /** The issues of a run that ask the person, never one a person works by hand. */
-    private static List<ProjectWorkNeed> needs(final Board board, final Run run) {
+    private static List<ProjectWorkNeed> needs(final @Nullable Board board, final Run run) {
         return run.issues().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .filter(
@@ -175,7 +176,7 @@ final class ProjectWorks {
 
     /** The tasks at work, and those ended that an item asking the person names. */
     private static List<ProjectWorkTask> tasks(
-            final Board board,
+            final @Nullable Board board,
             final Run run,
             final List<ProjectWorkNeed> asking,
             final TaskHelds.Counts held) {
@@ -216,14 +217,20 @@ final class ProjectWorks {
      * The tasks the planner starts from the run's stock without a press, and has not started yet:
      * the keys the stock is to hold, by the rule the starter itself follows.
      */
-    private static int wanting(final Run run, final Board board) {
+    private static int wanting(final Run run, final @Nullable Board board) {
+        if (board == null) {
+            return 0;
+        }
         return (int)
                 run.offers().stream()
                         .filter(offer -> StartRule.drawsFromRun(run, offer, board))
                         .count();
     }
 
-    private static boolean manual(final Board board, final String issue) {
+    private static boolean manual(final @Nullable Board board, final String issue) {
+        if (board == null) {
+            return false;
+        }
         return board.issue(issue)
                 .map(i -> i.worker() == org.fuin.porelo.planner.store.Worker.MANUAL)
                 .orElse(false);

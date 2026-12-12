@@ -108,7 +108,8 @@ class ProjectWorkHttpTest {
         rule = new ProjectRule(planned);
         listing =
                 MockMvcBuilders.standaloneSetup(
-                                new ProjectsController(rule, planned, service, null))
+                                new ProjectsController(
+                                        rule, planned, service, projects::held, null))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -355,9 +356,10 @@ class ProjectWorkHttpTest {
         assertThat(changed.getHeader("ETag")).as("a new tag").isNotEqualTo(tag);
     }
 
-    // Harm: an open project whose board cannot be read shows a count of 0 that nobody counted.
+    // Harm: the list of projects waits on, or fails with, a board it does not need, though the
+    // count comes from the work record alone.
     @Test
-    void anOpenProjectWhoseBoardCannotBeReadAnswersNoCountAtAll() throws Exception {
+    void anOpenProjectWhoseBoardCannotBeReadIsStillCountedFromItsWorkRecord() throws Exception {
         rule.apply(
                 List.of(
                         new PoreloProject(
@@ -375,7 +377,8 @@ class ProjectWorkHttpTest {
         final JsonNode row = rows().get(0);
 
         assertThat(row.path("state").asString()).as("still open").isEqualTo("open");
-        assertThat(row.has("needsYou")).as("no count is made up").isFalse();
+        assertThat(row.path("needsYou").isNumber()).as("counted from the work record").isTrue();
+        assertThat(row.path("needsYou").asInt()).as("nothing raised in the record").isZero();
     }
 
     // Harm: two tasks work one repository at once, or a held order reads as a failure and the

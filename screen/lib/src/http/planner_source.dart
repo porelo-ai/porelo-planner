@@ -154,10 +154,7 @@ class HttpPlanningSource extends ChangeNotifier
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) => _snapshot(project);
-
-  @override
-  Future<PlanningSnapshot> stories(String project) => _snapshot(project);
+  Future<PlanningSnapshot> planningWorkflow(String project) => _workflow(project);
 
   /// Reads `GET /projects/{project}/plan?placements=true`, which answers no revision; an answer that cannot be read is
   /// the planner's `BadAnswer`.
@@ -296,20 +293,6 @@ class HttpPlanningSource extends ChangeNotifier
     );
     PlanningJson.workersNamed(list.issues);
     return list;
-  }
-
-  @override
-  Future<PlanIssueList> listIssues(String project) async {
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        final list = PlanIssueList.from(await _calls.pages(project, ['issues'], 'issues', query: {'story': 'none'}));
-        PlanningJson.workersNamed(list.issues);
-        return list;
-      } on PlanningRefusal catch (refusal) {
-        if (refusal.name != 'PageChanged') rethrow;
-      }
-    }
-    throw const PlanningRefusal('RevisionMoved', {}, 'the board changed while it was read; read it again');
   }
 
   @override
@@ -810,46 +793,34 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
-  /// The workflow and the stories read at one revision, read once more when the store moved between the two.
-  Future<PlanningSnapshot> _snapshot(String project) async {
-    Map<String, dynamic>? workflow;
-    Map<String, dynamic>? board;
+  /// The workflow alone: the window takes the board's stories from its stream and pages none.
+  Future<PlanningSnapshot> _workflow(String project) async {
+    Map<String, dynamic>? answer;
     PlanningLoad? told;
     var movedAt = DateTime.now();
-    for (var attempt = 0; attempt < 2; attempt++) {
+    while (answer == null) {
       try {
-        final readWorkflow = await _calls.read(project, ['workflow']);
-        final readBoard = await _calls.pages(project, ['stories'], 'stories');
-        if (readWorkflow['revision'] != readBoard['revision']) continue;
-        workflow = readWorkflow;
-        board = readBoard;
-        break;
+        answer = await _calls.read(project, ['workflow']);
       } on PlanningRefusal catch (refusal) {
-        if (refusal.name == 'BoardLoading') {
-          // The planner reads the board whole and holds none yet: the read is shown going on, and asked again
-          // after the wait the planner names, until its board comes or the read is told no more.
-          // Nobody shows the read any more: the caller is gone, so the answer is its own and nothing asks again.
-          if (!_stillWatched(project)) rethrow;
-          final load = PlanningJson.loadOf(refusal);
-          final now = DateTime.now();
-          if (load != null && !PlanningJson.sameLoad(load, told)) movedAt = now;
-          if (now.difference(movedAt) >= loadStale) rethrow;
-          told = load ?? told;
-          if (told != null) _watches.toldLoading(project, told);
-          await Future<void>.delayed(PlanningJson.retryAfter(refusal));
-          if (!_stillWatched(project)) rethrow;
-          attempt--;
-          continue;
-        }
-        if (refusal.name != 'PageChanged') rethrow;
+        if (refusal.name != 'BoardLoading') rethrow;
+        // The planner reads the board whole and holds none yet: the read is shown going on, and asked again after
+        // the wait the planner names, until its board comes or the read is told no more.
+        // Nobody shows the read any more: the caller is gone, so the answer is its own and nothing asks again.
+        if (!_stillWatched(project)) rethrow;
+        final load = PlanningJson.loadOf(refusal);
+        final now = DateTime.now();
+        if (load != null && !PlanningJson.sameLoad(load, told)) movedAt = now;
+        if (now.difference(movedAt) >= loadStale) rethrow;
+        told = load ?? told;
+        if (told != null) _watches.toldLoading(project, told);
+        await Future<void>.delayed(PlanningJson.retryAfter(refusal));
+        if (!_stillWatched(project)) rethrow;
       }
     }
-    if (workflow == null || board == null) {
-      throw const PlanningRefusal('RevisionMoved', {}, 'the board changed while it was read; read it again');
-    }
+    final workflow = answer;
     final PlanningSnapshot snapshot;
     try {
-      snapshot = PlanningSnapshot.from({...workflow, 'stories': board['stories'], 'open': board['open']});
+      snapshot = PlanningSnapshot.from({...workflow, 'stories': <Object>[]});
     } on FormatException catch (error) {
       // A task whose role cannot be read, which the contract requires, refuses the whole board.
       throw PlanningRefusal(
@@ -861,7 +832,6 @@ class HttpPlanningSource extends ChangeNotifier
     if (snapshot.tracker == null) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner answered a workflow without a tracker it can name');
     }
-    PlanningJson.workersNamed(snapshot.stories.expand((story) => story.issues));
     return snapshot;
   }
 }

@@ -28,6 +28,33 @@ Future<void> _until(bool Function() done, [String what = 'the condition']) async
 }
 
 void main() {
+  // Harm: a malformed working count is shown as a real count, or a count-only list change is never published.
+  test('reads optional atWork counts and publishes their changes', () async {
+    final first = PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open', 'atWork': 3});
+    final next = PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open', 'atWork': 4});
+    expect(first.atWork, 3);
+    expect(PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open'}).atWork, isNull);
+    for (final invalid in [-1, 1.5, '3']) {
+      expect(
+        () => PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open', 'atWork': invalid}),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => PlanningProjectEntry.fromJson({'name': 'far', 'state': 'elsewhere', 'host': 'build', 'atWork': 1}),
+      throwsArgumentError,
+    );
+    final list = PlannerProjectList(period: () => Duration.zero);
+    addTearDown(list.dispose);
+    var entry = first;
+    list.use(() async => [entry]);
+    await _until(() => list.value != null);
+    entry = next;
+    list.renew();
+    await _until(() => list.value?.single.atWork == 4);
+    expect(list.value, [next]);
+  });
+
   group('the list of one planner', () {
     // Harm: a planner not reached shows as one that lists no project, and the header says nothing is planned.
     test('is null until a planner answers, and null again when it is let go or fails', () async {

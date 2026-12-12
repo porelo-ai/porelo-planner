@@ -14,8 +14,9 @@ import 'ui/style.dart';
 /// is no reason of the plan, so the planner never names it and the line never shows it.
 class PlanHeldLine extends StatefulWidget {
   /// Shows the held plan of [board]'s project, opening the page of [provider], the machine supplying the board, through
-  /// [host]; [work] is the running work to show, or null to follow the board's project itself.
-  const PlanHeldLine({required this.board, required this.host, required this.provider, this.work, super.key});
+  /// [host]; [work] is the project's running work as the boards read it, or null where none is read, which shows
+  /// nothing. The line reads nothing itself.
+  const PlanHeldLine({required this.board, required this.host, required this.provider, required this.work, super.key});
 
   /// The board whose plan is shown.
   final PlanningBoard board;
@@ -27,7 +28,7 @@ class PlanHeldLine extends StatefulWidget {
   /// knows no machine of its own.
   final String provider;
 
-  /// The running work shown; null to follow the board's project.
+  /// The running work shown; null where none is read.
   final ValueListenable<ProjectWorkState>? work;
 
   @override
@@ -35,60 +36,8 @@ class PlanHeldLine extends StatefulWidget {
 }
 
 class _PlanHeldLineState extends State<PlanHeldLine> {
-  final _read = ValueNotifier<ProjectWorkState>(const ProjectWorkUnknown('The running work was not read yet.'));
-  Object? _seen;
-  int _reads = 0;
+  static final _unread = ValueNotifier<ProjectWorkState>(const ProjectWorkUnknown('The running work is not read.'));
   bool _notOpened = false;
-
-  ValueListenable<ProjectWorkState> get _work => widget.work ?? _read;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.board.addListener(_boardChanged);
-    _boardChanged();
-  }
-
-  @override
-  void didUpdateWidget(PlanHeldLine old) {
-    super.didUpdateWidget(old);
-    if (!identical(old.board, widget.board)) {
-      old.board.removeListener(_boardChanged);
-      widget.board.addListener(_boardChanged);
-      _seen = null;
-      _boardChanged();
-    }
-  }
-
-  /// Reads the running work once for each board the planner answers, over the board's own stream: the line opens no
-  /// stream of its own.
-  void _boardChanged() {
-    if (widget.work != null) return;
-    final board = widget.board;
-    final source = board.backend;
-    final snapshot = board.snapshot;
-    if (source is! PlanningProjectWork || snapshot == null || identical(snapshot, _seen)) return;
-    _seen = snapshot;
-    final read = ++_reads;
-    final project = board.project;
-    (source as PlanningProjectWork)
-        .readProjectWork(project)
-        .then<ProjectWorkState>(ProjectWorkKnown.new)
-        .catchError(
-          // A read that fails shows no line; the next board reads again.
-          (Object error) => ProjectWorkUnknown('$error') as ProjectWorkState,
-        )
-        .then((state) {
-          if (mounted && read == _reads) _read.value = state;
-        });
-  }
-
-  @override
-  void dispose() {
-    widget.board.removeListener(_boardChanged);
-    _read.dispose();
-    super.dispose();
-  }
 
   void _open(PlanningMachinePage page) {
     final opened = page.openMachinePage(provider: widget.provider);
@@ -110,7 +59,7 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.board, ?widget.work]),
     builder: (context, _) => ValueListenableBuilder<ProjectWorkState>(
-      valueListenable: _work,
+      valueListenable: widget.work ?? _unread,
       builder: (context, state, _) {
         final read = switch (state) {
           ProjectWorkKnown(:final read) => read,

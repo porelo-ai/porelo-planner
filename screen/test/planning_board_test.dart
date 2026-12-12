@@ -103,32 +103,41 @@ PlanningSnapshot _complete(String revision, String state, {String phase = 'Build
   ],
 });
 
-/// A source whose stream has shown a fault, and whose reads answer the board as the repositories hold it now.
+/// A source whose first stream the test feeds, and each of whose streams opened anew brings the board as the
+/// repositories hold it now first, with [faults], as the planner's stream does.
 class _Reread extends _Backend {
   List<String> faults = const [];
+
+  /// The streams opened anew, in order.
+  final reopened = <StreamController<PlanningSnapshot>>[];
+
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async {
-    return PlanningSnapshot.from({
-      'revision': 'r2',
-      'states': [
-        {'name': 'Building', 'kind': 'WORKING'},
-      ],
-      'phases': [
-        {
-          'name': 'Build',
-          'states': ['Building'],
-        },
-      ],
-      'faults': faults,
-    });
+  Future<String?> refreshProject(String project) async => null;
+
+  @override
+  Stream<PlanningSnapshot> watchStories(String project) {
+    if (!controllers.containsKey(project)) return super.watchStories(project);
+    final stream = StreamController<PlanningSnapshot>()
+      ..add(
+        PlanningSnapshot.from({
+          'revision': 'r${reopened.length + 2}',
+          'states': [
+            {'name': 'Building', 'kind': 'WORKING'},
+          ],
+          'phases': [
+            {
+              'name': 'Build',
+              'states': ['Building'],
+            },
+          ],
+          'work': <Object>[],
+          'faults': faults,
+          'stories': <Object>[],
+        }),
+      );
+    reopened.add(stream);
+    return stream.stream;
   }
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async => _complete('r2', 'Building');
-
-  @override
-  Future<PlanIssueList> listIssues(String project) async =>
-      PlanIssueList.from({'revision': 'r2', 'issues': <Object>[]});
 }
 
 PlanningSnapshot _snapshot(String id) => PlanningSnapshot.from({
@@ -304,7 +313,7 @@ void main() {
   });
 
   // Harm: Reload planning shows faults that are gone, or hides new ones, while the stream is down.
-  test('a reload shows the faults of the board it read, and none once they are gone', () async {
+  test('a Reload shows the faults of the board its stream brings, and none once they are gone', () async {
     final backend = _Reread();
     final board = PlanningBoard(backend, 'project');
     addTearDown(board.dispose);
@@ -330,11 +339,17 @@ void main() {
     await backend.controllers['project']!.close();
     await pumpEventQueue();
 
-    await board.reload();
+    await board.reloadPlanning();
+    await pumpEventQueue();
+    expect(backend.reopened, hasLength(1), reason: 'the Reload opened the stream anew');
     expect(board.problem, isNull, reason: 'the board read now has no fault');
 
     backend.faults = ['a new fault'];
-    await board.reload();
+    await backend.reopened.last.close();
+    await pumpEventQueue();
+    await board.reloadPlanning();
+    await pumpEventQueue();
+    expect(backend.reopened, hasLength(2));
     expect(board.problem, 'a new fault', reason: 'a fault of the board read now is shown');
   });
 

@@ -714,7 +714,15 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
 
   @override
   List<PlanningProvider> get providers => switch (_source) {
-    final source? => [PlanningProvider(name: name, connected: true, projects: _plannedHere(), source: source)],
+    final source? => [
+      PlanningProvider(
+        name: name,
+        connected: true,
+        projects: _plannedHere(),
+        source: source,
+        projectEntries: projectList.value ?? const [],
+      ),
+    ],
     null => const [],
   };
 

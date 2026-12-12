@@ -303,16 +303,32 @@ public final class ChangesRegistry implements AutoCloseable {
      * @throws Refusal {@code NoSuchProject} for a project not planned, before anything is followed
      */
     public synchronized void keep(final String project) {
+        // At once first: the store may answer its clones as an earlier run left them.
+        kept(project, Duration.ZERO);
+        // A planner started anew looks once at each project it keeps, with no window and no change.
+        announce(project);
+    }
+
+    /**
+     * Keeps a project followed without a window for a run just ordered in it, so its work goes on
+     * with no window; the order offered the run's tasks itself, so nothing is announced.
+     *
+     * @param project the project's checked name
+     */
+    public synchronized void keepRunning(final String project) {
+        // The order read the board just now, so the first poll waits its interval.
+        kept(project, interval);
+    }
+
+    private void kept(final String project, final Duration first) {
         if (closed) {
             throw new IllegalStateException("The planner is stopping");
         }
         if (!followed.containsKey(project)) {
-            followed(project, changes(project));
+            followed(project, changes(project), first);
         }
         // Only once it is followed, so a project retired meanwhile is not kept.
         kept.add(project);
-        // A planner started anew looks once at each project it keeps, with no window and no change.
-        announce(project);
     }
 
     /**
@@ -349,10 +365,14 @@ public final class ChangesRegistry implements AutoCloseable {
 
     /** Follows the project through these changes and polls it. */
     private void followed(final String project, final Changes changes) {
+        // At once first: the store may answer its clones as an earlier run left them.
+        followed(project, changes, Duration.ZERO);
+    }
+
+    private void followed(final String project, final Changes changes, final Duration first) {
         final Polling polling = new Polling(project, changes);
         followed.put(project, new Followed(changes, polling));
-        // At once first: the store may answer its clones as an earlier run left them.
-        polling.schedule(Duration.ZERO);
+        polling.schedule(first);
         tell(f -> f.followed(project));
     }
 

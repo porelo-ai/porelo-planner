@@ -63,50 +63,62 @@ class _Backend extends Fake implements PlanningSource {
   Map<String, dynamic>? landed;
   String? refusedStory;
   Object? failure;
+
+  /// What a stream opened anew fails with in place of its first board, while set.
   Object? readFailure;
 
   /// Whether a save is written before it answers; false leaves it queued, written later.
   bool writes = true;
   Completer<void>? gate;
+
+  /// While set, a stream opened anew brings this board as its first, once the test completes it; [listingStarted]
+  /// completes when such a stream is opened.
   Completer<PlanningSnapshot>? listing;
   Completer<void>? listingStarted;
+
+  /// While set, the workflow read answers only once the test completes it.
+  Completer<void>? workflowHeld;
   Map<String, dynamic> Function(Map<String, dynamic>)? reply;
-  int workflowReads = 0, storyReads = 0, watches = 0;
+  int workflowReads = 0, watches = 0;
 
   /// Whether a save is shown on the watch before it answers, as the planner shows it.
   bool shows = true;
 
-  /// The revision the last read of the stories answered, at which the issues in no story are read beside it.
-  String? _readAt;
-
-  @override
-  Future<PlanIssueList> listIssues(String project) async =>
-      PlanIssueList.from({'revision': _readAt ?? data['revision'], 'issues': <Object>[]});
-
+  /// The first stream is the one the test feeds through [changes]; a stream opened anew brings the whole board first,
+  /// as the planner's does, then what [changes] carries.
   @override
   Stream<PlanningSnapshot> watchStories(String project) {
     watches++;
-    return changes.stream;
+    return watches == 1 ? changes.stream : _anew();
+  }
+
+  Stream<PlanningSnapshot> _anew() {
+    late final StreamController<PlanningSnapshot> stream;
+    StreamSubscription<PlanningSnapshot>? later;
+    stream = StreamController<PlanningSnapshot>(
+      onListen: () async {
+        if (listingStarted case final started? when !started.isCompleted) started.complete();
+        if (readFailure case final failure?) {
+          stream.addError(failure);
+          await stream.close();
+          return;
+        }
+        final first = await (listing?.future ?? Future.value(_versioned(data)));
+        if (stream.isClosed) return;
+        // The boards after the first follow it at once, as on the planner's connection.
+        stream.add(first);
+        later = changes.stream.listen(stream.add);
+      },
+      onCancel: () => later?.cancel(),
+    );
+    return stream.stream;
   }
 
   @override
   Future<PlanningSnapshot> planningWorkflow(String project) async {
     workflowReads++;
+    if (workflowHeld case final held?) await held.future;
     return PlanningSnapshot.from(data);
-  }
-
-  @override
-  Future<PlanningSnapshot> stories(String project) async {
-    storyReads++;
-    if (listing case final waiting?) {
-      if (listingStarted case final started? when !started.isCompleted) started.complete();
-      final read = await waiting.future;
-      _readAt = read.revision;
-      return read;
-    }
-    if (readFailure case final error?) throw error;
-    _readAt = data['revision'] as String?;
-    return PlanningSnapshot.from({...data, 'stories': mockVersionedStories(data)});
   }
 
   final previewed = <Map<String, dynamic>>[];
@@ -515,7 +527,7 @@ void main() {
     ], reason: 'a rejected story closes each of its open issues');
     expect(board.snapshot!.revision, 'initial:moved');
     expect(backend.workflowReads, 0);
-    expect(backend.storyReads, 0, reason: 'the watch brought the saved board');
+    expect(backend.watches, 1, reason: 'the watch brought the saved board; no stream was opened anew');
   });
 
   // Harm: a refused second story leaves an earlier story committed by an atomic save.
@@ -605,7 +617,7 @@ void main() {
   });
 
   // Harm: a gesture begun on an older board previewed against the new one.
-  test('a preview refused as stale moves nothing and reads the board again', () async {
+  test('a preview refused as stale moves nothing and shows the first board of the stream opened anew', () async {
     backend.data = _retitled(backend.data, 'StoryTwo', 'changed');
     await board.move('StoryTwo', 'Rejected');
     await pumpEventQueue();
@@ -616,15 +628,15 @@ void main() {
   });
 
   // Harm: an item the person never saw is saved over with the preview's own version sent as the one seen.
-  test('a preview naming a target the board did not show saves nothing and reads the board again', () async {
+  test('a preview naming a target the board did not show saves nothing and opens the stream anew', () async {
     backend.moreTargets = {'IssueUnseen': 'a' * 64};
-    final reads = backend.storyReads;
+    final opened = backend.watches;
     await board.move('StoryTwo', 'Rejected');
     await pumpEventQueue();
     expect(backend.calls, isEmpty, reason: 'nothing saved');
     expect(board.pending, isEmpty);
     expect(board.moveProblem, contains('Move it again'));
-    expect(backend.storyReads, greaterThan(reads), reason: 'the board is read again');
+    expect(backend.watches, greaterThan(opened), reason: 'the stream is opened anew for the board');
     expect(board.stories.last.state, 'Ready');
   });
 
@@ -654,26 +666,38 @@ void main() {
     }
   });
 
-  // Harm: a read in flight answers a board older than the one streamed meanwhile and holds the board on it for good,
-  // since the stream tells every revision in order and never an older one again.
-  for (final call in ['reload', 'stale save']) {
-    test('a board streamed during a $call wins over the read that was in flight', () async {
-      backend.listing = Completer<PlanningSnapshot>();
-      backend.listingStarted = Completer<void>();
-      if (call == 'stale save') {
-        backend.failure = mockRefusal('org.fuin.porelo.Tasks1.ItemChanged', {'detail': 'Board changed'});
-      }
-      final operation = call == 'reload' ? board.reload() : board.move('StoryOne', 'Rejected');
-      await backend.listingStarted!.future;
-      final streamed = _fixture()..['revision'] = 'streamed';
-      (streamed['stories'] as List<dynamic>).first['state'] = 'Elsewhere';
-      backend.changes.add(PlanningSnapshot.from(streamed));
-      backend.listing!.complete(PlanningSnapshot.from(_fixture()..['revision'] = 'read'));
-      await operation;
-      expect(board.snapshot!.revision, 'streamed');
-      expect(board.snapshot!.stories.first.state, 'Elsewhere');
-    });
-  }
+  // Harm: a reload puts a board read beside the stream over the newer one the stream showed, and holds the board on it
+  // for good, since the stream tells every revision in order and never an older one again.
+  test('a reload takes the board the stream showed last and reads none beside it', () async {
+    final streamed = _fixture()..['revision'] = 'streamed';
+    (streamed['stories'] as List<dynamic>).first['state'] = 'Elsewhere';
+    backend.changes.add(PlanningSnapshot.from(streamed));
+    await pumpEventQueue();
+    await board.reload();
+    expect(backend.watches, 1, reason: 'nothing was read beside the stream');
+    expect(board.snapshot!.revision, 'streamed');
+    expect(board.snapshot!.stories.first.state, 'Elsewhere');
+  });
+
+  // Harm: after a stale save, a board of the stream let go of replaces the first board of the stream opened anew, or a
+  // board that stream sends after its first is dropped as older, and the board stays behind for good.
+  test('a stale save shows the first board of the stream opened anew and each board it streams after', () async {
+    backend.listing = Completer<PlanningSnapshot>();
+    backend.listingStarted = Completer<void>();
+    backend.failure = mockRefusal('org.fuin.porelo.Tasks1.ItemChanged', {'detail': 'Board changed'});
+    final operation = board.move('StoryOne', 'Rejected');
+    await backend.listingStarted!.future;
+    backend.changes.add(PlanningSnapshot.from(_fixture()..['revision'] = 'let go'));
+    backend.listing!.complete(PlanningSnapshot.from(_fixture()..['revision'] = 'read'));
+    await operation;
+    expect(board.snapshot!.revision, 'read', reason: 'the stream let go of shows nothing more');
+    final streamed = _fixture()..['revision'] = 'streamed';
+    (streamed['stories'] as List<dynamic>).first['state'] = 'Elsewhere';
+    backend.changes.add(PlanningSnapshot.from(streamed));
+    await pumpEventQueue();
+    expect(board.snapshot!.revision, 'streamed');
+    expect(board.snapshot!.stories.first.state, 'Elsewhere');
+  });
 
   // Harm: a board streamed before the save reached the planner shows the saved move undone.
   for (final shown in [true, false]) {
@@ -695,8 +719,9 @@ void main() {
     });
   }
 
-  // Harm: after a stale save the board shows one streamed before the save over the newer one read for it.
-  test('a board streamed while a stale save waits loses to the read after the refusal', () async {
+  // Harm: after a stale save the board shows one streamed before the save over the newer first board of the stream
+  // opened anew for it.
+  test('a board streamed while a stale save waits loses to the stream opened anew after the refusal', () async {
     backend.failure = mockRefusal('org.fuin.porelo.Tasks1.ItemChanged', {'detail': 'Board changed'});
     backend.gate = Completer<void>();
     final operation = board.move('StoryOne', 'Rejected');
@@ -711,11 +736,8 @@ void main() {
 
   // Harm: a board streamed earlier but slower to read its workflow replaces a newer one, which the stream never tells
   // again.
-  test('a board streamed during a reload is not replaced by an earlier one still reading its workflow', () async {
-    backend.listing = Completer<PlanningSnapshot>();
-    backend.listingStarted = Completer<void>();
-    final operation = board.reload();
-    await backend.listingStarted!.future;
+  test('a board streamed is not replaced by an earlier one still reading its workflow', () async {
+    backend.workflowHeld = Completer<void>();
     (backend.data['states'] as List<dynamic>).add({'name': 'New', 'kind': 'WAITING'});
     final earlier = _fixture()
       ..['revision'] = 'earlier'
@@ -723,10 +745,12 @@ void main() {
       ..['phases'] = <Object>[];
     (earlier['stories'] as List<dynamic>).first['state'] = 'New';
     backend.changes.add(PlanningSnapshot.from(earlier));
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.workflowReads, 1, reason: 'the earlier board reads the workflow it does not know');
     backend.changes.add(PlanningSnapshot.from(_fixture()..['revision'] = 'later'));
     await Future<void>.delayed(Duration.zero);
-    backend.listing!.complete(PlanningSnapshot.from(_fixture()..['revision'] = 'read'));
-    await operation;
+    backend.workflowHeld!.complete();
+    await pumpEventQueue();
     expect(board.snapshot!.revision, 'later');
   });
 
@@ -743,8 +767,8 @@ void main() {
         await backend.listingStarted!.future;
         final streamed = _fixture()..['revision'] = 'streamed';
         (streamed['stories'] as List<dynamic>).first['state'] = stands;
-        backend.changes.add(PlanningSnapshot.from(streamed));
-        backend.listing!.complete(PlanningSnapshot.from(_fixture()..['revision'] = 'read'));
+        // The first board of the stream opened anew after the refusal.
+        backend.listing!.complete(PlanningSnapshot.from(streamed));
         await operation;
         expect(board.pending, isEmpty, reason: 'the move is settled either way');
         expect(board.question, isNull, reason: 'nothing is asked about a board that moved on');
@@ -1013,7 +1037,7 @@ void main() {
     expect(board.pending, isEmpty, reason: 'the board shows it written');
     expect(board.stories.first.state, 'Rejected', reason: 'the planner holds the close');
     expect(board.stories.first.issues.map((issue) => issue.state), ['Rejected', 'Rejected']);
-    expect(backend.storyReads, 0);
+    expect(backend.watches, 1, reason: 'no stream was opened anew');
   });
 
   // Harm: a read failing after a made save the watch did not show goes unsaid, or turns off moving for good.
@@ -1025,7 +1049,7 @@ void main() {
       backend.changes.add(_versioned(backend.data));
       turns(async);
       backend.shows = false;
-      backend.readFailure = mockRefusal('org.fuin.porelo.Tasks1.NotYetBuilt', {'method': 'ListStories'});
+      backend.readFailure = const PlanningRefusal('Unavailable', {}, 'The planner could not read the board.');
       unawaited(waiting.move('StoryTwo', 'Rejected'));
       turns(async);
       expect(waiting.pending.keys, ['StoryTwo'], reason: 'its card waits for the board to show it');

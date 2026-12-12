@@ -236,12 +236,21 @@ final class PlannedProjects implements ProjectRule.Plans {
     }
 
     /**
-     * Follows a project just opened, unless the planner stops or drops it, which leaves none open.
+     * Follows a project just opened while a run of the planner works in it, so its work goes on
+     * with no window; a project with no such run is read and polled only while a window shows it.
+     * Opening it leaves none open when the planner stops or drops it meanwhile.
      */
     private void followed(final String name, final Planned entry) {
         if (stopped || planned.get(name) != entry) {
             throw new IllegalStateException("The project is no longer wanted");
         }
-        changes.keep(name);
+        if (working(projects.work(name).snapshot())) {
+            changes.keep(name);
+        }
+    }
+
+    /** Whether a run of the record goes on: neither stopped nor halted. */
+    static boolean working(final org.fuin.porelo.planner.core.work.Snapshot snapshot) {
+        return snapshot.runs().values().stream().anyMatch(run -> !run.stopped() && !run.halted());
     }
 }

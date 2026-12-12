@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,13 +13,6 @@ Future<void> _turn() => Future<void>.delayed(Duration.zero);
 String? _shownState(PlanningBoard board, String id) =>
     board.pendingIssues[id]?.to ??
     board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == id).state;
-
-class _HeldListing extends MockPlanningSource {
-  _HeldListing();
-  Completer<PlanningSnapshot>? listing;
-  @override
-  Future<PlanningSnapshot> stories(String project) => listing?.future ?? super.stories(project);
-}
 
 void main() {
   // Harm: a refused, unsupported or lost save leaves the card looking moved, and the person believes it was.
@@ -49,21 +41,19 @@ void main() {
 
   // Harm: a watch masks missing application of the save acknowledgement.
   test('a save applies confirmed issue identities before a later listing or watch', () async {
-    final backend = _HeldListing();
+    final backend = MockPlanningSource();
     final board = PlanningBoard(backend, 'demo');
     addTearDown(() async {
       board.dispose();
       await backend.end();
     });
     await _turn();
-    backend.listing = Completer<PlanningSnapshot>();
     final saving = board.moveIssue('B540', 'Review');
     await _turn();
     await _turn();
     expect(backend.moveCalls, hasLength(1));
     expect(board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == 'B540').state, 'Review');
     expect(board.pending, isEmpty);
-    backend.listing!.complete(PlanningSnapshot.from(backend.boards['demo']!));
     await saving;
   });
 

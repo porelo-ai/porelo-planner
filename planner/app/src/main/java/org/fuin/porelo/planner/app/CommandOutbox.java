@@ -2019,6 +2019,22 @@ final class CommandOutbox implements AutoCloseable {
 
     // --- writing
 
+    /** Says that a command became held for the person, with what it writes and why. */
+    private void logHeld(final Entry entry) {
+        LOG.info(
+                "Held the {} command {} of group {} in project {} for {}: {} ({}{})",
+                LogText.of(entry.kind()),
+                LogText.of(entry.id()),
+                LogText.of(entry.group()),
+                LogText.of(project),
+                LogText.of(entry.target()),
+                LogText.of(entry.why().name()),
+                LogText.of(entry.why().subject()),
+                entry.why().places().isEmpty()
+                        ? ""
+                        : ", at " + LogText.of(String.join(", ", entry.why().places())));
+    }
+
     private void replace(final int at, final List<Entry> with, final boolean prune) {
         final Map<Integer, Entry> each = new LinkedHashMap<>();
         for (int i = 0; i < with.size(); i++) {
@@ -2036,6 +2052,13 @@ final class CommandOutbox implements AutoCloseable {
     private void replaceEach(
             final Map<Integer, Entry> with, final boolean prune, final List<RecordDue> due) {
         final List<Entry> next = new ArrayList<>(entries);
+        with.forEach(
+                (at, entry) -> {
+                    if (entry.state() == State.HELD
+                            && (at >= entries.size() || entries.get(at).state() != State.HELD)) {
+                        logHeld(entry);
+                    }
+                });
         with.forEach(next::set);
         final List<Entry> kept = prune ? OutboxRecovery.pruned(next, due) : List.copyOf(next);
         final List<RecordDue> marks = List.copyOf(due);

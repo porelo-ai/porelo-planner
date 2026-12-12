@@ -22,20 +22,21 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The saves a project's outbox keeps for the person as the board's lines: which groups are held,
- * which fold into one line, and how each is told within the board's bounds. It knows no HTTP.
+ * The saves a project's outbox keeps for the person as the lines of its held-save list, and the
+ * saves of its queue as the board's pending saves: which groups are held, which fold into one line,
+ * and how each is told within the contract's bounds. It knows no HTTP.
  */
 final class HeldSaveLines {
 
     private static final Logger LOG = LoggerFactory.getLogger(HeldSaveLines.class);
 
-    /** The most groups the board carries. */
+    /** The most groups the held-save list carries. */
     static final int MOST_GROUPS = 100;
 
-    /** The most commands one group carries on the board. */
+    /** The most commands one group carries in the held-save list. */
     static final int MOST_COMMANDS = 200;
 
-    /** The most changes one group carries on the board. */
+    /** The most changes one group carries in the held-save list. */
     static final int MOST_CHANGES = 2000;
 
     /** The most saves one line folds; a further one starts a line of its own. */
@@ -50,10 +51,10 @@ final class HeldSaveLines {
      */
     private static final int MOST_SUBJECT = 256;
 
-    /** The most characters a source's repository holds on the board. */
+    /** The most characters a source's repository holds in the held-save list. */
     private static final int MOST_REPOSITORY = 4096;
 
-    /** The most characters a source's branch holds on the board. */
+    /** The most characters a source's branch holds in the held-save list. */
     private static final int MOST_BRANCH = 255;
 
     private static final String UUID =
@@ -114,11 +115,11 @@ final class HeldSaveLines {
     }
 
     /**
-     * The saves a project's outbox keeps for the person, as the board carries them: each group
-     * refused or held and none of its commands queued or under way, this source's first. Groups
-     * that change one field of one item to one value from one run, earlier save, repository and
-     * branch fold into one line, told by its newest. A group the board cannot tell as described is
-     * left out and logged, never told otherwise.
+     * The saves a project's outbox keeps for the person, as the held-save list carries them: each
+     * group refused or held and none of its commands queued or under way, this source's first.
+     * Groups that change one field of one item to one value from one run, earlier save, repository
+     * and branch fold into one line, told by its newest. A group the board cannot tell as described
+     * is left out and logged, never told otherwise.
      *
      * @param project the project's name, for the log
      * @param saves the project's held saves
@@ -133,7 +134,7 @@ final class HeldSaveLines {
             final Optional<java.time.Instant> readAt) {
         final List<HeldSave> answers = new ArrayList<>();
         int left = 0;
-        for (final Line line : lines(project, saves, board, readAt)) {
+        for (final Line line : lines(project, saves, board, readAt, true)) {
             if (answers.size() == MOST_GROUPS) {
                 left++;
                 continue;
@@ -142,11 +143,27 @@ final class HeldSaveLines {
         }
         if (left > 0) {
             LOG.warn(
-                    "Project {} keeps {} held saves more than the board carries",
+                    "Project {} keeps {} held saves more than its held-save list carries",
                     LogText.of(project),
                     left);
         }
         return List.copyOf(answers);
+    }
+
+    /**
+     * How many lines the held-save list carries for a project, from its outbox alone, reading no
+     * board: the groups held are folded and checked as {@link #answers} folds and checks them, and
+     * what a group would change is told by its commands alone. Neither folding nor the checks of a
+     * line use a value of the board, so the count is the size of {@link #answers} for any board. A
+     * group left out is not logged here, since the list of projects is asked on a timer; the
+     * held-save list logs it.
+     *
+     * @param project the project's name, for the log
+     * @param saves the project's held saves
+     * @return at most {@value #MOST_GROUPS}
+     */
+    static int count(final String project, final HeldSaves saves) {
+        return Math.min(MOST_GROUPS, lines(project, saves, null, Optional.empty(), false).size());
     }
 
     /**
@@ -264,13 +281,15 @@ final class HeldSaveLines {
      * @param board the board they are shown beside, whose values tell what each would change; null
      *     where no value now is asked for, since the lines are the groups' alone
      * @param readAt when that board was read, or empty when its store tells no time
+     * @param logged whether a group left out is logged
      * @return the lines
      */
     private static List<Line> lines(
             final String project,
             final HeldSaves saves,
             final @Nullable Board board,
-            final Optional<java.time.Instant> readAt) {
+            final Optional<java.time.Instant> readAt,
+            final boolean logged) {
         final List<List<CommandOutbox.Group>> groups = new ArrayList<>();
         final List<List<HeldSave>> told = new ArrayList<>();
         final Map<Fold, Integer> folds = new LinkedHashMap<>();
@@ -279,11 +298,11 @@ final class HeldSaveLines {
                 if (group.commands().stream().anyMatch(t -> STOPPED.contains(t.state()))) {
                     // Refused or held beside a command under way: the file is not as the outbox
                     // writes it, so the group is shown neither as held nor as anything else.
-                    unshown(project, group, "a command is still queued or under way");
+                    unshown(logged, project, group, "a command is still queued or under way");
                 }
                 continue;
             }
-            final Optional<HeldSave> answer = answer(project, saves, group, board, readAt);
+            final Optional<HeldSave> answer = answer(project, saves, group, board, readAt, logged);
             if (answer.isEmpty()) {
                 continue;
             }
@@ -343,7 +362,9 @@ final class HeldSaveLines {
      * @return the lines' groups
      */
     static List<List<CommandOutbox.Group>> groupLines(final String project, final HeldSaves saves) {
-        return lines(project, saves, null, Optional.empty()).stream().map(Line::groups).toList();
+        return lines(project, saves, null, Optional.empty(), true).stream()
+                .map(Line::groups)
+                .toList();
     }
 
     /**
@@ -351,7 +372,7 @@ final class HeldSaveLines {
      * alone when no line holds it.
      */
     static List<String> line(final String project, final HeldSaves saves, final String id) {
-        return lines(project, saves, null, Optional.empty()).stream()
+        return lines(project, saves, null, Optional.empty(), true).stream()
                 .map(line -> line.saves().stream().map(HeldSave::id).toList())
                 .filter(ids -> ids.contains(id))
                 .findFirst()
@@ -369,13 +390,18 @@ final class HeldSaveLines {
             final HeldSaves saves,
             final CommandOutbox.Group group,
             final @Nullable Board board,
-            final Optional<java.time.Instant> readAt) {
+            final Optional<java.time.Instant> readAt,
+            final boolean logged) {
         if (!SAVE.matcher(group.id()).matches()) {
-            unshown(project, group, "its id is no save's id");
+            unshown(logged, project, group, "its id is no save's id");
             return Optional.empty();
         }
         if (group.commands().size() > MOST_COMMANDS) {
-            unshown(project, group, "it holds more commands than the board carries");
+            unshown(
+                    logged,
+                    project,
+                    group,
+                    "it holds more commands than the held-save list carries");
             return Optional.empty();
         }
         final String repository = group.source().repository();
@@ -385,14 +411,18 @@ final class HeldSaveLines {
                         || branch.length() > MOST_BRANCH
                         || repository.codePoints().anyMatch(Writes.Reason::unshown)
                         || branch.codePoints().anyMatch(Writes.Reason::unshown))) {
-            unshown(project, group, "its source cannot be told as the board describes");
+            unshown(logged, project, group, "its source cannot be told as the board describes");
             return Optional.empty();
         }
         final List<HeldCommand> commands = new ArrayList<>();
         for (final CommandOutbox.Told told : group.commands()) {
             final Optional<HeldCommand> command = command(told);
             if (command.isEmpty()) {
-                unshown(project, group, "a command of it cannot be told as the board describes");
+                unshown(
+                        logged,
+                        project,
+                        group,
+                        "a command of it cannot be told as the board describes");
                 return Optional.empty();
             }
             commands.add(command.get());
@@ -415,7 +445,11 @@ final class HeldSaveLines {
                                 c ->
                                         !TARGET.matcher(c.target()).matches()
                                                 || !FIELD.matcher(c.field()).matches())) {
-            unshown(project, group, "what it would change cannot be told as the board describes");
+            unshown(
+                    logged,
+                    project,
+                    group,
+                    "what it would change cannot be told as the board describes");
             return Optional.empty();
         }
         final CommandOutbox.Told stopped =
@@ -424,10 +458,18 @@ final class HeldSaveLines {
                         .findFirst()
                         .orElseThrow();
         final @Nullable SaveFailure why = stopped.why();
+        // A save whose untold write the planner leaves to the person says why it does.
         final String reason =
-                why == null
-                        ? HeldReasons.of("", "")
-                        : HeldReasons.of(why.name(), clean(why.subject()));
+                UnknownOutcomes.words(
+                                group,
+                                board,
+                                group.earlier() ? Optional.empty() : readAt,
+                                saves.clock())
+                        .orElseGet(
+                                () ->
+                                        why == null
+                                                ? HeldReasons.of("", "")
+                                                : HeldReasons.of(why.name(), clean(why.subject())));
         final List<CommandOutbox.Try> kept = group.tries();
         final List<HeldTry> tries =
                 kept.subList(Math.max(0, kept.size() - MOST_TRIES), kept.size()).stream()
@@ -519,10 +561,29 @@ final class HeldSaveLines {
                 : subject;
     }
 
+    /** The untold groups warned of in this run, by project, group and reason. */
+    private static final Set<String> WARNED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** How many untold groups are remembered before the memory starts anew. */
+    private static final int MOST_WARNED = 1000;
+
     private static void unshown(
-            final String project, final CommandOutbox.Group group, final String why) {
+            final boolean logged,
+            final String project,
+            final CommandOutbox.Group group,
+            final String why) {
+        if (!logged) {
+            return;
+        }
+        // Every board frame answers the list again: a group is told once per run, not per frame.
+        if (WARNED.size() >= MOST_WARNED) {
+            WARNED.clear();
+        }
+        if (!WARNED.add(project + "\n" + group.id() + "\n" + why)) {
+            return;
+        }
         LOG.warn(
-                "A held save of project {} is left off the board: {} ({})",
+                "A held save of project {} is left out of its held-save list: {} ({})",
                 LogText.of(project),
                 why,
                 SAVE.matcher(group.id()).matches() ? group.id() : "no save's id");

@@ -66,14 +66,14 @@ Future<void> _drop(WidgetTester tester, String id, String state) async {
   await settle(tester);
 }
 
-/// A source that counts the board's reads, so a test sees the board read again.
+/// A source that counts the streams opened after the first, so a test sees the stream opened anew for the board.
 class _Counting extends MockPlanningSource {
-  int reads = 0;
+  int reads = -1;
 
   @override
-  Future<PlanningSnapshot> stories(String project) {
+  Stream<PlanningSnapshot> watchStories(String project) {
     reads++;
-    return super.stories(project);
+    return super.watchStories(project);
   }
 }
 
@@ -356,7 +356,7 @@ void main() {
       expect(said, startsWith('S1 was not set right: '), reason: 'said as the screen words it');
       expect(said, isNot(contains('urn:')), reason: 'in words, not the refusal\'s raw name');
       expect(find.byKey(const Key('planning-action-error')), findsOneWidget, reason: 'shown on the board');
-      expect(backend.reads, greaterThan(reads), reason: 'the board is read again');
+      expect(backend.reads, greaterThan(reads), reason: 'the stream is opened anew for the board');
       expect(boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
       expect(boards.selected!.stories.single.priority, isNull, reason: 'the board shows nothing saved');
     });
@@ -381,7 +381,7 @@ void main() {
     await _answered(tester);
 
     expect(boards.selected!.moveProblem, contains('I9 was not set right: The body is no correction.'));
-    expect(backend.reads, greaterThan(reads), reason: 'the board is read again');
+    expect(backend.reads, greaterThan(reads), reason: 'the stream is opened anew for the board');
   });
 
   // Harm: the planner rewrites a person's text, or offers a write for a text it can only show.

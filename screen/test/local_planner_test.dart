@@ -131,13 +131,12 @@ void main() {
     final provider = local.providers.single;
     expect(provider.connected, isTrue);
     expect(provider.projects, ['demo'], reason: 'the projects are the ones its own list says it plans');
-    await provider.source.stories('demo');
+    await provider.source.planningWorkflow('demo');
     // The window asks the planner's build and its list of projects by itself once it found it: those read no board,
     // and may come at any point.
     final project = running.calls.where((call) => call.$2 != '/health' && call.$2 != '/projects');
     expect(project.map((call) => (call.$1, call.$2)), [
       ('GET', '/projects/demo/workflow'),
-      ('GET', '/projects/demo/stories'),
     ], reason: 'no project is given first');
     expect(running.hosts, everyElement('localhost'), reason: 'the planner takes the host localhost alone');
     expect(here.connects, 1, reason: 'one way to the planner, each call a socket of its own on it');
@@ -261,10 +260,10 @@ void main() {
     here.drop();
     here.serve(second);
     await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
-    await local.providers.single.source.stories('demo');
+    await local.providers.single.source.planningWorkflow('demo');
 
     expect(local.notReached, isNull);
-    expect(second.calls.map((call) => call.$2), contains('/projects/demo/stories'));
+    expect(second.calls.map((call) => call.$2), contains('/projects/demo/workflow'));
     expect(here.ways.first.done, completes, reason: 'the old way is let go');
   });
 
@@ -305,7 +304,7 @@ void main() {
 
     here.serve(second);
     await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
-    await local.providers.single.source.stories('demo');
+    await local.providers.single.source.planningWorkflow('demo');
 
     expect(second.calls, isNotEmpty, reason: 'the planner that came was read');
   });
