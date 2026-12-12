@@ -1,0 +1,2 @@
+title: After an update the planner asks the account's systemd to read its unit file again before it restarts itself, so the new version runs under the new unit and systemctl warns of no changed unit file.
+type: fixed

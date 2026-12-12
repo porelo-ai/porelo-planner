@@ -27,6 +27,7 @@ class PoreloConfigurationRestartTest {
                 new Thread(
                         () ->
                                 PoreloConfiguration.endForRestart(
+                                        () -> {},
                                         () -> {
                                             try {
                                                 if (!never.await(
@@ -61,6 +62,7 @@ class PoreloConfigurationRestartTest {
         final AtomicInteger exited = new AtomicInteger(-1);
 
         PoreloConfiguration.endForRestart(
+                () -> {},
                 () -> RestartWatch.EXIT_CODE,
                 Duration.ofMillis(200),
                 c -> halts.incrementAndGet(),
@@ -78,6 +80,7 @@ class PoreloConfigurationRestartTest {
         final AtomicInteger exited = new AtomicInteger(-1);
 
         PoreloConfiguration.endForRestart(
+                () -> {},
                 () -> {
                     throw new IllegalStateException("a bean's destroy failed");
                 },
@@ -100,6 +103,7 @@ class PoreloConfigurationRestartTest {
                 new Thread(
                         () -> {
                             PoreloConfiguration.endForRestart(
+                                    () -> {},
                                     () -> {
                                         closedOnDaemon.set(
                                                 Thread.currentThread().isDaemon() ? 1 : 0);

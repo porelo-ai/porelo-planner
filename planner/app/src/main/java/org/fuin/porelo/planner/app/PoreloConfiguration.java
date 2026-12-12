@@ -47,6 +47,9 @@ public class PoreloConfiguration {
     /** How long the close for a restart may take, before the factor {@code machines}. */
     static final Duration RESTART_END_LIMIT = Duration.ofSeconds(30);
 
+    /** How long systemd's reload of the unit files may take, before the factor {@code machines}. */
+    static final Duration UNIT_RELOAD_LIMIT = Duration.ofSeconds(10);
+
     /** Calls that reach no Porelo, for the mock mode. */
     static final PoreloCalls NONE =
             new PoreloCalls() {
@@ -315,6 +318,11 @@ public class PoreloConfiguration {
                         () ->
                                 endForRestart(
                                         () ->
+                                                UnitReload.ask(
+                                                        System.getenv(),
+                                                        UnitReload::process,
+                                                        factors.machines(UNIT_RELOAD_LIMIT)),
+                                        () ->
                                                 SpringApplication.exit(
                                                         context, () -> RestartWatch.EXIT_CODE),
                                         factors.machines(RESTART_END_LIMIT),
@@ -361,23 +369,27 @@ public class PoreloConfiguration {
     }
 
     /**
-     * Ends the planner for a restart: closes its context, then exits with what the close answers. A
-     * close that outlasts the limit is cut off, so the planner never stays down for a close that
-     * hangs. Close and exit run on a thread that keeps the process alive: the close stops the
-     * server's threads, and with no other such thread left the process would end with 0 before the
-     * exit with the restart code is reached.
+     * Ends the planner for a restart: has the unit files read again, closes its context, then exits
+     * with what the close answers. A close that outlasts the limit is cut off, so the planner never
+     * stays down for a close that hangs. Close and exit run on a thread that keeps the process
+     * alive: the close stops the server's threads, and with no other such thread left the process
+     * would end with 0 before the exit with the restart code is reached.
      *
+     * @param reload has systemd read the unit files again, so the restart runs under the unit an
+     *     update put in place
      * @param close closes the context and answers the exit code
      * @param limit how long the close may take
      * @param halt ends the process without waiting for anything
      * @param exit ends the process after its shutdown
      */
     static void endForRestart(
+            final Runnable reload,
             final IntSupplier close,
             final Duration limit,
             final IntConsumer halt,
             final IntConsumer exit) {
         LOG.info("The planner ends to be started anew.");
+        reload.run();
         final Thread ending = new Thread(() -> end(close, limit, halt, exit), "restart-end");
         ending.setDaemon(false);
         ending.start();
