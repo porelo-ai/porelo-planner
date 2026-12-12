@@ -2527,7 +2527,11 @@ public final class TrackerStore implements PlanningStore {
             // Beside the saves, so a wait for GitHub's rate limit holds none of them.
             final long listBegan = saves.begin();
             final Instant wholeReadBegan = parts.reader().now();
-            final Snapshot read = parts.reader().read(now, true);
+            // Only a person's reload has the tracker throw away what it holds and read anew.
+            final Snapshot read =
+                    why == WholeRead.RELOAD
+                            ? parts.reader().reload(now)
+                            : parts.reader().read(now, true);
             parts.probe().readWhole();
             LOG.info(
                     "Read the board whole in {} ms: {}",

@@ -368,7 +368,7 @@ class LaggingReadTest {
         final String otherId =
                 "example-project#" + other.value().substring(other.value().lastIndexOf('#') + 1);
         final GroupWritten[] during = new GroupWritten[1];
-        boards.memory.lagNextRead(before, View.WholeBoard.class);
+        boards.memory.lagNextRead(before, View.Reload.class);
         boards.afterWholeRead.set(
                 () -> {
                     // A read by name during the whole read, which the whole read reads again in a

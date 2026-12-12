@@ -216,8 +216,20 @@ public final class TrackerBoardReader implements BoardReader {
      */
     @Override
     public Snapshot read(final ProjectConfig config) {
+        return wholeAsked(config, new View.WholeBoard());
+    }
+
+    /**
+     * Reads the whole board as {@link #read(ProjectConfig)} does, the tracker's cache read anew.
+     */
+    @Override
+    public Snapshot reload(final ProjectConfig config) {
+        return wholeAsked(config, new View.Reload());
+    }
+
+    private Snapshot wholeAsked(final ProjectConfig config, final View<BoardContent> view) {
         final Schema read = schema(config);
-        final BoardContent content = asked(config, new View.WholeBoard());
+        final BoardContent content = asked(config, view);
         final Snapshot whole = whole(config, defined(read), content.issues(), content.token());
         failed.set(null);
         return whole;

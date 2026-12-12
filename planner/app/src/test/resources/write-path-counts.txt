@@ -1,9 +1,9 @@
 # What each write path costs on a board of 2230 items in 360 stories, for one item and for four side by side.
 # saves: writes handed to the store. before, writes, after: calls to the adapter's issue tracker before, as and after
-# each save's writes: a read by its view (BoardSchema, WholeBoard, Unlisted, Issues, ChangedSince, Comments, Labels),
-# a write as execute with the batches it carried. helpers: the token and the project's files asked for. in lock:
-# calls made while the work record was locked. ms: the call's time on the test's clock. looks: what the calls left
-# running asked after they answered.
+# each save's writes: a read by its view (BoardSchema, WholeBoard, Reload, Unlisted, Issues, ChangedSince, Comments,
+# Labels), a write as execute with the batches it carried. helpers: the token and the project's files asked for.
+# in lock: calls made while the work record was locked. ms: the call's time on the test's clock. looks: what the
+# calls left running asked after they answered.
 
 saveMoves
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 2 | 1550 ms | looks -
@@ -226,8 +226,8 @@ dropSave
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
 refreshProject, the read it starts (four: 4 calls)
-  one:  saves 0 | before Labels 4, WholeBoard 1 | writes - | after - | helpers files 1, token 6 | in lock 0 | 4250 ms | looks -
-  four: saves 0 | before Labels 16, WholeBoard 4 | writes - | after - | helpers files 4, token 24 | in lock 0 | 17000 ms | looks -
+  one:  saves 0 | before Labels 4, Reload 1 | writes - | after - | helpers files 1, token 6 | in lock 0 | 4250 ms | looks -
+  four: saves 0 | before Labels 16, Reload 4 | writes - | after - | helpers files 4, token 24 | in lock 0 | 17000 ms | looks -
 
 refreshItem (four: 4 calls)
   one:  saves 0 | before Issues 1 | writes - | after - | helpers files 2, token 1 | in lock 0 | 1400 ms | looks -

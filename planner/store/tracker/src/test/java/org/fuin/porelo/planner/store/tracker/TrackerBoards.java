@@ -93,7 +93,7 @@ final class TrackerBoards {
                             hook.run();
                         }
                     }
-                    if (view instanceof View.WholeBoard) {
+                    if (view instanceof View.WholeBoard || view instanceof View.Reload) {
                         final Runnable hook = afterWholeRead.getAndSet(null);
                         if (hook != null) {
                             hook.run();

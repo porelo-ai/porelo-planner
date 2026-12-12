@@ -632,6 +632,7 @@ public final class MemoryTracker implements IssueTracker {
                 switch (view) {
                     case View.BoardSchema ignored -> schema();
                     case View.WholeBoard ignored -> wholeBoard();
+                    case View.Reload ignored -> wholeBoard();
                     case View.Unlisted ignored -> unlisted();
                     case View.Issues issues -> issues(issues);
                     case View.ChangedSince since -> changedSince(since.since());

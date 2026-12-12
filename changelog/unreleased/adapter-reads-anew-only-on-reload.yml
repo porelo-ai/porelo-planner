@@ -1,0 +1,2 @@
+title: The planner asks a tracked board's adapter to throw its copy away and read the tracker anew only for a reload a person asks for, by the window's Refresh or the MCP server's refreshProject; a start, an opened project and every poll are answered from the adapter's copy.
+type: changed

@@ -738,6 +738,10 @@ class TrackerStoreTest {
         assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
                 .as("whole reads at opening")
                 .hasSize(1);
+        // Harm: opening a board throws the tracker's cache away, minutes on a large project.
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.Reload.class))
+                .as("reads anew at opening")
+                .isEmpty();
         assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.Issues.class))
                 .as("reads by name at opening")
                 .isEmpty();
@@ -747,9 +751,10 @@ class TrackerStoreTest {
     }
 
     @Test
-    void aReloadReadsTheWholeBoardAndNotTheSchemaAgain() {
+    void aReloadReadsTheWholeBoardAnewAndNotTheSchemaAgain() {
         // Harm: a person's reload asks only what changed and misses a change the token does not
-        // cover, or reads the schema again on every reload.
+        // cover, is answered from the tracker's cache it asked to throw away, or reads the schema
+        // again on every reload.
         final TrackerBoards boards = new TrackerBoards();
         final org.fuin.porelo.planner.store.PlanningStore store = boards.store();
         store.board();
@@ -757,9 +762,12 @@ class TrackerStoreTest {
 
         store.refresh();
 
-        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
-                .as("whole reads at a reload")
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.Reload.class))
+                .as("reads anew at a reload")
                 .hasSize(1);
+        assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.WholeBoard.class))
+                .as("whole reads from the cache at a reload")
+                .isEmpty();
         assertThat(boards.counting.reads(org.fuin.porelo.issues.api.view.View.BoardSchema.class))
                 .as("schema reads at a reload")
                 .isEmpty();

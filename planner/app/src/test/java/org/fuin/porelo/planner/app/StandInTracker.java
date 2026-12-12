@@ -153,7 +153,9 @@ final class StandInTracker implements IssueTracker {
 
         /** Answers whether it reads the board, whole or its changes. */
         boolean readsBoard() {
-            return kind.equals("WholeBoard") || kind.equals("ChangedSince");
+            return kind.equals("WholeBoard")
+                    || kind.equals("Reload")
+                    || kind.equals("ChangedSince");
         }
 
         /** Answers whether it reads issues by name. */
@@ -676,6 +678,7 @@ final class StandInTracker implements IssueTracker {
         return switch (view) {
             case View.BoardSchema ignored -> schema();
             case View.WholeBoard ignored -> new BoardContent(whole(), token());
+            case View.Reload ignored -> new BoardContent(whole(), token());
             case View.Unlisted ignored -> new UnlistedContent(unlistedIssues(), Map.of());
             case View.Issues issues -> issues(issues);
             case View.ChangedSince since -> changedSince(since.since());

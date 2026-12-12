@@ -29,6 +29,17 @@ public interface BoardReader {
     }
 
     /**
+     * Reads the project as {@link #read(ProjectConfig, boolean)} does, for a reload a person asks
+     * for: a tracker that answers from a cache of its own throws it away and reads anew.
+     *
+     * @param config what to read with
+     * @return the snapshot
+     */
+    default Snapshot reload(final ProjectConfig config) {
+        return read(config, true);
+    }
+
+    /**
      * Answers how far a whole read under way has come.
      *
      * @return the progress, or empty while none runs

@@ -247,6 +247,10 @@ together with the board the token describes, so an answer the planner never held
 cannot place costs a whole answer from the adapter's copy, never a walk of the tracker. The planner keeps no rate state:
 a limit keeps board and token, and the planner asks again after exactly the wait the adapter names. A failed read keeps
 the board, marked unconfirmed, and is never a reason to read it whole.
+Every whole read of the planner asks the adapter's `WholeBoard`, which the adapter answers from its copy once it has
+caught up with the tracker; only a reload a person asks for, by the window's Refresh or the MCP server's
+`refreshProject`, asks `Reload`, which has the adapter throw its copy away and read the tracker anew. A walk of a large
+tracker takes minutes, so nothing the planner does by itself, a start, an opened project or a poll, may ask for one.
 Two parts of the planner still stand beside this rule, and neither is a second owner. The reader keeps the end of the
 last wait the adapter named, so the poll and a look do not ask inside it; it counts nothing, holds no budget and never
 waits longer than the adapter said. The store keeps `OwnSaves`: a sequence mark taken when a read or a save begins, so
@@ -274,8 +278,7 @@ is asked: the items as shown with the tracker's versions, the time they were sho
 the board shown. The versions stand for the board the token names, so the window is shown the version a save of an
 item unchanged since is judged by; a picture without a token, under files of another shape or with an item without a
 version, as an older build wrote it, shows its items without versions and no token, so the next look reads whole. A start shows the picture, marked unconfirmed, and asks the adapter what changed since that token,
-never for the whole board: the adapter answers a whole board as a read of the whole tracker, and a token it cannot place
-whole from its own copy. A save asks the adapter by name for each issue the board shows that no answer since the start
+never for the whole board: a token the adapter cannot place is answered whole from its own copy. A save asks the adapter by name for each issue the board shows that no answer since the start
 named, so a save right after a start needs no whole read, and one the adapter cannot answer is refused with its failure.
 A poll's whole read of a board held that failed is not tried again before a wait of one minute, doubled with each
 failure in a row up to sixteen; the board stays shown, marked unconfirmed, meanwhile. The picture lies in the planner's cache, a file the person alone may read and write, checked on every

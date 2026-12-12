@@ -71,7 +71,8 @@ class GitHubMoveDuringReadHttpTest {
                 request -> {
                     if (request.write()) {
                         executed.add(request);
-                    } else if (request.kind().equals("WholeBoard")) {
+                    } else if (request.kind().equals("WholeBoard")
+                            || request.kind().equals("Reload")) {
                         wholeReads.incrementAndGet();
                         reading.countDown();
                         try {
