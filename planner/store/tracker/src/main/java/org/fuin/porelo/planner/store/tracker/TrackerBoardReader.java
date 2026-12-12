@@ -780,7 +780,8 @@ public final class TrackerBoardReader implements BoardReader {
         final Snapshot shown =
                 BoardMapping.mappedSnapshot(
                         read,
-                        BoardMapping.withStatusOptions(copied.faults(), read),
+                        BoardMapping.withStatusOptions(
+                                BoardMapping.withoutKinds(copied.faults()), read),
                         items,
                         copied.fieldNames(),
                         copied.restFieldIds(),

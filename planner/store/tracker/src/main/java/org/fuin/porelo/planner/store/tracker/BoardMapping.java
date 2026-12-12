@@ -44,6 +44,9 @@ final class BoardMapping {
     private static final byte SOME = 1;
 
     /** The first words of the fault of a repository's issue list that was not read whole. */
+    /** How a fault of a field's kind ends. */
+    private static final String KIND_FAULT = " is not of the kind used";
+
     /**
      * The Status options the planner's workflow renamed, by the state's name now: a tracked board
      * keeps its option under the old name until the person renames it there.
@@ -502,6 +505,17 @@ final class BoardMapping {
         return "The project's field " + field + " has no option " + option;
     }
 
+    /**
+     * The faults of a copy without those of a field's kind: a copy keeps no kinds, so it cannot
+     * vouch for one, and the next read with the board's schema judges them anew.
+     *
+     * @param faults the copy's faults
+     * @return the faults kept
+     */
+    static List<String> withoutKinds(final List<String> faults) {
+        return faults.stream().filter(fault -> !fault.endsWith(KIND_FAULT)).toList();
+    }
+
     /** Names every field the store uses that the project lacks or holds of another kind. */
     static void checkFields(
             final ProjectConfig config,
@@ -514,7 +528,7 @@ final class BoardMapping {
             if (type == null) {
                 faults.add("The project has no field " + field.getKey());
             } else if (!type.equals(field.getValue().name())) {
-                faults.add("The project's field " + field.getKey() + " is not of the kind used");
+                faults.add("The project's field " + field.getKey() + KIND_FAULT);
             }
         }
         final Map<String, List<String>> options = new LinkedHashMap<>();

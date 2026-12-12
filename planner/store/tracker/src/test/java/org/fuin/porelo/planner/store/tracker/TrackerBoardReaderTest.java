@@ -278,6 +278,40 @@ class TrackerBoardReaderTest {
     }
 
     @Test
+    void aPictureWrittenWithAFieldOfTheWrongKindShowsNoKindFaultAfterAStartAndALookOfChanges() {
+        // Harm: a copy written while a field was judged of the wrong kind leaves the project out
+        // of planning after every start, since a look of changes keeps the copy's faults.
+        boards.memory.fields(List.of(rank(org.fuin.porelo.issues.api.model.Field.Kind.TEXT)));
+        final Snapshot wrong = reader.read(config);
+        assertThat(wrong.board().faults())
+                .as("the fault the read with the field as text gives")
+                .contains("The project's field Rank is not of the kind used");
+        final BoardCopy picture = reader.toCopy(wrong, ChangeCursor.NONE, List.of());
+        boards.memory.fields(List.of(rank(org.fuin.porelo.issues.api.model.Field.Kind.NUMBER)));
+        final TrackerBoardReader started = boards.reader();
+
+        final Snapshot shown = started.fromCopy(picture, config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Changed after the start");
+        final Snapshot looked = started.probe().look(shown);
+
+        assertThat(shown.board().faults())
+                .as("the faults the start from the copy shows")
+                .doesNotContain("The project's field Rank is not of the kind used");
+        assertThat(title(looked))
+                .as("the change the look laid")
+                .isEqualTo("Changed after the start");
+        assertThat(looked.board().faults())
+                .as("the faults after the look of changes")
+                .doesNotContain("The project's field Rank is not of the kind used");
+    }
+
+    private static org.fuin.porelo.issues.api.model.Field rank(
+            final org.fuin.porelo.issues.api.model.Field.Kind kind) {
+        return new org.fuin.porelo.issues.api.model.Field(
+                new org.fuin.porelo.issues.api.model.FieldName("Rank"), kind, List.of());
+    }
+
+    @Test
     void aPictureShowsItsItemsWithItsTokenToAskFrom() {
         // Harm: a start asks the whole board, which the adapter answers by reading the whole
         // tracker again, rather than what changed since the board shown.
