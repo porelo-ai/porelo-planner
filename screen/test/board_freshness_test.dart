@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/models.dart';
 import 'package:porelo_planning/src/ui/board_freshness.dart';
 
-/// The board's freshness line: a look that failed keeps the board and says so beside it, and a board shown from the
-/// planner's last run says it is not yet confirmed; a confirmed board says nothing.
+/// The board's freshness line: a look that failed keeps the board and says so beside it, and a board the source has
+/// not confirmed says so; a confirmed board says nothing.
 void main() {
   final now = DateTime.utc(2026, 12, 9, 14, 30);
 
@@ -18,10 +18,10 @@ void main() {
     expect(planningFreshnessWords(freshness({}), now), isNull, reason: 'an older planner must not show unconfirmed');
   });
 
-  test('a board shown from the last run says it is not yet confirmed', () {
+  test('a board without confirmation says it is not yet confirmed', () {
     expect(
       planningFreshnessWords(freshness({'confirmedAt': null}), now),
-      'Shown from the planner’s last run; not yet confirmed by the tracker.',
+      'The board has not yet been confirmed by the tracker.',
     );
   });
 

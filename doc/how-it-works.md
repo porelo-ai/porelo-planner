@@ -119,11 +119,11 @@ What it answers:
   of a change; only a review's decision, which no stream tells, is asked for every minute. While porelod does not
   answer, the planner serves the board, reads nothing as none, lets no task's call through, says so in `/health`
   (`poreloAnswers`) and connects again by itself, after at most 60 s times `polling`.
-- **While the Porelo-Vault is locked** the planner starts and stays up: it serves each board it last read from its
-  copy on disk, with `vaultLocked` and a fault saying so, and refuses a call that needs the tracker, a save among them,
+- **While the Porelo-Vault is locked** the planner starts and stays up: it serves each board it holds in memory,
+  with `vaultLocked` and a fault saying so, and refuses a call that needs the tracker, a save among them,
   with VaultLocked (503, `Retry-After` and `parameters.retryAfter`). It asks the vault again at each poll, about every
   30 s, and reads the board again by itself once it is open, whether it was opened in the window or with
-  `porelo vault unlock`. It has no unlock of its own.
+  `porelo vault unlock`. A start reads the board from the adapter's cache once the vault is open. It has no unlock of its own.
 - **It plans the projects Porelo lists on its computer, with no window.** It follows porelod's list of projects
   (`WatchProjects`) and opens each project of it that it plans, trying one again about every 30 s while its vault is
   locked or its remote unreachable. It reads and polls a project's board only while a window shows that project or a
@@ -385,10 +385,10 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 | What | Where |
 |---|---|
 | The sockets and their lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.sock`, `tasks.sock`, `planner.lock` |
+| Held and queued saves | `$XDG_STATE_HOME/porelo-planner/<project>/outbox.json` |
 | The work record, the plan and its events | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
-| The copies of tracked boards | `$XDG_CACHE_HOME/porelo-planner/_boards/` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |
 
 - Every base is an absolute path read from the environment; a relative path or `..` is refused. The property `planner.runtime-directory` overrides the base of the sockets, `planner.log.base`

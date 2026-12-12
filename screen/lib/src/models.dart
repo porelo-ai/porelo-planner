@@ -1294,7 +1294,7 @@ class PlanBoardFreshness {
   static DateTime? _confirmedAt(Map<String, dynamic> map) =>
       map['confirmedAt'] is String ? DateTime.tryParse(map['confirmedAt'] as String)?.toUtc() : null;
 
-  /// When the tracker last confirmed the board; null while it shows the planner's picture from its last run.
+  /// When the tracker last confirmed the board; null while the source has not confirmed it.
   final DateTime? confirmedAt;
 
   /// Why the planner's last look at the tracker failed, while the board stands as held; null after a look that worked.

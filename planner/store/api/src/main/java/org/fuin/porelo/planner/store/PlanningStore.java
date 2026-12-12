@@ -154,8 +154,7 @@ public interface PlanningStore {
      * Answers when the source last confirmed a board, by a whole read or a look that answered, so a
      * person sees how current a value shown from it is: only while the store holds that very board,
      * so a board and a time read apart never pair a time with a board it does not describe. A board
-     * shown from a picture before the source first answered has none, and a failed look keeps the
-     * time before it.
+     * the source has not confirmed has none, and a failed look keeps the time before it.
      *
      * @param board a board the store answered
      * @return the time the source last confirmed it, or empty when the store holds another board,
@@ -171,7 +170,7 @@ public interface PlanningStore {
      * source last confirmed it, as {@link #boardReadAt} does.
      *
      * @param board a board the store answered
-     * @return the time, or empty while the board is a picture the source has not confirmed yet
+     * @return the time, or empty while the source has not confirmed the board
      */
     default java.util.Optional<java.time.Instant> confirmedAt(final Board board) {
         return java.util.Optional.of(java.time.Instant.now());

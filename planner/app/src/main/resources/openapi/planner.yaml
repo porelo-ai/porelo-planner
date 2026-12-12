@@ -3107,7 +3107,7 @@ components:
         never the record's content. A task's call may answer VerifierBusy instead, as that response says.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
-        `parameters.retryAfter`; a read the board copy can answer is answered from it.
+        `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
       headers:
         Retry-After:
           description: The seconds to wait before asking again, sent with VaultLocked.
@@ -4156,7 +4156,7 @@ components:
         the caller to try again.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
-        `parameters.retryAfter`; a read the board copy can answer is answered from it.
+        `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
       headers:
         Retry-After:
           description: >-
@@ -4179,7 +4179,7 @@ components:
     BoardLoading:
       description: >-
         BoardLoading(project,read,total,since,from) while the planner reads the project's board whole and holds no
-        board to answer from: after a start without a copy on disk, after a refusal dropped the board, or before the
+        board to answer from: at start while the adapter's cached board is read, after a refusal dropped the board, or before the
         first read ends. The read goes on behind the answer; the call answers the board once it ends. read counts
         the entries read so far, total the entries the last read held (absent when none was read before), since
         is when the read began, from the place read, such as GitHub. The planner answers it within a short bound,
@@ -4187,7 +4187,7 @@ components:
         A task's call may answer VerifierBusy instead, as that response says.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
-        `parameters.retryAfter`; a read the board copy can answer is answered from it.
+        `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
       headers:
         Retry-After:
           description: The seconds to wait before asking again, sent with BoardLoading and VaultLocked.
@@ -4218,7 +4218,7 @@ components:
         A task's call may answer VerifierBusy instead, as that response says.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
-        `parameters.retryAfter`; a read the board copy can answer is answered from it.
+        `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
       headers:
         Retry-After:
           description: The seconds to wait before asking again, sent with BoardLoading and VaultLocked.
@@ -4715,8 +4715,8 @@ components:
           format: date-time
           description: >-
             When the tracker last confirmed the board, by a whole read or by a look at its changes that answered. Null
-            while the board is the picture the planner kept from its last run and no look has answered yet. A look that
-            fails keeps it, and lookFailure says why.
+            while the source has not confirmed the board. A start reads the adapter's WholeBoard view from its cache;
+            the planner keeps the board in memory. A look that fails keeps the time, and lookFailure says why.
         lookFailure:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           allOf:
@@ -4728,7 +4728,7 @@ components:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
             True while the Porelo-Vault the planner takes the forge token from is locked: the board is the one last
-            read, served from its copy, and a call that needs the tracker answers VaultLocked. Absent otherwise, which
+            read, held in memory, and a call that needs the tracker answers VaultLocked. Absent otherwise, which
             means false. The planner notices an unlock by itself and reads the board again.
         repositories:
           type: array

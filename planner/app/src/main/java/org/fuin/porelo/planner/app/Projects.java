@@ -306,8 +306,8 @@ public final class Projects {
                 kept = opening;
                 opening.open(
                         named -> {
-                            // The board held first, a copy taken before the stop at worst, so the
-                            // items named are then read afresh by name alone over it: a command
+                            // The board is read from the adapter's cache, then the named items
+                            // are read afresh over it: a command
                             // written before the stop shows only on the tracker. The read goes
                             // through the queue, the one way a read for a write reaches the store.
                             final org.fuin.porelo.planner.store.Board held = store.board();

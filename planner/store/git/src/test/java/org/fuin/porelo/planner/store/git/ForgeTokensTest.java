@@ -228,7 +228,7 @@ class ForgeTokensTest {
     @Test
     void aShutVaultIsToldApartFromMissingAccess() {
         // Harm: a shut vault told as missing access, so the window offers to hand on a token the
-        // vault already keeps, and the planner gives up on the board instead of serving its copy.
+        // vault already keeps, rather than reporting the lock.
         assertThatThrownBy(() -> ForgeTokens.of(person("shut")).token(ORIGIN, "team"))
                 .as("a token asked while Porelo says the vault is shut")
                 .isInstanceOf(org.fuin.porelo.planner.store.StoreException.VaultLocked.class)

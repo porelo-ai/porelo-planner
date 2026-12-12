@@ -6,21 +6,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.ChangeCursor;
-import org.fuin.porelo.planner.store.cache.TrackedItem;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
- * The reader through the issues interface asks from the token of the board it is given, reads the
- * whole picture in one read, and writes a picture with no token and no versions.
+ * The reader through the issues interface asks from the token of the board it is given and reads
+ * the whole board in one read.
  */
 class TrackerBoardReaderTest {
 
@@ -113,10 +108,9 @@ class TrackerBoardReaderTest {
     }
 
     @Test
-    void aLookAnsweredWholeAfterAStartFromTheCopyTypesTheFieldsAsTheTrackersSchemaDoes() {
-        // Harm: a planner started from its copy, whose first look the tracker answers whole,
-        // types every field without options as text, so the project's number fields are named
-        // of the wrong kind and the project is left out of planning.
+    void aWholeLookAnsweredToANewReaderUsesTheTrackersSchema() {
+        // Harm: a new reader types a whole look's number fields as text and leaves the project
+        // out of planning.
         boards.memory.fields(
                 List.of(
                         new org.fuin.porelo.issues.api.model.Field(
@@ -277,148 +271,6 @@ class TrackerBoardReaderTest {
         assertThat(timed.probe().pace().delay(Duration.ofSeconds(30)))
                 .as("the wait once it passed")
                 .isEqualTo(Duration.ofSeconds(30));
-    }
-
-    @Test
-    void theBoardsPictureCarriesTheTokenAndTheVersionsOfItsBoard() {
-        // Harm: a picture without the adapter's token makes every start read the whole tracker,
-        // and one without the tracker's versions shows versions every save is refused by.
-        final Snapshot held = reader.read(config);
-
-        final BoardCopy picture = reader.toCopy(held, ChangeCursor.NONE, List.of());
-
-        assertThat(picture).as("the picture").isNotNull();
-        assertThat(picture.boardToken())
-                .as("the token in the picture")
-                .isNotNull()
-                .isEqualTo(held.tokens().board());
-        assertThat(picture.items())
-                .as("the items of the picture")
-                .isNotEmpty()
-                .extracting(TrackedItem::version)
-                .containsExactlyElementsOf(
-                        held.raw().values().stream().map(BoardModel.ProjectItem::version).toList())
-                .doesNotContainNull();
-    }
-
-    @Test
-    void aPictureWrittenWithAFieldOfTheWrongKindShowsNoKindFaultAfterAStartAndALookOfChanges() {
-        // Harm: a copy written while a field was judged of the wrong kind leaves the project out
-        // of planning after every start, since a look of changes keeps the copy's faults.
-        boards.memory.fields(List.of(rank(org.fuin.porelo.issues.api.model.Field.Kind.TEXT)));
-        final Snapshot wrong = reader.read(config);
-        assertThat(wrong.board().faults())
-                .as("the fault the read with the field as text gives")
-                .contains("The project's field Rank is not of the kind used");
-        final BoardCopy picture = reader.toCopy(wrong, ChangeCursor.NONE, List.of());
-        boards.memory.fields(List.of(rank(org.fuin.porelo.issues.api.model.Field.Kind.NUMBER)));
-        final TrackerBoardReader started = boards.reader();
-
-        final Snapshot shown = started.fromCopy(picture, config);
-        boards.memory.asPerson(boards.issue, entry -> entry.title = "Changed after the start");
-        final Snapshot looked = started.probe().look(shown);
-
-        assertThat(shown.board().faults())
-                .as("the faults the start from the copy shows")
-                .doesNotContain("The project's field Rank is not of the kind used");
-        assertThat(title(looked))
-                .as("the change the look laid")
-                .isEqualTo("Changed after the start");
-        assertThat(looked.board().faults())
-                .as("the faults after the look of changes")
-                .doesNotContain("The project's field Rank is not of the kind used");
-    }
-
-    private static org.fuin.porelo.issues.api.model.Field rank(
-            final org.fuin.porelo.issues.api.model.Field.Kind kind) {
-        return new org.fuin.porelo.issues.api.model.Field(
-                new org.fuin.porelo.issues.api.model.FieldName("Rank"), kind, List.of());
-    }
-
-    @Test
-    void aPictureShowsItsItemsWithItsTokenToAskFrom() {
-        // Harm: a start asks the whole board, which the adapter answers by reading the whole
-        // tracker again, rather than what changed since the board shown.
-        final BoardCopy picture = reader.toCopy(reader.read(config), ChangeCursor.NONE, List.of());
-
-        final Snapshot shown = boards.reader().fromCopy(picture, config);
-
-        assertThat(shown).as("the board the picture shows").isNotNull();
-        assertThat(title(shown)).as("the issue shown").isEqualTo("The issue");
-        assertThat(shown.tokens().board())
-                .as("the token after a start")
-                .isEqualTo(picture.boardToken());
-        assertThat(versions(shown))
-                .as("the versions shown after a start")
-                .isEqualTo(versions(reader.read(config)));
-    }
-
-    @Test
-    void aPictureWithoutATokenShowsItsItemsWithoutTheTrackersVersions() {
-        // Harm: versions nothing can tell changed since are handed to the store, which then
-        // judges a save by them.
-        final Snapshot held = reader.read(config).withTokens(Snapshot.Tokens.NONE);
-        final BoardCopy tokenless =
-                BoardCopyMapping.toCopy(
-                        held, ChangeCursor.NONE, List.of(), Map.of(), Instant.EPOCH);
-
-        final Snapshot shown = boards.reader().fromCopy(tokenless, config);
-
-        assertThat(shown).as("the board a picture without a token shows").isNotNull();
-        assertThat(shown.raw().values())
-                .as("the items shown")
-                .isNotEmpty()
-                .extracting(BoardModel.ProjectItem::version)
-                .containsOnlyNulls();
-    }
-
-    @Test
-    void aPictureWithItsTokenButWithoutVersionsShowsNoTokenToAskFrom() {
-        // Harm: after an upgrade every save of an item unchanged since is refused as changed, since
-        // the picture an older build wrote shows versions the tracker never gave.
-        final BoardCopy picture = reader.toCopy(reader.read(config), ChangeCursor.NONE, List.of());
-        final BoardCopy older =
-                new BoardCopy(
-                        picture.project(),
-                        picture.shape(),
-                        picture.repositories(),
-                        picture.takenAt(),
-                        picture.board(),
-                        picture.items().stream().map(TrackerBoardReaderTest::unversioned).toList(),
-                        picture.cursor(),
-                        picture.held(),
-                        picture.waits(),
-                        picture.unlisted(),
-                        picture.boardToken(),
-                        picture.lists());
-
-        final Snapshot shown = boards.reader().fromCopy(older, config);
-
-        assertThat(shown).as("the board the older picture shows").isNotNull();
-        assertThat(shown.tokens().board()).as("the token to ask from").isNull();
-        assertThat(shown.raw().values())
-                .extracting(BoardModel.ProjectItem::version)
-                .containsOnlyNulls();
-    }
-
-    /** The item as a build before the versions were kept wrote it. */
-    private static TrackedItem unversioned(final TrackedItem item) {
-        return new TrackedItem(
-                item.id(),
-                item.archived(),
-                item.issue(),
-                item.values(),
-                item.updatedAt(),
-                item.partial(),
-                item.valueCount(),
-                null);
-    }
-
-    /** The tracker's version of each item a board holds, by the item's id. */
-    private static Map<String, @Nullable String> versions(final Snapshot board) {
-        final Map<String, @Nullable String> versions = new java.util.LinkedHashMap<>();
-        board.raw().forEach((id, item) -> versions.put(id, item.version()));
-        return versions;
     }
 
     @Test

@@ -9,10 +9,8 @@ import org.springframework.util.ClassUtils;
 /**
  * Registers, for the native image, the array type of every class of the planner's own, whose
  * records go out in its answers and events and into the records it keeps. Jackson makes an array of
- * a list's element type when it looks at the constructors of the list's class, such as the one
- * {@code List.of} gives; Apache Fory's GraalVM feature registers those classes' constructors for
- * the board copy, so without these arrays every answer holding a list fails in the native
- * executable.
+ * a list's element type when it looks at the constructors of the list's class, so native reflection
+ * needs those array types too.
  */
 final class AnswerArrays implements RuntimeHintsRegistrar {
 

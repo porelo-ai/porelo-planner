@@ -315,7 +315,7 @@ class BoardFaultsTest {
                 List.of());
     }
 
-    // Harm: a board shown from the planner's picture, or after a failed look, reads to the person
+    // Harm: a board the source has not confirmed, or after a failed look, reads to the person
     // as current, or the window cannot tell when the planner looks again.
     @Test
     void aBoardSaysWhenItsSourceConfirmedItAndWhyItsLastLookFailed() {

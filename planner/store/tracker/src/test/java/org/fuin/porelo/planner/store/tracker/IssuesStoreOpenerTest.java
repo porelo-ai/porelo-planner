@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
-import java.nio.file.Path;
-import java.nio.file.attribute.FileAttribute;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +14,7 @@ import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.cache.BoardCopies;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.CopyFiles;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class IssuesStoreOpenerTest {
 
@@ -105,37 +99,6 @@ class IssuesStoreOpenerTest {
         assertThat(asked.get()).as("the token asked again after the vault was locked").isEqualTo(2);
     }
 
-    @TempDir Path directory;
-
-    // Harm: a project over an adapter keeps no copy of its board, so a start with the vault
-    // locked serves nothing.
-    @Test
-    void anOpenerKeepingCopiesOpensAStoreThatWritesItsBoardsCopy() {
-        final String board = "https://github.com/orgs/example-org/projects/7";
-        final BoardCopies copies =
-                new BoardCopies(
-                        directory,
-                        new CopyFiles() {
-                            @Override
-                            public FileAttribute<?>[] ownerOnlyFile() {
-                                return new FileAttribute<?>[0];
-                            }
-
-                            @Override
-                            public void requireOwnFile(final Path file, final boolean alone) {}
-                        });
-        final IssuesStoreOpener keeping = opener.keepingCopies(() -> copies);
-        final TrackedProject project = project(board);
-
-        final org.fuin.porelo.planner.store.PlanningStore store =
-                keeping.open(project, () -> project);
-        store.refresh();
-
-        assertThat(waitFor(copies, new BoardCopy.Project("github.com", "example-org", 7)))
-                .as("the board's copy after a whole read, written by a thread of its own")
-                .isTrue();
-    }
-
     @Test
     void aPollOnAnAdapterThatLostItsCacheFillsItAndAsksAgain() throws InterruptedException {
         // Harm: after the adapter restarts, every poll fails on its empty cache and the board
@@ -192,17 +155,5 @@ class IssuesStoreOpenerTest {
                         new org.fuin.porelo.issues.api.view.View.Labels(
                                 new org.fuin.porelo.issues.api.model.ScopeRef(
                                         "https://github.com/example-org/example-project")));
-    }
-
-    /** Waits up to five seconds for the copy, which a thread of its own writes. */
-    private static boolean waitFor(final BoardCopies copies, final BoardCopy.Project project) {
-        final long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        while (System.nanoTime() < until) {
-            if (copies.read(project).isPresent()) {
-                return true;
-            }
-            Thread.onSpinWait();
-        }
-        return false;
     }
 }

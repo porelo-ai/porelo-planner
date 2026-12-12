@@ -52,23 +52,4 @@ class StatusSinceTest {
                                 NAMES))
                 .isNull();
     }
-
-    // Harm: the copy of the board loses the time, so a restart answers every issue undated.
-    @Test
-    void theBoardCopyKeepsTheTimeOfAValue() {
-        final BoardModel.ProjectItem item =
-                new BoardModel.ProjectItem(
-                        "I1",
-                        false,
-                        null,
-                        List.of(
-                                new BoardModel.ItemValue(
-                                        "F_status", "O_idea", "Idea", null, null, STATUS_AT)),
-                        new BoardModel.PageInfo(false, null),
-                        1);
-
-        final BoardModel.ProjectItem back = BoardCopyMapping.item(BoardCopyMapping.tracked(item));
-
-        assertThat(back.values().getFirst().updatedAt()).isEqualTo(STATUS_AT);
-    }
 }

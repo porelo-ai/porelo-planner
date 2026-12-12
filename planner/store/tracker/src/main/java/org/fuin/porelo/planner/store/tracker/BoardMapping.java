@@ -406,8 +406,7 @@ final class BoardMapping {
                                             + repository
                                             + "/issues/"
                                             + issue.number()),
-                            // A copy read back may hold any text: one of no known form is left
-                            // out.
+                            // Tracker text outside the known form is left out.
                             author(issue.author()),
                             association(issue.authorAssociation())));
         }
@@ -493,39 +492,6 @@ final class BoardMapping {
     }
 
     /**
-     * A copy's faults with one for each state the copy's {@code Status} options lack, as a read
-     * names it, so a copy written while the field needed fewer options still says which are
-     * missing.
-     */
-    static List<String> withStatusOptions(final List<String> faults, final ProjectConfig config) {
-        final Map<String, String> held =
-                config.optionIds().getOrDefault(FieldNames.STATUS, Map.of());
-        if (held.isEmpty()
-                && faults.stream()
-                        .noneMatch(
-                                fault -> fault.startsWith(missingOption(FieldNames.STATUS, "")))) {
-            // No single select, or none at all: the fault its read gave the field says so.
-            return faults;
-        }
-        // The copy's own Status faults are named anew, so one written before a rename hint gains
-        // it.
-        final List<String> all =
-                new ArrayList<>(
-                        faults.stream()
-                                .filter(
-                                        fault ->
-                                                !fault.startsWith(
-                                                        missingOption(FieldNames.STATUS, "")))
-                                .toList());
-        for (final String state : config.workflow().states()) {
-            if (!held.containsKey(state)) {
-                all.add(missingStatus(state, held, config));
-            }
-        }
-        return all;
-    }
-
-    /**
      * The fault for a state the Status field lacks, naming the option to rename and its new name
      * when the field still holds the state under the name it had before the workflow renamed it and
      * the project's workflow does not hold that old name as a state of its own, whose items a
@@ -544,17 +510,6 @@ final class BoardMapping {
 
     private static String missingOption(final String field, final String option) {
         return "The project's field " + field + " has no option " + option;
-    }
-
-    /**
-     * The faults of a copy without those of a field's kind: a copy keeps no kinds, so it cannot
-     * vouch for one, and the next read with the board's schema judges them anew.
-     *
-     * @param faults the copy's faults
-     * @return the faults kept
-     */
-    static List<String> withoutKinds(final List<String> faults) {
-        return faults.stream().filter(fault -> !fault.endsWith(KIND_FAULT)).toList();
     }
 
     /** Names every field the store uses that the project lacks or holds of another kind. */
@@ -693,10 +648,7 @@ final class BoardMapping {
         return null;
     }
 
-    /**
-     * Whether an item's labels or field values lie past the one page read of them, told as one, as
-     * the board's copy keeps it.
-     */
+    /** Whether an item's labels or field values lie past the one page read of them. */
     static boolean partial(final BoardModel.PageInfo values, final BoardModel.BoardIssue issue) {
         return Boolean.TRUE.equals(values.hasNextPage())
                 || Boolean.TRUE.equals(issue.labelsPage().hasNextPage());

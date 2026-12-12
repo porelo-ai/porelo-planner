@@ -3,18 +3,19 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.ChangeCursor;
-import org.fuin.porelo.planner.store.cache.TrackerBoard;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TokenHold;
+import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.TrackedStores;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,6 +24,135 @@ class StoreConfigurationTest {
 
     private final Projects projects =
             StoreConfiguration.fromGit(StoreConfiguration.gitProjects(Map.of()));
+
+    @Test
+    void aStartReadsTheWholeBoardOnceAndKeepsNothingOfItOnDisk(@TempDir final Path state)
+            throws Exception {
+        // Harm: a start that shows a board kept on disk instead of the adapter's, or a planner
+        // that writes the board's content beside the outbox, where it outlives what it shows.
+        final List<StandInTracker.Request> started;
+        try (WritePathRig rig = new WritePathRig(state)) {
+            started = rig.started;
+        }
+
+        assertThat(started.stream().filter(StandInTracker.Request::readsBoard))
+                .as("the board's reads at the first read")
+                .extracting(StandInTracker.Request::kind)
+                .containsExactly("WholeBoard");
+        final List<String> kept;
+        try (Stream<Path> files = Files.walk(state)) {
+            kept =
+                    files.filter(Files::isRegularFile)
+                            .map(file -> file.getFileName().toString())
+                            .toList();
+        }
+        assertThat(kept)
+                .as("the files the planner keeps")
+                .allMatch(
+                        name ->
+                                name.equals(CommandOutbox.FILE)
+                                        || name.equals("work.json")
+                                        || name.equals("work.lock"),
+                        "the outbox or the work record");
+    }
+
+    @Test
+    void aStartAndAPollReadTheBoardWholeOnceAndWriteNoBoardContentUnderTheAccountsFolders(
+            @TempDir final Path home) throws Exception {
+        // Harm: a start or a poll that reads the board more than once whole, or that keeps the
+        // board's content under the account's state, cache or data folders, where a later start
+        // could show it instead of the tracker's answer.
+        final Map<String, String> environment = new java.util.TreeMap<>();
+        environment.put("HOME", home.toString());
+        for (final String folder : List.of("state", "cache", "data", "config")) {
+            final Path made =
+                    Files.createDirectory(
+                            home.resolve(folder),
+                            PosixFilePermissions.asFileAttribute(
+                                    PosixFilePermissions.fromString("rwx------")));
+            environment.put(
+                    "XDG_" + folder.toUpperCase(java.util.Locale.ROOT) + "_HOME", made.toString());
+        }
+        final List<StandInTracker.Request> started;
+        final List<StandInTracker.Request> polled;
+        final String listed = WritePathRig.story(200);
+        try (WritePathRig rig = new WritePathRig(environment)) {
+            started = rig.started;
+            assertThat(rig.board().story(listed))
+                    .as("the board holds the story looked for")
+                    .isPresent();
+            rig.projects.store(WritePathRig.PROJECT).poll();
+            polled = rig.tracker.take();
+        }
+
+        assertThat(started.stream().filter(StandInTracker.Request::readsBoard))
+                .as("the board's reads at the start")
+                .extracting(StandInTracker.Request::kind)
+                .containsExactly("WholeBoard");
+        assertThat(polled)
+                .as("the reads of a poll of a board nobody changed")
+                .extracting(StandInTracker.Request::kind)
+                .doesNotContain("WholeBoard");
+        final List<Path> kept;
+        try (Stream<Path> files = Files.walk(home)) {
+            kept = files.filter(Files::isRegularFile).toList();
+        }
+        assertThat(kept)
+                .as("the files the planner writes under the account's folders")
+                .extracting(file -> file.getFileName().toString())
+                .allMatch(
+                        name ->
+                                name.equals(CommandOutbox.FILE)
+                                        || name.equals("work.json")
+                                        || name.equals("work.lock"),
+                        "the outbox or the work record");
+        for (final Path file : kept) {
+            assertThat(Files.readString(file, java.nio.charset.StandardCharsets.ISO_8859_1))
+                    .as("the content of %s", home.relativize(file))
+                    .doesNotContain(listed);
+        }
+    }
+
+    @Test
+    void openingATrackedProjectWithALockedVaultCreatesNoBoardCache(@TempDir final Path directory)
+            throws Exception {
+        // Harm: app wiring creates board storage even though starts must read the adapter.
+        final Path cache =
+                Files.createDirectory(
+                        directory.resolve("cache"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        final Path state = Files.createDirectory(directory.resolve("state"));
+        final Map<String, String> environment =
+                Map.of(
+                        "HOME", directory.toString(),
+                        "XDG_CACHE_HOME", cache.toString(),
+                        "XDG_STATE_HOME", state.toString());
+        final TokenHold tokens =
+                new TokenHold(
+                        origin -> {
+                            throw new StoreException.VaultLocked(origin.toString());
+                        },
+                        Duration.ofSeconds(30));
+        final TrackedStores stores =
+                StoreConfiguration.adapters(environment, tokens, LimitFactors.DEFAULT);
+        final TrackedProject project = StandInBoard.project();
+        final PlanningStore started = stores.open(project, () -> project);
+        try {
+            assertThatThrownBy(started::board)
+                    .as("a first read needs the vault and the adapter")
+                    .isInstanceOf(StoreException.VaultLocked.class);
+        } finally {
+            started.retire();
+        }
+
+        try (Stream<Path> files = Files.list(cache)) {
+            assertThat(files.toList()).as("no planner board cache is created").isEmpty();
+        }
+        try (Stream<Path> files = Files.list(state)) {
+            assertThat(files.toList()).as("a start with no saves persists no state").isEmpty();
+        }
+    }
 
     @Test
     void aSourceThatIsNoCloneUrlIsRefusedByName() {
@@ -66,49 +196,5 @@ class StoreConfigurationTest {
                                     .as("what it names")
                                     .containsEntry("project", "alpha");
                         });
-    }
-
-    @Test
-    void theBoardsCopiesLieInTheCachesOwnDirectoryClosedToOthers(@TempDir final Path home)
-            throws IOException {
-        // Harm: a board copy another account can read, or one written where it is never found.
-        final Path cache = Files.createDirectories(home.resolve("cache"));
-        Files.setPosixFilePermissions(cache, PosixFilePermissions.fromString("rwx------"));
-        final Map<String, String> environment =
-                Map.of("HOME", home.toString(), "XDG_CACHE_HOME", cache.toString());
-        final BoardCopy.Project project = new BoardCopy.Project("github.com", "example-org", 7);
-        final BoardCopy copy =
-                new BoardCopy(
-                        project,
-                        "c0ffee0",
-                        List.of("example-project"),
-                        Instant.parse("2026-11-21T10:00:00Z"),
-                        new TrackerBoard(
-                                "PVT_7", Map.of(), Map.of(), Map.of(), List.of(), Map.of(),
-                                List.of()),
-                        List.of(),
-                        ChangeCursor.NONE,
-                        List.of());
-
-        StoreConfiguration.boardCopies(environment).write(copy);
-
-        final Path directory = cache.resolve("porelo-planner").resolve(StoreConfiguration.BOARDS);
-        assertThat(Files.getPosixFilePermissions(directory))
-                .as("the copies' directory")
-                .containsExactlyInAnyOrder(
-                        PosixFilePermission.OWNER_READ,
-                        PosixFilePermission.OWNER_WRITE,
-                        PosixFilePermission.OWNER_EXECUTE);
-        try (Stream<Path> files = Files.list(directory)) {
-            final List<Path> written = files.toList();
-            assertThat(written).as("the copies written").hasSize(1);
-            assertThat(Files.getPosixFilePermissions(written.get(0)))
-                    .as("the copy's file")
-                    .containsExactlyInAnyOrder(
-                            PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
-        }
-        assertThat(StoreConfiguration.boardCopies(environment).read(project))
-                .as("the copy read back")
-                .contains(copy);
     }
 }

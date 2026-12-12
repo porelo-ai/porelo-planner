@@ -262,7 +262,7 @@ class GitProjectsTest {
     @Test
     void aProjectOpenedBeforeOpensFromItsCloneWithoutTheRemote() throws Exception {
         // Harm: every start waits for the git remote, minutes on a slow or unreachable network,
-        // before the board's copy is shown, though the clone holds the files last opened.
+        // before the adapter's cached board is read, though the clone holds the files last opened.
         final ServedRepositories repositories = new ServedRepositories(dir);
         repositories.repository(
                 "porelo-project",

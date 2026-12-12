@@ -3,13 +3,9 @@ package org.fuin.porelo.planner.store.tracker;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.FileAttribute;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
@@ -23,11 +19,7 @@ import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.cache.BoardCopies;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.CopyFiles;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The store's reads through the issues interface: a failure keeps the board and its token, a rate
@@ -39,6 +31,34 @@ class TrackerStoreReadsTest {
     private final TrackerBoards boards = new TrackerBoards();
 
     private final TrackerStore store = (TrackerStore) boards.store();
+
+    @Test
+    void aStartReadsTheWholeBoardExactlyOnce() {
+        // Harm: a start skips the adapter's current board or forces a tracker reload.
+        final PlanningStore started = boards.store();
+        boards.counting.reset();
+
+        final Board shown;
+        try {
+            shown = started.board();
+            started.board();
+        } finally {
+            started.retire();
+        }
+
+        assertThat(shown.issue(TrackerBoards.ISSUE_ID).map(Issue::title))
+                .as("the issue read from the adapter")
+                .contains("The issue");
+        assertThat(boards.counting.reads(View.WholeBoard.class))
+                .as("whole reads at the first read")
+                .hasSize(1);
+        assertThat(boards.counting.reads(View.Reload.class))
+                .as("forced reloads at start")
+                .isEmpty();
+        assertThat(boards.counting.reads(View.ChangedSince.class))
+                .as("change questions at start")
+                .isEmpty();
+    }
 
     private static boolean unconfirmed(final Board board) {
         return board.faults().stream()
@@ -204,28 +224,6 @@ class TrackerStoreReadsTest {
     }
 
     @Test
-    void aLookWhoseOnlyNewsIsARefusedScopeLeavesThePictureAsItIs(@TempDir final Path directory)
-            throws Exception {
-        // Harm: every poll writes the picture anew while a scope stays refused, though nothing
-        // shown changed.
-        final BoardCopies copies = copies(directory);
-        final PlanningStore kept = boards.store(new AtomicReference<>(), copies);
-        kept.board();
-        final Path picture = awaitPicture(copies, directory);
-        final java.nio.file.attribute.FileTime written = Files.getLastModifiedTime(picture);
-        Thread.sleep(50);
-        boards.memory.failScopeNextLook(
-                new Failure.Unreachable("The scope's list is not reachable."));
-
-        kept.poll();
-        Thread.sleep(300);
-
-        assertThat(Files.getLastModifiedTime(picture))
-                .as("the picture after a look with a refused scope")
-                .isEqualTo(written);
-    }
-
-    @Test
     void aLookHeldAfterTheSaveWasSentWinsForItsIssuesOverTheExecutesAnswer() {
         // Harm: an execute's answer laid after a look that held a person's newer change to the
         // same issue writes it over, and no later look names that issue again.
@@ -345,49 +343,6 @@ class TrackerStoreReadsTest {
     }
 
     @Test
-    void aStartShowsThePictureUnconfirmedThenAsksWhatChangedSinceItsToken(
-            @TempDir final Path directory) throws Exception {
-        // Harm: a start asks the whole board, which the adapter answers by reading the whole
-        // tracker again, or tells the picture's time as though the tracker had confirmed it.
-        final BoardCopies copies = copies(directory);
-        boards.store(new AtomicReference<>(), copies).board();
-        final BoardCopy.Project project = new BoardCopy.Project("github.com", "example-org", 7);
-        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        while (copies.read(project).isEmpty() && System.nanoTime() < until) {
-            Thread.sleep(10);
-        }
-        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
-        final PlanningStore started = boards.store(new AtomicReference<>(), copies);
-        boards.counting.reset();
-
-        final Board shown = started.board();
-
-        assertThat(shown.issue(TrackerBoards.ISSUE_ID).map(Issue::title))
-                .as("the issue the picture shows")
-                .contains("The issue");
-        assertThat(
-                        boards.counting.reads().stream()
-                                .filter(read -> !(read instanceof View.Labels))
-                                .toList())
-                .as("reads of the board to show the picture")
-                .isEmpty();
-        assertThat(started.boardReadAt(shown)).as("the time of the picture").isEmpty();
-        final Board polled = started.poll();
-        assertThat(boards.counting.reads(View.ChangedSince.class))
-                .as("change questions after a start")
-                .hasSize(1);
-        assertThat(boards.counting.reads(View.WholeBoard.class))
-                .as("whole reads after a start")
-                .isEmpty();
-        assertThat(polled.issue(TrackerBoards.ISSUE_ID).map(Issue::title))
-                .as("the issue the tracker answered")
-                .contains("Renamed at the tracker");
-        assertThat(started.boardReadAt(polled)).as("the time after the answer").isPresent();
-        // The look's answer changed the board: its picture is written before the folder goes.
-        started.retire();
-    }
-
-    @Test
     void aSaveDuringAWholeReadIsShownSavedAndNeverReportedAsNotSeen() {
         // Harm: a move saved while the board is read whole is reported as not seen, or the whole
         // read that began before it lays the older issue over the saved one.
@@ -418,36 +373,5 @@ class TrackerStoreReadsTest {
                 new Batch(
                         new BatchId("b1"),
                         List.of(new Command.MoveTo(new CommandId("c1"), boards.issue, "Backlog"))));
-    }
-
-    /** Waits until the store wrote the board's picture, and answers its file. */
-    private static Path awaitPicture(final BoardCopies copies, final Path directory)
-            throws Exception {
-        final BoardCopy.Project project = new BoardCopy.Project("github.com", "example-org", 7);
-        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        while (copies.read(project).isEmpty() && System.nanoTime() < until) {
-            Thread.sleep(10);
-        }
-        try (java.util.stream.Stream<Path> files = Files.walk(directory)) {
-            return files.filter(Files::isRegularFile).findFirst().orElseThrow();
-        }
-    }
-
-    private static BoardCopies copies(final Path directory) {
-        return new BoardCopies(
-                directory,
-                new CopyFiles() {
-                    @Override
-                    public FileAttribute<?>[] ownerOnlyFile() {
-                        return new FileAttribute<?>[0];
-                    }
-
-                    @Override
-                    public void requireOwnFile(final Path file, final boolean alone) {
-                        if (Files.isSymbolicLink(file)) {
-                            throw new IllegalStateException("a link");
-                        }
-                    }
-                });
     }
 }

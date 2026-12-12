@@ -211,18 +211,6 @@ class BoardMappingTest {
     }
 
     @Test
-    void aCopyNamingTheMissingStateAloneNamesTheOptionToRename() {
-        // Harm: a board copy written before the hint keeps naming the missing option alone after a
-        // restart, or names it twice.
-        final List<String> copied =
-                List.of("The project's field Status has no option Backlog check", "other fault");
-
-        assertThat(BoardMapping.withStatusOptions(copied, renamedConfig(statusBeforeTheRename())))
-                .as("the copy's own fault replaced by the hint, once")
-                .containsExactlyInAnyOrder("other fault", RENAME_FAULT);
-    }
-
-    @Test
     void noRenameIsNamedWhenTheOldNameIsAStateOfTheProjectsOwnWorkflow() {
         // Harm: following the hint moves every item of the project's own state into another one.
         final Workflow both =
@@ -255,24 +243,6 @@ class BoardMappingTest {
         assertThat(faults)
                 .as("the missing option named alone")
                 .containsExactly("The project's field Status has no option Backlog check");
-        assertThat(
-                        BoardMapping.withStatusOptions(
-                                List.of("The project's field Status has no option Backlog check"),
-                                config))
-                .as("a copy's fault named alone too")
-                .containsExactly("The project's field Status has no option Backlog check");
-    }
-
-    @Test
-    void aCopysStatusFaultForAnOptionAddedSinceIsDropped() {
-        // Harm: a board stays left out for an option the person has added since its copy was
-        // written.
-        final List<String> copied =
-                List.of("The project's field Status has no option Backlog check");
-
-        assertThat(BoardMapping.withStatusOptions(copied, renamedConfig(optionIdsOf(RENAMED))))
-                .as("no fault once the field holds every state")
-                .isEmpty();
     }
 
     private static Map<String, Map<String, String>> optionIdsOf(final Workflow workflow) {

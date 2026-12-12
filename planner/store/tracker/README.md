@@ -10,5 +10,5 @@ never kept by the adapter. It implements the
 Where each part of a story and an issue stands in GitHub is in
 [Stories and issues in GitHub Issues](../../../doc/github-issues.md).
 
-An adapter board is kept on disk as a [copy](../cache/README.md): a start serves it at once and the first poll reads
-the tracker; a failed save or a refused access removes it.
+A start reads the adapter's `WholeBoard` view, answered from the adapter's cache, and holds the board in memory.
+The planner keeps no board content on disk; only held and queued saves are persisted in the outbox.

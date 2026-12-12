@@ -35,7 +35,7 @@ class BoardScaleTest {
     @Test
     void theFirstOpeningReadsTheBoardWholeOnceAndLogsWhy() throws Exception {
         try (ScaleRig rig = new ScaleRig("first-opening", files)) {
-            final Board board = rig.measure("board, no copy", () -> rig.store().board());
+            final Board board = rig.measure("first board", () -> rig.store().board());
 
             final ScaleRig.Step step = rig.steps().getLast();
             assertThat(board.issues()).as("the board's issues").hasSizeGreaterThan(1000);
@@ -151,10 +151,10 @@ class BoardScaleTest {
         }
     }
 
-    /** A restarted planner shows the board within two seconds and reads nothing whole. */
+    /** A restarted planner reads the adapter's cached board within two seconds. */
     @Test
     @Tag("target")
-    void aRestartedPlannerShowsTheBoardWithinTwoSecondsWithoutAWholeRead() throws Exception {
+    void aRestartedPlannerReadsTheAdaptersCachedBoardWithinTwoSeconds() throws Exception {
         try (ScaleRig rig = new ScaleRig("planner-restart", files)) {
             opened(rig);
             rig.restartPlanner();
@@ -168,9 +168,17 @@ class BoardScaleTest {
                     });
 
             final ScaleRig.Step step = rig.steps().getLast();
-            assertThat(step.readWhole()).as("a whole read after the restart: " + step).isFalse();
+            assertThat(step.wholeReads())
+                    .as("one first read from the adapter after the restart")
+                    .hasSize(1);
+            assertThat(step.wholeReads().getFirst())
+                    .as("the first read's cause")
+                    .contains("no board is held yet");
+            assertThat(step.itemPages())
+                    .as("GitHub item pages after a restart over the adapter's cache")
+                    .isLessThanOrEqualTo(ScaleRig.MOST_ITEM_PAGES);
             assertThat(step.elapsedMillis())
-                    .as("GitHub's time of the restart's look, ms")
+                    .as("GitHub's time of the restart's cached read and look, ms")
                     .isLessThan(2_000);
         }
     }

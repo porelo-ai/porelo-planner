@@ -7,14 +7,12 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.cache.OverlaidItem;
 import org.fuin.porelo.planner.store.issues.ItemVersions;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
@@ -68,7 +66,7 @@ final class OwnSaves {
      * @param read when the read by id that gave it began, as {@link #begin()} counts
      * @param tracked the issue as the tracker answered it with the item, which a save's
      *     expectations are taken from while the entry is laid over a list; null when the read gave
-     *     none, as a whole read's round or a copy
+     *     none, as a whole read's round
      */
     private record Entry(
             BoardModel.ProjectItem item,
@@ -471,67 +469,6 @@ final class OwnSaves {
     /** How many entries are held. */
     synchronized int size() {
         return entries.size();
-    }
-
-    /**
-     * Takes the entries a board's copy kept, so a start keeps an item the list still lags; an entry
-     * that cannot be taken refuses them all and leaves those held as they were.
-     *
-     * @param items the copy's entries
-     */
-    synchronized void load(final List<OverlaidItem> items) {
-        final Map<String, Entry> loaded = new LinkedHashMap<>();
-        for (final OverlaidItem item : items) {
-            final Set<Version> earlier = new LinkedHashSet<>();
-            item.earlier().forEach(value -> earlier.add(new Version(value)));
-            final BoardModel.ProjectItem held = BoardCopyMapping.item(item.item());
-            final Version version = new Version(item.version());
-            if (!keyedAsShown(held, item.gone(), version, earlier)) {
-                // Kept by a planner that keyed its entries otherwise: the whole list after the
-                // start reads the item anew.
-                continue;
-            }
-            loaded.put(item.id(), new Entry(held, item.gone(), version, earlier, 0L, null));
-        }
-        clear();
-        entries.putAll(loaded);
-    }
-
-    /**
-     * Whether a copy's entry is keyed on the version its item shows: one held is at its item's
-     * shown version, one gone or left out of the board keeps it among its earlier ones; an item
-     * that shows none is keyed otherwise in every form and is taken.
-     */
-    private static boolean keyedAsShown(
-            final BoardModel.ProjectItem item,
-            final boolean gone,
-            final Version version,
-            final Set<Version> earlier) {
-        final String shown = item.version();
-        if (shown == null) {
-            return true;
-        }
-        final Version key = new Version(shown);
-        return gone || ABSENT.equals(version) ? earlier.contains(key) : version.equals(key);
-    }
-
-    /**
-     * Answers the entries as the board's copy keeps them.
-     *
-     * @return the entries, in the order they were first held
-     */
-    synchronized List<OverlaidItem> copied() {
-        final List<OverlaidItem> copied = new ArrayList<>();
-        entries.forEach(
-                (id, entry) ->
-                        copied.add(
-                                new OverlaidItem(
-                                        id,
-                                        BoardCopyMapping.tracked(entry.item()),
-                                        entry.gone(),
-                                        entry.version().value(),
-                                        entry.earlier().stream().map(Version::value).toList())));
-        return copied;
     }
 
     /**

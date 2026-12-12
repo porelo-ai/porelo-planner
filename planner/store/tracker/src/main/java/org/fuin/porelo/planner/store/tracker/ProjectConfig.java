@@ -59,8 +59,8 @@ public record ProjectConfig(
     /**
      * A digest of what of the project's files shapes its board: the forge, the project, the
      * workflow, the work rules with their faults, and the repositories in their order. A commit of
-     * the files that changes none of them keeps it, so a board held, its copy and its revision stay
-     * good; what the tracker itself holds, its fields and priorities, is never part of it.
+     * the files that changes none of them keeps it, so a board held and its revision stay good;
+     * what the tracker itself holds, its fields and priorities, is never part of it.
      *
      * @return the digest, the same for the same files in every planner of this version
      */

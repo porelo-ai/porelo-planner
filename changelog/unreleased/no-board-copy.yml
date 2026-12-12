@@ -1,0 +1,2 @@
+title: The planner keeps no copy of the board on disk and reads it from the adapter's cache at start.
+type: changed

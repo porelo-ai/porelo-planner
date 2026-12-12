@@ -174,57 +174,11 @@ public interface BoardReader {
     }
 
     /**
-     * Answers the board's copy to keep on disk, in the copy's own terms.
-     *
-     * @param held the snapshot
-     * @param cursor where the tracker's look for changes stands
-     * @param heldItems the items held over the tracker's last whole list until it shows them
-     * @return the copy, or null for a snapshot this reader cannot give again from one
-     */
-    default org.fuin.porelo.planner.store.cache.@Nullable BoardCopy toCopy(
-            final Snapshot held,
-            final org.fuin.porelo.planner.store.cache.ChangeCursor cursor,
-            final java.util.List<org.fuin.porelo.planner.store.cache.OverlaidItem> heldItems) {
-        return null;
-    }
-
-    /**
      * Answers the time now, as the reader's clock tells it, which a board read is timed by.
      *
      * @return the time
      */
     default java.time.Instant now() {
         return java.time.Instant.now();
-    }
-
-    /**
-     * Answers the board's copy to keep on disk, each item with its own last change as the tracker's
-     * list last showed it.
-     *
-     * @param held the snapshot
-     * @param cursor where the tracker's look for changes stands
-     * @param heldItems the items held over the tracker's last whole list until it shows them
-     * @param listedAt each item's own last change as the list showed it, by the items' ids
-     * @return the copy, or null for a snapshot this reader cannot give again from one
-     */
-    default org.fuin.porelo.planner.store.cache.@Nullable BoardCopy toCopy(
-            final Snapshot held,
-            final org.fuin.porelo.planner.store.cache.ChangeCursor cursor,
-            final java.util.List<org.fuin.porelo.planner.store.cache.OverlaidItem> heldItems,
-            final java.util.Map<String, java.time.Instant> listedAt) {
-        return toCopy(held, cursor, heldItems);
-    }
-
-    /**
-     * Answers the snapshot a copy holds, as a read of the project would have given it.
-     *
-     * @param copy the copy
-     * @param config what the project is read with, as its files name it now
-     * @return the snapshot, or null when the copy is not of this project and its files, or this
-     *     reader keeps none
-     */
-    default @Nullable Snapshot fromCopy(
-            final org.fuin.porelo.planner.store.cache.BoardCopy copy, final ProjectConfig config) {
-        return null;
     }
 }

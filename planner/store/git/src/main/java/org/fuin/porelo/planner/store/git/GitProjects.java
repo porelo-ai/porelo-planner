@@ -215,8 +215,8 @@ public final class GitProjects {
             if (locked == null) {
                 throw refused;
             }
-            // The project as it was last opened, so its board's copy can be served until the vault
-            // is open; with no clone opened before, the window is told the vault is locked.
+            // The project as it was last opened, so the window can name it while the vault is
+            // locked; with no clone opened before, the window is told the vault is locked.
             return ProjectFile.read(
                     remote.asLastOpened(locked), own, branch, settings.mostRepositories());
         }

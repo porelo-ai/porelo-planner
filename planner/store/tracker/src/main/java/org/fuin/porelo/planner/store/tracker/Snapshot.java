@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * @param unlisted the open issues of the project's repositories as their lists last gave them,
  *     before those that are items of the project are left out; empty when none were read
  * @param tokens the tracker's change tokens of the reads this board and these lists come from,
- *     never of a later read, so a copy of it never vouches for what it lacks
+ *     never of a later read, so a snapshot never vouches for what it lacks
  */
 public record Snapshot(
         Board board,

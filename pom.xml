@@ -74,8 +74,6 @@
         <porelo.build-api.version>0.5.1-SNAPSHOT</porelo.build-api.version>
         <!-- The issues service's kit, whose service the tracker store reaches its tracker through. -->
         <porelo.issues-api.version>0.5.1-SNAPSHOT</porelo.issues-api.version>
-        <!-- Apache Fory, which writes a tracked board's local copy. -->
-        <fory.version>1.7.7</fory.version>
     </properties>
 
     <modules>
@@ -113,19 +111,6 @@
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-issues-api</artifactId>
                 <version>${porelo.issues-api.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.fory</groupId>
-                <artifactId>fory-core</artifactId>
-                <version>${fory.version}</version>
-                <!-- Fory carries the Janino compiler it makes its serializers with inside itself, relocated, and still
-                     names Janino as a dependency; the separate jars would ship unused. -->
-                <exclusions>
-                    <exclusion>
-                        <groupId>org.codehaus.janino</groupId>
-                        <artifactId>*</artifactId>
-                    </exclusion>
-                </exclusions>
             </dependency>
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>

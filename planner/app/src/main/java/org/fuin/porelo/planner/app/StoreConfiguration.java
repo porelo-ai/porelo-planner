@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import java.net.URI;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileAttribute;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -12,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.issues.api.IssueTrackers;
@@ -25,8 +23,6 @@ import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
-import org.fuin.porelo.planner.store.cache.BoardCopies;
-import org.fuin.porelo.planner.store.cache.CopyFiles;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.ForgeTokens;
@@ -332,31 +328,24 @@ public class StoreConfiguration {
                                                 each,
                                                 () -> installed(each, environment, files, limits))),
                 // A save waits for a whole read under way rather than being refused as busy.
-                limits.services(Duration.ofMinutes(2)),
-                // The copy on disk serves the board while the vault is locked.
-                opener -> opener.keepingCopies(() -> boardCopies(environment)));
+                limits.services(Duration.ofMinutes(2)));
     }
 
     /**
-     * Opens the projects whose board an adapter's issue trackers serve, on a clock given and
-     * keeping each board's copy where the copies say: the environment's path, and a test's on its
-     * own clock.
+     * Opens the projects whose board an adapter's issue trackers serve, on a clock given.
      *
      * @param tokens holds the person's token for an instance
      * @param trackers the issue trackers of the adapter of a name
      * @param lockWait how long a save waits for another of the same project
      * @param nanos the stores' monotonic clock, in nanoseconds
-     * @param copies gives the place of the boards' copies
      * @return the opener
      */
     static TrackedStores adapters(
             final TokenHold tokens,
             final Function<String, IssueTrackers> trackers,
             final Duration lockWait,
-            final LongSupplier nanos,
-            final Supplier<BoardCopies> copies) {
-        return adapters(
-                tokens, trackers, lockWait, opener -> opener.timed(nanos).keepingCopies(copies));
+            final LongSupplier nanos) {
+        return adapters(tokens, trackers, lockWait, opener -> opener.timed(nanos));
     }
 
     /**
@@ -382,7 +371,7 @@ public class StoreConfiguration {
      * @param tokens holds the person's token for an instance
      * @param trackers the issue trackers of the adapter of a name
      * @param lockWait how long a save waits for another of the same project
-     * @param shaped finishes each adapter's opener, as its clock, copies and refreshes
+     * @param shaped finishes each adapter's opener, as its clock and refreshes
      * @return the opener
      */
     static TrackedStores adapters(
@@ -448,46 +437,6 @@ public class StoreConfiguration {
                         PrivateFiles.Kind.RUNTIME,
                         steps);
         return new InstalledIssueTrackers(name, catalog, sockets.resolve(name + ".sock"), limits);
-    }
-
-    /**
-     * The directory below the planner's cache the tracked boards' copies lie in, beside the
-     * projects' clones; no project's name starts with an underscore, so none of their directories
-     * is it, even where names are compared without case.
-     */
-    static final String BOARDS = "_boards";
-
-    /**
-     * The tracked boards' copies, under {@code $XDG_CACHE_HOME/porelo-planner/_boards/}, the
-     * directory made or checked as the person's alone each time a project is opened.
-     *
-     * @param environment the planner's environment
-     * @return the copies
-     * @throws IllegalStateException when the directory, or one on its way, is not the person's own
-     */
-    static BoardCopies boardCopies(final Map<String, String> environment) {
-        final PrivateFiles files = PrivateFiles.ofSystem();
-        final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.CACHE));
-        steps.add(BOARDS);
-        final Path directory =
-                files.directories(
-                        files.base(PrivateFiles.Kind.CACHE, environment),
-                        true,
-                        PrivateFiles.Kind.CACHE,
-                        steps);
-        return new BoardCopies(
-                directory,
-                new CopyFiles() {
-                    @Override
-                    public FileAttribute<?>[] ownerOnlyFile() {
-                        return files.ownerOnlyFile();
-                    }
-
-                    @Override
-                    public void requireOwnFile(final Path file, final boolean alone) {
-                        files.requireOwnFile(file, alone);
-                    }
-                });
     }
 
     /**

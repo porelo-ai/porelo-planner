@@ -654,7 +654,7 @@ public abstract sealed class StoreException extends RuntimeException
 
     /**
      * The Porelo-Vault the person's forge token is kept in is locked, so nothing that needs the
-     * tracker can be done until it is opened; the board last read is still served from its copy.
+     * tracker can be done until it is opened; the board last read is still served.
      */
     public static final class VaultLocked extends StoreException {
         private static final long serialVersionUID = 1L;
