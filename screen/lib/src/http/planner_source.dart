@@ -350,6 +350,30 @@ class HttpPlanningSource extends ChangeNotifier
   PlanningRefusal _unreadableProjects(String why) =>
       PlanningRefusal('BadAnswer', const {}, 'the planner answered projects that cannot be read: $why');
 
+  /// Reads `GET /projects/{project}/saves`: the held saves in the planner's line order; an answer that cannot be read
+  /// is the planner's `BadAnswer`.
+  @override
+  Future<List<PlanHeldSave>> listHeldSaves(String project) async {
+    final answer = await _calls.read(project, ['saves'], revision: false);
+    try {
+      final rows = answer['saves'];
+      if (rows is! List) throw const FormatException('the answer names no list of saves');
+      final saves = <PlanHeldSave>[];
+      for (final row in rows) {
+        if (row is! Map<String, dynamic>) throw const FormatException('a held save is no object');
+        final held = PlanHeldSave.from(row);
+        if (held.id.isNotEmpty) saves.add(held);
+      }
+      return List.unmodifiable(saves);
+    } on FormatException catch (error) {
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered held saves that cannot be read: ${error.message}',
+      );
+    }
+  }
+
   @override
   Future<void> dropSave(String project, String save) async {
     await _calls.write(

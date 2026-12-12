@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
@@ -528,6 +529,180 @@ class EventsStreamTest {
         }
     }
 
+    /** A Reload whose whole read begins and ends between two steps of the stream is told done. */
+    @Test
+    void aReloadThatEndsBetweenTwoStepsAndChangesNothingIsToldDone() throws Exception {
+        // Harm: a quick Reload that finds nothing new is never told on the stream, since no step
+        // saw its read run, so the window's Reload bar stands until its own fallback and the
+        // person cannot tell whether the read ended.
+        final AtomicReference<org.fuin.porelo.planner.store.Board> current =
+                new AtomicReference<>(oneIssue("r1", "Ready"));
+        final AtomicInteger reads = new AtomicInteger();
+        final PlanningStore store = reloading(current, reads, null);
+        final Projects projects = new Projects((project, repository, branch) -> store);
+        try (ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor())) {
+            final MockMvc mvc = streams(projects, changes, Duration.ofSeconds(1));
+            final MockHttpServletResponse events =
+                    mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
+            within(() -> boards(events) >= 1, "the first board", events);
+
+            final long asked = System.nanoTime();
+            mvc.perform(post("/projects/alpha/refresh")).andExpect(status().isOk());
+            within(() -> reads.get() == 1, "the Reload's read", events);
+            within(
+                    () -> content(events).contains("\"state\":\"done\""),
+                    "the Reload told done",
+                    events);
+            assertThat(Duration.ofNanos(System.nanoTime() - asked))
+                    .as("the Reload told within a step of its end, not at a later poll")
+                    .isLessThan(Duration.ofSeconds(4));
+            assertThat(content(events))
+                    .as(
+                            "the Reload's end, told once, with no board for a read that changed nothing")
+                    .containsOnlyOnce("\"state\":\"done\"")
+                    .doesNotContain("\"state\":\"failed\"");
+            assertThat(boards(events)).as("the first board alone").isEqualTo(1);
+        }
+    }
+
+    /** A Reload whose read changed the board is told by that board alone. */
+    @Test
+    void aReloadThatChangesTheBoardIsToldByItsBoardAlone() throws Exception {
+        // Harm: the window is told a Reload ended twice, with its board and then with done a
+        // step later, and takes the second as another Reload's end.
+        final AtomicReference<org.fuin.porelo.planner.store.Board> current =
+                new AtomicReference<>(oneIssue("r1", "Ready"));
+        final AtomicInteger reads = new AtomicInteger();
+        final PlanningStore store = reloading(current, reads, oneIssue("r2", "Review"));
+        final Projects projects = new Projects((project, repository, branch) -> store);
+        try (ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor())) {
+            final MockMvc mvc = streams(projects, changes, Duration.ofSeconds(1));
+            final MockHttpServletResponse events =
+                    mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
+            within(() -> boards(events) >= 1, "the first board", events);
+
+            mvc.perform(post("/projects/alpha/refresh")).andExpect(status().isOk());
+            within(() -> boards(events) >= 2, "the Reload's board", events);
+            // Three steps of the stream, past any step its read's end could be counted in.
+            Thread.sleep(3_000);
+            assertThat(content(events))
+                    .as("no end told beside the Reload's board")
+                    .doesNotContain("\"state\":\"done\"")
+                    .doesNotContain("\"state\":\"failed\"");
+            assertThat(boards(events)).as("the first board and the Reload's").isEqualTo(2);
+        }
+    }
+
+    /** The planner's own polls that change nothing tell the window nothing. */
+    @Test
+    void aPollThatChangesNothingSendsNoDone() throws Exception {
+        // Harm: every timed poll tells the window a read ended, so the window ends a Reload
+        // bar the person's own Reload still runs, or flickers one at every poll.
+        final AtomicReference<org.fuin.porelo.planner.store.Board> current =
+                new AtomicReference<>(oneIssue("r1", "Ready"));
+        final AtomicInteger polls = new AtomicInteger();
+        final PlanningStore store =
+                new PlanningStore() {
+                    /** Answers the board held by this in-memory store. */
+                    @Override
+                    public org.fuin.porelo.planner.store.Board board() {
+                        return current.get();
+                    }
+
+                    /** Counts each timed poll, which finds nothing new. */
+                    @Override
+                    public org.fuin.porelo.planner.store.Board poll() {
+                        polls.incrementAndGet();
+                        return board();
+                    }
+
+                    /** Keeps the current board on refresh. */
+                    @Override
+                    public org.fuin.porelo.planner.store.Board refresh() {
+                        return board();
+                    }
+                };
+        final Projects projects = new Projects((project, repository, branch) -> store);
+        try (ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        Duration.ofMillis(300),
+                        Executors.newSingleThreadScheduledExecutor())) {
+            final MockMvc mvc = streams(projects, changes, Duration.ofMillis(500));
+            final MockHttpServletResponse events =
+                    mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
+            within(() -> boards(events) >= 1, "the first board", events);
+            within(() -> polls.get() >= 5, "five timed polls", events);
+            // A step past the last poll counted.
+            Thread.sleep(1_000);
+            assertThat(content(events))
+                    .as("no read's end told for polls that changed nothing")
+                    .doesNotContain("\"state\":\"done\"")
+                    .doesNotContain("event:load");
+            assertThat(boards(events)).as("the first board alone").isEqualTo(1);
+        }
+    }
+
+    /**
+     * A store whose whole read goes on alone, ends at once and tells no progress, holding the board
+     * it finds: the next one given, or the one it held.
+     */
+    private static PlanningStore reloading(
+            final AtomicReference<org.fuin.porelo.planner.store.Board> current,
+            final AtomicInteger reads,
+            final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable Board found) {
+        return new PlanningStore() {
+            /** Answers the board held by this in-memory store. */
+            @Override
+            public org.fuin.porelo.planner.store.Board board() {
+                return current.get();
+            }
+
+            /** Reads on the planner's schedule without a wait, finding nothing new. */
+            @Override
+            public org.fuin.porelo.planner.store.Board poll() {
+                return board();
+            }
+
+            /** Reads the whole board at once, too quick for any step of a stream to see. */
+            @Override
+            public org.fuin.porelo.planner.store.Board refresh() {
+                if (found != null) {
+                    current.set(found);
+                }
+                reads.incrementAndGet();
+                return board();
+            }
+
+            /** Answers that its whole read goes on alone. */
+            @Override
+            public boolean reloadsAlone() {
+                return true;
+            }
+        };
+    }
+
+    /** The board and events endpoints over the projects given, the project alpha given. */
+    private static MockMvc streams(
+            final Projects projects, final ChangesRegistry changes, final Duration keepAlive) {
+        final MockMvc mvc =
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes),
+                                new EventsController(changes, keepAlive, new TaskHelds()))
+                        .setControllerAdvice(new Problems(projects))
+                        .build();
+        GivenInTests.give(projects, "alpha", SOURCE);
+        return mvc;
+    }
+
     /** A reader can skip intermediate store frames without losing changes. */
     @Test
     void aSlowReaderAppliesOneDeltaCoveringEverySkippedFrame() throws Exception {
@@ -631,7 +806,7 @@ class EventsStreamTest {
     /** Whole replacement members distinguish clearing from retaining. */
     @Test
     void topLevelChangesIncludeEmptyListsAndFalseAndOmitUnchangedMembers() throws IOException {
-        // Harm: cleared warnings, held saves or work counts stay visible because absence means
+        // Harm: cleared warnings, pending saves or work counts stay visible because absence means
         // retain.
         final ObjectNode full = JSON.valueToTree(SerializationCheck.sample(Board.class));
         final ObjectNode cleared = full.deepCopy();
@@ -646,7 +821,7 @@ class EventsStreamTest {
                         "repositoryWarnings",
                         "unlisted",
                         "rules",
-                        "heldSaves")) {
+                        "pendingSaves")) {
             cleared.set(field, JSON.createArrayNode());
         }
         cleared.put("reasons", false);
@@ -665,7 +840,7 @@ class EventsStreamTest {
                         "repositoryWarnings",
                         "unlisted",
                         "rules",
-                        "heldSaves")) {
+                        "pendingSaves")) {
             assertThat(events.data(1).has(field)).as("%s clearing is present", field).isTrue();
             assertThat(events.data(1).path(field).isEmpty()).as("%s clears", field).isTrue();
         }
@@ -721,8 +896,7 @@ class EventsStreamTest {
                 new Snapshot(0, Map.of()),
                 false,
                 Tracker.GITHUB,
-                new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null),
-                List.of());
+                new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
     }
 
     private static PlanningStore store(

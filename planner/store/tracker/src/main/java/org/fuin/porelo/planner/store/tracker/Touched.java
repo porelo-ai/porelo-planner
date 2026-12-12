@@ -93,16 +93,12 @@ public final class Touched {
         public void close() {
             if (opener) {
                 owner.current.remove();
-                owner.open.remove(this);
             }
         }
     }
 
     /** The scope of the save the calling thread runs, if any. */
     private final ThreadLocal<@Nullable Scope> current = new ThreadLocal<>();
-
-    /** Every save's scope still open, so a read can tell what saves in flight have sent. */
-    private final Set<Scope> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** What a write outside any save touched, such as a writer used on its own. */
     private final Scope alone = new Scope(this);
@@ -120,7 +116,6 @@ public final class Touched {
         }
         final Scope made = new Scope(this);
         current.set(made);
-        open.add(made);
         return made;
     }
 
@@ -142,27 +137,6 @@ public final class Touched {
      */
     Ids ids() {
         return here().ids();
-    }
-
-    /**
-     * Answers what every save still in flight has touched so far: a write is named before it is
-     * sent, so an item GitHub may already show a save's change of is among them.
-     *
-     * @return the ids, joined
-     */
-    Ids inFlight() {
-        final Set<String> issues = new LinkedHashSet<>();
-        final Set<String> items = new LinkedHashSet<>();
-        final Set<String> numbered = new LinkedHashSet<>();
-        final Set<Long> databaseIds = new LinkedHashSet<>();
-        for (final Scope scope : open) {
-            final Ids one = scope.ids();
-            issues.addAll(one.issues());
-            items.addAll(one.items());
-            numbered.addAll(one.numbered());
-            databaseIds.addAll(one.databaseIds());
-        }
-        return new Ids(issues, items, numbered, databaseIds);
     }
 
     /**

@@ -24,6 +24,29 @@ import org.junit.jupiter.api.Test;
 /** The reads an agent asks of the board, proven over a board built in memory. */
 class AgentReadsTest {
 
+    @Test
+    void aCurrentPageContinuesAcrossRevisionsAndEndsAfterTheListShrinks() {
+        // Harm: a valid agent continuation is refused every time a live board changes.
+        final var first =
+                AgentReads.page("r1", "stories", List.of("a", "b", "c"), 2, null, page -> 100);
+        final var next =
+                AgentReads.page(
+                        "r2",
+                        "stories",
+                        List.of("a", "b", "d"),
+                        2,
+                        first.next(),
+                        page -> 100,
+                        true);
+        assertThat(next.items())
+                .as("the current board supplies the next page")
+                .containsExactly("d");
+        final var shrunk =
+                AgentReads.page("r3", "stories", List.of("a"), 2, first.next(), page -> 100, true);
+        assertThat(shrunk.items()).as("a deletion past the cursor ends the list").isEmpty();
+        assertThat(shrunk.next()).as("the empty last page has no continuation").isNull();
+    }
+
     private static final Workflow WORKFLOW =
             new Workflow(
                     List.of("Idea", "Backlog", "Implementing", "Review", "Finished"),
@@ -323,10 +346,11 @@ class AgentReadsTest {
                         tuple("ST1", "First", "Backlog", "High"),
                         tuple("ST2", "Second", "Idea", "Low"));
         assertThat(outline.stories().getFirst().issues())
-                .as("the issues ST1 names, with their state, size and priority")
+                .as("the issues ST1 names, then the one below them, with state, size and priority")
                 .containsExactly(
                         new AgentReads.OutlineIssue("AB1", "One", "Backlog", "S", "High"),
-                        new AgentReads.OutlineIssue("AB2", "Two", "Review", null, null));
+                        new AgentReads.OutlineIssue("AB2", "Two", "Review", null, null),
+                        new AgentReads.OutlineIssue("AB2.1", "Sub", "Backlog", "S", null));
         assertThat(outline.stories().get(1).issues()).as("ST2 names none").isEmpty();
         assertThat(outline.issues())
                 .as("only the issue no story names and no named issue holds as its sub-issue")

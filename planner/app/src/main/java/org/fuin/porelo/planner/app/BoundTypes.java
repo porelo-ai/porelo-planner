@@ -58,6 +58,8 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.MovesQueued.class,
                     org.fuin.porelo.planner.app.answers.MoveQueued.class,
                     org.fuin.porelo.planner.app.answers.SaveState.class,
+                    org.fuin.porelo.planner.app.answers.HeldSave.class,
+                    org.fuin.porelo.planner.app.answers.HeldSaveList.class,
                     org.fuin.porelo.planner.app.answers.SaveQueued.class,
                     org.fuin.porelo.planner.app.answers.QueuedItem.class,
                     Problem.class,

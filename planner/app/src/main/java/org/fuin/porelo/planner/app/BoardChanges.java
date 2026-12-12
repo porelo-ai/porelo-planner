@@ -37,8 +37,24 @@ final class BoardChanges {
      * @throws IOException if the connection cannot receive the event
      */
     boolean send(final SseEmitter emitter, final Board board) throws IOException {
+        return send(emitter, new FrameAnswers.Answer(board));
+    }
+
+    /**
+     * Sends the whole first answer or the difference from the last answer sent successfully, taking
+     * the rows' changes from what the answer tells of rows laid on those sent.
+     *
+     * @param emitter the connection
+     * @param answer the current complete answer, with what its rows changed
+     * @return whether an event was sent; identical answers leave the frame unchanged
+     * @throws IOException if the connection cannot receive the event
+     */
+    boolean send(final SseEmitter emitter, final FrameAnswers.Answer answer) throws IOException {
+        final Board board = answer.board();
         final @Nullable Board before = last;
-        if (board.equals(before)) {
+        if (before != null && same(before, answer)) {
+            // The same answer is the baseline from now on, so the next one laid on it is told.
+            last = board;
             return false;
         }
         final boolean whole;
@@ -50,7 +66,7 @@ final class BoardChanges {
             event = "board";
         } else {
             whole = false;
-            data = difference(before, board, frame);
+            data = difference(before, answer, frame);
             event = "change";
         }
         emitter.send(
@@ -61,6 +77,48 @@ final class BoardChanges {
         frame = whole ? 0 : frame + 1;
         last = board;
         return true;
+    }
+
+    /**
+     * Whether an answer equals the one sent: one whose rows were laid on the rows sent tells which
+     * of them changed, so only the members beside the rows are compared, never every row.
+     */
+    private static boolean same(final Board before, final FrameAnswers.Answer answer) {
+        final Board board = answer.board();
+        if (!(laidOn(board.stories(), before.stories(), answer.stories())
+                && laidOn(board.noStory(), before.noStory(), answer.noStory()))) {
+            return board.equals(before);
+        }
+        return unchanged(answer.stories())
+                && unchanged(answer.noStory())
+                && Objects.equals(before.revision(), board.revision())
+                && Objects.equals(before.confirmedAt(), board.confirmedAt())
+                && Objects.equals(before.lookFailure(), board.lookFailure())
+                && Objects.equals(before.tracker(), board.tracker())
+                && Objects.equals(before.vaultLocked(), board.vaultLocked())
+                && Objects.equals(before.repositories(), board.repositories())
+                && Objects.equals(before.repositoryWarnings(), board.repositoryWarnings())
+                && Objects.equals(before.states(), board.states())
+                && Objects.equals(before.phases(), board.phases())
+                && Objects.equals(before.work(), board.work())
+                && Objects.equals(before.faults(), board.faults())
+                && Objects.equals(before.reasons(), board.reasons())
+                && Objects.equals(before.unlisted(), board.unlisted())
+                && Objects.equals(before.open(), board.open())
+                && Objects.equals(before.rules(), board.rules())
+                && Objects.equals(before.pendingSaves(), board.pendingSaves())
+                && Objects.equals(before.plan(), board.plan());
+    }
+
+    /** Whether rows are those sent, or were laid on them and so tell what changed. */
+    private static boolean laidOn(
+            final List<?> rows, final List<?> sent, final @Nullable LaidRows<?> laid) {
+        return rows == sent || (laid != null && laid.before() == sent);
+    }
+
+    /** Whether rows laid on those sent change none of them; rows sent themselves change none. */
+    private static boolean unchanged(final @Nullable LaidRows<?> laid) {
+        return laid == null || laid.none();
     }
 
     /**
@@ -83,9 +141,13 @@ final class BoardChanges {
         return was == is ? null : is;
     }
 
-    private static BoardDelta difference(final Board before, final Board board, final long after) {
-        final Rows<Story> stories = rows(before.stories(), board.stories(), Story::id);
-        final Rows<Issue> issues = rows(before.noStory(), board.noStory(), Issue::id);
+    private static BoardDelta difference(
+            final Board before, final FrameAnswers.Answer answer, final long after) {
+        final Board board = answer.board();
+        final Rows<Story> stories =
+                rows(before.stories(), board.stories(), answer.stories(), Story::id);
+        final Rows<Issue> issues =
+                rows(before.noStory(), board.noStory(), answer.noStory(), Issue::id);
         return new BoardDelta(
                 after + 1,
                 after,
@@ -108,7 +170,6 @@ final class BoardChanges {
                 changed(before.unlisted(), board.unlisted()),
                 changed(before.open(), board.open()),
                 changed(before.rules(), board.rules()),
-                changed(before.heldSaves(), board.heldSaves()),
                 changed(before.pendingSaves(), board.pendingSaves()),
                 changed(before.tracker(), board.tracker()),
                 changed(before.confirmedAt(), board.confirmedAt()),
@@ -116,9 +177,24 @@ final class BoardChanges {
                 changed(before.plan(), board.plan()));
     }
 
-    /** Equality is over whole groups because warned ids can occur more than once. */
+    /**
+     * Equality is over whole groups because warned ids can occur more than once; rows laid on those
+     * sent tell their own changes, which are taken as they tell them.
+     */
     private static <T> Rows<T> rows(
-            final List<T> before, final List<T> current, final Function<T, String> id) {
+            final List<T> before,
+            final List<T> current,
+            final @Nullable LaidRows<T> laid,
+            final Function<T, String> id) {
+        if (current == before) {
+            return new Rows<>(List.of(), List.of(), null);
+        }
+        if (laid != null && laid.before() == before) {
+            return new Rows<>(
+                    laid.changed(),
+                    laid.removed(),
+                    laid.reordered() ? current.stream().map(id).toList() : null);
+        }
         final Map<String, List<T>> old = grouped(before, id);
         final Map<String, List<T>> now = grouped(current, id);
         final Set<String> changed =

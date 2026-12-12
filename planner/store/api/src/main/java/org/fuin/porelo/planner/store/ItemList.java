@@ -21,11 +21,18 @@ import org.jspecify.annotations.Nullable;
  * keeps every other one as it is. The list notes the elements set, put in or taken out since a
  * board last checked it, so the next board checks only those.
  *
+ * <p>What is derived from a list, such as a board's index, is held by the list. A list set, put in
+ * or taken out carries on what the list it came from derived, with the edits made since, so what
+ * can be laid from those edits is laid on it instead of derived from the whole list again.
+ *
  * @param <E> the elements' type
  */
 public final class ItemList<E extends @Nullable Object> extends AbstractList<E> {
 
-    private static final ItemList<?> EMPTY = new ItemList<>(null, null, List.of(), List.of());
+    private static final ItemList<?> EMPTY = new ItemList<>(null, null, List.of(), List.of(), null);
+
+    /** The most edits a list carries on what an earlier list derived; past them it derives anew. */
+    private static final int MOST_EDITS = 256;
 
     private final @Nullable Node<E> root;
 
@@ -44,16 +51,64 @@ public final class ItemList<E extends @Nullable Object> extends AbstractList<E> 
      */
     private volatile @Nullable Object derived;
 
+    /** What an earlier list derived, with the edits from it to this one, or null for none. */
+    private final @Nullable Carried<E> carried;
+
     private ItemList(
             final @Nullable Node<E> root,
             final @Nullable Object check,
             final List<E> added,
-            final List<E> removed) {
+            final List<E> removed,
+            final @Nullable Carried<E> carried) {
         this.root = root;
         this.check = check;
         this.added = added;
         this.removed = removed;
+        this.carried = carried;
     }
+
+    /** What kind of edit made a list from the one before. */
+    enum EditKind {
+        /** One element replaced by another at its index. */
+        SET,
+        /** One element put in at an index, those from it on one further. */
+        INSERT,
+        /** One element taken out at an index, those after it one nearer. */
+        REMOVE
+    }
+
+    /**
+     * One edit that made a list from the one before, by the index it took effect at.
+     *
+     * @param kind the kind of edit
+     * @param index the index, in the list it was made on
+     * @param out the element taken out or replaced, null for one put in
+     * @param in the element put in or set, null for one taken out
+     * @param <E> the elements' type
+     */
+    record Edit<E extends @Nullable Object>(
+            EditKind kind, int index, @Nullable E out, @Nullable E in) {}
+
+    /**
+     * What is derived from a list and laid on a later list from the edits made since.
+     *
+     * @param <E> the elements' type
+     */
+    interface Layable<E extends @Nullable Object> {
+
+        /**
+         * What is derived from a later list, laid from the edits that made it from the list this
+         * was derived from.
+         *
+         * @param now the later list
+         * @param edits the edits from the list this was derived from to the later one, in turn
+         * @return what is derived from the later list, or null to derive it from the whole list
+         */
+        @Nullable Object laid(ItemList<E> now, List<Edit<E>> edits);
+    }
+
+    /** What an earlier list derived and the edits from it to this list, in turn. */
+    private record Carried<E extends @Nullable Object>(Object base, List<Edit<E>> edits) {}
 
     /**
      * The list of the elements given, in their order.
@@ -70,7 +125,7 @@ public final class ItemList<E extends @Nullable Object> extends AbstractList<E> 
             return same;
         }
         final List<E> all = new ArrayList<>(elements);
-        return new ItemList<>(built(all, 0, all.size()), null, List.of(), List.of());
+        return new ItemList<>(built(all, 0, all.size()), null, List.of(), List.of(), null);
     }
 
     /**
@@ -130,7 +185,8 @@ public final class ItemList<E extends @Nullable Object> extends AbstractList<E> 
                 set(java.util.Objects.requireNonNull(root), index, element),
                 check,
                 noted(added, element),
-                noted(removed, before));
+                noted(removed, before),
+                carry(new Edit<>(EditKind.SET, index, before, element)));
     }
 
     /**
@@ -144,7 +200,12 @@ public final class ItemList<E extends @Nullable Object> extends AbstractList<E> 
         if (index < 0 || index > size()) {
             throw new IndexOutOfBoundsException(index);
         }
-        return new ItemList<>(insert(root, index, element), check, noted(added, element), removed);
+        return new ItemList<>(
+                insert(root, index, element),
+                check,
+                noted(added, element),
+                removed,
+                carry(new Edit<>(EditKind.INSERT, index, null, element)));
     }
 
     /**
@@ -162,7 +223,8 @@ public final class ItemList<E extends @Nullable Object> extends AbstractList<E> 
                 remove(java.util.Objects.requireNonNull(root), index),
                 check,
                 added,
-                noted(removed, before));
+                noted(removed, before),
+                carry(new Edit<>(EditKind.REMOVE, index, before, null)));
     }
 
     /** What a board checked the list against, or null for none. */
@@ -194,14 +256,47 @@ public final class ItemList<E extends @Nullable Object> extends AbstractList<E> 
         if (kind.isInstance(held)) {
             return kind.cast(held);
         }
-        final D made = build.apply(this);
+        D made = null;
+        final Carried<E> from = carried;
+        // What an earlier list derived is laid from the edits since, when it can be.
+        if (from != null
+                && kind.isInstance(from.base())
+                && from.base() instanceof Layable<?> base) {
+            @SuppressWarnings("unchecked")
+            final Object laid = ((Layable<E>) base).laid(this, from.edits());
+            if (kind.isInstance(laid)) {
+                made = kind.cast(laid);
+            }
+        }
+        if (made == null) {
+            made = build.apply(this);
+        }
         derived = made;
         return made;
     }
 
+    /**
+     * What this list's next one carries on: what this list derived, else what it carries itself,
+     * with the edit given; nothing once the edits grow past their most.
+     */
+    private @Nullable Carried<E> carry(final Edit<E> edit) {
+        final Object held = derived;
+        if (held instanceof Layable<?>) {
+            return new Carried<>(held, List.of(edit));
+        }
+        final Carried<E> from = carried;
+        if (from == null || from.edits().size() >= MOST_EDITS) {
+            return null;
+        }
+        final List<Edit<E>> edits = new ArrayList<>(from.edits().size() + 1);
+        edits.addAll(from.edits());
+        edits.add(edit);
+        return new Carried<>(from.base(), java.util.Collections.unmodifiableList(edits));
+    }
+
     /** The same list, checked against what is given, with nothing put in or taken out since. */
     ItemList<E> checked(final Object against) {
-        final ItemList<E> same = new ItemList<>(root, against, List.of(), List.of());
+        final ItemList<E> same = new ItemList<>(root, against, List.of(), List.of(), carried);
         // The same elements derive the same, so a board given this list keeps what it derived.
         same.derived = derived;
         return same;

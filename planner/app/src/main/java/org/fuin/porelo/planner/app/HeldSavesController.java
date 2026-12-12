@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Serves the saves a project's outbox keeps for the person, as {@code openapi/planner.yaml}
- * describes them: each one on the board, resent or dropped by the owner account.
+ * describes them: listed, resent or dropped by the owner account.
  */
 @RestController
 public class HeldSavesController {
@@ -39,6 +39,19 @@ public class HeldSavesController {
     @Autowired
     public HeldSavesController(final HeldSavesService service) {
         this.service = service;
+    }
+
+    /**
+     * Reads the held saves in their line order.
+     *
+     * @param project the project's name
+     * @return its held saves
+     */
+    @GetMapping("/projects/{project}/saves")
+    public org.fuin.porelo.planner.app.answers.HeldSaveList listHeldSaves(
+            @PathVariable("project") final String project) {
+        return new org.fuin.porelo.planner.app.answers.HeldSaveList(
+                service.list(BoardController.name(project)));
     }
 
     /**

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -274,6 +275,8 @@ class HeldSavesEndpointTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
+                                new EventsController(
+                                        changes, Duration.ofSeconds(1), new TaskHelds()),
                                 new HeldSavesController(projects, changes, held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
@@ -285,7 +288,6 @@ class HeldSavesEndpointTest {
         changes.close();
     }
 
-    /** The held saves of the board a window is told, as the stream writes them. */
     /** The held saves a frame carries, without the saves of the queue not yet ended beside them. */
     private static JsonNode held(final Changes.Frame frame) {
         return JsonMapper.builder()
@@ -302,6 +304,197 @@ class HeldSavesEndpointTest {
         final List<String> ids = new ArrayList<>();
         held.forEach(each -> ids.add(each.path("id").asText()));
         return ids;
+    }
+
+    @Test
+    void heldSavesHaveTheirOwnReadAndLeaveTheBoard() throws Exception {
+        // Harm: a held save becomes invisible when the board stops carrying the list.
+        saves.kept.add(refused(WINDOW, ""));
+        final Changes.Subscription window = changes.subscribe("alpha");
+        final String listed =
+                mvc.perform(get("/projects/alpha/saves"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertThat(JsonMapper.builder().build().readTree(listed).path("saves"))
+                .as("the same ordered lines and fields the frame carries")
+                .isEqualTo(held(window.firstFrame()));
+        final var stream = mvc.perform(get("/projects/alpha/events")).andReturn();
+        try {
+            awaitEvent(stream.getResponse(), "event:board");
+            assertThat(stream.getResponse().getContentAsString())
+                    .as("the board no longer duplicates the held list")
+                    .doesNotContain("\"heldSaves\"");
+        } finally {
+            stream.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    @Test
+    void aSavesEventFollowsTheFirstBoardAndADrop() throws Exception {
+        // Harm: a window misses a held save or keeps offering one that was dropped.
+        saves.kept.add(refused(WINDOW, ""));
+        final var stream = mvc.perform(get("/projects/alpha/events")).andReturn();
+        try {
+            awaitEvent(stream.getResponse(), "event:saves\ndata:{\"count\":1}\n\n");
+            final String first = stream.getResponse().getContentAsString();
+            assertThat(first.indexOf("event:saves"))
+                    .as("saves follows the initial board")
+                    .isGreaterThan(first.indexOf("event:board"));
+            mvc.perform(delete("/projects/alpha/saves/" + WINDOW))
+                    .andExpect(status().isNoContent());
+            awaitEvent(stream.getResponse(), "event:saves\ndata:{\"count\":0}\n\n");
+            assertThat(stream.getResponse().getContentAsString().split("event:saves", -1))
+                    .as("one initial event and one change")
+                    .hasSize(3);
+        } finally {
+            stream.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    /** The event names a stream sends, as the description of the events operation names them. */
+    private static final Set<String> FRAME_KINDS = Set.of("board", "change", "saves", "load");
+
+    /**
+     * The members of a {@code load} event's data, as the description of the events operation names
+     * them in its words: there is no schema of its own.
+     */
+    private static final Set<String> LOAD_MEMBERS =
+            Set.of(
+                    "state",
+                    "since",
+                    "read",
+                    "total",
+                    "lastRead",
+                    "from",
+                    "kind",
+                    "waitsFor",
+                    "problem",
+                    "failure",
+                    "parameters");
+
+    @Test
+    void everyFrameOfAStreamCarriesTheMembersItsDescriptionNamesAndNoOther() throws Exception {
+        // Harm: a frame of the events stream carries a member the description does not name, the
+        // held saves the board no longer duplicates among them, or lacks one it requires, so a
+        // window built against the description reads what the planner never agreed to send.
+        saves.kept.add(refused(WINDOW, ""));
+        final var stream = mvc.perform(get("/projects/alpha/events")).andReturn();
+        final String sent;
+        try {
+            awaitEvent(stream.getResponse(), "event:saves\ndata:{\"count\":1}\n\n");
+            mvc.perform(post("/projects/alpha/saves/" + WINDOW + "/resend"))
+                    .andExpect(status().isOk());
+            // The change frame's head and its data are written apart: wait for its data whole.
+            awaitEvent(stream.getResponse(), "event:saves\ndata:{\"count\":0}\n\n");
+            sent = whole(stream.getResponse(), "event:change");
+        } finally {
+            stream.getRequest().getAsyncContext().complete();
+        }
+
+        final List<Map.Entry<String, JsonNode>> frames = frames(sent);
+        assertThat(frames)
+                .as("the kinds of frame the session sent")
+                .extracting(Map.Entry::getKey)
+                .contains("board", "saves", "change")
+                .allMatch(FRAME_KINDS::contains, "a kind the description names");
+        final com.fasterxml.jackson.databind.JsonNode schemas = description();
+        for (final Map.Entry<String, JsonNode> frame : frames) {
+            final Set<String> members = new HashSet<>();
+            frame.getValue().properties().forEach(each -> members.add(each.getKey()));
+            assertThat(members)
+                    .as("the members of a %s frame", frame.getKey())
+                    .doesNotContain("heldSaves");
+            switch (frame.getKey()) {
+                case "board" -> agreed(members, schemas.path("Board"), frame.getKey());
+                case "change" -> agreed(members, schemas.path("BoardDelta"), frame.getKey());
+                case "saves" ->
+                        assertThat(members)
+                                .as("the members of a saves frame")
+                                .containsExactly("count");
+                case "load" ->
+                        assertThat(members)
+                                .as("the members of a load frame")
+                                .isSubsetOf(LOAD_MEMBERS);
+                default -> throw new AssertionError("A frame of no known kind: " + frame.getKey());
+            }
+        }
+    }
+
+    /** Checks a frame's members against the schema its kind is described by. */
+    private static void agreed(
+            final Set<String> members,
+            final com.fasterxml.jackson.databind.JsonNode schema,
+            final String kind) {
+        final Set<String> named = new HashSet<>();
+        schema.path("properties").properties().forEach(each -> named.add(each.getKey()));
+        final Set<String> required = new HashSet<>();
+        schema.path("required").forEach(each -> required.add(each.asText()));
+        assertThat(named).as("the members the description names for a %s frame", kind).isNotEmpty();
+        assertThat(members)
+                .as("the members of a %s frame, against its schema", kind)
+                .isSubsetOf(named)
+                .containsAll(required);
+    }
+
+    /** The schemas of the description the window builds against. */
+    private static com.fasterxml.jackson.databind.JsonNode description() throws Exception {
+        try (java.io.InputStream in =
+                HeldSavesEndpointTest.class.getResourceAsStream("/openapi/planner.yaml")) {
+            assertThat(in).as("openapi/planner.yaml on the class path").isNotNull();
+            return new com.fasterxml.jackson.databind.ObjectMapper(
+                            new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
+                    .readTree(in)
+                    .path("components")
+                    .path("schemas");
+        }
+    }
+
+    /** The events of a stream's text in the order sent, each its name and its data; no comment. */
+    private static List<Map.Entry<String, JsonNode>> frames(final String sent) {
+        final JsonMapper json = JsonMapper.builder().build();
+        final List<Map.Entry<String, JsonNode>> frames = new ArrayList<>();
+        for (final String block : sent.split("\n\n")) {
+            String name = null;
+            final StringBuilder data = new StringBuilder();
+            for (final String line : block.split("\n")) {
+                if (line.startsWith("event:")) {
+                    name = line.substring("event:".length());
+                } else if (line.startsWith("data:")) {
+                    data.append(line.substring("data:".length()));
+                }
+            }
+            if (name != null) {
+                frames.add(Map.entry(name, json.readTree(data.toString())));
+            }
+        }
+        return frames;
+    }
+
+    /** The stream's text once the event named has arrived with its data and its end. */
+    private static String whole(
+            final org.springframework.mock.web.MockHttpServletResponse response, final String head)
+            throws Exception {
+        final long until = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        String text = response.getContentAsString();
+        while (!(text.contains(head) && text.indexOf("\n\n", text.indexOf(head)) >= 0)
+                && System.nanoTime() < until) {
+            Thread.sleep(10);
+            text = response.getContentAsString();
+        }
+        assertThat(text).as("the expected event, whole").contains(head);
+        return text.substring(0, text.lastIndexOf("\n\n") + 2);
+    }
+
+    private static void awaitEvent(
+            final org.springframework.mock.web.MockHttpServletResponse response, final String text)
+            throws Exception {
+        final long until = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        while (!response.getContentAsString().contains(text) && System.nanoTime() < until) {
+            Thread.sleep(10);
+        }
+        assertThat(response.getContentAsString()).as("the expected event").contains(text);
     }
 
     @Test

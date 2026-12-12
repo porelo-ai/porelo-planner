@@ -229,8 +229,8 @@ void main() {
     expect(seen.map((board) => board.revision), [isNot('changed'), 'changed']);
   });
 
-  // Harm: the window's planning tests never see a held save, because the stand-in's boards leave them out.
-  test('a held save on a mock board reaches the board after a watch event and in the separate reads', () async {
+  // Harm: the window's planning tests never see a held save because the stand-in cannot list them.
+  test('a held save is read separately from the mock board', () async {
     const save = '11111111-1111-4111-8111-111111111111';
     final source = MockPlanningSource();
     addTearDown(source.end);
@@ -276,9 +276,8 @@ void main() {
     );
     await pumpEventQueue();
 
-    expect(seen.last.heldSaves.map((held) => held.id), [save], reason: 'the watch event carries it');
-    final parts = PlanningSnapshot.fromParts(await source.planningWorkflow('demo'), await source.stories('demo'));
-    expect(parts.heldSaves.map((held) => held.id), [save], reason: 'the workflow and story reads carry it');
+    expect(seen.last.revision, 'held', reason: 'the stream keeps following the board');
+    expect((await source.listHeldSaves('demo')).map((held) => held.id), [save], reason: 'the separate read holds it');
   });
 
   // Harm: the window's tests open a Reworking dialog that cannot rework, over rules the planner never serves.

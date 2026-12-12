@@ -54,6 +54,9 @@ PlanningSnapshot _versioned(Map<String, dynamic> data) =>
     PlanningSnapshot.from({...data, 'stories': mockVersionedStories(data)});
 
 class _Backend extends Fake implements PlanningSource {
+  @override
+  Future<List<PlanHeldSave>> listHeldSaves(String project) async => const [];
+
   Map<String, dynamic> data = _fixture();
   final changes = StreamController<PlanningSnapshot>.broadcast(sync: true);
   final calls = <Map<String, dynamic>>[];

@@ -192,7 +192,6 @@ final class SerializationCheck {
                 filled.unlisted(),
                 filled.open(),
                 filled.rules(),
-                filled.heldSaves(),
                 filled.pendingSaves(),
                 filled.tracker(),
                 filled.confirmedAt(),

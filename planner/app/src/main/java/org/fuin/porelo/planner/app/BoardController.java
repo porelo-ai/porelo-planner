@@ -614,7 +614,6 @@ public class BoardController {
      * @param reasons whether the board's store keeps a move's reason
      * @param tracker where the board's store keeps the stories and issues
      * @param freshness when the board's source confirmed it, and why its last look failed
-     * @param heldSaves the saves the project's outbox keeps for the person
      * @return the workflow's answer and every story in one
      */
     static org.fuin.porelo.planner.app.answers.Board boardOf(
@@ -623,11 +622,9 @@ public class BoardController {
             final Snapshot snapshot,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
-            final WorkViews.Freshness freshness,
-            final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves) {
+            final WorkViews.Freshness freshness) {
         return WorkViews.boardOf(
-                held, board, snapshot, reasons, tracker, freshness, heldSaves, List.of(), null,
-                List.of());
+                held, board, snapshot, reasons, tracker, freshness, List.of(), null, List.of());
     }
 
     /**

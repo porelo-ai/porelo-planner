@@ -155,8 +155,12 @@ class PlanningWatch extends StreamView<PlanningSnapshot> {
     ValueListenable<PlanningLoad?>? loading,
     this.tellsReads = false,
     ValueListenable<PlanningRefusal?>? readFailed,
+    this.savesChanged,
   }) : loading = loading ?? ValueNotifier<PlanningLoad?>(null),
        readFailed = readFailed ?? ValueNotifier<PlanningRefusal?>(null);
+
+  /// Changes once for every held-save list notification, even when its count stays the same.
+  final ValueListenable<int>? savesChanged;
 
   /// Why the provider's last read after the first board failed, while the board shown stands; null once a board came.
   final ValueListenable<PlanningRefusal?> readFailed;
@@ -368,6 +372,9 @@ abstract interface class PlanningSource {
   /// revision once it is written. A save that runs, was sent again or is gone is refused, as is one the planner
   /// does not resend.
   Future<String> resendSave(String project, String save);
+
+  /// Reads the held saves in the planner's line order.
+  Future<List<PlanHeldSave>> listHeldSaves(String project);
 
   /// Drops a save of the board's held saves, as its id [save] names it, writing nothing; one that runs, was sent again
   /// or is gone is refused.

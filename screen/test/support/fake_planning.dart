@@ -416,6 +416,12 @@ class FakePlanningSource implements PlanningSource {
   @override
   Future<String> resendSave(String project, String save) async => _notServed('ResendSave');
 
+  /// The held saves the test's board names under `heldSaves`, as the planner's own read answers them.
+  @override
+  Future<List<PlanHeldSave>> listHeldSaves(String project) async => [
+    for (final held in (board['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>()) PlanHeldSave.from(held),
+  ];
+
   @override
   Future<void> dropSave(String project, String save) async => _notServed('DropSave');
 

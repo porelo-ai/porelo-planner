@@ -71,6 +71,7 @@ class PlannerWatches {
       loading: watch.loading,
       tellsReads: true,
       readFailed: watch.readFailed,
+      savesChanged: watch.savesChanged,
     );
   }
 
@@ -137,6 +138,9 @@ class PlannerWatch {
 
   /// Why the planner's last read after the first board failed, until the next board; the board shown stands.
   final ValueNotifier<PlanningRefusal?> readFailed = ValueNotifier(null);
+
+  /// Each saves event changes the serial, so equal counts and reconnects still trigger reads.
+  final ValueNotifier<int> savesChanged = ValueNotifier(0);
   Timer? _loadEnds;
 
   /// Tells the read as the planner last told it; one not told again within the source's `loadStale` counts as ended,
@@ -488,6 +492,19 @@ class PlannerWatch {
       final text = data.join('\n');
       data.clear();
       if (kind == 'load') return told(text);
+      if (kind == 'saves') {
+        final Object? json;
+        try {
+          json = jsonDecode(text);
+        } on FormatException {
+          throw const PlanningRefusal('BadAnswer', {}, 'The planner sent a saves event that is not JSON');
+        }
+        if (boards == 0 || json is! Map<String, dynamic> || json['count'] is! int || (json['count'] as int) < 0) {
+          throw const PlanningRefusal('BadAnswer', {}, 'The planner sent an invalid saves event');
+        }
+        savesChanged.value++;
+        return;
+      }
       if (kind != 'board' && kind != 'change') return;
       Object? decoded;
       try {

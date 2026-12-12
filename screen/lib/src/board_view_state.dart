@@ -32,8 +32,8 @@ extension BoardViewing on PlanningBoard {
     for (final entry in _issuePriorities.entries) entry.key: entry.value.priority,
   };
 
-  /// The saves the planner keeps for the person on this board, as the last whole board named them; empty when none.
-  List<PlanHeldSave> get heldSaves => snapshot?.heldSaves ?? const [];
+  /// The saves the planner keeps for the person, as the last held-save read named them; empty when none.
+  List<PlanHeldSave> get heldSaves => _heldSaves;
 
   /// The displayed destination: the target of this window's move until the board shows it ended.
   String displayedState(PlanStory story) {

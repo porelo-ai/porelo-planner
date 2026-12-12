@@ -102,10 +102,35 @@ public final class AgentReads {
             final int limit,
             final @Nullable String after,
             final ToIntFunction<Page<T>> characters) {
+        return page(revision, scope, items, limit, after, characters, false);
+    }
+
+    /**
+     * Selects a page, optionally allowing a continuation across board revisions.
+     *
+     * @param revision the current store revision
+     * @param scope the project, read and selection identity
+     * @param items the current selected items
+     * @param limit the maximum item count
+     * @param after the preceding continuation, or null
+     * @param characters measures a complete answer
+     * @param current whether the cursor may continue on a different revision
+     * @param <T> the item type
+     * @return the selected page
+     */
+    public static <T> Page<T> page(
+            final String revision,
+            final String scope,
+            final List<T> items,
+            final int limit,
+            final @Nullable String after,
+            final ToIntFunction<Page<T>> characters,
+            final boolean current) {
         if (limit < 1 || limit > MOST_MATCHES) {
             throw WorkRefusal.invalidPage();
         }
-        final int start = after == null ? 0 : position(after, revision, scope, items.size());
+        final int start =
+                after == null ? 0 : position(after, revision, scope, items.size(), current);
         final int last = characters.applyAsInt(new Page<>(List.of(), null));
         if (last > PAGE_CHARACTERS) {
             throw WorkRefusal.pageTooLarge();
@@ -205,6 +230,15 @@ public final class AgentReads {
 
     private static int position(
             final String after, final String revision, final String scope, final int count) {
+        return position(after, revision, scope, count, false);
+    }
+
+    private static int position(
+            final String after,
+            final String revision,
+            final String scope,
+            final int count,
+            final boolean current) {
         if (after.isEmpty() || after.length() > 4096 || !after.matches("[A-Za-z0-9_-]+")) {
             throw WorkRefusal.invalidPage();
         }
@@ -222,7 +256,10 @@ public final class AgentReads {
                     throw WorkRefusal.invalidPage();
                 }
                 if (!heldScope.equals(scope)) throw WorkRefusal.otherSelection();
-                if (!heldRevision.equals(revision)) throw WorkRefusal.pageChanged();
+                if (!heldRevision.equals(revision)) {
+                    if (!current) throw WorkRefusal.pageChanged();
+                    return Math.min(position, count);
+                }
                 if (position >= count) throw WorkRefusal.invalidPage();
                 return position;
             }
@@ -394,9 +431,14 @@ public final class AgentReads {
         for (final Story story : board.stories()) {
             if (!filters.matches(board, story)) continue;
             final List<OutlineIssue> issues = new ArrayList<>();
+            final BoardIndex index = BoardIndex.of(board);
             for (final String id : story.issues()) {
                 // An id on two issues shows each, as the board's answer does.
-                BoardIndex.of(board).issues(id).forEach(issue -> issues.add(outline(issue)));
+                index.issues(id).forEach(issue -> issues.add(outline(issue)));
+            }
+            // The sub-issues below them follow, as the board's answer lists them.
+            for (final String id : StoryRules.below(index, story)) {
+                index.issues(id).forEach(issue -> issues.add(outline(issue)));
             }
             stories.add(
                     new OutlineStory(

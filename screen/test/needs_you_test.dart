@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +15,7 @@ import 'package:porelo_planning/src/block/seen_marks.dart';
 
 import 'support/planned_orders.dart';
 import 'support/planned_window.dart';
+import 'support/own_planner.dart';
 
 Map<String, dynamic> _snapshot(
   String revision, {
@@ -167,16 +170,19 @@ StoryWorkStatus _endedAt(String at, {String outcome = 'BLOCKED'}) => StoryWorkSt
 
 /// The block in a window with the machine `builder`, whose planning is [planning].
 class _Environment {
-  _Environment(this.planning, {this.provider = 'builder'}) {
+  _Environment(this.planning, {this.provider = 'builder', this.source}) {
     window.machines.value = [machineOf('builder')];
     open();
   }
 
   final String provider;
   _Planning planning;
+  final PlanningSource? source;
   final window = PlannedWindow();
   late final client = MockPlanningClient(
-    () => [if (provided) PlanningProvider(name: provider, connected: true, projects: projects, source: planning)],
+    () => [
+      if (provided) PlanningProvider(name: provider, connected: true, projects: projects, source: source ?? planning),
+    ],
     currentProvider: () => provider,
   );
   bool provided = true;
@@ -249,6 +255,53 @@ Future<_Environment> _open(WidgetTester tester, _Planning planning) async {
 }
 
 void main() {
+  // Harm: a held save never reaches Needs you after it leaves the streamed board.
+  testWidgets('a saves event reads held saves into Needs you without paging the board', (tester) async {
+    HttpOverrides.global = null;
+    late OwnPlanner planner;
+    late HttpPlanningSource source;
+    late _Environment env;
+    await tester.runAsync(() async {
+      planner = await OwnPlanner.start((method, path, _) {
+        if (path == '/projects/demo/events') {
+          return (
+            200,
+            ': ${'x' * 20000}\n'
+                'event: board\ndata: ${jsonEncode({
+                  ..._snapshot('first'),
+                  'tracker': {'kind': 'github'},
+                  // A whole board names its repositories; the stream refuses one without them.
+                  'repositories': ['repo'],
+                  'pendingSaves': <Object>[],
+                  'noStory': <Object>[],
+                })}\n\n'
+                'event: saves\ndata: {"count":1}\n\n',
+          );
+        }
+        if (path == '/projects/demo/saves') return (200, jsonEncode({'saves': _heldSaves}));
+        return (404, '{}');
+      });
+      planner.streamed.add('/projects/demo/events');
+      source = HttpPlanningSource(planner.open);
+      env = _Environment(_Planning(_snapshot('first')), source: source);
+      for (var n = 0; n < 100 && env.rows.isEmpty; n++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    addTearDown(
+      () => tester.runAsync(() async {
+        await env.close();
+        source.close();
+        await planner.server.close(force: true);
+      }),
+    );
+    await tester.pumpWidget(_drawn(env));
+    expect(env.rows, ['held saves builder/demo']);
+    expect(find.byKey(const Key('held-save-resend group-1')), findsOneWidget);
+    expect(planner.calls.where((call) => call.$2.endsWith('/saves')), hasLength(1));
+    expect(planner.calls.where((call) => call.$2.endsWith('/workflow') || call.$2.endsWith('/stories')), isEmpty);
+  });
+
   // Harm: saves the planner still holds leave Needs you while their board is replaced and not read yet, or stay once a
   // whole board holds none.
   test('held saves stay while their board is not read whole, and end on a whole board holding none', () async {

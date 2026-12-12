@@ -73,6 +73,7 @@ class _RecordedMock {
       'POST /projects/demo/moves/preview' => 'preview-B542.json',
       'POST /projects/demo/moves' => 'move-B542.json',
       'GET /projects/demo/events' => 'board-event.json',
+      'GET /projects/demo/saves' => 'saves.json',
       _ => '',
     };
     if (file == '') {
@@ -98,7 +99,10 @@ class _RecordedMock {
       final revision = (jsonDecode(data) as Map<String, dynamic>)['revision'];
       response.headers.contentType = ContentType('text', 'event-stream');
       response.bufferOutput = false;
-      response.add(utf8.encode('event:board\nid:$revision\ndata:$data\n\n'));
+      final saves = (jsonDecode(_file('saves.json')) as Map<String, dynamic>)['saves'] as List;
+      response.add(
+        utf8.encode('event:board\nid:$revision\ndata:$data\n\nevent:saves\ndata:{"count":${saves.length}}\n\n'),
+      );
       await response.flush();
       // The stream stays open, as the planner's does, until the test ends.
       return;

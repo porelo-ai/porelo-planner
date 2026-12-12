@@ -91,17 +91,39 @@ public final class StoryRules {
             if (!inStories.contains(issue.id())
                     && workflow.states().indexOf(issue.state()) > 0
                     && !workflow.closed().contains(issue.state())) {
-                breaches.add(
-                        new Breach(
-                                issue.id(),
-                                Rule.ISSUE_IN_NO_STORY,
-                                issue.id()
-                                        + " stands past the workflow's first state in no"
-                                        + " story.",
-                                List.of(issue.id())));
+                breaches.add(noStory(issue));
             }
         }
         return List.copyOf(breaches);
+    }
+
+    /**
+     * The sub-issues at any depth of the issues a story names that it does not name itself, in the
+     * order they are found from its issues, each once: a story's move carries them and its open
+     * work counts them, so every answer that lists a story's issues shows them after its own.
+     *
+     * @param index the board's index
+     * @param story the story
+     * @return the sub-issues' ids
+     */
+    public static Set<String> below(final BoardIndex index, final Story story) {
+        final Set<String> named = new HashSet<>(story.issues());
+        final Set<String> found = new LinkedHashSet<>();
+        final ArrayDeque<String> pending = new ArrayDeque<>(story.issues());
+        final Set<String> seen = new HashSet<>();
+        while (!pending.isEmpty()) {
+            final String at = pending.remove();
+            if (!seen.add(at)) {
+                continue;
+            }
+            for (final Issue child : index.children(at)) {
+                if (!named.contains(child.id())) {
+                    found.add(child.id());
+                }
+                pending.add(child.id());
+            }
+        }
+        return found;
     }
 
     /**
@@ -499,36 +521,168 @@ public final class StoryRules {
 
         /** The highest priority among the open issues of the list and their sub-issues. */
         Optional<Floor> highest(final List<String> ids) {
-            @Nullable String highest = null;
-            int best = Integer.MAX_VALUE;
-            for (final String id : withSubIssues(ids, children)) {
-                final Issue issue = issues.get(id);
-                if (issue == null || !open(issue)) {
-                    continue;
-                }
-                final OptionalInt rank = rank(issue.priority());
-                if (rank.isPresent() && rank.getAsInt() < best) {
-                    best = rank.getAsInt();
-                    highest = id;
-                }
-            }
-            return highest == null
-                    ? Optional.empty()
-                    : Optional.of(new Floor(Story.PRIORITIES.get(best), highest));
+            return StoryRules.highest(
+                    withSubIssues(ids, id -> children.getOrDefault(id, List.of())),
+                    issues::get,
+                    this::open);
         }
     }
 
+    /**
+     * The rules read through a board's index, for the stories and issues a change touched alone:
+     * each answer equals what the rules over the whole board answer for the same item.
+     */
+    public static final class Indexed {
+
+        private final Board board;
+
+        private final BoardIndex index;
+
+        private final Optional<StoryState> rule;
+
+        /**
+         * Reads the rules through a board's index.
+         *
+         * @param board the board
+         * @param index its index
+         */
+        public Indexed(final Board board, final BoardIndex index) {
+            this.board = board;
+            this.index = index;
+            this.rule =
+                    StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()));
+        }
+
+        /**
+         * A story's least priority, as {@link #leastPriorities(Board)} answers it.
+         *
+         * @param story the story, of the board
+         * @return its least priority, or empty
+         */
+        public Optional<String> leastPriority(final Story story) {
+            return highest(story.issues()).map(Floor::priority);
+        }
+
+        /**
+         * A story's breach of its issues' priority, as {@link #of(Board)} answers it.
+         *
+         * @param story the story, of the board
+         * @return the breach, or empty
+         */
+        public Optional<Breach> belowIssue(final Story story) {
+            return StoryRules.belowIssue(story, this::highest);
+        }
+
+        /**
+         * An issue's breach of standing in no story, as {@link #of(Board)} answers it on a board
+         * whose stories each know all their issues; on another it answers none.
+         *
+         * @param issue the issue, of the board
+         * @return the breach, or empty
+         */
+        public Optional<Breach> inNoStory(final Issue issue) {
+            final Workflow workflow = board.workflow();
+            if (inStories(issue.id())
+                    || workflow.states().indexOf(issue.state()) <= 0
+                    || workflow.closed().contains(issue.state())) {
+                return Optional.empty();
+            }
+            return Optional.of(noStory(issue));
+        }
+
+        /**
+         * Whether an issue stands in a story, as {@link #inStories(Board)} tells: a story names it
+         * or a parent above it.
+         *
+         * @param id the issue's id
+         * @return true when it does
+         */
+        public boolean inStories(final String id) {
+            final Set<String> seen = new HashSet<>();
+            final ArrayDeque<String> pending = new ArrayDeque<>(List.of(id));
+            while (!pending.isEmpty()) {
+                final String at = pending.remove();
+                if (!seen.add(at)) {
+                    continue;
+                }
+                if (!index.stories(at).isEmpty()) {
+                    return true;
+                }
+                for (final Issue copy : index.issues(at)) {
+                    final String parent = copy.parent();
+                    if (parent != null) {
+                        pending.add(parent);
+                    }
+                }
+            }
+            return false;
+        }
+
+        private Optional<Floor> highest(final List<String> ids) {
+            return StoryRules.highest(
+                    withSubIssues(ids, id -> index.children(id).stream().map(Issue::id).toList()),
+                    id -> {
+                        final List<Issue> copies = index.issues(id);
+                        return copies.isEmpty() ? null : copies.getLast();
+                    },
+                    issue -> openBeforeReview(board.workflow(), rule, issue.state()));
+        }
+    }
+
+    /** The highest priority among the open issues of the ids, in their order. */
+    private static Optional<Floor> highest(
+            final Set<String> ids,
+            final java.util.function.Function<String, @Nullable Issue> issues,
+            final java.util.function.Predicate<Issue> open) {
+        @Nullable String highest = null;
+        int best = Integer.MAX_VALUE;
+        for (final String id : ids) {
+            final Issue issue = issues.apply(id);
+            if (issue == null || !open.test(issue)) {
+                continue;
+            }
+            final OptionalInt rank = rank(issue.priority());
+            if (rank.isPresent() && rank.getAsInt() < best) {
+                best = rank.getAsInt();
+                highest = id;
+            }
+        }
+        return highest == null
+                ? Optional.empty()
+                : Optional.of(new Floor(Story.PRIORITIES.get(best), highest));
+    }
+
     private static Optional<Floor> floor(final Story story, final Index index) {
+        return floor(story, index::highest);
+    }
+
+    private static Optional<Floor> floor(
+            final Story story,
+            final java.util.function.Function<List<String>, Optional<Floor>> highest) {
         final OptionalInt own = rank(story.priority());
         if (own.isEmpty()) {
             return Optional.empty();
         }
-        return index.highest(story.issues())
+        return highest.apply(story.issues())
                 .filter(floor -> rank(floor.priority()).orElseThrow() < own.getAsInt());
     }
 
+    private static Breach noStory(final Issue issue) {
+        return new Breach(
+                issue.id(),
+                Rule.ISSUE_IN_NO_STORY,
+                issue.id() + " stands past the workflow's first state in no story.",
+                List.of(issue.id()));
+    }
+
     private static Optional<Breach> belowIssue(final Story story, final Index index) {
-        return floor(story, index)
+        return belowIssue(story, index::highest);
+    }
+
+    private static Optional<Breach> belowIssue(
+            final Story story,
+            final java.util.function.Function<List<String>, Optional<Floor>> highest) {
+        return floor(story, highest)
                 .map(
                         floor ->
                                 new Breach(
@@ -543,10 +697,16 @@ public final class StoryRules {
 
     private static Set<String> withSubIssues(
             final List<String> issues, final Map<String, List<String>> children) {
+        return withSubIssues(issues, id -> children.getOrDefault(id, List.of()));
+    }
+
+    private static Set<String> withSubIssues(
+            final List<String> issues,
+            final java.util.function.Function<String, List<String>> children) {
         final Set<String> all = new LinkedHashSet<>(issues);
         final ArrayDeque<String> pending = new ArrayDeque<>(issues);
         while (!pending.isEmpty()) {
-            for (final String id : children.getOrDefault(pending.remove(), List.of())) {
+            for (final String id : children.apply(pending.remove())) {
                 if (all.add(id)) {
                     pending.add(id);
                 }

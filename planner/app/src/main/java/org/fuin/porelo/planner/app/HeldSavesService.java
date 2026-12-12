@@ -21,14 +21,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * The resend and the drop of a save a project's outbox keeps for the person, each a whole use case:
- * the project's lock, the check that the save is held, the store's write and the windows told of
- * it. It knows no HTTP; every refusal is the core's or the store's.
+ * The list of the saves a project's outbox keeps for the person, and the resend and the drop of
+ * one, each a whole use case: the project's lock, the check that the save is held, the store's
+ * write and the windows told of it. It knows no HTTP; every refusal is the core's or the store's.
  */
 @Service
 public class HeldSavesService {
 
     private static final Logger LOG = LoggerFactory.getLogger(HeldSavesService.class);
+
+    /** Why the held saves cannot be told yet: they are told against a board. */
+    private static final String NOT_READ = "the project's board is not read yet";
 
     private final Projects projects;
 
@@ -48,6 +51,29 @@ public class HeldSavesService {
         this.projects = projects;
         this.changes = changes;
         this.held = held;
+    }
+
+    /**
+     * Reads the held lines against the board the project's store holds, as the changes stream's
+     * frames tell them, without settling or writing them; it starts no read of the board.
+     *
+     * @param name the project's checked name
+     * @return the ordered held lines
+     * @throws WorkRefusal WorkRecordUnavailable while the store holds no board yet
+     */
+    public List<org.fuin.porelo.planner.app.answers.HeldSave> list(final String name) {
+        final PlanningStore store = projects.store(name);
+        if (store.held().isEmpty()) {
+            throw WorkRefusal.recordUnavailable(name, NOT_READ);
+        }
+        final Board board;
+        try {
+            board = store.board();
+        } catch (final StoreException.Loading loading) {
+            // The board held a moment ago was dropped; the next board's frame tells the list.
+            throw WorkRefusal.recordUnavailable(name, NOT_READ);
+        }
+        return HeldSaveLines.answers(name, held.of(name), board, store.boardReadAt(board));
     }
 
     /**
@@ -239,7 +265,7 @@ public class HeldSavesService {
 
     /**
      * Answers where a save stands: queued, being written, written whole with the revision it left,
-     * or held for the person with the reason the board's held saves give it.
+     * or held for the person with the reason its held-save list gives it.
      *
      * @param name the project's checked name
      * @param id the save's checked id

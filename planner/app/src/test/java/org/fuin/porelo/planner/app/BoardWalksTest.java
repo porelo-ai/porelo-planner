@@ -33,6 +33,10 @@ class BoardWalksTest {
             Map.ofEntries(
                     entry("app.BoardChangeWrites", "maps the board once for a change's preview"),
                     entry("app.BoardLog", "counts the board's items once per read for the log"),
+                    entry(
+                            "app.FrameAnswers",
+                            "finds a frame's changed items where two boards' lists stop matching,"
+                                    + " once per frame; maps only those"),
                     entry("app.IssueCreation", "copies the board once with a new issue in it"),
                     entry("app.MoveService", "maps the board once per step of a staged move"),
                     entry("app.PendingBoard", "lays the queued states over the board once"),

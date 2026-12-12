@@ -141,6 +141,7 @@ class MockAnswersTest {
             answers.put("stories-" + number + ".json", page);
         }
         answers.put("board-event.json", firstBoardEvent());
+        answers.put("saves.json", body(call("GET", "/projects/demo/saves", null)));
         answers.put("issue-B541.json", body(call("GET", "/projects/demo/issues/B541", null)));
         final String preview = body(call("POST", "/projects/demo/moves/preview", MOVE_B542));
         answers.put("preview-B542.json", preview);

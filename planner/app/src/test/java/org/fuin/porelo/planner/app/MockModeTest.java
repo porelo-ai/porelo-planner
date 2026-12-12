@@ -607,7 +607,7 @@ class MockModeTest {
     }
 
     @Test
-    void aHeldSaveAskedForIsOnTheBoardWithItsAnswerAndTriesUntilItIsResent() throws Exception {
+    void aHeldSaveAskedForIsListedWithItsAnswerAndTriesUntilItIsResent() throws Exception {
         // The window's tests of a held save read it from the planner's mock; a mock that serves
         // none, or one without the forge's answer, its request id or its tries, leaves the
         // window's held-save row untested, and one kept past a resend or a reset leaks into the
@@ -712,25 +712,11 @@ class MockModeTest {
         assertThat(heldSaves("review").size()).as("all four still held").isEqualTo(4);
     }
 
-    /** The held saves of the first board a project's stream tells. */
+    /** The held saves of a project, as its own read answers them. */
     private static JsonNode heldSaves(final String project) throws Exception {
-        final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
-        final HttpResponse<java.util.stream.Stream<String>> stream =
-                PersonCalls.stream(address, "/projects/" + project + "/events");
-        try (java.util.stream.Stream<String> lines = stream.body()) {
-            final String board =
-                    CompletableFuture.supplyAsync(
-                                    () ->
-                                            lines.filter(
-                                                            line ->
-                                                                    line.startsWith("data:")
-                                                                            && line.contains(
-                                                                                    "\"heldSaves\""))
-                                                    .findFirst()
-                                                    .orElseThrow())
-                            .get(20, TimeUnit.SECONDS);
-            return JSON.readTree(board.substring("data:".length())).path("heldSaves");
-        }
+        final var response = call(runtime, "GET", "/projects/" + project + "/saves", null);
+        assertThat(response.statusCode()).as("the held-save read").isEqualTo(200);
+        return JSON.readTree(response.body()).path("saves");
     }
 
     @Test

@@ -50,6 +50,9 @@ public class EventsController {
     /** How often a stream waiting for its first board tells how far the read has come. */
     private static final Duration LOAD_EVERY = Duration.ofSeconds(5);
 
+    /** How long a read told as stopped is waited for to be counted as ended. */
+    private static final Duration COUNTED_WITHIN = Duration.ofMillis(250);
+
     private final WorkService work;
 
     private final Duration keepAlive;
@@ -155,11 +158,11 @@ public class EventsController {
             return;
         } catch (final IOException | RuntimeException e) {
             LOG.debug("A stream ended while the board was read: {}", LogText.of(e.getMessage()));
-            emitter.complete();
+            ended(emitter);
             return;
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
-            emitter.complete();
+            ended(emitter);
             return;
         }
         send(emitter, subscription, follow, name);
@@ -187,7 +190,7 @@ public class EventsController {
     }
 
     /** Tells a first read's refusal in the stream that already began, and ends the stream. */
-    private static void failed(final SseEmitter emitter, final Throwable cause) {
+    static void failed(final SseEmitter emitter, final Throwable cause) {
         try {
             emitter.send(
                     SseEmitter.event()
@@ -196,7 +199,19 @@ public class EventsController {
         } catch (final IOException | RuntimeException e) {
             LOG.debug("A stream ended before its refusal: {}", LogText.of(e.getMessage()));
         }
-        emitter.complete();
+        ended(emitter);
+    }
+
+    /**
+     * Ends a stream; one the container already ended after an error stays ended, since completing
+     * it again throws and would leave a stack trace in the planner's log for every lost window.
+     */
+    static void ended(final SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (final IllegalStateException e) {
+            LOG.debug("A stream was already ended: {}", LogText.of(e.getMessage()));
+        }
     }
 
     /** The load event's data for a read that failed: its problem, words and parameters. */
@@ -264,7 +279,9 @@ public class EventsController {
     /**
      * Streams the boards; while the store reads the whole board again, a reload's read or a poll's,
      * it tells the read's progress every few seconds, and that the read ended: with its board, as
-     * done, or as failed with its problem, which leaves the stream open.
+     * done, or as failed with its problem, which leaves the stream open. A read's end is told from
+     * the reads the registry counted as ended, never from whether a step saw it run: every Reload's
+     * read is told once, however quickly it ran, and a poll's read only when its progress was told.
      */
     private void send(
             final SseEmitter emitter,
@@ -273,47 +290,86 @@ public class EventsController {
             final String name) {
         try {
             final BoardChanges sent = new BoardChanges();
+            // The reads ended before the first board are told by that board.
+            ChangesRegistry.ReadEnds told = follow.readEnds();
+            java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> saves =
+                    java.util.List.of();
             boolean toldLocked = false;
             // A project given anew in the meantime has closed it; its old board is not sent.
             if (subscription.open()) {
-                final org.fuin.porelo.planner.app.answers.Board first =
-                        follow.board(subscription.firstFrame());
+                final FrameAnswers.Answer first = follow.board(subscription.firstFrame());
                 sent.send(emitter, first);
-                toldLocked = toldLocked(emitter, first, false);
+                saves = heldSaves(subscription.firstFrame());
+                saves(emitter, saves.size());
+                toldLocked = toldLocked(emitter, first.board(), false);
             }
             final Duration step = keepAlive.compareTo(LOAD_EVERY) < 0 ? keepAlive : LOAD_EVERY;
             Instant lastSent = Instant.now();
-            Instant readSince = Instant.now();
             // A look right after the first board takes about a second: its progress is told at
             // once, so the window sees it end with done rather than never see it.
-            boolean reading = subscription.open() && follow.reading().isPresent();
-            if (reading) {
+            boolean owed = subscription.open() && follow.reading().isPresent();
+            if (owed) {
                 load(emitter, follow, Instant.now());
                 lastSent = Instant.now();
             }
+            if (owed) {
+                // Only the ends after its progress was told count for the read told.
+                told = new ChangesRegistry.ReadEnds(follow.readEnds().all(), told.whole());
+            }
+            // The last read's end was told at its stop, before the registry counted it.
+            boolean late = false;
+            // The last step sent a board, which tells a read that ended with it.
+            boolean boardBefore = false;
             while (subscription.open()) {
                 final Optional<Changes.Frame> next = subscription.nextFrame(step);
                 if (!subscription.open()) {
                     break;
                 }
+                // The count first: a read counted as ended has its failure recorded before.
+                ChangesRegistry.ReadEnds ends = follow.readEnds();
+                Optional<ChangesRegistry.ReadFailure> failed = follow.lastFailure();
                 final boolean readsNow = follow.reading().isPresent();
-                if (readsNow && !reading) {
-                    readSince = Instant.now().minus(step);
+                if (owed && !readsNow && ends.all() == told.all()) {
+                    // The store tells its read stopped a moment before the registry counts its
+                    // end and outcome: they are waited for that moment, never a step.
+                    ends = counted(follow, told);
+                    failed = follow.lastFailure();
                 }
-                final Optional<ChangesRegistry.ReadFailure> failed = follow.lastFailure();
-                final Instant since = readSince;
-                final org.fuin.porelo.planner.app.answers.@Nullable Board answer =
+                final FrameAnswers.@Nullable Answer answer =
                         next.isPresent() ? follow.board(next.get()) : null;
                 boolean changed = false;
+                // Told before the board of the same frame: a window that sees a save leave the
+                // board's pending
+                // saves knows by then that the held list changed, and takes the save as written
+                // only once it has
+                // read that list.
+                if (next.isPresent()) {
+                    final var current = heldSaves(next.get());
+                    if (!current.equals(saves)) {
+                        saves(emitter, current.size());
+                        saves = current;
+                        changed = true;
+                    }
+                }
                 if (answer != null && sent.send(emitter, answer)) {
                     changed = true;
-                    toldLocked = toldLocked(emitter, answer, toldLocked);
+                    toldLocked = toldLocked(emitter, answer.board(), toldLocked);
                 }
-                final boolean readFailed =
-                        !readsNow
-                                && reading
-                                && failed.isPresent()
-                                && failed.get().at().isAfter(since);
+                // A Reload's read that ended is told, however quickly it ran; any other read's
+                // only once its progress was told, at its stop.
+                boolean ended = !readsNow && (owed || ends.whole() != told.whole());
+                if (ended && !owed && late) {
+                    // The count of the read told at its stop a step ago: it was told then.
+                    ended = false;
+                    told = ends;
+                }
+                late = false;
+                if (ended) {
+                    late = ends.all() == told.all();
+                    told = ends;
+                    owed = false;
+                }
+                final boolean readFailed = ended && failed.isPresent();
                 if (changed) {
                     lastSent = Instant.now();
                 }
@@ -327,12 +383,17 @@ public class EventsController {
                                             failure(failed.get().cause()),
                                             MediaType.APPLICATION_JSON));
                     lastSent = Instant.now();
-                } else if (changed) {
-                    // The change was this step's word; no progress, end or keep-alive follows it.
+                } else if (changed || (ended && boardBefore)) {
+                    // The change was this step's word, or the last step's board told the read's
+                    // end; no progress, end or keep-alive follows it.
                 } else if (readsNow) {
                     load(emitter, follow, Instant.now());
                     lastSent = Instant.now();
-                } else if (reading) {
+                    if (!owed) {
+                        told = new ChangesRegistry.ReadEnds(ends.all(), told.whole());
+                    }
+                    owed = true;
+                } else if (ended) {
                     // A read that changed nothing sends no board; the window is told it ended.
                     emitter.send(
                             SseEmitter.event()
@@ -343,7 +404,7 @@ public class EventsController {
                     emitter.send(SseEmitter.event().comment(" keep-alive"));
                     lastSent = Instant.now();
                 }
-                reading = readsNow;
+                boardBefore = changed;
             }
         } catch (final IOException | RuntimeException e) {
             // The window went away; its subscription goes with it.
@@ -352,7 +413,40 @@ public class EventsController {
             Thread.currentThread().interrupt();
         } finally {
             subscription.close();
-            emitter.complete();
+            ended(emitter);
         }
+    }
+
+    /**
+     * The reads ended once the read told has been counted, or as they stand after a moment: a read
+     * the registry does not count is told by its stop alone.
+     */
+    private static ChangesRegistry.ReadEnds counted(
+            final WorkService.Follow follow, final ChangesRegistry.ReadEnds told)
+            throws InterruptedException {
+        final long until = System.nanoTime() + COUNTED_WITHIN.toNanos();
+        ChangesRegistry.ReadEnds ends = follow.readEnds();
+        while (ends.all() == told.all() && System.nanoTime() < until) {
+            Thread.sleep(10);
+            ends = follow.readEnds();
+        }
+        return ends;
+    }
+
+    /** The held saves a frame tells, the lines {@code GET /projects/{project}/saves} answers. */
+    private static java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves(
+            final Changes.Frame frame) {
+        return frame.held().stream()
+                .filter(org.fuin.porelo.planner.app.answers.HeldSave.class::isInstance)
+                .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
+                .toList();
+    }
+
+    /** Tells the window that the held saves changed, so it reads their list. */
+    private static void saves(final SseEmitter emitter, final int count) throws IOException {
+        emitter.send(
+                SseEmitter.event()
+                        .name("saves")
+                        .data(Map.of("count", count), MediaType.APPLICATION_JSON));
     }
 }

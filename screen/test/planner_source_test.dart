@@ -3847,12 +3847,13 @@ void main() {
     late Map<String, Object?> held;
     // Whether the planner shows a save on its stream, as it does.
     late bool shows;
+    late _Streams streams;
 
     /// A board on a planner that holds one story and one issue in no story, answers every read from what it holds and
     /// takes a move of PR1 into Finished and a hang of PR9 into ST1.
     Future<(_Planner, PlanningBoard)> opened(Duration readWait) async {
       final (planner, source) = await _started();
-      final streams = _Streams(planner, first: false);
+      streams = _Streams(planner, first: false);
       held = boardAt('r1');
       shows = true;
       _Reply saved(Map<String, Object?> next, Map<String, Object?> answer, {int status = 200}) {
@@ -3917,8 +3918,9 @@ void main() {
       expect(reads(planner), ['GET /projects/demo/events'], reason: 'the stream alone');
     });
 
-    // Harm: a save whose board the stream never brings shows as saving for good.
-    test('a save whose board does not come is read whole once after the deadline, on the stream it has', () async {
+    // Harm: a save whose board the stream never brings shows as saving for good, or the window pages the board beside
+    // its stream for it.
+    test('a save whose board does not come opens the stream anew once after the deadline, and pages nothing', () async {
       final (planner, board) = await opened(const Duration(seconds: 1));
       shows = false;
 
@@ -3928,15 +3930,18 @@ void main() {
       expect(board.stories.single.state, 'Backlog', reason: 'the story\'s state comes only with the planner\'s board');
       expect(reads(planner), ['GET /projects/demo/events'], reason: 'nothing is read before the deadline');
 
-      await _until(() => board.stories.single.state == 'Finished', 'the board read after the deadline');
+      await _until(() => streams.opened.length == 2, 'the stream opened anew after the deadline');
+      // The new stream's first board is whole, as the planner sends it.
+      streams.opened.last.add(_whole(held));
+      await _until(() => board.stories.single.state == 'Finished', 'the board of the stream opened anew');
       await _until(() => board.pending.isEmpty, 'the save shown written');
-      // A second deadline's time: the board is read once, and the stream is not opened again.
+      // A second deadline's time: the stream is opened once more only, and no board is read beside it.
       await Future<void>.delayed(const Duration(milliseconds: 1500));
-      expect(board.noStory.map((issue) => issue.id), ['PR9'], reason: 'the board read names them too');
+      expect(board.noStory.map((issue) => issue.id), ['PR9'], reason: 'the whole board names them too');
       expect(board.moveProblem, isNull);
-      expect(reads(planner).where((target) => target.contains('/events')), hasLength(1));
-      expect(reads(planner).where((target) => target.contains('/stories')), hasLength(1));
-      expect(reads(planner).where((target) => target.contains('/issues?story=none')), hasLength(1));
+      expect(reads(planner).where((target) => target.contains('/events')), hasLength(2));
+      expect(reads(planner).where((target) => target.contains('/stories')), isEmpty);
+      expect(reads(planner).where((target) => target.contains('/issues')), isEmpty);
     });
   });
 }

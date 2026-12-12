@@ -1343,8 +1343,6 @@ class PlanningSnapshot {
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
       repositoryWarningsReported = source.repositoryWarningsReported,
-      heldSaves = source.heldSaves,
-      heldSavesReported = source.heldSavesReported,
       pendingSaves = source.pendingSaves,
       pendingSavesReported = source.pendingSavesReported,
       // A save may mend or break a rule; none is shown until the next whole board names them anew.
@@ -1366,16 +1364,11 @@ class PlanningSnapshot {
       tracker = PlanningTracker.from(map['tracker']),
       faults = _planStrings(map['faults']),
       vaultLocked = map['vaultLocked'] == true,
-      // A whole board leaves the lock out while it is open, so its held saves, which it must carry, say it was one.
-      vaultLockedReported = map['vaultLocked'] is bool || map['heldSaves'] is List,
+      // A whole board carries its stories and workflow even when the unlocked vault is omitted.
+      vaultLockedReported = map['vaultLocked'] is bool || map['stories'] is List && map['states'] is List,
       freshness = PlanBoardFreshness.from(map),
       unlisted = _planList(map['unlisted'], PlanUnlistedIssue.from),
-      unlistedReported = map['unlisted'] is List || map['heldSaves'] is List,
-      heldSaves = [
-        for (final save in _planList(map['heldSaves'], PlanHeldSave.from))
-          if (save.id.isNotEmpty) save,
-      ],
-      heldSavesReported = map['heldSaves'] is List,
+      unlistedReported = map['unlisted'] is List || map['stories'] is List && map['states'] is List,
       pendingSaves = [
         for (final save in _planList(map['pendingSaves'], PlanningPendingSave.from))
           if (save.id.isNotEmpty) save,
@@ -1417,9 +1410,6 @@ class PlanningSnapshot {
       unlisted = board.unlistedReported ? board.unlisted : workflow.unlisted,
       unlistedReported = board.unlistedReported || workflow.unlistedReported,
       // A whole board names them; a list read leaves the last whole board's standing.
-      heldSaves = board.heldSavesReported ? board.heldSaves : workflow.heldSaves,
-      heldSavesReported = board.heldSavesReported || workflow.heldSavesReported,
-      // A whole board names them; a list read leaves the last whole board's standing.
       pendingSaves = board.pendingSavesReported ? board.pendingSaves : workflow.pendingSaves,
       pendingSavesReported = board.pendingSavesReported || workflow.pendingSavesReported,
       repositories = board.repositoriesReported ? board.repositories : workflow.repositories,
@@ -1458,8 +1448,6 @@ class PlanningSnapshot {
       freshness = source.freshness,
       unlisted = source.unlisted,
       unlistedReported = source.unlistedReported,
-      heldSaves = source.heldSaves,
-      heldSavesReported = source.heldSavesReported,
       pendingSaves = source.pendingSaves,
       pendingSavesReported = source.pendingSavesReported,
       repositories = source.repositories,
@@ -1480,7 +1468,7 @@ class PlanningSnapshot {
       noStoryReported = source.noStoryReported,
       open = source.open;
 
-  /// [source] with the lock, the unlisted issues and the held saves of [prior] where [source] reports none of them,
+  /// [source] with the lock and the unlisted issues of [prior] where [source] reports none of them,
   /// since a read of the lists leaves what the last whole board named standing.
   PlanningSnapshot.keeping(PlanningSnapshot source, PlanningSnapshot prior)
     : work = source.work,
@@ -1491,8 +1479,6 @@ class PlanningSnapshot {
       freshness = source.freshness.reported ? source.freshness : prior.freshness,
       unlisted = source.unlistedReported ? source.unlisted : prior.unlisted,
       unlistedReported = source.unlistedReported || prior.unlistedReported,
-      heldSaves = source.heldSavesReported ? source.heldSaves : prior.heldSaves,
-      heldSavesReported = source.heldSavesReported || prior.heldSavesReported,
       pendingSaves = source.pendingSavesReported ? source.pendingSaves : prior.pendingSaves,
       pendingSavesReported = source.pendingSavesReported || prior.pendingSavesReported,
       repositories = source.repositories,
@@ -1523,8 +1509,6 @@ class PlanningSnapshot {
       freshness = source.freshness,
       unlisted = source.unlisted,
       unlistedReported = source.unlistedReported,
-      heldSaves = source.heldSaves,
-      heldSavesReported = source.heldSavesReported,
       pendingSaves = source.pendingSaves,
       pendingSavesReported = source.pendingSavesReported,
       repositories = source.repositories,
@@ -1568,12 +1552,6 @@ class PlanningSnapshot {
 
   /// Whether the planner sent the unlisted issues, as a whole board does.
   final bool unlistedReported;
-
-  /// The saves the planner keeps for the person, its own source's first; empty when none were reported.
-  final List<PlanHeldSave> heldSaves;
-
-  /// Whether the planner sent the held saves, as a whole board does.
-  final bool heldSavesReported;
 
   /// The saves of the planner's queue for this project not yet ended, oldest first; empty when none were reported.
   final List<PlanningPendingSave> pendingSaves;

@@ -198,7 +198,7 @@ paths:
       summary: Hold a save on the mock board
       description: >-
         Only in the mock mode (`porelo-planner --mock`), for the window's tests: gives the project one held save of
-        the window's own, which its board's `heldSaves` then carries: it would change the priority of an issue of the
+        the window's own, which `GET /projects/{project}/saves` then carries: it would change the priority of an issue of the
         mock board, and was tried three times, the last held with the forge's answer and its request id. A resend
         writes it as written whole and a drop removes it, each writing nothing to the mock board; a reset forgets it.
         Outside the mock mode a POST here answers 404, as for a path that does not exist.
@@ -328,9 +328,14 @@ paths:
         this connection. Work-only changes retain the revision, including a cancellation or Needs you. Saves,
         polls and `refresh` publish the current board and work snapshot. An identical answer sends no event.
         A comment line `: keep-alive` comes every 15 s while nothing changes; a reader that falls behind gets one
-        delta covering every skipped frame. Only sent board changes count as frames; load events and comments do
+        delta covering every skipped frame. Only sent board changes count as frames; saves events, load events and comments do
         not count. A reconnect, with `Last-Event-ID` or without, gets the current whole board first. An unknown
-        project is refused before the stream starts. While the store reads the board,
+        project is refused before the stream starts. Event `saves`, with `data` `{"count": n}`, follows the first
+        `board` on every connection and comes again whenever the held-save list changes: a save is held, resent,
+        dropped or settled against the board, including a change whose count stays the same; a later one comes
+        before the `change` of the same frame, so a save that leaves `pendingSaves` held is told first. The count is the
+        number of lines `GET /projects/{project}/saves` answers; the window reads that list on each `saves` event.
+        While the store reads the board,
         whole or by a look, event `load` tells the read's progress at least every 5 s, its `data` `{"state":
         "reading", "since", "read", "total", "lastRead", "from", "kind", "waitsFor"}`. `kind` is `whole` (also when it
         is absent) for a read of the whole board, item by item, a `refresh` told so from the moment it is asked, even
@@ -522,8 +527,10 @@ paths:
         Answers a page of the project's stories with all their issues, without descriptions. State and priority
         select the story's own fields; repository selects a story when any of its issues is of that repository.
         Values within a filter are alternatives; different filters must all match. The open counts cover the whole
-        board on every page. Follow next until null, keeping the same filters. The revision identifies store content;
-        live work status may change between pages. Pages contain at most 60,000 JSON characters including their
+        board on every page. Follow next until null, keeping the same filters. Each page is read from the board
+        current then: a cursor stays valid when the board's revision moved between pages, so a story that moved
+        meanwhile may be skipped or answered twice. The window takes its board from the changes stream and pages
+        nothing here. The revision identifies store content; live work status may change between pages. Pages contain at most 60,000 JSON characters including their
         envelope, except an indivisible item larger than that bound, which is answered alone.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
@@ -1471,7 +1478,7 @@ paths:
         did not stand, or one whose rule reads beyond its own item, is not sent. A move of an item a pending save
         writes is taken and queued behind that save, never refused for it. The board's `pendingSaves` carries the
         save while it is queued or being written; once written it leaves them, and refused or held it moves to
-        `heldSaves` with its own reason - the places of a conflict, the store's refusal or failure, or not sent
+        `GET /projects/{project}/saves` with its own reason - the places of a conflict, the store's refusal or failure, or not sent
         behind another - for the person to send again or drop. The changes stream announces the board when the save
         is queued, starts and ends. A move whose call failed after it may have written counts as saved when the
         board read after it shows it, and is held otherwise.
@@ -1903,6 +1910,46 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
+  /projects/{project}/saves:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: listHeldSaves
+      x-mcp: false a held save is the person's to resend or drop
+      summary: Read the held saves
+      description: >-
+        Every save the project's outbox keeps refused or held for the person, the groups written to this
+        project's repository and branch first, in the order they were taken, then those kept from another
+        source; empty when nothing is held, and on a store whose saves go through no outbox. A group stays here
+        until it is resent and written whole, or dropped. A window's group also leaves on its own, dropped by the
+        planner as it tells a board read after the group's newest try, when every change its commands not yet
+        written make is a state, worker, priority, size or estimate that board already holds, or an issue's
+        state the issue has passed in the workflow's order after it changed since the group was judged, so a
+        move back the person saved is never taken as passed; a group folded into a line leaves only with
+        every group of its line. A run's group, one kept from another source, and one with a comment, a reason,
+        a new item, a text or any other change still open never leave on their own. The lines are told against
+        the board the planner holds, as the changes stream's frames are, and the stream tells each change of the
+        list as event `saves`. Before the planner holds a board of the project, the read answers
+        WorkRecordUnavailable (503) and starts no read of the board.
+      tags: [work]
+      responses:
+        '200':
+          description: The held saves, in their line order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeldSaveList'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
   /projects/{project}/saves/{save}/resend:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1912,13 +1959,13 @@ paths:
       x-mcp: false a held save is the person's to send again
       summary: Send a held save again
       description: >-
-        Sends a group of the board's `heldSaves` that is `resendable` again; a text refused as not savable for its
+        Sends a group of `GET /projects/{project}/saves` that is `resendable` again; a text refused as not savable for its
         own words is refused again as `NotSavable` and stays held to be dropped. A window's save turns back to queued
         and runs again, judged on the versions it was judged on when first sent, never on the board as it stands
         now; its commands already written are not written again. A run's group, whose task end was refused before
         it wrote and whose run is not halted, is saved again by its run: the run lands the event it kept against
         the board as it stands now, once only however often it is sent, as a repeated report is. Either is
-        answered as a move: the revision once the group is written, and the group then leaves `heldSaves`; refused
+        answered as a move: the revision once the group is written, and the group then leaves `GET /projects/{project}/saves`; refused
         again, it stays there with the new reason, and the refusal is answered. While a save in flight, a stage
         result's among them, writes one of the group's items, the resend waits until that save ends and then sends
         the group; when that save still flies after the wait, the group stays held and the resend is answered as Busy.
@@ -1969,7 +2016,7 @@ paths:
       description: >-
         Answers a save's state by the save id a queued move's answer named: QUEUED while it waits in the project's
         queue, SAVING while it is being written, SAVED with the revision it left once it is written whole, or HELD
-        with the reason, in the words the board's `heldSaves` carries, once it was refused or held for the person.
+        with the reason, in the words `GET /projects/{project}/saves` carries, once it was refused or held for the person.
         It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
         save is kept to be read, the newest 1000 of the project; NoSuchSave means the save is no longer kept, or
         was never taken.
@@ -1992,10 +2039,10 @@ paths:
       x-mcp: false a held save is the person's to drop
       summary: Drop a held save
       description: >-
-        Removes a group of the board's `heldSaves` from the outbox, a halted run's and one kept from another source
+        Removes a group of `GET /projects/{project}/saves` from the outbox, a halted run's and one kept from another source
         among them, writing nothing to the store; what its commands wrote before they were held stays written. The
         planner's log names the group's id and its commands' targets. Beside this call only the planner itself
-        removes a held group, a window's whose every change the board already holds, as `heldSaves` says; a save it
+        removes a held group, a window's whose every change the board already holds, as `GET /projects/{project}/saves` says; a save it
         removed so is answered as NoSuchSave. A group that is not refused or held, because it runs or another window
         resent it, is refused as SaveNotHeld. Of a line of folded saves, every group of the line is dropped.
       tags: [work]
@@ -2235,7 +2282,8 @@ paths:
       summary: The board in short
       description: >-
         Answers the board the planner holds in short, without reading the store anew: each story with its id, title,
-        state and priority and each of its issues with its id, state, size and priority, in the board's order, then the
+        state and priority and each of its issues with its id, state, size and priority, in the board's order, the
+        sub-issues below them following as the board lists them, then the
         issues no story names that are not sub-issues of an issue a story names. What it says of an item equals what
         the board says of it at the same revision. State and priority select each story's own fields and each loose
         issue's own fields; repository selects a story when any of its issues is of that repository, and a loose issue
@@ -2489,8 +2537,8 @@ paths:
         as the call alone would have answered it; `save` names the queued save, and is absent when nothing was queued.
         getSave with that save id tells whether the moves were saved, with the revision, or held, and why. A queued
         save is judged on the board the preview read; a change by anyone else since at the parts a move writes or its
-        rule read refuses that item alone when the save is written, and each move not saved then stays in the board's
-        `heldSaves` with its own reason. An agent's and a window's save of the same item are written in the order
+        rule read refuses that item alone when the save is written, and each move not saved then stays in
+        `GET /projects/{project}/saves` with its own reason. An agent's and a window's save of the same item are written in the order
         taken. The JSON body is at most 65536 bytes. The changes stream announces the board when the save is queued,
         starts and ends.
       tags: [board]
@@ -2954,8 +3002,9 @@ components:
       required: false
       description: >-
         Opaque next cursor from the preceding page of this project and read, with the same filters or search words.
-        Invalid cursors or changed selections answer InvalidName (400); a changed store revision answers PageChanged
-        (409), requiring a restart without after. The cursor is a continuation, not an authorization credential.
+        Invalid cursors or changed selections answer InvalidName (400). For listStories, each page reads the board
+        current at that page; a changed revision is accepted, and a cursor past the end answers an empty final page.
+        Other reads answer PageChanged (409) on a changed revision, requiring a restart without after. The cursor is a continuation, not an authorization credential.
       schema:
         type: string
         minLength: 1
@@ -3038,7 +3087,7 @@ components:
       name: save
       in: path
       required: true
-      description: The id of a save, as a queued move's answer, the board's `pendingSaves` or its `heldSaves` name it.
+      description: The id of a save, as a queued move's answer, the board's `pendingSaves` or `GET /projects/{project}/saves` name it.
       schema:
         $ref: '#/components/schemas/SaveId'
 
@@ -4706,7 +4755,7 @@ components:
         repositories, the stories and the issues in no story.
       type: object
       required:
-        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, heldSaves, pendingSaves, noStory, confirmedAt]
+        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, pendingSaves, noStory, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -4804,29 +4853,13 @@ components:
             carries it, and a delta replaces the list when it changes; a window that reads none shows none.
           items:
             $ref: '#/components/schemas/RuleBreach'
-        heldSaves:
-          type: array
-          maxItems: 100
-          description: >-
-            Every save the project's outbox keeps refused or held for the person, the groups written to this
-            project's repository and branch first, in the order they were taken, then those kept from another
-            source; empty when nothing is held, and on a store whose saves go through no outbox. A group stays here
-            until it is resent and written whole, or dropped. A window's group also leaves on its own, dropped by the
-            planner as it tells a board read after the group's newest try, when every change its commands not yet
-            written make is a state, worker, priority, size or estimate that board already holds, or an issue's
-            state the issue has passed in the workflow's order after it changed since the group was judged, so a
-            move back the person saved is never taken as passed; a group folded into a line leaves only with
-            every group of its line. A run's group, one kept from another source, and one with a comment, a reason,
-            a new item, a text or any other change still open never leave on their own.
-          items:
-            $ref: '#/components/schemas/HeldSave'
         pendingSaves:
           type: array
           maxItems: 1000
           description: >-
             Every save of the project's queue not yet ended, oldest first: queued, or being written; empty when none
             is, and on a store whose saves go through no outbox. A save written whole leaves the list; one refused
-            or held moves to `heldSaves` with its reason.
+            or held moves to `GET /projects/{project}/saves` with its reason.
           items:
             $ref: '#/components/schemas/PendingSave'
         noStory:
@@ -4952,11 +4985,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RuleBreach'
-        heldSaves:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: array
-          items:
-            $ref: '#/components/schemas/HeldSave'
         pendingSaves:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array
@@ -5532,6 +5560,19 @@ components:
           description: Why the move is refused; present exactly when REFUSED.
           allOf:
             - $ref: '#/components/schemas/Problem'
+    HeldSaveList:
+      description: >-
+        The saves the project's outbox keeps refused or held for the person, as `GET /projects/{project}/saves`
+        answers them.
+      type: object
+      required: [saves]
+      properties:
+        saves:
+          type: array
+          maxItems: 100
+          description: Every held save, in line order; empty when none is held.
+          items:
+            $ref: '#/components/schemas/HeldSave'
     SaveState:
       description: >-
         Where a queued save stands: QUEUED while it waits, SAVING while it is being written, SAVED once written whole
@@ -5554,7 +5595,7 @@ components:
           type: string
           maxLength: 512
           description: >-
-            Why the save is held, in the words the board's `heldSaves` carries for it; present exactly when HELD.
+            Why the save is held, in the words `GET /projects/{project}/saves` carries for it; present exactly when HELD.
         items:
           type: array
           description: The items the save writes, each once, in the order of its commands.
@@ -5563,7 +5604,7 @@ components:
     PendingSave:
       description: >-
         A save of the project's queue not yet ended: QUEUED while it waits, SAVING while it is being written, with
-        what it changes, in the lines `heldSaves` carries, each naming its item as `target`.
+        what it changes, in the lines `GET /projects/{project}/saves` carries, each naming its item as `target`.
       type: object
       required: [id, state, changes]
       properties:
@@ -6384,6 +6425,9 @@ components:
           description: The story's web page, or null when it has none.
         issues:
           type: array
+          description: >-
+            The issues the story names, in its order, then the sub-issues below them at any depth that it does not name
+            itself, each once with its parent: a move of the story carries them and its open work counts them.
           items:
             $ref: '#/components/schemas/Issue'
         work:

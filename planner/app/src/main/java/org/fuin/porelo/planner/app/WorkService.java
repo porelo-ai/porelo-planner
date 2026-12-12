@@ -1091,6 +1091,9 @@ public class WorkService {
         private final String project;
         private final PlanningStore store;
 
+        /** The stream's answers, each laid on the one before. */
+        private final FrameAnswers frames = new FrameAnswers();
+
         private Follow(final String project, final PlanningStore store) {
             this.project = project;
             this.store = store;
@@ -1111,20 +1114,25 @@ public class WorkService {
             return changes.lastFailure(project);
         }
 
-        /** Maps a frame with the captured store's tracker and current held task counts. */
-        public org.fuin.porelo.planner.app.answers.Board board(
-                final org.fuin.porelo.planner.core.Changes.Frame frame) {
-            return WorkViews.boardOf(
+        /** Reads how many reads of the project ended, every one and the Reloads' alone. */
+        public ChangesRegistry.ReadEnds readEnds() {
+            return changes.readEnds(project);
+        }
+
+        /**
+         * Maps a frame with the captured store's tracker and current held task counts, laid on the
+         * frame this stream mapped before: frames are mapped in the stream's order, one at a time.
+         * The answer tells what its rows changed against the frame's before, for the stream's
+         * change.
+         */
+        FrameAnswers.Answer board(final org.fuin.porelo.planner.core.Changes.Frame frame) {
+            return frames.board(
                     helds.in(project),
                     frame.board(),
                     frame.work(),
                     frame.reasons(),
                     store.tracker(),
                     WorkViews.Freshness.of(store, frame.board()),
-                    frame.held().stream()
-                            .filter(org.fuin.porelo.planner.app.answers.HeldSave.class::isInstance)
-                            .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
-                            .toList(),
                     frame.held().stream()
                             .filter(
                                     org.fuin.porelo.planner.app.answers.PendingSave.class

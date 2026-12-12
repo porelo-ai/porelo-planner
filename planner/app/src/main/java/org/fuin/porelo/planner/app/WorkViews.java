@@ -143,26 +143,42 @@ final class WorkViews {
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness,
-            final List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves,
             final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
             final @Nullable String plan,
             final List<org.fuin.porelo.planner.core.plan.Placement> placed) {
-        final org.fuin.porelo.planner.app.answers.Workflow workflow =
-                workflowOf(board, reasons, tracker, freshness);
-        final OpenWork.Counter counter = new OpenWork.Counter(board);
+        return boardOf(
+                held,
+                board,
+                snapshot,
+                reasons,
+                tracker,
+                freshness,
+                pendingSaves,
+                plan,
+                placed,
+                new OpenWork.Counter(board));
+    }
+
+    /**
+     * Maps a whole board with the open work its counter counts.
+     *
+     * @param counter the board's counter, which the caller may read on after
+     */
+    static org.fuin.porelo.planner.app.answers.Board boardOf(
+            final TaskHelds.Counts held,
+            final Board board,
+            final Snapshot snapshot,
+            final boolean reasons,
+            final org.fuin.porelo.planner.store.Tracker tracker,
+            final Freshness freshness,
+            final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
+            final @Nullable String plan,
+            final List<org.fuin.porelo.planner.core.plan.Placement> placed,
+            final OpenWork.Counter counter) {
         final Map<String, String> least = StoryRules.leastPriorities(board);
-        return new org.fuin.porelo.planner.app.answers.Board(
-                workflow.revision(),
-                workflow.confirmedAt(),
-                workflow.lookFailure(),
-                workflow.tracker(),
-                board.faults().contains(StoreException.VaultLocked.FAULT) ? Boolean.TRUE : null,
-                board.names(),
-                board.repositoryWarnings().stream().map(WorkViews::repositoryWarning).toList(),
-                workflow.states(),
-                workflow.phases(),
-                workflow.work(),
-                workflow.faults(),
+        return board(
+                workflowOf(board, reasons, tracker, freshness),
+                board,
                 reasons,
                 board.stories().stream()
                         .map(
@@ -178,19 +194,55 @@ final class WorkViews {
                         .toList(),
                 board.unlisted().stream().map(WorkViews::unlistedIssue).toList(),
                 open(counter.board()),
-                StoryRules.of(board).stream()
-                        .map(
-                                breach ->
-                                        new RuleBreach(
-                                                breach.item(),
-                                                RuleBreach.RuleEnum.fromValue(
-                                                        breach.rule().spelled()),
-                                                breach.words()))
-                        .toList(),
-                heldSaves,
+                StoryRules.of(board).stream().map(WorkViews::ruleBreach).toList(),
                 pendingSaves,
                 noStory(board, snapshot, counter.minutes(), issue -> true),
                 plan);
+    }
+
+    /**
+     * The board answer of a board's parts mapped: what the board itself carries beside its rows is
+     * mapped here, the rows are given.
+     */
+    static org.fuin.porelo.planner.app.answers.Board board(
+            final org.fuin.porelo.planner.app.answers.Workflow workflow,
+            final Board board,
+            final boolean reasons,
+            final List<org.fuin.porelo.planner.app.answers.Story> stories,
+            final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted,
+            final org.fuin.porelo.planner.app.answers.OpenWork open,
+            final List<RuleBreach> rules,
+            final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
+            final List<org.fuin.porelo.planner.app.answers.Issue> noStory,
+            final @Nullable String plan) {
+        return new org.fuin.porelo.planner.app.answers.Board(
+                workflow.revision(),
+                workflow.confirmedAt(),
+                workflow.lookFailure(),
+                workflow.tracker(),
+                board.faults().contains(StoreException.VaultLocked.FAULT) ? Boolean.TRUE : null,
+                board.names(),
+                board.repositoryWarnings().stream().map(WorkViews::repositoryWarning).toList(),
+                workflow.states(),
+                workflow.phases(),
+                workflow.work(),
+                workflow.faults(),
+                reasons,
+                stories,
+                unlisted,
+                open,
+                rules,
+                pendingSaves,
+                noStory,
+                plan);
+    }
+
+    /** A breach of the stories' rules as the board answer carries it. */
+    static RuleBreach ruleBreach(final StoryRules.Breach breach) {
+        return new RuleBreach(
+                breach.item(),
+                RuleBreach.RuleEnum.fromValue(breach.rule().spelled()),
+                breach.words());
     }
 
     static List<ChangedItem> changed(
@@ -411,6 +463,32 @@ final class WorkViews {
             final Snapshot snapshot,
             final OpenWork.Counter counter,
             final @Nullable String leastPriority) {
+        return story(
+                held,
+                placed,
+                board,
+                story,
+                snapshot,
+                counter.minutes(),
+                counter.story(story),
+                leastPriority);
+    }
+
+    /**
+     * Answers a story with its open work and its issues' minutes counted by the caller.
+     *
+     * @param minutes the minutes left of the story's issues at least, by id
+     * @param open the story's open work, or null where it cannot be counted
+     */
+    static org.fuin.porelo.planner.app.answers.Story story(
+            final TaskHelds.Counts held,
+            final List<org.fuin.porelo.planner.core.plan.Placement> placed,
+            final Board board,
+            final Story story,
+            final Snapshot snapshot,
+            final Map<String, Double> minutes,
+            final @Nullable OpenWork open,
+            final @Nullable String leastPriority) {
         return new org.fuin.porelo.planner.app.answers.Story(
                 story.version().value(),
                 story.id(),
@@ -422,9 +500,9 @@ final class WorkViews {
                 story.size(),
                 story.labels(),
                 story.link(),
-                issues(board, story, snapshot, counter.minutes()),
+                issues(board, story, snapshot, minutes),
                 WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
-                storyOpen(counter.story(story)),
+                storyOpen(open),
                 WorkAnswers.warnings(story.warnings(), leastPriority));
     }
 
@@ -460,15 +538,26 @@ final class WorkViews {
             final Snapshot snapshot,
             final Map<String, Double> minutes) {
         final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
+        final BoardIndex index = BoardIndex.of(board);
         for (final String id : story.issues()) {
             // An id on two issues shows each, warned, so neither is hidden.
-            BoardIndex.of(board)
-                    .issues(id)
+            index.issues(id)
+                    .forEach(
+                            issue ->
+                                    issues.add(WorkAnswers.issue(board, issue, snapshot, minutes)));
+        }
+        for (final String id : below(index, story)) {
+            index.issues(id)
                     .forEach(
                             issue ->
                                     issues.add(WorkAnswers.issue(board, issue, snapshot, minutes)));
         }
         return issues;
+    }
+
+    /** The sub-issues below a story's issues, as {@link StoryRules#below} finds them. */
+    static Set<String> below(final BoardIndex index, final Story story) {
+        return StoryRules.below(index, story);
     }
 
     static org.fuin.porelo.planner.app.answers.Issue issue(

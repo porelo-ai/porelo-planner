@@ -1,24 +1,22 @@
 package org.fuin.porelo.planner.store;
 
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A board's issues by id and by parent, its stories by id and by the issues they hold, and each
- * item's place on the board, so an answer finds a story's issues, an issue's stories and an issue's
- * sub-issues without walking the whole board per item.
+ * A board's issues by id, by parent and by blocker, its stories by id and by the issues they hold,
+ * and each item's place on the board, so an answer finds a story's issues, an issue's stories, an
+ * issue's sub-issues and the issues waiting on it without walking the whole board per item.
  *
  * <p>Each half belongs to the list it is built from: the issues' half is built once per issue list
  * and held by that list, the stories' half likewise, so a board asked again, or two boards asked in
  * turn, build nothing again, and a board laid with only its stories changed keeps its issues' half.
- * No index outlives its board's lists.
+ * A list a store laid from an indexed one by setting, putting in or taking out a few items lays its
+ * half on the half before from those edits, so the index of a board laid with a change costs the
+ * change, not the board. No index outlives its board's lists and the few laid on.
  */
 public final class BoardIndex {
 
@@ -30,45 +28,78 @@ public final class BoardIndex {
         this.storySide = storySide;
     }
 
-    /** The issues by id and by parent, and each issue's place, built from one issue list. */
-    private static final class IssueSide {
-        private final Map<String, List<Issue>> issues = new HashMap<>();
-        private final Map<String, List<Issue>> children = new HashMap<>();
-        private final Map<Issue, Integer> places = new IdentityHashMap<>();
+    /** The issues' kinds of key: by id, by parent, by the blockers they wait on. */
+    private static final List<ItemIndex.Keys<Issue>> ISSUE_KEYS =
+            List.of(
+                    issue -> List.of(issue.id()),
+                    issue -> issue.parent() == null ? List.of() : List.of(issue.parent()),
+                    Issue::blockedBy);
 
-        private IssueSide(final List<Issue> all) {
-            int place = 0;
-            for (final Issue issue : all) {
-                issues.computeIfAbsent(issue.id(), id -> new ArrayList<>(1)).add(issue);
-                final String parent = issue.parent();
-                if (parent != null) {
-                    children.computeIfAbsent(parent, id -> new ArrayList<>(1)).add(issue);
-                }
-                places.putIfAbsent(issue, place++);
-            }
+    private static final int BY_ID = 0;
+
+    private static final int BY_PARENT = 1;
+
+    private static final int BY_BLOCKER = 2;
+
+    /** The stories' kinds of key: by the issues they hold, each once, and by id. */
+    private static final List<ItemIndex.Keys<Story>> STORY_KEYS =
+            List.of(
+                    story -> List.copyOf(new LinkedHashSet<>(story.issues())),
+                    story -> List.of(story.id()));
+
+    private static final int BY_ISSUE = 0;
+
+    private static final int BY_STORY_ID = 1;
+
+    /**
+     * The issues by id, by parent and by the blockers they wait on, and each issue's place, of one
+     * issue list; laid on the side of the list before from the list's edits when it can be.
+     */
+    private static final class IssueSide implements ItemList.Layable<Issue> {
+        private final ItemIndex<Issue> index;
+
+        private IssueSide(final ItemIndex<Issue> index) {
+            this.index = index;
         }
-    }
 
-    /** The stories by the issues they hold and by id, and each story's place, from one list. */
-    private static final class StorySide {
-        private final Map<String, List<Story>> stories = new HashMap<>();
-        private final Map<String, List<Story>> storiesById = new HashMap<>();
-        private final Map<Story, Integer> places = new IdentityHashMap<>();
+        private static IssueSide whole(final List<Issue> all) {
+            return new IssueSide(ItemIndex.whole(ISSUE_KEYS, all));
+        }
 
-        private StorySide(final List<Story> all) {
-            int place = 0;
-            for (final Story story : all) {
-                for (final String id : new LinkedHashSet<>(story.issues())) {
-                    stories.computeIfAbsent(id, key -> new ArrayList<>(1)).add(story);
-                }
-                storiesById.computeIfAbsent(story.id(), id -> new ArrayList<>(1)).add(story);
-                places.putIfAbsent(story, place++);
-            }
+        @Override
+        public @Nullable Object laid(
+                final ItemList<Issue> now, final List<ItemList.Edit<Issue>> edits) {
+            final ItemIndex<Issue> laid = index.laid(edits);
+            return laid == null ? null : new IssueSide(laid);
         }
     }
 
     /**
-     * Answers the board's index, its halves built once per list of the board and held by it.
+     * The stories by the issues they hold and by id, and each story's place, of one story list;
+     * laid on the side of the list before from the list's edits when it can be.
+     */
+    private static final class StorySide implements ItemList.Layable<Story> {
+        private final ItemIndex<Story> index;
+
+        private StorySide(final ItemIndex<Story> index) {
+            this.index = index;
+        }
+
+        private static StorySide whole(final List<Story> all) {
+            return new StorySide(ItemIndex.whole(STORY_KEYS, all));
+        }
+
+        @Override
+        public @Nullable Object laid(
+                final ItemList<Story> now, final List<ItemList.Edit<Story>> edits) {
+            final ItemIndex<Story> laid = index.laid(edits);
+            return laid == null ? null : new StorySide(laid);
+        }
+    }
+
+    /**
+     * Answers the board's index, its halves built once per list of the board and held by it; a list
+     * edited from an indexed one lays its half from the edits.
      *
      * @param board the board
      * @return its index
@@ -79,12 +110,12 @@ public final class BoardIndex {
         // A board holds its lists as item lists; a list of another kind is indexed for this ask.
         final IssueSide issueSide =
                 issues instanceof ItemList<Issue> held
-                        ? held.derived(IssueSide.class, IssueSide::new)
-                        : new IssueSide(issues);
+                        ? held.derived(IssueSide.class, IssueSide::whole)
+                        : IssueSide.whole(issues);
         final StorySide storySide =
                 stories instanceof ItemList<Story> held
-                        ? held.derived(StorySide.class, StorySide::new)
-                        : new StorySide(stories);
+                        ? held.derived(StorySide.class, StorySide::whole)
+                        : StorySide.whole(stories);
         return new BoardIndex(issueSide, storySide);
     }
 
@@ -95,7 +126,7 @@ public final class BoardIndex {
      * @return its issues, none when the board holds none
      */
     public List<Issue> issues(final String id) {
-        return issueSide.issues.getOrDefault(id, List.of());
+        return issueSide.index.values(BY_ID, id);
     }
 
     /**
@@ -105,7 +136,7 @@ public final class BoardIndex {
      * @return the stories holding it
      */
     public List<Story> stories(final String id) {
-        return storySide.stories.getOrDefault(id, List.of());
+        return storySide.index.values(BY_ISSUE, id);
     }
 
     /**
@@ -115,7 +146,7 @@ public final class BoardIndex {
      * @return its stories, none when the board holds none
      */
     public List<Story> storiesById(final String id) {
-        return storySide.storiesById.getOrDefault(id, List.of());
+        return storySide.index.values(BY_STORY_ID, id);
     }
 
     /**
@@ -125,7 +156,39 @@ public final class BoardIndex {
      * @return its sub-issues, one level down, none when the board holds none
      */
     public List<Issue> children(final String parent) {
-        return issueSide.children.getOrDefault(parent, List.of());
+        return issueSide.index.values(BY_PARENT, parent);
+    }
+
+    /**
+     * Answers the issues that wait on the given id as a blocker, in the board's order.
+     *
+     * @param blocker the blocker's id
+     * @return the issues naming it among their blockers, none when the board holds none
+     */
+    public List<Issue> blocking(final String blocker) {
+        return issueSide.index.values(BY_BLOCKER, blocker);
+    }
+
+    /**
+     * Answers a story's place among the board's stories.
+     *
+     * @param story one of the board's own stories
+     * @return its index in the board's stories
+     * @throws IllegalArgumentException for a story of another board
+     */
+    public int place(final Story story) {
+        return place(storySide.index, story);
+    }
+
+    /**
+     * Answers an issue's place among the board's issues.
+     *
+     * @param issue one of the board's own issues
+     * @return its index in the board's issues
+     * @throws IllegalArgumentException for an issue of another board
+     */
+    public int place(final Issue issue) {
+        return place(issueSide.index, issue);
     }
 
     /**
@@ -137,7 +200,7 @@ public final class BoardIndex {
      * @return the order of the board's stories
      */
     public Comparator<Story> storyOrder() {
-        return Comparator.comparingInt(story -> place(storySide.places, story));
+        return Comparator.comparingInt(story -> place(storySide.index, story));
     }
 
     /**
@@ -149,11 +212,11 @@ public final class BoardIndex {
      * @return the order of the board's issues
      */
     public Comparator<Issue> issueOrder() {
-        return Comparator.comparingInt(issue -> place(issueSide.places, issue));
+        return Comparator.comparingInt(issue -> place(issueSide.index, issue));
     }
 
-    private static <T> int place(final Map<T, Integer> places, final T item) {
-        final Integer place = places.get(item);
+    private static <T> int place(final ItemIndex<T> index, final T item) {
+        final Integer place = index.place(item);
         if (place == null) {
             throw new IllegalArgumentException("Not an item of the indexed board");
         }

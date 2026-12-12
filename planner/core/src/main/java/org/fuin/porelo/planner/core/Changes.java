@@ -54,8 +54,8 @@ public final class Changes {
      * @param store the project's store; a project given anew gets changes of its own
      * @param whenIdle runs once each time the last subscription is closed
      * @param work the project's work, or null for none
-     * @param held reads the saves the project keeps for the person, as the board given carries
-     *     them, compared by equality
+     * @param held reads the saves the project keeps for the person, told against the board given,
+     *     compared by equality
      */
     public Changes(
             final PlanningStore store,
@@ -76,7 +76,8 @@ public final class Changes {
      * @param board the board
      * @param work the local work generation
      * @param reasons whether the board's store keeps a move's reason
-     * @param held the saves the project keeps for the person, as the board carries them
+     * @param held the saves the project keeps for the person, as the window is told them beside the
+     *     board
      */
     public record Frame(Board board, Snapshot work, boolean reasons, List<?> held) {
 

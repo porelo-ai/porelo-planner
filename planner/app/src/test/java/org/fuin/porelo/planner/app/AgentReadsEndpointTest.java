@@ -236,7 +236,8 @@ class AgentReadsEndpointTest {
 
     /** Guards the HTTP refusals for incompatible continuations and invalid limits. */
     @Test
-    void allReadsRefuseStaleMalformedAndChangedSelectionCursors() throws Exception {
+    void readsRefuseMalformedAndChangedSelectionCursorsAndStoriesAcceptANewRevision()
+            throws Exception {
         // Harm: incompatible pages are combined into a plausible but incomplete board.
         current = largeBoard();
         for (final String read : List.of("stories", "outline", "issues", "search")) {
@@ -288,8 +289,7 @@ class AgentReadsEndpointTest {
                                     .param("state", "Backlog")
                                     .param("story", "none")
                                     .param("words", "cache"))
-                    .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.title").value("PageChanged"));
+                    .andExpect(read.equals("stories") ? status().isOk() : status().isConflict());
             current = before;
             for (final String limit : List.of("0", "201", "bad", "")) {
                 mvc.perform(
@@ -319,8 +319,8 @@ class AgentReadsEndpointTest {
                     .as("its own priority")
                     .isEqualTo("ST1");
             assertThat(answer.path("stories").get(0).path("issues").size())
-                    .as("all of its issues")
-                    .isEqualTo(1);
+                    .as("all of its issues, the one below its issue too")
+                    .isEqualTo(2);
             assertThat(json("/projects/alpha/" + read + "?repository=other").path("stories").size())
                     .as("no story has an issue of the other repository")
                     .isZero();
@@ -339,8 +339,9 @@ class AgentReadsEndpointTest {
                 json("/projects/alpha/stories?state=Backlog&priority=Low&repository=porelo-store");
         assertThat(stories.path("stories").size()).as("the selected story").isEqualTo(1);
         assertThat(ids(stories.path("stories").get(0).path("issues")))
-                .as("both issues of the story, though the second matches no filter")
-                .containsExactly("AB1", "AB4");
+                .as(
+                        "both issues of the story, though the second matches no filter, then the one below")
+                .containsExactly("AB1", "AB4", "AB1.1");
         assertThat(
                         ids(
                                 json("/projects/alpha/outline"
@@ -461,6 +462,11 @@ class AgentReadsEndpointTest {
                 .andExpect(jsonPath("$.next").value(org.hamcrest.Matchers.nullValue()));
     }
 
+    /** A field's value, a missing one read as null. */
+    private static JsonNode said(final JsonNode node) {
+        return node.isMissingNode() ? tools.jackson.databind.node.NullNode.getInstance() : node;
+    }
+
     private static Board largeBoard() {
         return largeBoard("Cache " + "\\\"\n雪".repeat(120));
     }
@@ -504,9 +510,11 @@ class AgentReadsEndpointTest {
                     .isEqualTo(full.path("issues").size());
             for (int i = 0; i < full.path("issues").size(); i++) {
                 for (final String member : List.of("id", "title", "state", "size", "priority")) {
-                    assertThat(brief.path("issues").get(i).path(member))
+                    // The board's issue leaves out a priority it has none of; the outline says
+                    // null.
+                    assertThat(said(brief.path("issues").get(i).path(member)))
                             .as("story %d issue %d %s", s, i, member)
-                            .isEqualTo(full.path("issues").get(i).path(member));
+                            .isEqualTo(said(full.path("issues").get(i).path(member)));
                 }
             }
         }

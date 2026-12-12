@@ -135,6 +135,37 @@ public final class ChangesRegistry implements AutoCloseable {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
+     * How many reads of a project ended, failed ones among them, each counted once its failure or
+     * success is recorded: every read, the timed polls among them, and the whole reads a Reload
+     * asked for alone. A stream compares them with those it told, so it tells every read's end
+     * once, however quickly the read began and ended.
+     *
+     * @param all every read that ended
+     * @param whole the whole reads a Reload asked for that ended
+     */
+    public record ReadEnds(long all, long whole) {
+
+        /** No read ended. */
+        static final ReadEnds NONE = new ReadEnds(0, 0);
+
+        private ReadEnds ended(final boolean reload) {
+            return new ReadEnds(all + 1, reload ? whole + 1 : whole);
+        }
+    }
+
+    private final Map<String, ReadEnds> ends = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Answers how many reads of a project ended, at once and from any thread.
+     *
+     * @param project the project's checked name
+     * @return the reads ended, none before the first
+     */
+    public ReadEnds readEnds(final String project) {
+        return ends.getOrDefault(project, ReadEnds.NONE);
+    }
+
+    /**
      * Answers the last failed read of a project, if no read succeeded since.
      *
      * @param project the project's checked name
@@ -148,6 +179,7 @@ public final class ChangesRegistry implements AutoCloseable {
     private synchronized void readEnded(
             final String project,
             final PlanningStore from,
+            final boolean reload,
             final @Nullable RuntimeException failure) {
         final boolean current;
         try {
@@ -156,25 +188,31 @@ public final class ChangesRegistry implements AutoCloseable {
             return;
         }
         if (current) {
-            readEnded(project, failure);
+            readEnded(project, reload, failure);
         }
     }
 
     /** Records a poll's end, unless its project is no longer followed through those changes. */
     private synchronized void readEnded(
-            final String project, final Changes from, final @Nullable RuntimeException failure) {
+            final String project,
+            final Changes from,
+            final boolean reload,
+            final @Nullable RuntimeException failure) {
         final Followed known = followed.get(project);
         if (known != null && known.changes() == from) {
-            readEnded(project, failure);
+            readEnded(project, reload, failure);
         }
     }
 
-    private void readEnded(final String project, final @Nullable RuntimeException failure) {
+    private void readEnded(
+            final String project, final boolean reload, final @Nullable RuntimeException failure) {
         if (failure == null) {
             failures.remove(project);
         } else {
             failures.put(project, new ReadFailure(java.time.Instant.now(), failure));
         }
+        // Counted after its outcome, so a stream that sees the count reads the outcome too.
+        ends.merge(project, ReadEnds.NONE.ended(reload), (was, one) -> was.ended(reload));
     }
 
     /**
@@ -343,7 +381,9 @@ public final class ChangesRegistry implements AutoCloseable {
         idle(project);
     }
 
-    /** The changes of a given project, telling its board with the saves its outbox keeps. */
+    /**
+     * The changes of a given project, telling its board with the saves its outbox keeps beside it.
+     */
     private Changes changes(final String project) {
         final Projects.Given given = projects.given(project);
         final PlanningStore store = given.store();
@@ -352,8 +392,8 @@ public final class ChangesRegistry implements AutoCloseable {
                 () -> idle(project),
                 given.work(),
                 board -> {
-                    // The held saves, then the saves of the queue not yet ended, which the board's
-                    // answer parts again by their kind.
+                    // The held saves, then the saves of the queue not yet ended: the board's answer
+                    // takes the pending ones, and the stream tells the held ones by event saves.
                     final HeldSaves saves = held.of(project);
                     final java.util.List<Object> told =
                             new java.util.ArrayList<>(
@@ -393,7 +433,7 @@ public final class ChangesRegistry implements AutoCloseable {
         final PlanningStore store = projects.store(project);
         if (known == null) {
             if (!store.reloadsAlone()) {
-                return polled(project, store.refresh()).revision().value();
+                return reloaded(project, store, () -> polled(project, store.refresh()));
             }
             // Before any window follows the project its first read may outlast the window's wait
             // too; a stream opened meanwhile joins that read and tells its board.
@@ -406,9 +446,9 @@ public final class ChangesRegistry implements AutoCloseable {
                                 store.reloadAsked();
                                 try {
                                     polled(project, store.refresh());
-                                    readEnded(project, store, null);
+                                    readEnded(project, store, true, null);
                                 } catch (final RuntimeException e) {
-                                    readEnded(project, store, e);
+                                    readEnded(project, store, true, e);
                                     LOG.warn(
                                             "Refreshing project {} failed: {}",
                                             LogText.of(project),
@@ -420,7 +460,7 @@ public final class ChangesRegistry implements AutoCloseable {
             return held;
         }
         if (!store.reloadsAlone()) {
-            return polled(project, known.changes().poll()).revision().value();
+            return reloaded(project, store, () -> polled(project, known.changes().poll()));
         }
         // A whole read of a large project outlasts the window's wait, so the board kept is
         // answered at once, none before the first, and the read goes on alone; its stream tells
@@ -433,9 +473,9 @@ public final class ChangesRegistry implements AutoCloseable {
                         () -> {
                             try {
                                 polled(project, known.changes().poll());
-                                readEnded(project, known.changes(), null);
+                                readEnded(project, known.changes(), true, null);
                             } catch (final RuntimeException e) {
-                                readEnded(project, known.changes(), e);
+                                readEnded(project, known.changes(), true, e);
                                 LOG.warn(
                                         "Refreshing project {} failed: {}",
                                         LogText.of(project),
@@ -443,6 +483,25 @@ public final class ChangesRegistry implements AutoCloseable {
                             }
                         });
         return kept;
+    }
+
+    /**
+     * Runs a Reload's whole read in the caller's thread and records its end as a read ends alone,
+     * then answers its revision or throws what it threw.
+     */
+    private String reloaded(
+            final String project,
+            final PlanningStore store,
+            final java.util.function.Supplier<Board> read) {
+        final Board board;
+        try {
+            board = read.get();
+        } catch (final RuntimeException e) {
+            readEnded(project, store, true, e);
+            throw e;
+        }
+        readEnded(project, store, true, null);
+        return board.revision().value();
     }
 
     /**
@@ -848,9 +907,9 @@ public final class ChangesRegistry implements AutoCloseable {
     private void poll(final String project, final Changes changes) {
         try {
             polled(project, changes.pollOnSchedule());
-            readEnded(project, changes, null);
+            readEnded(project, changes, false, null);
         } catch (final StoreException.NoForgeAccess refused) {
-            readEnded(project, changes, refused);
+            readEnded(project, changes, false, refused);
             LOG.warn(
                     "Fetching project {} was refused, its streams end: {}",
                     LogText.of(project),
@@ -858,7 +917,7 @@ public final class ChangesRegistry implements AutoCloseable {
             // Its windows open their stream again, are told the refusal and offer a token.
             end(project, changes);
         } catch (final RuntimeException e) {
-            readEnded(project, changes, e);
+            readEnded(project, changes, false, e);
             // The store's words are free of secrets and local paths; the next poll tries again.
             LOG.warn(
                     "Fetching project {} failed: {}",

@@ -311,8 +311,7 @@ class BoardFaultsTest {
                 new Snapshot(0, Map.of()),
                 false,
                 org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
-                freshness,
-                List.of());
+                freshness);
     }
 
     // Harm: a board the source has not confirmed, or after a failed look, reads to the person

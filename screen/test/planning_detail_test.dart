@@ -290,9 +290,12 @@ void main() {
     expect(backend.moveCalls, isEmpty, reason: 'nothing was saved over the change');
     expect(detail.pendingMoves, isEmpty);
     expect(board.moveProblem, contains('nothing was moved'));
+    // The window reads no board beside its stream: the changed board comes as the planner's stream sends it.
+    backend.push('demo', backend.boards['demo']!);
+    await _flush();
     detail.queueMove('B541', 'Review');
     await _flush();
-    expect(backend.moveCalls, hasLength(1), reason: 'moved again on the board read again, it is saved');
+    expect(backend.moveCalls, hasLength(1), reason: 'moved again on the board the stream brought, it is saved');
     expect(detail.issues!.issues.singleWhere((issue) => issue.id == 'B541').state, 'Review');
     detail.dispose();
     board.dispose();

@@ -1,0 +1,2 @@
+title: Held saves are read on their own, announced by a saves event on the stream, and no longer sent with the board.
+type: changed

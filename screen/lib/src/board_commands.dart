@@ -318,13 +318,14 @@ extension BoardCommands on PlanningBoard {
   /// A line whose list of folded saves cannot be read is neither resent nor dropped, as the view offers neither.
   String? heldSaveUnavailable(String save) {
     if (_disposed || !live) return 'the planning board is not live';
+    if (!heldSavesReported) return 'the held saves have not been read';
     if (actionBusy || saving) return 'waiting for the planner';
     final held = heldSaves.where((each) => each.id == save).firstOrNull;
     if (held == null) return 'the save is no longer held';
     return held.savesUnreadable ? 'the planner\'s list of the saves in this line cannot be read' : null;
   }
 
-  /// Sends the held save [save] again; answers whether the planner wrote it. The board that follows no longer holds
+  /// Sends the held save [save] again; answers whether the planner wrote it. The list that follows no longer holds
   /// it; a refusal's words stand in [actionProblem].
   Future<bool> resendSave(String save) async {
     final held = heldSaves.where((each) => each.id == save).firstOrNull;
@@ -337,17 +338,10 @@ extension BoardCommands on PlanningBoard {
     return _heldSaveCall(save, 'resent', (source, name) => source.resendSave(name, save));
   }
 
-  /// Drops the held save [save], writing nothing; answers whether the planner dropped it. The board no longer holds
-  /// it at the revision it stands at, so the drop ends on any board the watch brings since it began.
-  Future<bool> dropSave(String save) =>
-      _heldSaveCall(save, 'dropped', (source, name) => source.dropSave(name, save), awaitsBoard: true);
+  /// Drops the held save [save], writing nothing, and reads the held list after the answer.
+  Future<bool> dropSave(String save) => _heldSaveCall(save, 'dropped', (source, name) => source.dropSave(name, save));
 
-  Future<bool> _heldSaveCall(
-    String save,
-    String done,
-    Future<void> Function(PlanningSource, String) call, {
-    bool awaitsBoard = false,
-  }) async {
+  Future<bool> _heldSaveCall(String save, String done, Future<void> Function(PlanningSource, String) call) async {
     if (heldSaveUnavailable(save) case final reason?) {
       actionProblem = 'The save was not $done: $reason.';
       heldSavesProblem = actionProblem;
@@ -359,14 +353,11 @@ extension BoardCommands on PlanningBoard {
     final name = project;
     actionBusy = true;
     _changed();
-    final write = awaitsBoard ? _beginWrite(source, name) : null;
     try {
       await call(source, name);
-      // A save no longer held shows only on the stream's board, which alone names the held saves.
-      if (write != null) _awaitShown(write, streamOnly: true);
+      if (_sameBoard(source, name)) await _readHeldSaves();
       return true;
     } catch (error) {
-      if (write != null) _endWrite(write);
       if (_sameBoard(source, name)) {
         heldSavesProblem = planningFailureWords(error);
         reportActionProblem(error);
@@ -620,6 +611,9 @@ extension BoardCommands on PlanningBoard {
     project = name;
     if (!sameProject) {
       snapshot = null;
+      _heldSaves = const [];
+      heldSavesReported = false;
+      _savesEventsRead = _savesEvents;
       _shownSynthetic = false;
       _readSince = null;
       _repositories = const [];
