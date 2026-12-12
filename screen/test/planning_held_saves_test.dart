@@ -847,6 +847,163 @@ void main() {
     await settle(tester);
     expect(source.resent, [plain], reason: 'only the save still ahead is resent');
   });
+
+  // Harm: a held new issue whose write GitHub did not confirm reads 'It changes no field the board names', and the
+  // person resends it at once, or by Resend all, and the issue stands twice.
+  testWidgets('a held create names what it makes and asks before it is sent again', (tester) async {
+    const create = '55555555-5555-4555-8555-555555555555';
+    const story = '66666666-6666-4666-8666-666666666666';
+    final made = {
+      'id': create,
+      'saves': [create],
+      'reason': 'The tracker did not say whether example-lib got the new item; sending it again may make a second one.',
+      'changes': <dynamic>[],
+      'tries': [
+        {'at': '2026-05-06T07:10:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
+      ],
+      'run': false,
+      'earlier': false,
+      'resendable': true,
+      'commands': [
+        {
+          ..._command(create, 0, 'example-lib', 'HELD', 'PartlySaved', 'example-lib'),
+          'kind': 'CREATE_ISSUE',
+          'creates': {
+            'title': 'Read the board in parallel',
+            'outcomeKnown': false,
+            'standing': {
+              'id': 'example-lib#12',
+              'title': 'Read the board in parallel',
+              'link': 'https://github.com/example/example-lib/issues/12',
+            },
+          },
+        },
+      ],
+    };
+    final idea = {
+      ...made,
+      'id': story,
+      'saves': [story],
+      'tries': [
+        {'at': '2026-05-06T07:10:00Z', 'result': 'REFUSED', 'reason': 'The tracker could not be reached.'},
+      ],
+      'commands': [
+        {
+          ..._command(story, 0, 'demo', 'REFUSED', 'Unreachable', ''),
+          'kind': 'CREATE_IDEA',
+          'creates': {
+            'title': 'A faster board',
+            'issues': ['Read in parallel', 'Cache the pages'],
+            'outcomeKnown': true,
+          },
+        },
+      ],
+    };
+    final source = await _shown(tester, [made, idea]);
+
+    expect(find.text('New issue: Read the board in parallel'), findsOne, reason: 'titled by what it makes');
+    expect(find.text('New story: A faster board'), findsOne);
+    expect(find.text('Resend all (1)'), findsOne, reason: 'Resend all leaves the create that may stand out');
+    await tester.tap(find.byKey(const Key('held-save-open $create')));
+    await tester.tap(find.byKey(const Key('held-save-open $story')));
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-creates $create/0'))).data,
+      'Creates the issue "Read the board in parallel" in example-lib.',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-creates-unknown $create/0'))).data,
+      'Whether the last try created it is not known.',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-creates-standing $create/0'))).data,
+      'Already standing under this title: example-lib#12 Read the board in parallel',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-creates $story/0'))).data,
+      'Creates the story "A faster board" in demo.',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-creates-issues $story/0'))).data,
+      'With the issues: Read in parallel; Cache the pages.',
+    );
+    expect(find.byKey(const Key('held-save-creates-unknown $story/0')), findsNothing, reason: 'its outcome is known');
+    expect(find.text('It changes no field the board names.'), findsNothing);
+    expect(find.text('On GitHub now'), findsNothing, reason: 'no field table without a field');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-help $create'))).data,
+      'Look on GitHub first whether the new item stands. If it does, drop the save; if it does not, resend it.',
+    );
+
+    await tester.tap(find.byKey(const Key('held-save-resend $create')));
+    await settle(tester);
+    expect(find.text('Send the new item again?'), findsOne, reason: 'asked first');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-resend-warning'))).data,
+      'The tracker did not say whether the last try made it, so it may already stand; sending it again may make a '
+      'second one.',
+    );
+    expect(find.byKey(const Key('held-save-resend-standing example-lib#12')), findsOne, reason: 'the item named');
+    await tester.tap(find.byKey(const Key('held-save-resend-cancel $create')));
+    await settle(tester);
+    expect(source.resent, isEmpty, reason: 'Cancel sends nothing');
+    expect(find.byKey(const Key('held-save $create')), findsOne, reason: 'and keeps the save');
+
+    await tester.tap(find.byKey(const Key('held-save-resend $create')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('held-save-resend-confirm $create')));
+    await settle(tester);
+    expect(source.resent, [create], reason: 'Send again resends once');
+
+    await tester.tap(find.byKey(const Key('held-save-resend $story')));
+    await settle(tester);
+    expect(find.text('Send the new item again?'), findsNothing, reason: 'a create whose outcome is known is not asked');
+    expect(source.resent, [create, story]);
+  });
+
+  // Harm: a held labels correction reads 'A save made on the board' and 'It changes no field the board names', so the
+  // person cannot tell what it would write, where it came from or whether the planner still tries it.
+  testWidgets('a held labels correction says what it changes, where it came from and when it was last tried', (
+    tester,
+  ) async {
+    const labels = '77777777-7777-4777-8777-777777777777';
+    final held = {
+      'id': labels,
+      'saves': [labels],
+      'reason': 'Only part of the save may have been written to porelo-project.',
+      'changes': <dynamic>[],
+      'tries': [
+        {'at': '2026-05-06T07:10:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
+        {'at': '2026-05-06T08:20:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
+      ],
+      'run': false,
+      'earlier': false,
+      'resendable': true,
+      'commands': [
+        {..._command(labels, 0, 'porelo-project', 'HELD', 'PartlySaved', 'porelo-project'), 'kind': 'CORRECT_LABELS'},
+      ],
+    };
+    await _shown(tester, [held]);
+
+    expect(tester.widget<Text>(find.byKey(const Key('held-save-title $labels'))).data, 'Labels of porelo-project');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-source $labels'))).data,
+      'A correction of the labels of porelo-project, asked from its warning on the board.',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-last-tried $labels'))).data,
+      'Last tried ${planningLocalTime('2026-05-06T08:20:00.000Z')}.',
+      reason: 'its newest try',
+    );
+    expect(find.text('A save made on the board.'), findsNothing);
+    await tester.tap(find.byKey(const Key('held-save-open $labels')));
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-labels $labels/0'))).data,
+      'Corrects the labels of porelo-project to the planner\'s labels.',
+    );
+    expect(find.text('It changes no field the board names.'), findsNothing);
+  });
 }
 
 /// A desktop window's room, so that every card's details lie on the test's screen.

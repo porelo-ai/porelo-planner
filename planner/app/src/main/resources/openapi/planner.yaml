@@ -5274,6 +5274,69 @@ components:
             What the reason is about, cleaned as every refusal's words are: at most 256 characters, no control,
             format, private-use, unassigned or separator character and no blank that shows as nothing; empty when
             the reason names nothing or its words were not clean.
+        creates:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/HeldCreate'
+          description: >-
+            What the command makes, present only for a CREATE_ISSUE, CREATE_IDEA or CREATE_STORY not yet written
+            whose titles are all clean; the kind of item comes from `kind` and its repository from `target`.
+
+    HeldCreate:
+      description: >-
+        What a held command that makes a new item makes: its title, the titles of the issues made with it, whether
+        the tracker told how its last try ended, and the one item that already stands under its title. Every title
+        is the person's own text, cleaned as a subject is, shown as plain text.
+      type: object
+      required: [title, outcomeKnown]
+      properties:
+        title:
+          description: The new issue's or story's title.
+          type: string
+          minLength: 1
+          maxLength: 256
+        issues:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            For CREATE_IDEA, the titles of the new issues made with the story, in their order; absent otherwise.
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
+        outcomeKnown:
+          description: >-
+            False when the command is the one the save's last try held, that try ended without the tracker saying
+            whether it wrote, and the save is a window's of this source, so the item may already stand; true
+            otherwise, as for a command still waiting behind it, which was never sent.
+          type: boolean
+        standing:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/HeldStanding'
+          description: >-
+            The one item of the board, or open issue of the project's repositories outside it, that has the title in
+            the target repository, whenever it was made; absent while the outcome is known, when the board holds
+            none or more than one, or when the board shown is not the target's.
+
+    HeldStanding:
+      description: An item that already stands under a held create's title.
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          description: The item's id, as the board names its issues and stories.
+          type: string
+          maxLength: 256
+        title:
+          type: string
+          maxLength: 256
+        link:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          format: uri
+          description: The item on the tracker; absent for an item of a store that keeps no link, as a local directory.
 
     UnlistedIssue:
       description: >-

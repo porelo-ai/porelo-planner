@@ -958,7 +958,10 @@ class PlanHeldCommand {
       target = _planText(map, 'target'),
       state = _planText(map, 'state'),
       reason = _planText(map, 'reason'),
-      subject = _planText(map, 'subject');
+      subject = _planText(map, 'subject'),
+      creates = map['creates'] is Map<String, dynamic> && (map['creates'] as Map<String, dynamic>)['title'] is String
+          ? PlanHeldCreate.from(map['creates'] as Map<String, dynamic>)
+          : null;
 
   /// The command's id.
   final String id;
@@ -977,6 +980,56 @@ class PlanHeldCommand {
 
   /// What the reason is about; empty when it names nothing.
   final String subject;
+
+  /// What it makes, for a command that makes a new issue or story; null for any other, or when the planner did not
+  /// tell it.
+  final PlanHeldCreate? creates;
+
+  /// Whether it makes a new story, as an idea or a story over issues that stand; otherwise a new item is an issue.
+  bool get makesStory => kind == 'CREATE_IDEA' || kind == 'CREATE_STORY';
+}
+
+/// What a held command that makes a new item makes, as the planner tells it.
+class PlanHeldCreate {
+  /// Reads the fields the planner reports; an outcome not reported reads as known, so nothing is claimed that the
+  /// planner did not say.
+  PlanHeldCreate.from(Map<String, dynamic> map)
+    : title = _planText(map, 'title'),
+      issues = _planStrings(map['issues']),
+      outcomeKnown = map['outcomeKnown'] != false,
+      standing = map['standing'] is Map<String, dynamic> && (map['standing'] as Map<String, dynamic>)['id'] is String
+          ? PlanHeldStanding.from(map['standing'] as Map<String, dynamic>)
+          : null;
+
+  /// The new issue's or story's title.
+  final String title;
+
+  /// For a new idea, the titles of the issues made with its story; empty otherwise.
+  final List<String> issues;
+
+  /// False when the tracker did not say whether the last try made it.
+  final bool outcomeKnown;
+
+  /// The one item that already stands under its title, when the planner names one.
+  final PlanHeldStanding? standing;
+}
+
+/// An item that already stands under a held create's title.
+class PlanHeldStanding {
+  /// Reads the fields the planner reports.
+  PlanHeldStanding.from(Map<String, dynamic> map)
+    : id = _planText(map, 'id'),
+      title = _planText(map, 'title'),
+      link = _planText(map, 'link');
+
+  /// The item's id, such as `repository#12`.
+  final String id;
+
+  /// Its title.
+  final String title;
+
+  /// Its web link; empty when none was reported.
+  final String link;
 }
 
 /// What the planner knew of a field a held save would change, when it last read the board.
@@ -1198,6 +1251,15 @@ class PlanHeldSave {
 
   /// Whether sending it again would set an issue back, as the planner says of one of its [changes].
   bool get movesBack => changes.any((change) => change.movesBack);
+
+  /// Whether a command of it not yet written makes a new item, as the planner tells it.
+  bool get creates => commands.any((command) => command.state != 'DONE' && command.creates != null);
+
+  /// Whether a command of it not yet written corrects a repository's labels.
+  bool get correctsLabels => commands.any((command) => command.state != 'DONE' && command.kind == 'CORRECT_LABELS');
+
+  /// Whether it makes a new item the tracker may already hold: the planner does not know how its last try ended.
+  bool get mayStand => commands.any((command) => command.state != 'DONE' && command.creates?.outcomeKnown == false);
 }
 
 /// The saves a line folds, oldest first and its own id last; none where the planner's list is missing, empty, holds

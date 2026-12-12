@@ -14,7 +14,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.planner.app.answers.HeldCommand;
 import org.fuin.porelo.planner.app.answers.HeldSave;
+import org.fuin.porelo.planner.app.answers.HeldStanding;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
@@ -984,5 +986,264 @@ class UnknownOutcomesTest {
                 .hasValueSatisfying(
                         saved -> assertThat(saved.note()).isEqualTo(CommandOutbox.Note.NONE));
         rig.outbox().close();
+    }
+
+    /** The words for a create's one untold try, before any board judged it. */
+    private static final String UNTOLD_CREATE =
+            "The tracker did not say whether porelo-store got the new item; sending it again may"
+                    + " make a second one.";
+
+    private static HeldCommand only(final Kept saves, final Board board, final Instant readAt) {
+        final List<HeldSave> told = told(saves, board, readAt);
+        assertThat(told).as("the save is told held").hasSize(1);
+        assertThat(told.getFirst().commands()).hasSize(1);
+        return told.getFirst().commands().getFirst();
+    }
+
+    private static CommandOutbox.Changes story(
+            final String title, final List<CommandOutbox.IssueData> issues) {
+        return new CommandOutbox.Changes(
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of("title", title, "gain", "g", "test", "t", "priority", "High"),
+                Map.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                "",
+                issues);
+    }
+
+    @Test
+    void aHeldCreateNamesWhatItMakesThatItsOutcomeIsUnknownAndTheItemStandingUnderItsTitle() {
+        // Harm: the person reads 'It changes no field the board names' for a new issue whose write
+        // GitHub did not confirm, resends it, and the issue stands twice.
+        final Kept saves = new Kept();
+        saves.groups.add(create(List.of(untold(TRIED))));
+        // Read before the lag passed, so no board has judged the try yet.
+        final Instant read = TRIED.plusSeconds(30);
+        final Board board =
+                board(
+                        titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)),
+                        titled("porelo-store#3", "Another thing", TRIED.plusSeconds(5)));
+
+        final HeldCommand command = only(saves, board, read);
+
+        assertThat(command.kind()).isEqualTo(HeldCommand.KindEnum.CREATE_ISSUE);
+        assertThat(command.target()).isEqualTo(REPOSITORY);
+        assertThat(command.creates()).isNotNull();
+        assertThat(command.creates().title()).isEqualTo(TITLE);
+        assertThat(command.creates().issues()).as("only an idea names issues").isNull();
+        assertThat(command.creates().outcomeKnown()).isFalse();
+        assertThat(command.creates().standing())
+                .isEqualTo(new HeldStanding("porelo-store#7", TITLE, null));
+        assertThat(reason(saves, board, read)).isEqualTo(UNTOLD_CREATE);
+    }
+
+    @Test
+    void aHeldCreateNamesNoStandingItemWhenTheBoardHoldsNoneOrMoreThanOne() {
+        // Harm: the person is pointed at an item as the one the save made when there is none, or
+        // at one of two while the other is the save's.
+        final Kept saves = new Kept();
+        saves.groups.add(create(List.of(untold(TRIED))));
+        final Instant read = TRIED.plusSeconds(30);
+
+        final HeldCommand none = only(saves, board(), read);
+        final HeldCommand two =
+                only(
+                        saves,
+                        board(
+                                titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)),
+                                titled("porelo-store#8", TITLE, TRIED.plusSeconds(3))),
+                        read);
+
+        assertThat(none.creates()).isNotNull();
+        assertThat(none.creates().standing()).isNull();
+        assertThat(two.creates()).isNotNull();
+        assertThat(two.creates().standing()).isNull();
+        assertThat(reason(saves, board(), read)).isEqualTo(UNTOLD_CREATE);
+    }
+
+    @Test
+    void aCreateTheStoreRefusedBeforeItWroteHasAKnownOutcomeAndNoStandingItem() {
+        // Harm: a create refused before it wrote anything is told as perhaps written, and the
+        // person drops a save that never stood.
+        final Kept saves = new Kept();
+        final CommandOutbox.Group held = create(List.of());
+        saves.groups.add(
+                new CommandOutbox.Group(
+                        held.source(),
+                        held.id(),
+                        List.of(
+                                new CommandOutbox.Told(
+                                        SAVE + "/0",
+                                        "createIssue",
+                                        REPOSITORY,
+                                        CommandOutbox.State.REFUSED,
+                                        new SaveFailure("Unreachable", "", List.of()),
+                                        List.of(),
+                                        held.commands().getFirst().changes())),
+                        false,
+                        "",
+                        List.of()));
+        final Board board = board(titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)));
+
+        final HeldCommand command = only(saves, board, TRIED);
+
+        assertThat(command.creates()).isNotNull();
+        assertThat(command.creates().outcomeKnown()).isTrue();
+        assertThat(command.creates().standing()).isNull();
+        assertThat(reason(saves, board, TRIED)).isNotEqualTo(UNTOLD_CREATE);
+    }
+
+    @Test
+    void anIdeaAndAStoryAreToldWithWhatTheyMakeAndNeverLeftOut() {
+        // Harm: a held new story is left out of the held-save list as a command 'that cannot be
+        // told as the board describes', so the person never sees it.
+        final Kept saves = new Kept();
+        saves.groups.add(
+                held(
+                        "createIdea",
+                        "https://example.test/porelo-ai/porelo-store.git",
+                        story(
+                                "An idea",
+                                List.of(
+                                        new CommandOutbox.IssueData(
+                                                REPOSITORY,
+                                                "First part",
+                                                "",
+                                                "AGENT",
+                                                List.of(),
+                                                Map.of()),
+                                        new CommandOutbox.IssueData(
+                                                REPOSITORY,
+                                                "Second part",
+                                                "",
+                                                "AGENT",
+                                                List.of(),
+                                                Map.of()))),
+                        List.of(untold(TRIED))));
+        final Kept stories = new Kept();
+        stories.groups.add(
+                held(
+                        "createStory",
+                        "https://example.test/porelo-ai/porelo-store.git",
+                        story("A story", List.of()),
+                        List.of(untold(TRIED))));
+        final Instant read = TRIED.plusSeconds(30);
+
+        final HeldCommand idea = only(saves, board(), read);
+        final HeldCommand made = only(stories, board(), read);
+
+        assertThat(idea.kind()).isEqualTo(HeldCommand.KindEnum.CREATE_IDEA);
+        assertThat(idea.target()).isEqualTo(REPOSITORY);
+        assertThat(idea.creates()).isNotNull();
+        assertThat(idea.creates().title()).isEqualTo("An idea");
+        assertThat(idea.creates().issues()).containsExactly("First part", "Second part");
+        assertThat(idea.creates().outcomeKnown()).isFalse();
+        assertThat(made.kind()).isEqualTo(HeldCommand.KindEnum.CREATE_STORY);
+        assertThat(made.creates()).isNotNull();
+        assertThat(made.creates().title()).isEqualTo("A story");
+        assertThat(made.creates().issues()).isNull();
+        assertThat(HeldSaveLines.count("alpha", saves)).isEqualTo(1);
+        assertThat(HeldSaveLines.count("alpha", stories)).isEqualTo(1);
+    }
+
+    @Test
+    void aCreateWhoseTitleIsNotCleanIsToldWithoutWhatItMakes() {
+        // Harm: a title with a control or format character, or longer than its bound, reaches the
+        // window, which shows words the person never wrote or a text cut where it should not be.
+        final Kept saves = new Kept();
+        saves.groups.add(
+                held(
+                        "createIssue",
+                        REPOSITORY,
+                        changes(
+                                Map.of(),
+                                List.of(
+                                        new CommandOutbox.IssueData(
+                                                REPOSITORY,
+                                                "Bell\u0007here\u202e",
+                                                "",
+                                                "AGENT",
+                                                List.of(),
+                                                Map.of()))),
+                        List.of(untold(TRIED))));
+        final Kept longer = new Kept();
+        longer.groups.add(
+                held(
+                        "createIssue",
+                        REPOSITORY,
+                        changes(
+                                Map.of(),
+                                List.of(
+                                        new CommandOutbox.IssueData(
+                                                REPOSITORY,
+                                                "x".repeat(257),
+                                                "",
+                                                "AGENT",
+                                                List.of(),
+                                                Map.of()))),
+                        List.of(untold(TRIED))));
+        final Instant read = TRIED.plusSeconds(30);
+
+        assertThat(only(saves, board(), read).creates()).isNull();
+        assertThat(only(longer, board(), read).creates()).isNull();
+    }
+
+    @Test
+    void aCreateHeldBehindAHeldCommandWasNeverSentSoItsOutcomeIsKnown() {
+        // Harm: a new issue that never left the planner is told as perhaps made, the person is
+        // asked before each resend and drops a save whose issue never stood.
+        final Kept saves = new Kept();
+        final CommandOutbox.Group move = move(List.of(untold(TRIED)));
+        saves.groups.add(
+                new CommandOutbox.Group(
+                        move.source(),
+                        move.id(),
+                        List.of(
+                                move.commands().getFirst(),
+                                new CommandOutbox.Told(
+                                        SAVE + "/1",
+                                        "createIssue",
+                                        REPOSITORY,
+                                        CommandOutbox.State.HELD,
+                                        new SaveFailure(PARTLY, REPOSITORY, List.of()),
+                                        List.of(),
+                                        create(List.of()).commands().getFirst().changes())),
+                        false,
+                        "",
+                        move.tries()));
+        final Instant read = TRIED.plusSeconds(30);
+        final Board board =
+                board(
+                        issue("porelo-store#1", "Ready"),
+                        titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)));
+
+        final List<HeldSave> told = told(saves, board, read);
+
+        assertThat(told).hasSize(1);
+        final HeldCommand create = told.getFirst().commands().get(1);
+        assertThat(create.creates()).isNotNull();
+        assertThat(create.creates().outcomeKnown()).isTrue();
+        assertThat(create.creates().standing()).isNull();
+        assertThat(told.getFirst().reason()).isNotEqualTo(UNTOLD_CREATE);
+    }
+
+    @Test
+    void aCreateABoardPastTheLagFoundNowhereIsNotToldAsPerhapsMade() {
+        // Harm: the board showed the issue was never made, yet the person is told a resend may
+        // make it twice.
+        final Kept saves = new Kept();
+        saves.groups.add(create(List.of(untold(TRIED))));
+        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+
+        assertThat(reason(saves, board(), read)).isNotEqualTo(UNTOLD_CREATE);
     }
 }

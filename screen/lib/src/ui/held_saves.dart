@@ -127,9 +127,10 @@ class PlanningHeldSavesView extends StatelessWidget {
         );
       }
       // A save the planner says would set an issue back is resent only one by one, by its own Resend anyway.
+      // A new item the tracker may already hold is resent only one by one, after its own question.
       final resendable = [
         for (final save in saves)
-          if (save.resendable && !save.savesUnreadable && !save.movesBack) save.id,
+          if (save.resendable && !save.savesUnreadable && !save.movesBack && !save.mayStand) save.id,
       ];
       final droppable = [
         for (final save in saves)
@@ -167,7 +168,7 @@ class PlanningHeldSavesView extends StatelessWidget {
                 saves: saves,
                 project: project,
                 machine: machine,
-                actions: _actions,
+                actions: (save) => _actions(context, save),
                 linkOf: _linkOf,
                 openLink: openLink,
               ),
@@ -235,7 +236,49 @@ class PlanningHeldSavesView extends StatelessWidget {
     }
   }
 
-  Widget? _actions(PlanHeldSave save) {
+  /// Resends [save] once the person agrees, when it makes a new item the tracker may already hold; at once otherwise.
+  Future<void> _resend(BuildContext context, PlanHeldSave save) async {
+    if (save.mayStand) {
+      final id = save.id;
+      final standing = [for (final command in save.commands) ?command.creates?.standing];
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text(planningHeldResendQuestion),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(planningHeldResendWarning, key: Key('held-save-resend-warning')),
+                for (final item in standing)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.small),
+                    child: Text(planningHeldStanding(item), key: Key('held-save-resend-standing ${item.id}')),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: Key('held-save-resend-cancel $id'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: Key('held-save-resend-confirm $id'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Send again'),
+            ),
+          ],
+        ),
+      );
+      if (agreed != true) return;
+    }
+    await board.resendSave(save.id);
+  }
+
+  Widget? _actions(BuildContext context, PlanHeldSave save) {
     // A line whose folded saves are not known is neither resent nor dropped: either could leave saves held unseen.
     if (save.savesUnreadable) return null;
     final unavailable = board.heldSaveUnavailable(save.id);
@@ -250,7 +293,7 @@ class PlanningHeldSavesView extends StatelessWidget {
         if (save.resendable)
           TextButton(
             key: Key('held-save-resend ${save.id}'),
-            onPressed: unavailable == null ? () => unawaited(board.resendSave(save.id)) : null,
+            onPressed: unavailable == null ? () => unawaited(_resend(context, save)) : null,
             child: Text(back ? 'Resend anyway' : 'Resend'),
           ),
         if (back)
@@ -571,9 +614,16 @@ class PlanningHeldSaveLine extends StatelessWidget {
                 key: Key('held-save-moves-back $id ${change.target}'),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
               ),
-          if (save.earlier || save.run)
+          if (save.earlier || save.run || save.correctsLabels)
             Text(
               planningHeldSaveSource(save),
+              key: Key('held-save-source $id'),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          if (planningHeldSaveLastTried(save) case final tried?)
+            Text(
+              tried,
+              key: Key('held-save-last-tried $id'),
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
           if (save.savesUnreadable)
@@ -671,9 +721,26 @@ class PlanningHeldSaveLine extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _block(theme, 'change', 'What this save changes', [
-          if (save.changes.isEmpty)
-            Text('It changes no field the board names.', style: quiet)
-          else
+          for (final command in save.commands)
+            if (command.creates case final creates? when command.state != 'DONE') ...[
+              Text(planningHeldCreates(command, creates), key: Key('held-save-creates ${command.id}')),
+              if (creates.issues.isNotEmpty)
+                Text(
+                  planningShown('With the issues: ${creates.issues.join('; ')}.', multiline: false),
+                  key: Key('held-save-creates-issues ${command.id}'),
+                  style: quiet,
+                ),
+              if (!creates.outcomeKnown)
+                Text(planningHeldOutcomeUnknown, key: Key('held-save-creates-unknown ${command.id}'), style: quiet),
+              if (creates.standing case final item?)
+                Text(planningHeldStanding(item), key: Key('held-save-creates-standing ${command.id}'), style: quiet),
+            ],
+          for (final command in save.commands)
+            if (command.kind == 'CORRECT_LABELS' && command.state != 'DONE')
+              Text(planningHeldLabels(command), key: Key('held-save-labels ${command.id}')),
+          if (save.changes.isEmpty && !save.creates && !save.correctsLabels)
+            Text('It changes no field the board names.', style: quiet),
+          if (save.changes.isNotEmpty)
             Table(
               defaultColumnWidth: const IntrinsicColumnWidth(),
               defaultVerticalAlignment: TableCellVerticalAlignment.middle,
@@ -858,6 +925,10 @@ class PlanningHeldSaveLine extends StatelessWidget {
       return 'The issue stands past this save, so sending it again would move the issue back. Drop it: the board '
           'then shows GitHub\'s value again. Resend anyway only if you want the issue back there.';
     }
+    if (save.mayStand) {
+      return 'Look on GitHub first whether the new item stands. If it does, drop the save; if it does not, resend '
+          'it.';
+    }
     return 'Resend once GitHub answers again; the save is sent as it is shown above. Drop it if the change is no '
         'longer wanted: the board then shows GitHub\'s value again.';
   }
@@ -954,7 +1025,19 @@ String planningHeldField(String field) {
 /// What a held save changes, as its card's title: its first change, and how many more it makes; where it changes no
 /// field the board names, where it comes from.
 String planningHeldSaveTitle(PlanHeldSave save) {
-  if (save.changes.isEmpty) return planningHeldSaveSource(save);
+  if (save.changes.isEmpty) {
+    for (final command in save.commands) {
+      if (command.creates case final creates? when command.state != 'DONE') {
+        return planningShown('New ${command.makesStory ? 'story' : 'issue'}: ${creates.title}', multiline: false);
+      }
+    }
+    for (final command in save.commands) {
+      if (command.kind == 'CORRECT_LABELS' && command.state != 'DONE') {
+        return planningShown('Labels of ${command.target}', multiline: false);
+      }
+    }
+    return planningHeldSaveSource(save);
+  }
   final first = save.changes.first;
   final more = save.changes.length - 1;
   return planningShown(
@@ -1067,7 +1150,31 @@ String planningHeldSaveSource(PlanHeldSave save) {
       multiline: false,
     );
   }
-  return save.run ? 'A save of a run.' : 'A save made on the board.';
+  if (save.run) return 'A save of a run.';
+  for (final command in save.commands) {
+    if (command.kind == 'CORRECT_LABELS' && command.state != 'DONE') {
+      return planningShown(
+        'A correction of the labels of ${command.target}, asked from its warning on the board.',
+        multiline: false,
+      );
+    }
+  }
+  return 'A save made on the board.';
+}
+
+/// What a held labels correction changes, in one sentence.
+String planningHeldLabels(PlanHeldCommand command) =>
+    planningShown('Corrects the labels of ${command.target} to the planner\'s labels.', multiline: false);
+
+/// When a held save was last tried, in one sentence in local time; null for a save with no try kept.
+String? planningHeldSaveLastTried(PlanHeldSave save, {DateTime? now}) {
+  DateTime? last;
+  for (final tried in save.tries) {
+    final at = tried.at;
+    if (at != null && (last == null || at.isAfter(last))) last = at;
+  }
+  if (last == null) return save.tries.isEmpty ? null : 'When it was last tried is not known.';
+  return planningShown('Last tried ${planningLocalTime(last.toIso8601String(), now: now)}.', multiline: false);
 }
 
 /// How often a line was tried, and whether it folds several saves of one change; a line tried as often as the
@@ -1086,6 +1193,27 @@ String planningHeldSaveTriesCount(PlanHeldSave save) {
       ? '1 try'
       : '$count tries';
 }
+
+/// What a held command makes and where, in one sentence.
+String planningHeldCreates(PlanHeldCommand command, PlanHeldCreate creates) => planningShown(
+  'Creates the ${command.makesStory ? 'story' : 'issue'} "${creates.title}" in ${command.target}.',
+  multiline: false,
+);
+
+/// That the tracker did not say whether a held create's last try made its item.
+const planningHeldOutcomeUnknown = 'Whether the last try created it is not known.';
+
+/// The question before a held create the tracker may already hold is sent again.
+const planningHeldResendQuestion = 'Send the new item again?';
+
+/// Why the question is asked.
+const planningHeldResendWarning =
+    'The tracker did not say whether the last try made it, so it may already stand; sending it again may make a '
+    'second one.';
+
+/// The item that already stands under a held create's title.
+String planningHeldStanding(PlanHeldStanding item) =>
+    planningShown('Already standing under this title: ${item.id} ${item.title}', multiline: false);
 
 /// One command: its target, where it stands and why.
 String planningHeldCommand(PlanHeldCommand command) {
@@ -1138,6 +1266,15 @@ String planningHeldSaveDetails(PlanHeldSave save, {required String project, Stri
       'Try: ${utc(tried.at)} · ${tried.result} · ${tried.reason}'
           '${tried.answer == null ? '' : ' · ${planningHeldAnswer(tried.answer!)}'}',
     for (final command in save.commands) 'Command: ${planningHeldCommand(command)}',
+    for (final command in save.commands)
+      if (command.kind == 'CORRECT_LABELS' && command.state != 'DONE') 'Labels: ${planningHeldLabels(command)}',
+    for (final command in save.commands)
+      if (command.creates case final creates? when command.state != 'DONE') ...[
+        'Creates: ${planningHeldCreates(command, creates)}',
+        if (creates.issues.isNotEmpty) 'With the issues: ${creates.issues.join('; ')}',
+        if (!creates.outcomeKnown) planningHeldOutcomeUnknown,
+        if (creates.standing case final item?) planningHeldStanding(item),
+      ],
   ];
   return lines.map((line) => planningShown(line, multiline: false)).join('\n');
 }

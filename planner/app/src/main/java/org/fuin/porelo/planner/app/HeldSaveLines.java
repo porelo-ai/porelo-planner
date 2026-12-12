@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.planner.app.answers.HeldAnswer;
 import org.fuin.porelo.planner.app.answers.HeldChange;
 import org.fuin.porelo.planner.app.answers.HeldCommand;
+import org.fuin.porelo.planner.app.answers.HeldCreate;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.app.answers.HeldTry;
 import org.fuin.porelo.planner.core.work.SaveFailure;
@@ -416,7 +417,7 @@ final class HeldSaveLines {
         }
         final List<HeldCommand> commands = new ArrayList<>();
         for (final CommandOutbox.Told told : group.commands()) {
-            final Optional<HeldCommand> command = command(told);
+            final Optional<HeldCommand> command = command(told, group, board);
             if (command.isEmpty()) {
                 unshown(
                         logged,
@@ -514,7 +515,21 @@ final class HeldSaveLines {
                                 answer.requestId().isEmpty() ? null : answer.requestId()));
     }
 
-    private static Optional<HeldCommand> command(final CommandOutbox.Told told) {
+    /**
+     * Whether a command of the outbox's kind makes a new item under a title.
+     *
+     * @param kind the outbox's kind of a command
+     * @return true for a new issue, idea or story
+     */
+    static boolean makes(final String kind) {
+        final HeldCommand.KindEnum known = KINDS.get(kind);
+        return known != null && CREATES.contains(known);
+    }
+
+    private static Optional<HeldCommand> command(
+            final CommandOutbox.Told told,
+            final CommandOutbox.Group group,
+            final @Nullable Board board) {
         final HeldCommand.KindEnum kind = KINDS.get(told.kind());
         if (kind == null) {
             return Optional.empty();
@@ -539,7 +554,78 @@ final class HeldSaveLines {
             return Optional.empty();
         }
         final String subject = why == null ? "" : why.subject();
-        return Optional.of(new HeldCommand(told.id(), kind, target, state, reason, clean(subject)));
+        return Optional.of(
+                new HeldCommand(
+                        told.id(),
+                        kind,
+                        target,
+                        state,
+                        reason,
+                        clean(subject),
+                        CREATES.contains(kind) && told.state() != CommandOutbox.State.DONE
+                                ? creates(told, group, board)
+                                : null));
+    }
+
+    /** The most issues a held idea names as made with its story. */
+    private static final int MOST_ISSUES = 200;
+
+    /**
+     * What a command that makes a new item makes, as the person reads it: its title, the titles of
+     * the issues made with an idea's story, whether the tracker told how the save's last try ended,
+     * and the one item that already stands under its title while it did not. Null when a title is
+     * empty or not clean, so the command is told without it.
+     *
+     * @param told the command, one of the kinds {@link #CREATES} names
+     * @param group its group
+     * @param board the board shown beside it, or null where none is
+     * @return what it makes, or null
+     */
+    private static @Nullable HeldCreate creates(
+            final CommandOutbox.Told told,
+            final CommandOutbox.Group group,
+            final @Nullable Board board) {
+        final CommandOutbox.Changes changes = told.changes();
+        final @Nullable String title;
+        final @Nullable List<String> issues;
+        switch (told.kind()) {
+            case "createIssue" -> {
+                if (changes.issues().size() != 1) {
+                    return null;
+                }
+                title = changes.issues().getFirst().title();
+                issues = null;
+            }
+            case "createIdea" -> {
+                title = changes.values().get("title");
+                issues = changes.issues().stream().map(CommandOutbox.IssueData::title).toList();
+            }
+            case "createStory" -> {
+                title = changes.values().get("title");
+                issues = null;
+            }
+            default -> {
+                return null;
+            }
+        }
+        if (title == null
+                || !shown(title)
+                || issues != null
+                        && (issues.size() > MOST_ISSUES
+                                || !issues.stream().allMatch(HeldSaveLines::shown))) {
+            return null;
+        }
+        final boolean known = !UnknownOutcomes.mayStand(group, told);
+        return new HeldCreate(
+                title,
+                issues,
+                known,
+                known || board == null ? null : UnknownOutcomes.standing(told, board).orElse(null));
+    }
+
+    /** Whether a title is told as it is: not empty, bounded and shown. */
+    private static boolean shown(final String title) {
+        return !title.isEmpty() && clean(title).equals(title);
     }
 
     /**

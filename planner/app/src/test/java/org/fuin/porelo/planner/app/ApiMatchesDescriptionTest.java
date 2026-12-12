@@ -122,6 +122,9 @@ class ApiMatchesDescriptionTest {
                     Map.entry("HeldTry", org.fuin.porelo.planner.app.answers.HeldTry.class),
                     Map.entry("HeldAnswer", org.fuin.porelo.planner.app.answers.HeldAnswer.class),
                     Map.entry("HeldCommand", org.fuin.porelo.planner.app.answers.HeldCommand.class),
+                    Map.entry("HeldCreate", org.fuin.porelo.planner.app.answers.HeldCreate.class),
+                    Map.entry(
+                            "HeldStanding", org.fuin.porelo.planner.app.answers.HeldStanding.class),
                     Map.entry(
                             "UnlistedIssue",
                             org.fuin.porelo.planner.app.answers.UnlistedIssue.class),

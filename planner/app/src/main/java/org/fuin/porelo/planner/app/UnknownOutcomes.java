@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.planner.app.answers.HeldStanding;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandShown;
 import org.fuin.porelo.planner.store.Ids;
@@ -102,6 +103,15 @@ final class UnknownOutcomes {
                         + " tracker before you resend or drop it.",
                 "The planner cannot tell from its board whether the save to %s was written; check"
                         + " it there before you resend or drop it."),
+        /**
+         * It makes a new item, and its one try ended untold while no board has judged it yet, so a
+         * resend may make that item twice.
+         */
+        UNTOLD(
+                "The tracker did not say whether the new item was made; sending it again may make a"
+                        + " second one.",
+                "The tracker did not say whether %s got the new item; sending it again may make a"
+                        + " second one."),
         /** A second try of it ended untold as well, so it is never sent again on its own. */
         AGAIN(
                 "The tracker did not say twice whether the save was written; check it there.",
@@ -191,6 +201,32 @@ final class UnknownOutcomes {
      */
     static boolean untold(final CommandOutbox.Try tried) {
         return tried.result() == CommandOutbox.State.HELD && tried.untold();
+    }
+
+    /**
+     * Whether a command of a group makes a new item the tracker may already hold: the command makes
+     * one, the group is a window's of this source, the command is the first the group holds or
+     * refused, the one its newest try stopped at, and that try ended without the tracker telling
+     * whether it wrote. A command held behind it was never sent, so its outcome is known.
+     *
+     * @param group the group
+     * @param told one of its commands
+     * @return true when the command's item may stand
+     */
+    static boolean mayStand(final CommandOutbox.Group group, final CommandOutbox.Told told) {
+        return HeldSaveLines.makes(told.kind())
+                && told.state() == CommandOutbox.State.HELD
+                && group.commands().stream()
+                        .filter(
+                                each ->
+                                        each.state() == CommandOutbox.State.HELD
+                                                || each.state() == CommandOutbox.State.REFUSED)
+                        .findFirst()
+                        .filter(first -> first.id().equals(told.id()))
+                        .isPresent()
+                && group.story().isEmpty()
+                && !group.earlier()
+                && newest(group).filter(UnknownOutcomes::untold).isPresent();
     }
 
     private static Optional<CommandOutbox.Try> newest(final CommandOutbox.Group group) {
@@ -362,16 +398,86 @@ final class UnknownOutcomes {
         if (untoldTries(group) > 1) {
             return Optional.of(Cause.AGAIN.words(subject));
         }
-        if (board == null
-                || readAt.isEmpty()
-                || !HeldSaveLines.stopped(group)
-                || !trusted(newest.get().at(), readAt.get(), clock)) {
+        if (board != null
+                && readAt.isPresent()
+                && HeldSaveLines.stopped(group)
+                && trusted(newest.get().at(), readAt.get(), clock)) {
+            final Judgment judged = judge(group, board, readAt.get(), newest.get());
+            // A board that settles it, written or not, leaves the save its own reason until the
+            // settling or the resend takes it out of the list.
+            return judged.verdict() == Verdict.HELD
+                    ? Optional.of(judged.cause().words(subject))
+                    : Optional.empty();
+        }
+        // Not judged yet: a create sent again now may make its item twice.
+        return group.commands().stream().anyMatch(told -> mayStand(group, told))
+                ? Optional.of(Cause.UNTOLD.words(subject))
+                : Optional.empty();
+    }
+
+    /**
+     * The one item that stands under the title a command makes, in the repository it makes it in:
+     * an issue for a new issue, a story for a new story or idea, or an open issue of the project's
+     * repositories outside it, whenever it was made. Empty when the board does not cover that
+     * repository, or holds none or more than one.
+     *
+     * @param told a command that makes a new item
+     * @param board the board shown beside it
+     * @return the item
+     */
+    static Optional<HeldStanding> standing(final CommandOutbox.Told told, final Board board) {
+        final CommandOutbox.Changes changes = told.changes();
+        final List<HeldStanding> found = new ArrayList<>();
+        final String repository;
+        final @Nullable String title;
+        switch (told.kind()) {
+            case "createIssue" -> {
+                if (changes.issues().size() != 1) {
+                    return Optional.empty();
+                }
+                final CommandOutbox.IssueData data = changes.issues().getFirst();
+                repository = data.repository().isEmpty() ? own(board) : data.repository();
+                title = data.title();
+                for (final Issue issue : board.issues()) {
+                    if (issue.repository().equals(repository) && issue.title().equals(title)) {
+                        found.add(standing(issue.id(), issue.title(), issue.link()));
+                    }
+                }
+            }
+            case "createIdea", "createStory" -> {
+                repository = own(board);
+                title = changes.values().get("title");
+                for (final Story story : board.stories()) {
+                    final String in =
+                            Ids.isReference(story.id()) ? Ids.repositoryOf(story.id()) : repository;
+                    if (in.equals(repository) && story.title().equals(title)) {
+                        found.add(standing(story.id(), story.title(), story.link()));
+                    }
+                }
+            }
+            default -> {
+                return Optional.empty();
+            }
+        }
+        if (title == null || !covers(board, repository)) {
             return Optional.empty();
         }
-        final Judgment judged = judge(group, board, readAt.get(), newest.get());
-        return judged.verdict() == Verdict.HELD
-                ? Optional.of(judged.cause().words(subject))
+        for (final UnlistedIssue issue : board.unlisted()) {
+            if (issue.repository().equals(repository) && issue.title().equals(title)) {
+                found.add(standing(issue.id(), issue.title(), issue.link()));
+            }
+        }
+        return found.size() == 1 && found.getFirst().id().length() <= MOST_ID
+                ? Optional.of(found.getFirst())
                 : Optional.empty();
+    }
+
+    /** The most UTF-16 units the id of an item standing under a create's title holds. */
+    private static final int MOST_ID = 256;
+
+    private static HeldStanding standing(
+            final String id, final String title, final java.net.@Nullable URI link) {
+        return new HeldStanding(id, title, link);
     }
 
     /** What the first command not written writes to, as the person reads it; empty if unshown. */
