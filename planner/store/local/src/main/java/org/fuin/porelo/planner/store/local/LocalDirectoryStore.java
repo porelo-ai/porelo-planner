@@ -29,6 +29,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
@@ -930,7 +931,8 @@ public final class LocalDirectoryStore implements PlanningStore {
      * answered when the digest did not change.
      */
     private LocalReader.Snapshot readNow() {
-        final TrackedProject now = checked(again.current());
+        final TrackedProject now =
+                checked(CallPhases.during(CallPhases.Part.FILES, again::current));
         project = now;
         final LocalReader.Scan scan;
         try {

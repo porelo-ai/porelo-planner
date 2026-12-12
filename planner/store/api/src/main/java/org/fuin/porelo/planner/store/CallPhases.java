@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.store;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,8 +19,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The call's own thread opens it; what runs on another thread for the call, through {@link
  * #carrying(Runnable)}, counts its requests and its waits of the write pace. The requests of any
- * other thread, such as the one that loads a board, are not in it, only the wait for them. It keeps
- * numbers alone, so its line holds no title, text, token or address.
+ * other thread, such as the one that loads a board, are not in it, only the wait for them. The
+ * tracker summary gives the read and write parts' wall time and each operation's cumulative
+ * duration, including overlapping calls on lent threads; it is detail of the parts, not another
+ * part to add to them. It keeps code-chosen names and numbers alone, so its line holds no title,
+ * text, token or address.
  */
 public final class CallPhases {
 
@@ -35,13 +39,13 @@ public final class CallPhases {
         FILES("files helper"),
         /** Porelo's daemon. */
         PORELO("porelod"),
-        /** Reading GitHub before the call's first write. */
+        /** Reading the tracker before the call's first write. */
         READS_BEFORE("reads before"),
-        /** Writing to GitHub. */
+        /** Writing to the tracker. */
         WRITES("writes"),
         /** Waiting for a turn to write. */
         PACE("pace"),
-        /** Reading GitHub after the call's first write. */
+        /** Reading the tracker after the call's first write. */
         READS_AFTER("reads after");
 
         private final String name;
@@ -71,12 +75,23 @@ public final class CallPhases {
 
     private static final ThreadLocal<@Nullable CallPhases> OPEN = new ThreadLocal<>();
 
+    /** Further distinct operation names are folded into one other entry. */
+    private static final int MOST_OPERATIONS = 16;
+
+    /** What an operation is named by in the line; any other name is folded into the other entry. */
+    private static final java.util.regex.Pattern OPERATION =
+            java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
+
+    /** The entry further and unnamed operations are folded into. */
+    private static final String OTHER = "other";
+
     private final LongSupplier nanos;
     private final Thread owner = Thread.currentThread();
     private final long started;
     private final Map<Part, Long> times = new EnumMap<>(Part.class);
     private final Map<Part, Integer> counts = new EnumMap<>(Part.class);
     private final Deque<Part> under = new ArrayDeque<>();
+    private final Map<String, Operation> operations = new LinkedHashMap<>();
     private long settled;
     private int lanes;
     private int pacing;
@@ -111,6 +126,28 @@ public final class CallPhases {
     public static <T extends @Nullable Object> T during(final Part part, final Supplier<T> work) {
         try (Span under = begin(part)) {
             return work.get();
+        }
+    }
+
+    /**
+     * Times one tracker operation, including a failure, on this call's monotonic clock.
+     *
+     * @param operation the code-chosen operation name, never anything from an item or an answer
+     * @param work the tracker call, whose answer or failure passes on unchanged
+     * @param <T> what the tracker answers
+     * @return what the tracker answered
+     */
+    public static <T extends @Nullable Object> T tracker(
+            final String operation, final Supplier<T> work) {
+        final CallPhases phases = OPEN.get();
+        if (phases == null) {
+            return work.get();
+        }
+        final long start = phases.nanos.getAsLong();
+        try {
+            return work.get();
+        } finally {
+            requested(operation, phases.nanos.getAsLong() - start);
         }
     }
 
@@ -152,10 +189,12 @@ public final class CallPhases {
     }
 
     /**
-     * Counts a request to GitHub that just ended: a write, or a read before or after the call's
-     * first write. A write on a thread beside the call's own counts, its time being the lanes'.
+     * Counts a tracker request that just ended: a write, or a read before or after the call's first
+     * write. A write on a thread beside the call's own counts, its time being the lanes'. Each
+     * request is counted once, by {@link #tracker} or by {@link CallTimes#forge}, never by both: a
+     * forge call made within a tracker operation would count twice.
      *
-     * @param what the forge client's method, after its type's name and a point
+     * @param what the code-chosen operation, optionally after its client type's name and a point
      * @param took how long it took, in nanoseconds
      */
     static void requested(final String what, final long took) {
@@ -165,6 +204,14 @@ public final class CallPhases {
         }
         final String method = what.substring(what.lastIndexOf('.') + 1);
         synchronized (phases) {
+            final String name =
+                    OPERATION.matcher(method).matches()
+                                    && !OTHER.equals(method)
+                                    && (phases.operations.containsKey(method)
+                                            || phases.operations.size() < MOST_OPERATIONS)
+                            ? method
+                            : OTHER;
+            phases.operations.computeIfAbsent(name, key -> new Operation()).add(took);
             final Part part;
             if (WRITING.stream().anyMatch(method::startsWith)) {
                 phases.wrote = true;
@@ -233,12 +280,55 @@ public final class CallPhases {
                             counts.getOrDefault(part, 0),
                             time));
         }
+        final long trackerTime =
+                times.getOrDefault(Part.READS_BEFORE, 0L)
+                        + times.getOrDefault(Part.WRITES, 0L)
+                        + times.getOrDefault(Part.READS_AFTER, 0L);
+        long trackerCalls = 0;
+        for (final Operation operation : operations.values()) {
+            trackerCalls += operation.count;
+        }
+        line.append(", tracker ")
+                .append(trackerCalls)
+                .append(" calls ")
+                .append(micros(trackerTime))
+                .append(" us");
+        if (!operations.isEmpty()) {
+            line.append(" [");
+            boolean first = true;
+            for (final Map.Entry<String, Operation> entry : operations.entrySet()) {
+                if (!first) {
+                    line.append(", ");
+                }
+                final Operation operation = entry.getValue();
+                line.append(entry.getKey())
+                        .append(' ')
+                        .append(operation.count)
+                        .append(" calls ")
+                        .append(micros(operation.nanos))
+                        .append(" us");
+                first = false;
+            }
+            line.append(']');
+        }
         // Each part is cut to whole microseconds, so what they leave is never negative.
         return line.append(", own work ").append(whole - named).append(" us").toString();
     }
 
     private static long micros(final long nanos) {
         return TimeUnit.NANOSECONDS.toMicros(nanos);
+    }
+
+    /** A tracker operation's totals, guarded by its call's monitor. */
+    private static final class Operation {
+
+        private long count;
+        private long nanos;
+
+        private void add(final long took) {
+            count++;
+            nanos += Math.max(0, took);
+        }
     }
 
     private synchronized void enter(final Part part) {

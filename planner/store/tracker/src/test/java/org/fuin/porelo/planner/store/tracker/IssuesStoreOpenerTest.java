@@ -8,13 +8,30 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.model.ScopeRef;
+import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandWritten;
+import org.fuin.porelo.planner.store.GroupWritten;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
 
 class IssuesStoreOpenerTest {
@@ -114,6 +131,107 @@ class IssuesStoreOpenerTest {
         tokens.token(forge);
 
         assertThat(asked.get()).as("the token asked again after the vault was locked").isEqualTo(2);
+    }
+
+    /** A write's real tracker boundary supplies timing without help from the tracker. */
+    @Test
+    void aWriteSeparatesItsFilesReadAndItsTrackerCallsWithoutAddingCalls() {
+        // Harm: a real adapter's calls disappear from the log even though a timed fake logs them.
+        final AtomicLong nanos = new AtomicLong();
+        final MemoryTracker tracker =
+                new MemoryTracker(
+                        List.of("Idea", "Finished"),
+                        new ScopeRef("https://github.com/example-org/example-project"));
+        final CountingTracker adapter = new CountingTracker(tracker);
+        final IssueTracker timed =
+                new IssueTracker() {
+                    @Override
+                    public <R> R read(final View<R> view, final Progress progress) {
+                        nanos.addAndGet(7_000);
+                        return adapter.read(view, progress);
+                    }
+
+                    @Override
+                    public List<BatchResult> execute(final List<Batch> batches) {
+                        nanos.addAndGet(13_000);
+                        return adapter.execute(batches);
+                    }
+                };
+        final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
+        tracker.seed("The issue", "Idea");
+        final PlanningStore store =
+                new IssuesStoreOpener(
+                                tokens,
+                                (access, board) -> timed,
+                                instance -> null,
+                                Duration.ofSeconds(1))
+                        .timed(nanos::get)
+                        .refreshing(task -> {})
+                        .labelling(Runnable::run)
+                        .open(
+                                project,
+                                () -> {
+                                    nanos.addAndGet(11_000);
+                                    return project;
+                                });
+        store.board();
+        adapter.reset();
+        nanos.addAndGet(TrackerStore.HOLD_BOUND.toNanos() + 1);
+        final String id = "example-project#1";
+        final List<Command> commands =
+                List.of(
+                        new Command.Write(
+                                "move",
+                                id,
+                                new Writes(Map.of(id, "Finished"), Map.of(), Map.of(), Map.of()),
+                                Basis.none(),
+                                new Recheck(
+                                        Set.of(Recheck.Need.BLOCKERS), Set.of(id), read -> {})));
+        final CallPhases phases = CallPhases.open(nanos::get);
+        final String line;
+        try {
+            final GroupWritten written =
+                    store.write(store.judgment(new CommandGroup("group", commands)), commands);
+            assertThat(written.commands())
+                    .as("the write succeeds through the actual opener")
+                    .singleElement()
+                    .isInstanceOf(CommandWritten.Done.class);
+        } finally {
+            line = phases.end();
+        }
+
+        assertThat(adapter.reads())
+                .as("one rules read, with no timing-only request")
+                .singleElement()
+                .isInstanceOf(View.Issues.class);
+        assertThat(adapter.executes()).as("one execute, with no timing-only write").hasSize(1);
+        assertThat(line)
+                .as("the files and both operations have their own measured times")
+                .contains(
+                        "took 31 us",
+                        "files helper 1 in 11 us",
+                        "reads before 1 in 7 us",
+                        "writes 1 in 13 us",
+                        "tracker 2 calls 20 us [Issues 1 calls 7 us, execute 1 calls 13 us]")
+                .endsWith("own work 0 us");
+
+        tracker.failNextRead(new org.fuin.porelo.issues.api.Failure.Unreachable("No answer"));
+        final CallPhases failed = CallPhases.open(nanos::get);
+        final String failureLine;
+        try {
+            assertThatThrownBy(() -> store.refreshItem(id))
+                    .as("timing preserves the tracker's refusal")
+                    .isInstanceOf(StoreException.Unreachable.class)
+                    .hasMessageContaining("No answer");
+        } finally {
+            failureLine = failed.end();
+        }
+        assertThat(failureLine)
+                .as("a failed tracker call has its duration in this call alone")
+                .contains("tracker 1 calls 7 us [Issues 1 calls 7 us]");
+        assertThat(CallPhases.open(nanos::get).end())
+                .as("a later call inherits no tracker totals")
+                .contains("tracker 0 calls 0 us");
     }
 
     @Test

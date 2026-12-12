@@ -10,6 +10,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.jspecify.annotations.Nullable;
@@ -257,6 +259,33 @@ class GitProjectsTest {
                                         throw new AssertionError("the store is not used");
                                     });
                 });
+    }
+
+    /** Opening or reopening a project from a write must identify its project-file read. */
+    @Test
+    void openingAProjectTimesItsFilesRead() throws Exception {
+        // Harm: reopening a project from a write hides a Git read in the planner's own work.
+        final ServedRepositories repositories = new ServedRepositories(dir);
+        repositories.repository(
+                "porelo-project",
+                Map.of("project.yml", PROJECT, "planner.yml", "tracker: {kind: local}\n"));
+        final java.util.List<TrackedProject> opened = new java.util.ArrayList<>();
+        final AtomicLong nanos = new AtomicLong();
+        final String line;
+        try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
+            final GitProjects projects = projects(server, opened);
+            final CallPhases phases = CallPhases.open(() -> nanos.getAndAdd(11_000));
+            try {
+                projects.open("alpha", new CloneUrl(server.url("porelo-project.git")), null);
+            } finally {
+                line = phases.end();
+            }
+        }
+
+        assertThat(opened).as("the project was read and its store opened").hasSize(1);
+        assertThat(line)
+                .as("the project files are read within their own phase")
+                .contains("files helper 1 in 11 us");
     }
 
     @Test

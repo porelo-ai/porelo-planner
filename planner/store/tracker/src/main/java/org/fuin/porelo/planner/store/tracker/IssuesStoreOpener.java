@@ -217,12 +217,15 @@ public final class IssuesStoreOpener implements TrackedStores {
 
         @Override
         public <R> R read(final View<R> view, final Progress progress) {
-            return opened().read(view, progress);
+            final IssueTracker tracker = opened();
+            return CallPhases.tracker(
+                    view.getClass().getSimpleName(), () -> tracker.read(view, progress));
         }
 
         @Override
         public List<BatchResult> execute(final List<Batch> batches) {
-            return opened().execute(batches);
+            final IssueTracker tracker = opened();
+            return CallPhases.tracker("execute", () -> tracker.execute(batches));
         }
     }
 

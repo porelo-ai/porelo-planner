@@ -12,6 +12,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -153,7 +154,10 @@ public final class GitProjects {
         final ProjectFile.Opened opened;
         try (ProjectLock.Held held = lock.acquire()) {
             keepOnlyFor(directory, source(own, branch));
-            opened = openedHere(remote, login, own, branch, name(own));
+            opened =
+                    CallPhases.during(
+                            CallPhases.Part.FILES,
+                            () -> openedHere(remote, login, own, branch, name(own)));
         }
         final TrackedProject trackedProject = opened.tracked();
         if (trackedProject != null) {

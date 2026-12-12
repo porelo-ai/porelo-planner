@@ -1,0 +1,2 @@
+title: Each call log separates project-file reads and planner work from tracker time and a bounded count and duration for each tracker operation.
+type: added

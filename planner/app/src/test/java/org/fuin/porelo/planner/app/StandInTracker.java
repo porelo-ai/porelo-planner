@@ -55,7 +55,6 @@ import org.fuin.porelo.issues.api.view.IssueSet;
 import org.fuin.porelo.issues.api.view.Related;
 import org.fuin.porelo.issues.api.view.UnlistedContent;
 import org.fuin.porelo.issues.api.view.View;
-import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -639,14 +638,10 @@ final class StandInTracker implements IssueTracker {
         }
         final long started = clock.nanos();
         clock.pass(Duration.ofMillis(millis));
-        int status = 0;
         try {
-            final T answered = answer.get();
-            status = 200;
-            return answered;
+            return answer.get();
         } finally {
             final long took = clock.nanos() - started;
-            CallTimes.forge("Issues." + kind, status, took);
             spend(kind, took);
         }
     }

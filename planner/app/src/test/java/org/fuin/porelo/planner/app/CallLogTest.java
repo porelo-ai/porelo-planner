@@ -8,6 +8,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +30,10 @@ class CallLogTest {
                     + ", token helper \\d+ in \\d+ us, files helper \\d+ in \\d+ us"
                     + ", porelod \\d+ in \\d+ us, reads before \\d+ in \\d+ us"
                     + ", writes \\d+ in \\d+ us, pace \\d+ in \\d+ us"
-                    + ", reads after \\d+ in \\d+ us, own work \\d+ us";
+                    + ", reads after \\d+ in \\d+ us, tracker \\d+ calls \\d+ us"
+                    + "(?: \\[[A-Za-z][A-Za-z0-9_]{0,63} \\d+ calls \\d+ us"
+                    + "(?:, [A-Za-z][A-Za-z0-9_]{0,63} \\d+ calls \\d+ us){0,16}\\])?"
+                    + ", own work \\d+ us";
 
     private static final String SECRET = "Zebra";
 
@@ -52,6 +56,40 @@ class CallLogTest {
 
     private List<String> written() {
         return lines.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    /** A write's one line explains its helper time and both tracker operations. */
+    @Test
+    void aWriteNamesItsFilesAndEachTrackerOperation() throws Exception {
+        // Harm: a slow tracker write looks like planner work and its expensive call stays hidden.
+        final MockHttpServletRequest request = request("PUT");
+        request.setAttribute(Caller.ATTRIBUTE, Caller.WINDOW);
+
+        new CallLog(nanos::get)
+                .doFilter(
+                        request,
+                        new MockHttpServletResponse(),
+                        (asked, answered) -> {
+                            nanos.addAndGet(2_000);
+                            CallPhases.during(CallPhases.Part.FILES, () -> nanos.addAndGet(11_000));
+                            nanos.addAndGet(7_000);
+                            CallTimes.forge("Issues.Issues", 200, 7_000);
+                            nanos.addAndGet(13_000);
+                            CallTimes.forge("Issues.execute", 200, 13_000);
+                        });
+
+        assertThat(written())
+                .as("one bounded line separates the helpers, tracker operations and planner work")
+                .singleElement()
+                .asString()
+                .matches(LINE)
+                .contains(
+                        "took 33 us",
+                        "files helper 1 in 11 us",
+                        "reads before 1 in 7 us",
+                        "writes 1 in 13 us",
+                        "tracker 2 calls 20 us [Issues 1 calls 7 us, execute 1 calls 13 us]")
+                .endsWith("own work 2 us");
     }
 
     @Test

@@ -19,8 +19,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
@@ -376,6 +378,41 @@ class LocalDirectoryStoreTest {
                 .contains("\"Status\" : \"Backlog\"");
         assertThat(read.owner()).as("no forge's owner for a local id").isNull();
         assertThat(read.issue(added.id()).orElseThrow().link()).as("no invented link").isNull();
+    }
+
+    /** A local save's project-file reads belong to the same helper phase as a tracker save's. */
+    @Test
+    void aLocalWriteTimesItsProjectFileReads() {
+        // Harm: a local save's Git reads are reported as slow planner work.
+        final AtomicLong nanos = new AtomicLong();
+        final LocalDirectoryStore store =
+                new LocalDirectoryStore(
+                        items,
+                        files,
+                        PROJECT,
+                        () -> {
+                            nanos.addAndGet(11_000);
+                            return PROJECT;
+                        },
+                        StageMetrics.NONE,
+                        CLOCK);
+        final NewIssue.Added added = issue(store);
+        final CallPhases phases = CallPhases.open(nanos::get);
+        final String line;
+        try {
+            store.save(
+                    added.board().revision(), new Writes(Map.of(added.id(), "Backlog"), Map.of()));
+        } finally {
+            line = phases.end();
+        }
+
+        assertThat(store.board().issue(added.id()).orElseThrow().state())
+                .as("the save still writes the move")
+                .isEqualTo("Backlog");
+        assertThat(line)
+                .as("the project-file reads before and after the write are helper time")
+                .contains("took 22 us", "files helper 2 in 22 us", "tracker 0 calls 0 us")
+                .endsWith("own work 0 us");
     }
 
     @Test
