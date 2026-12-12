@@ -1201,29 +1201,13 @@ public final class TrackerBoardReader implements BoardReader {
         return defined;
     }
 
-    /** The fields of the schema read, or of the board held where none was read in this process. */
+    /**
+     * The fields of the board's schema, read once in this process when none was: a board held from
+     * the copy names its fields but not their kinds, which a field without options would be guessed
+     * wrong by.
+     */
     private Map<String, Field> defined(final Snapshot held) {
-        final Schema read = schema.get();
-        if (read != null) {
-            return defined(read);
-        }
-        final Map<String, Field> defined = new LinkedHashMap<>();
-        held.config()
-                .fieldIds()
-                .keySet()
-                .forEach(
-                        name -> {
-                            final Map<String, String> options = held.config().optionIds().get(name);
-                            defined.put(
-                                    name,
-                                    new Field(
-                                            new FieldName(name),
-                                            options == null ? Field.Kind.TEXT : Field.Kind.SELECT,
-                                            options == null
-                                                    ? List.of()
-                                                    : List.copyOf(options.keySet())));
-                        });
-        return defined;
+        return defined(schema(held.config()));
     }
 
     private static Map<String, String> fieldNames(final Map<String, Field> defined) {

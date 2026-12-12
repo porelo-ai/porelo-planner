@@ -121,6 +121,7 @@ public final class MemoryTracker implements IssueTracker {
     private final ReentrantLock lock = new ReentrantLock();
     private final ScopeRef scope;
     private final List<String> columns;
+    private volatile List<org.fuin.porelo.issues.api.model.Field> fields = List.of();
     private final Map<IssueRef, Entry> entries = new LinkedHashMap<>();
 
     /** Each scope's list of labels, by lower-cased name, as the tracker matches names. */
@@ -408,6 +409,15 @@ public final class MemoryTracker implements IssueTracker {
         entry.loggedOnBoard = entry.onBoard;
     }
 
+    /**
+     * Names the board's fields beside its column in the schema.
+     *
+     * @param named the fields
+     */
+    public void fields(final List<org.fuin.porelo.issues.api.model.Field> named) {
+        fields = List.copyOf(named);
+    }
+
     /** Forgets the change log up to now, so every token handed out before is too old. */
     public void forgetChangesBefore() {
         lock.lock();
@@ -645,7 +655,7 @@ public final class MemoryTracker implements IssueTracker {
     private Schema schema() {
         return new Schema(
                 columns,
-                List.of(),
+                fields,
                 List.of(),
                 List.of(scope),
                 EnumSet.of(

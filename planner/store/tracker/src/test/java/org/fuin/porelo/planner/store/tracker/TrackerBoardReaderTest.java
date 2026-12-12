@@ -89,6 +89,30 @@ class TrackerBoardReaderTest {
     }
 
     @Test
+    void aLookAnsweredWholeAfterAStartFromTheCopyTypesTheFieldsAsTheTrackersSchemaDoes() {
+        // Harm: a planner started from its copy, whose first look the tracker answers whole,
+        // types every field without options as text, so the project's number fields are named
+        // of the wrong kind and the project is left out of planning.
+        boards.memory.fields(
+                List.of(
+                        new org.fuin.porelo.issues.api.model.Field(
+                                new org.fuin.porelo.issues.api.model.FieldName("Rank"),
+                                org.fuin.porelo.issues.api.model.Field.Kind.NUMBER,
+                                List.of())));
+        final Snapshot held = reader.read(config);
+        final TrackerBoardReader started = boards.reader();
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "First change");
+        boards.memory.forgetChangesBefore();
+
+        final Snapshot looked = started.probe().look(held);
+
+        assertThat(looked).as("the board the whole answer gave").isNotNull();
+        assertThat(looked.board().faults())
+                .as("the faults of the board the whole look gave, as of the read with the schema")
+                .containsExactlyInAnyOrderElementsOf(held.board().faults());
+    }
+
+    @Test
     void aWholeAnswerOfALookIsTheBoardWithItsTokenWithoutAWholeRead() {
         // Harm: a token the tracker could not place leads to a second, whole read of the board,
         // or the whole answer is laid without its token and every poll after it answers whole.

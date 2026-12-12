@@ -238,8 +238,8 @@ opening, nothing waits, and the first read
   four: saves 0 | before Labels 4 | writes - | after - | helpers token 5 | in lock 0 | 3200 ms | looks -
 
 opening, a group waits
-  one:  saves 1 | before Issues 2, Labels 4 | writes batches 1, execute 1 | after - | helpers files 1, token 5 | in lock 3 | 4650 ms | looks -
-  four: saves 1 | before Issues 2, Labels 4 | writes batches 4, execute 1 | after - | helpers files 1, token 5 | in lock 3 | 4650 ms | looks -
+  one:  saves 1 | before Issues 2, Labels 4 | writes batches 1, execute 1 | after BoardSchema 1 | helpers files 1, token 5 | in lock 4 | 4950 ms | looks -
+  four: saves 1 | before Issues 2, Labels 4 | writes batches 4, execute 1 | after BoardSchema 1 | helpers files 1, token 5 | in lock 4 | 4950 ms | looks -
 
 opening, a task's group stopped at the record of its caller
   one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 1, execute 1 | after Labels 4 | helpers files 1, token 6 | in lock 0 | 5050 ms | looks -

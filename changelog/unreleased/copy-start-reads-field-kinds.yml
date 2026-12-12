@@ -1,0 +1,2 @@
+title: A planner started from its board copy reads the board's schema before it maps the tracker's first whole answer, so the project's number fields keep their kind and the project stays in planning.
+type: fixed
