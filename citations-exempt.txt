@@ -11,7 +11,6 @@ screen/test/planning_block_test.dart
 screen/test/planning_contract_regressions_test.dart
 screen/test/planning_detail_test.dart
 screen/test/planning_moves_test.dart
-screen/test/queued_moves_test.dart
 screen/test/planning_no_story_test.dart
 screen/test/planning_priority_test.dart
 screen/test/reading_decision_test.dart

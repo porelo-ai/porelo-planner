@@ -199,14 +199,13 @@ void main() {
     expect(mockPlanningIssue(fixture, 'I3')!['story'], isNull);
     expect(mockPlanningIssue(fixture, 'I4')!.containsKey('story'), isFalse);
   });
-  // Harm: move serialization changes the selected issue, target or the queued save's id.
-  test('issue move records preserve the exact wire fields and the queued save', () {
+  // Harm: move serialization changes the selected issue, target or revision confirmation.
+  test('issue move records preserve the exact wire fields and confirmation', () {
     const move = PlanningIssueMove('sample', 'Review');
     expect(move.toMap(), {'issue': 'sample', 'to': 'Review'});
-    expect(PlanningSaveQueued.from({'save': 'next', 'ignored': true}).save, 'next');
-    expect(PlanningSaveQueued.from(<String, dynamic>{}).save, isNull);
-    expect(PlanningSaveQueued.from({'save': false}).save, isNull);
-    expect(PlanningSaveQueued.from({'save': 'next', 'items': 'none'}).items, isEmpty);
+    expect(PlanningMoveResult.from({'revision': 'next', 'ignored': true}).revision, 'next');
+    expect(PlanningMoveResult.from({}).revision, isEmpty);
+    expect(PlanningMoveResult.from({'revision': false}).revision, isEmpty);
   });
 
   // Harm: a rejected batch partially changes the store or a write over an older version overwrites newer work.

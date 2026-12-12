@@ -17,7 +17,6 @@ import 'board_settings.dart';
 import 'board_summary.dart';
 import 'board_toolbar.dart';
 import 'board_view_model.dart';
-import 'held_saves.dart';
 import 'planning_correction.dart';
 import 'planning_move_warning.dart';
 import 'style.dart';
@@ -145,13 +144,6 @@ class _BoardViewState extends State<BoardView> {
                       if (board.moveProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-move-error')),
                       if (board.moveNotice case final notice?) Text(notice, key: const Key('planning-move-notice')),
-                      // The saves GitHub did not accept, with Resend and Drop, above the columns so they cover no
-                      // card; nothing while none is held.
-                      PlanningHeldSavesView(
-                        board: board,
-                        machine: model.settings.machines[board],
-                        openLink: model.settings.host.openLink,
-                      ),
                       ForgeAccessOffer(
                         board: board,
                         host: model.settings.host,

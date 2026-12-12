@@ -268,8 +268,6 @@ void main() {
     });
     await settle(tester);
     boards.selected!.expandNoStory('Ready');
-    // The row stands where its move takes it while the move is not ended.
-    boards.selected!.expandNoStory('Done');
     backend.moveFailure = const PlanningRefusal('TimedOut');
     await boards.selected!.moveIssue('B900', 'Done');
     await settle(tester);
@@ -566,6 +564,47 @@ void main() {
     expect(boards.selected, isNotNull);
   });
 
+  // Harm: a save the tracker limited sent again by the window beside the one the planner sends itself, or the person
+  // never told when it is made.
+  testWidgets('a save the tracker limited is not sent again and names when the planner sends it', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      {'id': 'StoryOne', 'title': 'A story', 'state': 'Building', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    tester.view.physicalSize = const Size(1280, 2400);
+    await settle(tester);
+    final until = DateTime.now().toUtc().add(const Duration(minutes: 2));
+    final stamp = '${until.toIso8601String().substring(0, 19)}Z';
+    backend.moveFailure = PlanningRefusal('Busy', {
+      'repository': 'porelo-store',
+      'until': stamp,
+    }, 'The tracker limited this save; the planner sends it again after $stamp.');
+
+    await _dropOnBox(tester, 'StoryOne', 'Done');
+
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'the planner still sends it');
+    expect(boards.selected!.moveProblem, isNull, reason: 'nothing went wrong the person must answer');
+    expect(
+      boards.selected!.moveNotice,
+      'The tracker limited the save; the planner moves StoryOne itself after ${planningLocalTime(stamp)}.',
+    );
+    backend.moveFailure = null;
+    await tester.pump(const Duration(minutes: 5));
+    await settle(tester);
+    expect(backend.moveCalls, hasLength(1), reason: 'the window never sends it again');
+    expect(
+      boards.selected!.waitsOnItsSave('StoryOne'),
+      isTrue,
+      reason: 'the card still waits for the planner\'s own send, two minutes off, beyond the usual wait',
+    );
+    await tester.pump(const Duration(minutes: 3));
+    await settle(tester);
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isFalse, reason: 'given up the usual wait after its time');
+    expect(backend.moveCalls, hasLength(1), reason: 'and still not sent by the window');
+  });
+
   test('a refusal busy until a time says the time in the person\'s zone and not to send it again', () {
     const stamp = '2026-12-10T09:31:00Z';
     expect(
@@ -574,6 +613,37 @@ void main() {
       'Do not send it again.',
     );
     expect(planningSentLater(const PlanningRefusal('Busy', {'repository': 'porelo-store'})), isNull);
+  });
+
+  // Harm: the deadline of a save the planner sends later still running once the save landed, so it outlives the
+  // card and the board.
+  testWidgets('a limited save that lands leaves no deadline running', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final data = backend.boards['checkout']!;
+    data['stories'] = [
+      {'id': 'StoryOne', 'title': 'A story', 'state': 'Building', 'issues': <Map<String, dynamic>>[]},
+    ];
+    backend.push('checkout', data);
+    await settle(tester);
+    final until = DateTime.now().toUtc().add(const Duration(minutes: 30));
+    backend.moveFailure = PlanningRefusal('Busy', {
+      'repository': 'porelo-store',
+      'until': '${until.toIso8601String().substring(0, 19)}Z',
+    }, 'limited');
+    await _dropOnBox(tester, 'StoryOne', 'Done');
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue);
+
+    backend.push('checkout', {
+      ...data,
+      'revision': 'landed',
+      'stories': [
+        {'id': 'StoryOne', 'title': 'A story', 'state': 'Done', 'issues': <Map<String, dynamic>>[]},
+      ],
+    });
+    await settle(tester);
+
+    expect(boards.selected!.waitsOnItsSave('StoryOne'), isFalse, reason: 'the planner\'s own send landed');
+    // The test binding fails the test on any timer still pending at its end.
   });
 
   // Harm: one card's save that went unanswered keeps every column from taking another card, so the board is stuck.
@@ -594,11 +664,9 @@ void main() {
 
     await _dropOnBox(tester, 'StoryTwo', 'Done');
 
-    expect(backend.moveCalls.map((call) => (call['moves'] as List<dynamic>).single['story']), [
-      'StoryOne',
-      'StoryTwo',
-    ], reason: 'the second card was sent at once, beside the save that may still land');
-    expect(boards.selected!.stories.firstWhere((story) => story.id == 'StoryTwo').state, 'Done');
+    expect(boards.selected!.queuedMoves, ['StoryTwo'], reason: 'the column took the second card');
+    expect(find.text('Waiting for the moves before it…'), findsOneWidget, reason: 'its card says it waits');
+    expect(backend.moveCalls, hasLength(1), reason: 'not saved beside a save that may still land');
     await tester.pump(const Duration(minutes: 5));
     await settle(tester);
     expect(
@@ -606,6 +674,10 @@ void main() {
       isFalse,
       reason: 'the unanswered save is given up after its wait',
     );
+    expect(backend.moveCalls.map((call) => (call['moves'] as List<dynamic>).single['story']), [
+      'StoryOne',
+      'StoryTwo',
+    ], reason: 'the queued card is saved once the late save was given up');
   });
 
   // Harm: a confirmed move is saved twice, or under another preview than the one the person confirmed.
@@ -999,16 +1071,16 @@ void main() {
     }
   });
 
-  // Harm: a project switch while a move is being sent leaves without asking, or Stay leaves the selector showing
-  // another project; or a move the planner queued holds the switch.
-  testWidgets('a project is switched over a move being sent only once answered, and Stay restores the selector', (
+  // Harm: a project switch while a move's save is unanswered leaves without asking, or Stay leaves the selector
+  // showing another project.
+  testWidgets('a project is switched over an unanswered save only after confirming, and Stay restores the selector', (
     tester,
   ) async {
     final (backend, boards) = await _showBoard(tester, twoProjects: true);
-    backend.moveGate = Completer<void>();
-    final moving = boards.selected!.move('StoryOne', 'Done');
+    backend.moveFailure = mockRefusal('TimedOut', const {});
+    await tester.runAsync(() => boards.selected!.move('StoryOne', 'Done'));
     await settle(tester);
-    expect(boards.selected!.sendsMoves, isTrue, reason: 'the planner has not answered the move');
+    expect(boards.selected!.pending['StoryOne']?.unanswered, isTrue, reason: 'the planner did not answer the save');
     final selector = find.byKey(const Key('planning-project'));
     Future<void> select(String name) async {
       await tester.tap(selector);
@@ -1019,16 +1091,13 @@ void main() {
 
     await select('other');
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.byKey(const Key('planning-leave')), findsNothing, reason: 'the answer is waited for');
     await tester.tap(find.byKey(const Key('planning-stay')));
     await settle(tester);
     expect(find.descendant(of: selector, matching: find.text('checkout')), findsOneWidget);
     expect(find.descendant(of: selector, matching: find.text('other')), findsNothing);
-    backend.moveGate!.complete();
-    await moving;
-    await settle(tester);
     await select('other');
-    expect(find.byType(AlertDialog), findsNothing, reason: 'a queued move asks nothing');
+    await tester.tap(find.byKey(const Key('planning-leave')));
+    await settle(tester);
     expect(find.text('Second project story'), findsOneWidget);
     expect(find.descendant(of: selector, matching: find.text('other')), findsOneWidget);
     expect(backend.moveCalls, hasLength(1), reason: 'the move was sent once and not again');
@@ -1099,8 +1168,8 @@ void main() {
   testWidgets('a second leave request keeps exactly one question open', (tester) async {
     final (backend, boards) = await _showBoard(tester);
     final board = boards.selected!;
-    backend.moveGate = Completer<void>();
-    final moving = board.move('StoryOne', 'Done');
+    backend.moveFailure = mockRefusal('TimedOut', const {});
+    await tester.runAsync(() => board.move('StoryOne', 'Done'));
     await settle(tester);
     final context = tester.element(find.byType(PlanningScreen));
     final first = confirmPlanningLeave(context, [board]);
@@ -1109,12 +1178,10 @@ void main() {
     expect(second, isFalse);
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.byKey(const Key('planning-stay')), findsOneWidget);
+    expect(find.byKey(const Key('planning-leave')), findsOneWidget);
     await tester.tap(find.byKey(const Key('planning-stay')));
     await settle(tester);
     expect(await first, isFalse);
-    backend.moveGate!.complete();
-    await moving;
-    await settle(tester);
   });
 
   // Harm: two phases of one name, or a nameless phase beside the stories outside the workflow, share one scroll and

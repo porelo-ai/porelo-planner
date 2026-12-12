@@ -92,7 +92,7 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<PlanningMoveResult> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {
@@ -321,12 +321,8 @@ Future<void> _reloadHeld(_Source source, PlanningBoard board) async {
 
 bool _figuresShown(PlanningBoard board) => planningFiguresKnown(board) && board.snapshot?.open != null;
 
-/// Where story [id] stands, as the board shows it: a move sent shows on its card at once.
-String? _stateOf(PlanningBoard board, String id) =>
-    switch (board.stories.where((story) => story.id == id).firstOrNull) {
-      final story? => board.displayedState(story),
-      null => null,
-    };
+/// Where story [id] stands, as the board shows it: a saved close shows on the story at once.
+String? _stateOf(PlanningBoard board, String id) => board.stories.where((story) => story.id == id).firstOrNull?.state;
 
 void main() {
   // Harm: the watch fails while a slow save runs, the save's end is skipped, and the board stays locked for good.
@@ -335,12 +331,12 @@ void main() {
     source.saveHeld = Completer<void>();
     unawaited(board.move('S1', 'Finished'));
     await _turns();
-    expect(board.sendsMoves, isTrue, reason: 'the move is being sent');
+    expect(board.saving, isTrue, reason: 'the save runs');
     source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
     await _turns();
     source.saveHeld!.complete();
     await _turns();
-    expect(board.sendsMoves, isFalse, reason: 'the planner answered');
+    expect(board.saving, isFalse, reason: 'the save ended');
     expect(board.pending, isEmpty, reason: 'its move is no longer in flight');
     expect(_stateOf(board, 'S1'), 'Finished', reason: 'the saved move is shown');
   });
@@ -426,7 +422,7 @@ void main() {
 
   // Harm: a save that only the window stopped waiting for blanks every count and locks the other cards (the 2-minute
   // write timeout against a planner retrying GitHub's 502s).
-  // A move of another card is sent at once meanwhile.
+  // A move of another card is taken meanwhile and saved only once the late save landed, against the board it left.
   test('a save that timed out keeps the counts known and the other cards take moves', () async {
     final (source, board) = await _liveBoard();
     source.saveFailure = const PlanningRefusal('TimedOut', {}, 'The planner did not answer in time.');
@@ -436,9 +432,15 @@ void main() {
     expect(_figuresShown(board), isTrue, reason: 'the counts known stay');
     source.saveFailure = null;
     await board.move('S2', 'Finished');
+    expect(board.queuedMoves, ['S2'], reason: 'another card\'s drag was taken');
+    expect(board.displayedState(board.stories.last), 'Finished', reason: 'and is shown where it goes');
+    expect(source.saves, hasLength(1), reason: 'not saved beside a save that may still land');
+    // A board that does not show the late save yet holds the queue still.
+    source.board = {...source.board, 'revision': 'r4'};
+    source.send();
     await _turns();
-    expect(source.saves, hasLength(2), reason: 'another card\'s drag was sent at once');
-    expect(_stateOf(board, 'S2'), 'Finished');
+    expect(source.saves, hasLength(1), reason: 'still not saved while the late save may land');
+    expect(board.queuedMoves, ['S2']);
     // The late save lands: the planner's board shows S1 moved, at a revision of its own.
     final stories = (source.board['stories'] as List).cast<Map<String, dynamic>>();
     source.board = {
@@ -459,24 +461,27 @@ void main() {
     source.send();
     await _turns();
     expect(board.pending.containsKey('S1'), isFalse, reason: 'the late save landed');
-    expect(_stateOf(board, 'S1'), 'Finished');
+    expect(source.saves.last.$2.single.id, 'S2', reason: 'the queued move was saved once it landed');
+    expect(source.saves.last.$3, 'r5', reason: 'against the board the late save left');
+    expect(_stateOf(board, 'S2'), 'Finished');
   });
 
-  // Harm: a Reload asked for while a move is sent loses the move's end, or waits for the planner's answer to it.
-  test('a Reload whose watch opens anew while a move is sent opens at once and keeps its move', () async {
+  // Harm: a Reload asked for during a slow save opens the watch anew under it, and the save's end is lost.
+  test('a Reload whose watch opens anew during a save waits for the save and keeps its move', () async {
     final (source, board) = await _downBoard();
     await _reloadHeld(source, board);
     source.saveHeld = Completer<void>();
     unawaited(board.move('S1', 'Finished'));
     await _turns();
-    expect(board.sendsMoves, isTrue, reason: 'the move made during the Reload is being sent');
+    expect(board.saving, isTrue, reason: 'the move made during the Reload is being saved');
     source.refreshHeld!.complete();
     await _turns();
-    expect(source.watches, hasLength(2), reason: 'a move sent holds no watch opened anew');
+    expect(source.watches, hasLength(1), reason: 'the watch waits for the save to open anew');
     source.saveHeld!.complete();
     await _turns();
-    expect(board.sendsMoves, isFalse, reason: 'the planner answered');
+    expect(board.saving, isFalse, reason: 'the save ended');
     expect(_stateOf(board, 'S1'), 'Finished', reason: 'its move is shown');
+    expect(source.watches, hasLength(2), reason: 'the watch opened anew once the save ended');
     source.send();
     await _turns();
     expect(board.live, isTrue, reason: 'live again');
@@ -561,10 +566,12 @@ void main() {
     await _turns();
     unawaited(board.changeProject(source, 'other'));
     await _turns();
-    expect(board.project, 'other', reason: 'a move sent holds no switch: the planner writes it all the same');
+    expect(board.project, 'demo', reason: 'the switch waits for the save');
     source.saveHeld!.complete();
     await _turns();
+    expect(board.project, 'other', reason: 'switched once the save ended');
     expect(board.pending, isEmpty, reason: 'no move of demo is carried over');
+    expect(board.snapshot, isNull, reason: 'nothing of demo is shown on other');
     expect(source.saves.where((save) => save.$1 == 'other'), isEmpty, reason: 'nothing of demo was saved on other');
   });
 
@@ -593,6 +600,56 @@ void main() {
     expect(board.stories.first.priority, 'Low');
   });
 
+  // Harm: a watch opened anew sends a board the planner read before a move saved meanwhile, and the move stays
+  // shown taken back: the older board must not end the save's wait for its own revision, so it frees no move queued
+  // behind the save and the deadline's read never runs once the save's own board came.
+  for (final follows in [true, false]) {
+    test(
+      'a move saved while the watch opens anew is shown again after its older first board, by '
+      '${follows ? 'the change that follows it' : 'the read after the deadline'}',
+      () => fakeAsync((async) {
+        final (source, board) = _reopenedFake(async, readWait: const Duration(milliseconds: 40));
+        final before = source.shown;
+        source.shows = false;
+        source.saveHeld = Completer<void>();
+        unawaited(board.move('S1', 'Finished'));
+        turns(async);
+        unawaited(board.move('S2', 'Finished'));
+        turns(async);
+        expect(board.queuedMoves, ['S2'], reason: 'the second move waits for the save');
+        source.saveHeld!.complete();
+        turns(async);
+        expect(source.saves, hasLength(1), reason: 'the move was saved while the watch opened');
+        expect(_stateOf(board, 'S1'), 'Finished');
+        source.watches.last.add(before);
+        turns(async);
+        expect(board.live, isTrue, reason: 'the new watch answered');
+        expect(source.saves, hasLength(1), reason: 'an older board frees no queue');
+        expect(source.storyReads, 0, reason: 'an older board ends no wait and starts no read');
+        if (follows) {
+          source.shows = true;
+          source.send();
+          turns(async);
+          expect(source.saves, hasLength(2), reason: 'the board of the save freed the queue');
+          expect(board.snapshot?.revision, 'r3');
+          async.elapse(const Duration(milliseconds: 200));
+          turns(async);
+          expect(source.storyReads, 0, reason: 'the board ended the wait, so its deadline read nothing');
+        } else {
+          async.elapse(const Duration(milliseconds: 39));
+          turns(async);
+          expect(source.storyReads, 0, reason: 'the watch has until the deadline');
+          expect(source.saves, hasLength(1));
+          async.elapse(const Duration(milliseconds: 2));
+          turns(async);
+          expect(source.storyReads, 1, reason: 'read once, after the deadline');
+          expect(source.saves, hasLength(2), reason: 'the read freed the queue');
+        }
+        expect(_stateOf(board, 'S1'), 'Finished', reason: 'the saved move stays');
+      }),
+    );
+  }
+
   // Harm: a save lands while the watch opens anew, its wait ends on the deadline's read, and the new watch's first
   // board, which the planner read before the save, then takes the move back for good.
   test(
@@ -614,6 +671,51 @@ void main() {
       expect(_stateOf(board, 'S1'), 'Finished', reason: 'the saved move stays');
     }),
   );
+
+  // Harm: the planner's board of a save's revision reads its workflow while the save answers, the save's stand-in is
+  // shown above it, and the planner's board is dropped: the story states, figures and versions the stand-in lacks stay
+  // missing, while the save's wait ends as if the board had been shown.
+  test('a streamed board of the saved revision replaces the stand-in a save made while it read its workflow', () async {
+    final (source, board) = await _liveBoard();
+    source.shows = false;
+    source.saveHeld = Completer<void>();
+    unawaited(board.move('S1', 'Finished'));
+    await _turns();
+    // A state the board shown does not list sends the frame to read the workflow, which the test holds.
+    source.workflowHeld = Completer<void>();
+    final stories = (source.board['stories'] as List).cast<Map<String, dynamic>>();
+    source.watches.last.add(
+      PlanningSnapshot.from({
+        'revision': 'r2',
+        'stories': [
+          {...stories.first, 'state': 'Archived'},
+          stories.last,
+        ],
+      }),
+    );
+    await _turns();
+    source.saveHeld!.complete();
+    await _turns();
+    expect(_stateOf(board, 'S1'), 'Finished', reason: 'the stand-in shows the save until the planner\'s board');
+    source.board = {
+      ...source.board,
+      'states': [
+        ...(source.board['states'] as List),
+        {'name': 'Archived', 'kind': 'WAITING'},
+      ],
+      'phases': [
+        {
+          'name': 'Archive',
+          'states': ['Archived'],
+        },
+        ...(source.board['phases'] as List),
+      ],
+    };
+    source.workflowHeld!.complete();
+    await _turns();
+    expect(board.snapshot?.revision, 'r2');
+    expect(_stateOf(board, 'S1'), 'Archived', reason: 'the planner\'s board replaced the stand-in');
+  });
 
   // Harm: a board of another revision streams while the read after a save's deadline runs, the read's answer is
   // dropped as older than it, and the save's wait ends with the board left on the other revision for good.
@@ -640,6 +742,34 @@ void main() {
       turns(async);
       expect(board.snapshot?.revision, 'r2', reason: 'the board of the save ends on the revision it saved');
       expect(_stateOf(board, 'S1'), 'Finished');
+    }),
+  );
+
+  // Harm: two saves in a row, the stream coalesces the first's revision into the second's, and the first save keeps
+  // the queue held until its deadline and then reads the whole board for nothing.
+  test(
+    'a board that coalesces two saves ends both waits at once, with no read',
+    () => fakeAsync((async) {
+      final (source, board) = _liveFake(async, data: _wide(), readWait: const Duration(milliseconds: 40));
+      source.shows = false;
+      unawaited(board.move('S1', 'Finished'));
+      turns(async);
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S2', 'Finished'));
+      turns(async);
+      unawaited(board.moveIssue('repo#900', 'Finished'));
+      turns(async);
+      expect(board.queuedMoves, ['issue repo#900'], reason: 'queued behind the second save');
+      source.saveHeld!.complete();
+      turns(async);
+      expect(source.saves, hasLength(2), reason: 'the queued move waits for the boards of both saves');
+      source.shows = true;
+      source.send();
+      turns(async);
+      expect(source.saves, hasLength(3), reason: 'the board of the second save shows the first one too');
+      async.elapse(const Duration(milliseconds: 200));
+      turns(async);
+      expect(source.storyReads, 0, reason: 'no wait is left to read for');
     }),
   );
 
@@ -850,27 +980,328 @@ void main() {
     });
   });
 
-  // Harm: a card's refusal stands on a card the board shows elsewhere since, or goes with another card's change.
-  test('a card\'s refusal goes once the board shows the card elsewhere', () async {
-    final (source, board) = await _liveBoard();
-    source.notAllowed.add('S2');
-    await board.move('S2', 'Finished');
-    expect(board.refusalOf('S2'), contains('may not go there'));
-    source.board = {...source.board, 'revision': 'r4'};
-    source.send();
-    await _turns();
-    expect(board.refusalOf('S2'), isNotNull, reason: 'the card still stands where it was refused');
-    final stories = (source.board['stories'] as List).cast<Map<String, dynamic>>();
-    source.board = {
-      ...source.board,
-      'revision': 'r5',
-      'stories': [
-        stories.first,
-        {...stories.last, 'state': 'Backlog'},
-      ],
-    };
-    source.send();
-    await _turns();
-    expect(board.refusalOf('S2'), isNull, reason: 'the board shows it elsewhere now');
+  group('a move of another card made while a save is out', () {
+    /// The ids and revisions of every save, in order.
+    List<(String, String)> saved(_Source source) => [for (final save in source.saves) (save.$2.single.id, save.$3)];
+
+    // Harm: a move made while a save is out is lost, saved twice or saved against the revision the first save
+    // replaced; a second move of the card being saved goes out beside it.
+    test('is queued, shown pending, and saved once after it against the revision it left', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      expect(board.queuedMoves, ['S2'], reason: 'taken and queued');
+      expect(board.movingWords('S1'), 'Saving…');
+      expect(board.movingWords('S2'), 'Waiting for the moves before it…', reason: 'only queued, nothing sent');
+      expect(board.pending.keys, containsAll(['S1', 'S2']), reason: 'both show as pending');
+      expect(board.displayedState(board.stories.last), 'Finished', reason: 'shown at once where it goes');
+      expect(source.saves, isEmpty, reason: 'S1\'s save is out and nothing else went');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(saved(source), [('S1', 'r1'), ('S2', 'r2')], reason: 'saved once, against the revision S1 left');
+      expect(board.pending, isEmpty);
+      expect(_stateOf(board, 'S1'), 'Finished');
+      expect(_stateOf(board, 'S2'), 'Finished');
+      await _turns();
+      expect(source.saves, hasLength(2), reason: 'never saved again');
+    });
+
+    // Harm: a queued move the planner refuses stops the moves queued behind it, or goes back without a word.
+    test('refused by the planner shows its words on its card and the queue goes on', () async {
+      final (source, board) = await _liveBoard(data: _wide());
+      source.saveHeld = Completer<void>();
+      source.notAllowed.add('S2');
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      await board.moveIssue('repo#900', 'Review');
+      expect(board.queuedMoves, ['S2', 'issue repo#900']);
+      source.saveHeld!.complete();
+      await _turns();
+      expect(board.refusalOf('S2'), contains('may not go there'), reason: 'the card says why');
+      expect(board.displayedState(board.stories.last), 'Review', reason: 'S2 went back');
+      expect(saved(source), [('S1', 'r1'), ('repo#900', 'r2')], reason: 'the next one was saved');
+      expect(board.pending, isEmpty);
+    });
+
+    // Harm: a queued move refused as stale makes every move behind it stale too, or one is saved against the
+    // revision the planner moved past.
+    test('refused as stale reads the board again, and the next one is saved against it', () async {
+      final (source, board) = await _liveBoard(data: _wide());
+      source.saveHeld = Completer<void>();
+      source.movesOnAtPreviewOf.add('S2');
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      await board.moveIssue('repo#900', 'Review');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(board.refusalOf('S2'), contains('Planning changed'), reason: 'the card says why');
+      expect(saved(source), [('S1', 'r1'), ('repo#900', 'r9')], reason: 'saved against the board read again');
+      expect(board.pending, isEmpty);
+    });
+
+    // Harm: a move into a closed state is saved from the queue without the reason the store keeps.
+    test('into a closed state asks its question when its turn comes', () async {
+      final (source, board) = await _liveBoard(data: {..._counted(), 'reasons': true});
+      source.saveHeld = Completer<void>();
+      // An issue's move into an open state asks no reason, so the close behind it is the one asked about.
+      unawaited(board.moveIssue('I1', 'Review'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(board.question?.key, 'S2', reason: 'asked when its turn came');
+      expect(source.saves, hasLength(1), reason: 'not saved before the answer');
+      await board.confirmMove();
+      await _turns();
+      expect(saved(source), [('I1', 'r1'), ('S2', 'r2')]);
+    });
+
+    // Harm: a move queued on one project is saved on another, or stays pending there.
+    test('is dropped when another project is chosen', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      unawaited(board.changeProject(source, 'other'));
+      await _turns();
+      expect(board.queuedMoves, isEmpty, reason: 'dropped at the switch');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(board.project, 'other');
+      source.send();
+      await _turns();
+      expect(saved(source), [('S1', 'r1')], reason: 'nothing of the queue was saved');
+      expect(source.saves.where((save) => save.$2.single.id == 'S2'), isEmpty, reason: 'S2 was never saved');
+      expect(source.saves.where((save) => save.$1 == 'other'), isEmpty);
+      expect(board.pending, isEmpty);
+    });
+
+    // Harm: a closed board keeps a queued card pending, or saves it.
+    test('is dropped when the board is closed', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      board.dispose();
+      expect(board.pending.keys, ['S1'], reason: 'only the save that is out stays');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(source.saves, hasLength(1));
+      expect(source.saves.where((save) => save.$2.single.id == 'S2'), isEmpty, reason: 'S2 was never saved');
+    });
+
+    // Harm: a queued move is lost when the watch is lost, or saved on a board that takes no moves.
+    test('waits for the reopen when the watch is lost', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
+      await _turns();
+      source.saveHeld!.complete();
+      await _turns();
+      expect(saved(source), [('S1', 'r1')], reason: 'the queue waits while no watch answers');
+      expect(board.queuedMoves, ['S2'], reason: 'still queued');
+      expect(board.movingWords('S2'), 'Waiting for planning to be live', reason: 'its card says what it waits for');
+      unawaited(board.reloadPlanning());
+      await _turns();
+      expect(saved(source), [('S1', 'r1'), ('S2', 'r2')], reason: 'saved once the board takes moves again');
+    });
+  });
+
+  group('the last reading of the queue', () {
+    /// The id, destination and revision of every save, in order.
+    List<(String, String, String)> sent(_Source source) => [
+      for (final save in source.saves) (save.$2.single.id, save.$2.single.to, save.$3),
+    ];
+
+    // Harm: a move made on a board that changed during the gesture is queued and saved against a later revision.
+    test('a move made on an older board than the one shown is not queued', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished', revision: 'r0');
+      expect(board.queuedMoves, isEmpty, reason: 'refused, not queued');
+      expect(board.refusalOf('S2'), contains('planning changed'));
+      source.saveHeld!.complete();
+      await _turns();
+      expect(sent(source), [('S1', 'Finished', 'r1')], reason: 'S2 was never saved');
+    });
+
+    // Harm: a queued move is saved from a state the person never saw: a story's close moved its issue, and the
+    // issue's move queued from its old state reopens it.
+    test('a queued move whose card the save before it moved is refused, not saved', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.moveIssue('I1', 'Review');
+      expect(board.queuedMoves, ['issue I1']);
+      source.saveHeld!.complete();
+      await _turns();
+      expect(sent(source), [('S1', 'Finished', 'r1')], reason: 'I1 was not reopened');
+      expect(board.refusalOf('issue I1'), contains('Planning changed: I1 now stands in Finished'));
+      expect(board.moveProblem, contains('I1 now stands in Finished'));
+      expect(_stateOf(board, 'S1'), 'Finished');
+      expect(board.pending, isEmpty);
+    });
+
+    // Harm: a second move of a card whose save is out is refused, though the operator wants it to wait for that save.
+    test('a card\'s next move waits for its own save and goes from where that save left it', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      // Shown closed, the card is offered its reopen.
+      await board.move('S1', 'Backlog');
+      expect(board.queuedMoves, ['S1'], reason: 'its next move waits');
+      expect(board.displayedState(board.stories.first), 'Backlog', reason: 'the newest destination is shown');
+      expect(board.movingWords('S1'), 'Saving…', reason: 'its first move is being saved');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(sent(source), [('S1', 'Finished', 'r1'), ('S1', 'Backlog', 'r2')], reason: 'one after the other');
+      expect(_stateOf(board, 'S1'), 'Backlog');
+      expect(board.pending, isEmpty);
+    });
+
+    // Harm: a card's next move is saved though the move it was made behind was refused, from a state never reached.
+    test('a card\'s next move goes, with words, when its first save is refused', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      source.refusedAtSave['S1'] = 'MoveNotAllowed';
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S1', 'Backlog');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(sent(source), [('S1', 'Finished', 'r1')], reason: 'the next move was not saved');
+      expect(board.refusalOf('S1'), contains('Its next move to Backlog was not made.'));
+      expect(board.moveProblem, contains('Its next move to Backlog was not made.'));
+      expect(board.pending, isEmpty);
+      expect(board.queuedMoves, isEmpty);
+    });
+
+    // Harm: a card moved twice while nothing of its move was sent is saved twice, or with the older destination.
+    test('a second move of a card only queued replaces its queued move', () async {
+      final (source, board) = await _liveBoard();
+      source.saveHeld = Completer<void>();
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.move('S2', 'Finished');
+      await board.move('S2', 'Backlog');
+      expect(board.queuedMoves, ['S2'], reason: 'one queued move for the card');
+      expect(board.displayedState(board.stories.last), 'Backlog');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(sent(source), [('S1', 'Finished', 'r1'), ('S2', 'Backlog', 'r2')]);
+    });
+
+    // Harm: a question dropped by the provider's reconnect leaves its save held, and the board takes no move again.
+    test('a question dropped when the provider reconnects ends its hold, and a later move is saved', () async {
+      final source = _Source({..._counted(), 'reasons': true});
+      final client = FakePlanningClient([provider('m', source)]);
+      final boards = PlanningBoards(client);
+      addTearDown(boards.dispose);
+      final board = boards.selected!;
+      source.send();
+      await _turns();
+      await board.move('S2', 'Finished');
+      expect(board.question?.key, 'S2', reason: 'the close asks its reason');
+      client.providers = [provider('m', source, connected: false)];
+      await _turns();
+      client.providers = [provider('m', source)];
+      await _turns();
+      expect(board.question, isNull);
+      expect(board.moveProblem, contains('S2 was not moved'), reason: 'the dropped move is said');
+      source.send();
+      await _turns();
+      expect(board.live, isTrue, reason: 'the watch opened anew');
+      await board.moveIssue('I1', 'Review');
+      expect(sent(source), [('I1', 'Review', 'r1')], reason: 'the later move was saved');
+    });
+
+    // Harm: a queued issue move refused at its save leaves no words, as the next queued move clears them.
+    test('a queued issue move refused at its save keeps its words past the next queued move', () async {
+      final (source, board) = await _liveBoard(data: _wide());
+      source.saveHeld = Completer<void>();
+      source.refusedAtSave['repo#900'] = 'MoveNotAllowed';
+      unawaited(board.move('S1', 'Finished'));
+      await _turns();
+      await board.moveIssue('repo#900', 'Review');
+      await board.move('S2', 'Finished');
+      source.saveHeld!.complete();
+      await _turns();
+      expect(board.refusalOf('issue repo#900'), contains('was refused at its save'), reason: 'on its row');
+      expect(board.moveProblem, contains('was refused at its save'), reason: 'the next save did not clear it');
+      expect(sent(source).last, ('S2', 'Finished', 'r2'), reason: 'the queue went on');
+    });
+
+    // Harm: a card's refusal stands on a card the board shows elsewhere since, or goes with another card's change.
+    test('a card\'s refusal goes once the board shows the card elsewhere', () async {
+      final (source, board) = await _liveBoard();
+      source.notAllowed.add('S2');
+      await board.move('S2', 'Finished');
+      expect(board.refusalOf('S2'), contains('may not go there'));
+      source.board = {...source.board, 'revision': 'r4'};
+      source.send();
+      await _turns();
+      expect(board.refusalOf('S2'), isNotNull, reason: 'the card still stands where it was refused');
+      final stories = (source.board['stories'] as List).cast<Map<String, dynamic>>();
+      source.board = {
+        ...source.board,
+        'revision': 'r5',
+        'stories': [
+          stories.first,
+          {...stories.last, 'state': 'Backlog'},
+        ],
+      };
+      source.send();
+      await _turns();
+      expect(board.refusalOf('S2'), isNull, reason: 'the board shows it elsewhere now');
+    });
+
+    // Harm: a move queued while a story action waits is saved beside it, against the revision the action replaces.
+    test('a move made while a story action waits is queued until the action ends', () async {
+      final (source, board) = await _liveBoard();
+      source.priorityHeld = Completer<void>();
+      unawaited(board.setPriority('S2', 'Low'));
+      await _turns();
+      await board.move('S1', 'Finished');
+      expect(board.queuedMoves, ['S1'], reason: 'taken while the action waits');
+      expect(source.previews, isEmpty, reason: 'nothing sent beside the action');
+      source.priorityHeld!.complete();
+      await _turns();
+      expect(board.actionBusy, isFalse);
+      expect(source.previews, isNotEmpty, reason: 'previewed once the action ended');
+      expect(board.queuedMoves, isEmpty);
+    });
+
+    for (final name in ['ItemChanged', 'PreviewChanged']) {
+      // Harm: a queued move meeting a changed board at its save is saved unseen, or stops the queue behind it.
+      test('a queued move refused at its save with $name is asked anew, and the queue goes on after', () async {
+        final (source, board) = await _liveBoard(data: _wide());
+        source.saveHeld = Completer<void>();
+        source.refusedAtSave['S2'] = name;
+        unawaited(board.move('S1', 'Finished'));
+        await _turns();
+        await board.move('S2', 'Finished');
+        await board.moveIssue('repo#900', 'Review');
+        source.saveHeld!.complete();
+        await _turns();
+        expect(board.question?.key, 'S2', reason: 'asked anew on the board read again');
+        expect(board.queuedMoves, ['issue repo#900'], reason: 'the next one waits for the answer');
+        board.cancelMove();
+        await _turns();
+        expect(sent(source).last, ('repo#900', 'Review', 'r2'), reason: 'the queue went on');
+      });
+    }
   });
 }

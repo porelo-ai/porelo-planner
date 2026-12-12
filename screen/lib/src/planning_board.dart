@@ -92,8 +92,8 @@ class PlanningPreferences {
   final PlanningOpenWorkFilter openWork = PlanningOpenWorkFilter();
 }
 
-/// A card's move of this window not yet seen ended - previewed, asked about, being sent, in the planner's queue or
-/// unanswered - kept apart from the planner's state, so its card stands at its target until the board shows its end.
+/// The one move in flight - previewed, asked about, saved or unanswered - kept apart from the planner's state, so its
+/// card stands at its target until the answer.
 class PendingPlanningMove {
   /// Records the state the person saw and the target.
   PendingPlanningMove(this.from, this.to, {this.isIssue = false, this.corrects, this.version = ''});
@@ -117,15 +117,12 @@ class PendingPlanningMove {
   /// Whether a save of this move went unanswered in time and may still land.
   bool unanswered = false;
 
-  /// Whether the move is being sent to the planner now.
-  bool sending = false;
+  /// Whether the planner sends this move's save itself later, for a save the tracker limited: such a card is given
+  /// up by its own deadline, past that time, and not by the board's.
+  bool sentLater = false;
 
-  /// The save the planner took the move into, once it answered; null before.
-  String? save;
-
-  /// The revision of the board shown when the planner answered the save: a board of another revision that lists the
-  /// save nowhere shows it ended.
-  String? answeredAt;
+  /// The deadline of a card whose save the planner sends later, held so the board can cancel it.
+  Timer? sentLaterDeadline;
 }
 
 /// A write the watch has yet to show: what the watch delivered since it began, and once it is answered, what it
@@ -146,7 +143,7 @@ class _SaveWait {
   /// The boards the watch delivered since the write began.
   int frames = 0;
 
-  /// Whether the write was answered and waits for its board.
+  /// Whether the write was answered and waits for its board; the queue waits with it.
   bool waiting = false;
 
   /// The revision awaited; null where the next board ends the wait.
@@ -188,7 +185,12 @@ class PlanningMoveQuestion {
     this.again = false,
     this.asksReason = false,
     this.corrects,
+    this.queued = false,
   }) : reason = ValueNotifier(move.reason ?? '');
+
+  /// Whether the move waits in the queue behind a save: confirmed, it stays queued and is saved in its turn without a
+  /// further question; cancelled, it leaves the queue.
+  final bool queued;
 
   /// The warning the move sets right as its correction offers, or null for a move the person made on the board.
   final PlanWarning? corrects;
@@ -358,23 +360,13 @@ class PlanningBoard extends ChangeNotifier {
 
   final Map<String, PendingPlanningMove> _pending = {};
 
-  /// The saves of the planner's queue this board listed as pending since it opened, so one no longer listed has ended.
-  final Set<String> _listedSaves = {};
-
-  /// Past it, a save this window sent that the board neither lists nor shows ended is read whole.
-  Timer? _settleDeadline;
-
-  /// Whether the read past a save's deadline runs, so the boards it shows arm no further read.
-  bool _settleReading = false;
-
-  /// The reads made for saves still open since one last ended, which lengthen the wait before the next.
-  int _settleTries = 0;
-
-  /// Moves whose previews warned while another move was asked about, each asked in its turn.
-  final List<PlanningMoveQuestion> _laterQuestions = [];
+  /// Moves made while a save was out, in the order made, at most one per card; each is previewed and saved once the
+  /// save before it answered and was read again, against the revision it left. A card's next move made while its own
+  /// save is out waits here too, from the state that save goes to. Their cards show them as pending meanwhile.
+  final List<_QueuedMove> _queue = [];
 
   /// The writes whose change the watch has yet to show: those still out, which record what the watch delivers
-  /// meanwhile, and those answered.
+  /// meanwhile, and those answered, which the queue waits for, so a queued move is judged on the board they left.
   final List<_SaveWait> _writes = [];
 
   /// The revisions the saves answered since the watch opened were saved at, so the first board of a watch opened anew
@@ -660,6 +652,8 @@ class PlanningBoard extends ChangeNotifier {
               settle();
               // A save whose change this board shows has ended; a board that was not shown shows none.
               if (shown) _delivered(combined.revision);
+              // Moves queued while the watch was lost go on once it answers.
+              _drainQueue();
             }
             if (first) _checkFirstBoard(combined.revision);
             notifyListeners();
@@ -815,6 +809,13 @@ class PlanningBoard extends ChangeNotifier {
   /// The issue made outside the project whose add is out, or null; its row offers no second add meanwhile.
   String? listing;
 
+  /// Whether a queued move is being previewed to be asked about at once.
+  bool _askingEarly = false;
+
+  /// The cards whose queued move could not be previewed early: each is asked about in its turn, and the moves behind
+  /// it are asked about at once meanwhile.
+  final Set<String> _earlyFailed = {};
+
   /// Whether the board still shows [source]'s [name]: a save's end is told to the board it was made on, whatever
   /// watch failed or opened again meanwhile, and never to another project's.
   bool _sameBoard(PlanningSource source, String name) => !_disposed && identical(backend, source) && project == name;
@@ -929,7 +930,6 @@ class PlanningBoard extends ChangeNotifier {
       return now != null && now != refused.state;
     });
     if (reconcile) _reconcileMoves(reply);
-    _settleSaves();
     return true;
   }
 
@@ -964,8 +964,11 @@ class PlanningBoard extends ChangeNotifier {
       _endWrite(write);
     }
     _unansweredDeadline?.cancel();
-    _settleDeadline?.cancel();
+    for (final move in _pending.values) {
+      move.sentLaterDeadline?.cancel();
+    }
     _fetchWait?.cancel();
+    _dropQueue();
     live = false;
     reopening = false;
     catchingUp = false;
@@ -1136,11 +1139,11 @@ class PlanningBoards extends ChangeNotifier {
     _open.value = known ? left : null;
   }
 
-  /// Boards whose save waits for the planner's answer, including providers no longer selected: a save other than a
-  /// move, or a move being sent. A move the planner took into its queue is written whether the window stays or not.
-  Iterable<PlanningBoard> get pendingBoards => _boards.values.where((board) => board.saving || board.sendsMoves);
+  /// Boards holding unsaved work, including providers no longer selected.
+  Iterable<PlanningBoard> get pendingBoards =>
+      _boards.values.where((board) => board.pending.isNotEmpty || board.saving);
 
-  /// Whether any board holds a save still waiting for its answer, so a leave is asked first.
+  /// Whether any board holds an unsaved move or a save still waiting for its answer, so a leave is asked first.
   bool get hasPendingMoves => pendingBoards.isNotEmpty;
 
   /// The provider names known now, for saying which did not supply a project.
@@ -1419,6 +1422,19 @@ class _PendingPriority {
 
   bool answered = false;
 }
+
+/// A move waiting in a board's queue: its card's key, the move, what its card shows, and the board it was made on.
+///
+/// [confirmed] holds the warnings the person confirmed when the move was asked about at once, as it was queued; none
+/// when its preview warned of nothing, and null while it was not asked about yet.
+typedef _QueuedMove = ({
+  String key,
+  PlanningMove move,
+  PendingPlanningMove shown,
+  PlanningSource source,
+  String name,
+  List<PlanningMoveWarning>? confirmed,
+});
 
 /// The ids an `ItemChanged` refusal names, each once in its order, with ` (gone)` after one the planner no longer
 /// holds; empty for any other error.

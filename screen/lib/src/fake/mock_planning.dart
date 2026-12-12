@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -355,16 +354,11 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves) async {
     final listed = moves.map((move) => move.toMap()).toList();
     previewCalls.add({'project': project, 'moves': listed});
-    // Previewed on the board the project's pending saves leave, as the planner judges the save's digest.
-    return PlanningMovePreview.from(previewPlanningMove(_left(project, board(project)), {'moves': listed}));
+    return PlanningMovePreview.from(previewPlanningMove(board(project), {'moves': listed}));
   }
 
-  /// Takes [moves] into the project's queue as the planner does: refused at once for a preview that changed, the
-  /// rules, [refusedStory] or [moveFailure], judged on the board the project's pending saves leave, so a person's
-  /// second move is never refused by the first; an item changed elsewhere since it was seen is held when the save is
-  /// written. Announces the board with the save pending and, unless [queueMoves], writes it at once.
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<PlanningMoveResult> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {
@@ -372,278 +366,23 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     bool confirm = false,
   }) async {
     final listed = moves.map((move) => move.toMap()).toList();
-    moveCalls.add({'project': project, 'moves': List.of(listed), 'seen': seen, 'digest': digest, 'confirm': confirm});
-    final current = board(project);
-    final left = _left(project, current);
-    final chained = <String>{
-      for (final save in _queued.values)
-        if (save.project == project)
-          for (final change in save.changes) change['target'] as String,
-      for (final save in _queued.values)
-        if (save.project == project) ...save.written,
-    };
-    final previewed = _previewOrNull(current, listed);
-    final previewedLeft = _previewOrNull(left, listed);
-    if (previewed?['digest'] != digest && previewedLeft?['digest'] != digest) {
-      throw mockRefusal('PreviewChanged', const {});
-    }
-    final targets = [
-      for (final target in ((previewedLeft ?? previewed)!['targets'] as List).cast<Map<String, dynamic>>())
-        target['id'] as String,
-    ];
-    String? stale;
-    try {
-      mockCheckSeen(current, seen, targets.where((id) => !chained.contains(id)));
-    } on PlanningRefusal catch (refusal) {
-      stale = _heldReason(refusal);
-    }
+    moveCalls.add({'project': project, 'moves': listed, 'seen': seen, 'digest': digest, 'confirm': confirm});
+    final previewed = previewPlanningMove(board(project), {'moves': listed});
+    mockCheckSeen(board(project), seen, [
+      for (final target in (previewed['targets'] as List).cast<Map<String, dynamic>>()) target['id'] as String,
+    ]);
+    if (previewed['digest'] != digest) throw mockRefusal('PreviewChanged', const {});
     if (moveGate case final gate?) await gate.future;
     if (moveHeld case final held?) await held.future;
     if (refusedStory != null && listed.any((move) => move['story'] == refusedStory)) {
       throw mockRefusal('org.fuin.porelo.Tasks1.WorkNotAllowed', {'story': refusedStory, 'detail': refusalDetail});
     }
     if (moveFailure case final failure?) throw failure;
-    // A move to the state its item already holds, on the board the earlier saves leave, changes nothing: it is
-    // answered UNCHANGED, and a batch of such moves alone queues no save, as the planner answers.
-    final standing = board(project);
-    final unchanged = {
-      for (final move in listed)
-        if (_stateOf(_left(project, standing), (move['story'] ?? move['issue']) as String) == move['to'])
-          (move['story'] ?? move['issue']) as String,
-    };
-    if (unchanged.length == listed.length) {
-      return PlanningSaveQueued.from({
-        'items': [
-          for (final id in unchanged) {'id': id, 'state': 'UNCHANGED'},
-        ],
-        'stopped': <Object>[],
-      });
-    }
-    listed.removeWhere((move) => unchanged.contains(move['story'] ?? move['issue']));
-    // The rules judge the batch at once, on the board the earlier saves leave.
-    final after = applyPlanningMove(left, {'moves': listed, 'confirm': confirm});
-    final written = (after['moved'] as List).cast<String>();
-    final id = 'save-${++_saveCount}';
-    _queued[id] = _MockSave(project, listed, confirm, Map.of(seen), chained, stale, [
-      for (final move in listed)
-        {'target': (move['story'] ?? move['issue']) as String, 'field': 'state', 'saved': move['to']},
-    ], written);
-    _announce(project);
-    if (!queueMoves) endSaveWritten(id);
-    return PlanningSaveQueued.from({
-      'save': id,
-      'items': [
-        for (final item in {for (final move in listed) (move['story'] ?? move['issue']) as String, ...written})
-          {'id': item, 'state': 'QUEUED'},
-        for (final item in unchanged) {'id': item, 'state': 'UNCHANGED'},
-      ],
-      'stopped': <Object>[],
-    });
+    final moved = applyPlanningMove(board(project), {'moves': listed, 'confirm': confirm});
+    // Shown on the watch as the planner shows a save; the answer comes apart from it.
+    push(project, moved);
+    return PlanningMoveResult.from({'revision': moved['revision'], 'moved': moved['moved']});
   }
-
-  /// The state the story or issue [id] holds on [board], or null where the board holds no such item.
-  static String? _stateOf(Map<String, dynamic> board, String id) {
-    for (final story in ((board['stories'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-      if (story['id'] == id) return story['state'] as String?;
-      for (final issue in ((story['issues'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-        if (issue['id'] == id) return issue['state'] as String?;
-      }
-    }
-    for (final issue in ((board['issues'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-      if (issue['id'] == id) return issue['state'] as String?;
-    }
-    return null;
-  }
-
-  /// Whether a save stays queued in the board's pending saves until the test ends it with [startSave],
-  /// [endSaveWritten] or [endSaveHeld]; false writes each save at once, the board announced as queued, then as written.
-  bool queueMoves = false;
-
-  /// The saves queued and not yet ended, by id, oldest first, over all projects.
-  final Map<String, _MockSave> _queued = {};
-
-  /// The saves held for the person, by id, which a resend queues again under the same id.
-  final Map<String, _MockSave> _held = {};
-
-  int _saveCount = 0;
-
-  /// The ids of the saves not yet ended, oldest first, over all projects.
-  List<String> get queuedSaves => List.unmodifiable(_queued.keys);
-
-  /// Moves [save] from QUEUED to SAVING and announces the board.
-  void startSave(String save) {
-    final queued = _queued[save] ?? (throw StateError('The mock holds no queued save $save.'));
-    queued.state = 'SAVING';
-    _announce(queued.project);
-  }
-
-  /// Writes [save]'s moves and takes it off the pending saves, announcing the board; a save whose items changed
-  /// elsewhere since they were seen, or that the rules refuse now, is held instead with the planner's reason.
-  void endSaveWritten(String save) {
-    final queued = _queued[save] ?? (throw StateError('The mock holds no queued save $save.'));
-    final current = board(queued.project);
-    final previewed = _previewOrNull(current, queued.moves);
-    final targets = previewed == null
-        ? const <String>[]
-        : [for (final target in (previewed['targets'] as List).cast<Map<String, dynamic>>()) target['id'] as String];
-    var reason = queued.stale;
-    if (reason == null) {
-      try {
-        // An item an earlier save of the person wrote is judged on the version that save left.
-        mockCheckSeen(current, queued.seen, targets.where((id) => !queued.chained.contains(id)));
-      } on PlanningRefusal catch (refusal) {
-        reason = _heldReason(refusal);
-      }
-    }
-    Map<String, dynamic>? moved;
-    if (reason == null) {
-      try {
-        moved = _write(current, queued.moves, confirm: queued.confirm);
-      } on PlanningRefusal catch (refusal) {
-        reason = _heldReason(refusal);
-      }
-    }
-    if (reason != null) return endSaveHeld(save, reason);
-    _queued.remove(save);
-    boards[queued.project] = moved!..remove('moved');
-    _announce(queued.project);
-  }
-
-  /// Takes [save] off the pending saves and holds it for the person with [reason], resendable, announcing the board.
-  void endSaveHeld(String save, String reason) {
-    final queued = _queued.remove(save) ?? (throw StateError('The mock holds no queued save $save.'));
-    _held[save] = queued;
-    final current = board(queued.project);
-    boards[queued.project] = {
-      ...current,
-      'heldSaves': [
-        ...(current['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>(),
-        {
-          'id': save,
-          'saves': [save],
-          'reason': reason,
-          'changes': queued.changes,
-          // A save is held only once a send was tried: the try that ended it.
-          'tries': [
-            {'at': DateTime.now().toUtc().toIso8601String(), 'result': 'HELD', 'reason': reason},
-          ],
-          'run': false,
-          'earlier': false,
-          'resendable': true,
-          'commands': [
-            for (final (at, change) in queued.changes.indexed)
-              {
-                'id': '$save/$at',
-                'kind': 'WRITE',
-                'target': change['target'],
-                'state': 'HELD',
-                'reason': 'Changed',
-                'subject': change['target'],
-              },
-          ],
-        },
-      ],
-    };
-    _announce(queued.project);
-  }
-
-  /// Shows [project]'s board with its pending saves, as the planner announces a save queued, started or ended.
-  /// Whether the board a save's queueing or end leaves is kept without telling the watches, as a watch that missed it
-  /// sees it: only a whole read shows it then.
-  bool quiet = false;
-
-  void _announce(String project) {
-    if (quiet) {
-      boards[project] = {...board(project), 'pendingSaves': _pendingOf(project)};
-      return;
-    }
-    push(project, {...board(project), 'pendingSaves': _pendingOf(project)});
-  }
-
-  List<Map<String, dynamic>> _pendingOf(String project) => [
-    for (final entry in _queued.entries)
-      if (entry.value.project == project) {'id': entry.key, 'state': entry.value.state, 'changes': entry.value.changes},
-  ];
-
-  /// [current] with every pending save of [project] written on it in order, as the person's own earlier saves leave
-  /// it; a save the rules refuse there leaves it as it was.
-  Map<String, dynamic> _left(String project, Map<String, dynamic> current) {
-    var left = current;
-    for (final save in _queued.values) {
-      if (save.project != project) continue;
-      try {
-        left = _write(left, save.moves, confirm: true)..remove('moved');
-      } on PlanningRefusal {
-        continue;
-      }
-    }
-    return left;
-  }
-
-  /// [board] with [moves] written as the planner writes them, whose items' versions are the tracker's: the items the
-  /// save moves, the issues it carries along and the stories holding any of them are written, and every other item
-  /// stays as it stood, with its version, whatever fields the stand-in would work out anew for it.
-  static Map<String, dynamic> _write(
-    Map<String, dynamic> board,
-    List<Map<String, dynamic>> moves, {
-    required bool confirm,
-  }) {
-    final after = applyPlanningMove(board, {'moves': moves, 'confirm': confirm});
-    final moved = {
-      for (final move in moves) (move['story'] ?? move['issue']) as String,
-      ...(after['moved'] as List).cast<String>(),
-    };
-    final before = jsonDecode(jsonEncode(board)) as Map<String, dynamic>;
-    final storiesBefore = {
-      for (final story in (before['stories'] as List? ?? const []).cast<Map<String, dynamic>>()) story['id']: story,
-    };
-    Map<String, dynamic> issueOf(Map<String, dynamic> written, Map<String, dynamic>? standing) =>
-        moved.contains(written['id']) || standing == null ? written : standing;
-    Map<String, dynamic>? standingIssue(Object? id) {
-      for (final story in storiesBefore.values) {
-        for (final issue in (story['issues'] as List? ?? const []).cast<Map<String, dynamic>>()) {
-          if (issue['id'] == id) return issue;
-        }
-      }
-      return (before['issues'] as List? ?? const [])
-          .cast<Map<String, dynamic>>()
-          .where((each) => each['id'] == id)
-          .firstOrNull;
-    }
-
-    List<Object?> issuesOf(Object? listed) => [
-      for (final issue in (listed as List? ?? const []))
-        issue is Map<String, dynamic> ? issueOf(issue, standingIssue(issue['id'])) : issue,
-    ];
-    return {
-      ...after,
-      'stories': [
-        for (final story in (after['stories'] as List).cast<Map<String, dynamic>>())
-          if (moved.contains(story['id']) ||
-              (story['issues'] as List? ?? const []).any((issue) => issue is Map && moved.contains(issue['id'])) ||
-              storiesBefore[story['id']] == null)
-            {...story, 'issues': issuesOf(story['issues'])}
-          else
-            {...storiesBefore[story['id']]!, 'issues': issuesOf(story['issues'])},
-      ],
-      if (after.containsKey('issues')) 'issues': issuesOf(after['issues']),
-    };
-  }
-
-  static Map<String, dynamic>? _previewOrNull(Map<String, dynamic> board, List<Map<String, dynamic>> moves) {
-    try {
-      return previewPlanningMove(board, {'moves': moves});
-    } on PlanningRefusal {
-      return null;
-    }
-  }
-
-  /// The planner's words for a save held for [refusal].
-  static String _heldReason(PlanningRefusal refusal) => switch (refusal.parameters) {
-    {'changed': final List<dynamic> changed} => '${changed.join(', ')} was changed elsewhere since it was read.',
-    {'missing': final List<dynamic> missing} => '${missing.join(', ')} was not read before the save.',
-    _ => refusal.description.isEmpty ? refusal.name : refusal.description,
-  };
 
   /// New issues asked of it, each with its project, repository, title, what must be true, size, worker and versions
   /// seen.
@@ -929,52 +668,18 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// The adds of an issue made outside the project the screen asked for, each with its project and versions seen.
   final listCalls = <Map<String, Object>>[];
 
-  /// Queues a held save of this mock again under its id, its seen versions taken anew as the person resent it, and
-  /// writes it at once unless [queueMoves]; answers the board's revision. Any other id is refused as NoSuchSave.
   @override
   Future<String> resendSave(String project, String save) async {
-    final current = board(project);
-    final held = _held[save];
-    if (held == null || held.project != project) throw mockRefusal('NoSuchSave', {'save': save});
-    _held.remove(save);
-    boards[project] = _withoutHeld(current, save);
-    final previewed = _previewOrNull(boards[project]!, held.moves);
-    _queued[save] = _MockSave(
-      project,
-      held.moves,
-      held.confirm,
-      {
-        for (final target in (previewed?['targets'] as List? ?? const []).cast<Map<String, dynamic>>())
-          target['id'] as String: target['version'] as String,
-      },
-      const {},
-      null,
-      held.changes,
-      held.written,
-    );
-    _announce(project);
-    if (!queueMoves) endSaveWritten(save);
-    return board(project)['revision'] as String;
+    board(project);
+    // The mock board keeps no outbox, as the planner's mock mode keeps none.
+    throw mockRefusal('NoSuchSave', {'save': save});
   }
 
-  /// Takes a held save of this mock off the board; any other id is refused as NoSuchSave.
   @override
   Future<void> dropSave(String project, String save) async {
-    final current = board(project);
-    final held = _held[save];
-    if (held == null || held.project != project) throw mockRefusal('NoSuchSave', {'save': save});
-    _held.remove(save);
-    boards[project] = _withoutHeld(current, save);
-    _announce(project);
+    board(project);
+    throw mockRefusal('NoSuchSave', {'save': save});
   }
-
-  static Map<String, dynamic> _withoutHeld(Map<String, dynamic> board, String save) => {
-    ...board,
-    'heldSaves': [
-      for (final held in (board['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>())
-        if (held['id'] != save) held,
-    ],
-  };
 
   @override
   Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen) async {
@@ -1010,7 +715,6 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       'reasons': current['reasons'] ?? false,
       'tracker': ?current['tracker'],
       'heldSaves': current['heldSaves'] ?? <dynamic>[],
-      'pendingSaves': current['pendingSaves'] ?? <dynamic>[],
     });
   }
 
@@ -1022,7 +726,6 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       'revision': current['revision'],
       'open': current['open'],
       'heldSaves': current['heldSaves'] ?? <dynamic>[],
-      'pendingSaves': current['pendingSaves'] ?? <dynamic>[],
     });
   }
 
@@ -1123,24 +826,6 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       ...?rework?.wire,
     }),
   );
-}
-
-/// A save of the mock's queue: its project, moves and confirmation, the versions seen, the items earlier saves write,
-/// why it is held when written where its items changed since they were seen, what it changes, and the items it moves.
-class _MockSave {
-  _MockSave(this.project, this.moves, this.confirm, this.seen, this.chained, this.stale, this.changes, this.written);
-
-  final String project;
-  final List<Map<String, dynamic>> moves;
-  final bool confirm;
-  final Map<String, String> seen;
-  final Set<String> chained;
-  final String? stale;
-  final List<Map<String, dynamic>> changes;
-  final List<String> written;
-
-  /// QUEUED or SAVING.
-  String state = 'QUEUED';
 }
 
 /// A planning client whose providers a test supplies, recording what the window tells them.

@@ -570,18 +570,28 @@ extension BoardCommands on PlanningBoard {
     actionBusy = false;
     _changed();
     if (_reopenQueued) unawaited(_reopen());
+    // Moves made while it waited are saved against the board it left.
+    _drainQueue();
   }
 
   /// Replaces the source, canceling its silent watch before accepting another project's replies.
   Future<void> changeProject(PlanningSource next, String name) async {
     if (_disposed) return;
-    // A move still asked about was never confirmed, so it goes with the project it was shown for, said.
-    for (final asked in [?question, ..._laterQuestions]) {
+    // A move still asked about was never confirmed, so it goes with the project it was shown for, said, and the save it
+    // held ends, so the switch runs now.
+    if (question case final asked?) {
       _addProblem(planningShown('${asked.move.id} was not moved: planning was opened anew before it was confirmed.'));
-      _pending.remove(asked.key);
+      if (asked.queued) {
+        // Asked early, it holds no save of its own: it leaves the queue, and the save it waited behind runs on.
+        _dropEarlyQuestion(asked);
+      } else {
+        _dropQuestion();
+        _reopenQueued = false;
+        _finishOperation(drain: false);
+      }
     }
-    question = null;
-    _laterQuestions.clear();
+    // Moves queued on this board are never saved against another one.
+    if (!identical(backend, next) || project != name) _dropQueue();
     if (saving) {
       _queuedProject = (next, name);
       return;
@@ -606,10 +616,6 @@ extension BoardCommands on PlanningBoard {
         write.waiting = false;
       }
       _writes.clear();
-      _settleDeadline?.cancel();
-      _settleDeadline = null;
-      _settleReading = false;
-      _settleTries = 0;
     }
     final watching = _watching;
     _watching = null;
@@ -635,7 +641,7 @@ extension BoardCommands on PlanningBoard {
       _clearRefusal(action: true);
       actionProblem = null;
       heldSavesProblem = null;
-      _listedSaves.clear();
+      _queue.clear();
       _cardRefusals.clear();
     }
     actionBusy = false;
@@ -690,6 +696,8 @@ extension BoardCommands on PlanningBoard {
     reopening = snapshot?.complete == true;
     fetching = true;
     _changed();
+    // Moves queued while the watch was lost go on against the board shown.
+    _drainQueue();
     try {
       await source.refreshProject(name);
     } catch (error) {
@@ -746,6 +754,7 @@ extension BoardCommands on PlanningBoard {
     unsupported = false;
     _listen();
     _changed();
+    _drainQueue();
   }
 
   /// Moves one issue at once, as [move] moves a story.
@@ -775,7 +784,7 @@ extension BoardCommands on PlanningBoard {
     final target = state(to);
     // A move into the state an issue shows is dropped as no change, but for one its tracker disagrees with: that move
     // closes or reopens it there.
-    final moving = _pending['issue $id'];
+    final moving = _shownMove('issue $id');
     if (to == (moving?.to ?? issue.state) && !(moving == null && PlanWarning.repairable(issue.warnings))) return;
     if (!issueMayEnter(issue, target)) {
       return refuseMove(
@@ -797,7 +806,8 @@ extension BoardCommands on PlanningBoard {
   String? get correctionUnavailable => _disposed || !takesMoves || snapshot!.revision.isEmpty
       ? 'the board is not live and complete'
       : holdsMoves ||
-            _pending.values.any((move) => move.unanswered) ||
+            _queue.isNotEmpty ||
+            _anyUnanswered ||
             actionBusy ||
             question != null ||
             correctionQuestion != null
@@ -1113,7 +1123,7 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Refuses a change while another is previewed, asked about, saved or unanswered; with [queues], a move is refused
-  /// only while its own card's save went unanswered, and is made otherwise.
+  /// only while its own card's save went unanswered, and is queued otherwise.
   bool _oneAtATime(String id, {bool queues = false}) {
     if (_pending[id]?.unanswered == true || _pending['issue $id']?.unanswered == true) {
       refuseMove(
@@ -1136,87 +1146,178 @@ extension BoardCommands on PlanningBoard {
         ].where((issue) => 'issue ${issue.id}' == key).firstOrNull?.state
       : reply.stories.where((story) => story.id == key).firstOrNull?.state;
 
-  /// The state the board shown holds the story or issue [id] in, or null where it shows none.
-  String? _shownState(String id) {
-    final shown = snapshot;
-    if (shown == null) return null;
-    return shown.stories.where((story) => story.id == id).firstOrNull?.state ??
-        [
-          ...shown.stories.expand((story) => story.issues),
-          ...shown.noStory,
-        ].where((issue) => issue.id == id).firstOrNull?.state;
-  }
-
-  /// Sends [key]'s move at once, whatever moves of this window are out: previewed, then saved, or first asked about
-  /// when the preview warns. A card moved again while its last move is out goes from where that move takes it; one
-  /// whose last move was not sent yet replaces it.
   Future<void> _moveNow(String key, PlanningMove move, PendingPlanningMove shown, {String? revision}) async {
     _beginAction();
     _moveTurns++;
     _cardRefusals.remove(key);
-    final earlier = _pending[key];
-    final unsent = earlier != null && earlier.save == null && !earlier.sending && !earlier.unanswered;
-    _dropQuestionsOf(key);
-    final from = earlier == null ? shown.from : (unsent ? earlier.from : earlier.to);
-    if (shown.to == from && unsent) {
-      // Moved back before anything of it was sent: nothing is left to save.
-      _pending.remove(key);
-      _changed();
+    _earlyFailed.remove(key);
+    // The card's move asked about early is made again: the question about the move it replaces goes, and the new one
+    // is asked about in its place.
+    if (question case final asked? when asked.queued && asked.key == key) question = null;
+    final inFlight = _pending[key];
+    final place = _queue.indexWhere((queued) => queued.key == key);
+    final waits = holdsMoves || _queue.isNotEmpty || _anyUnanswered || actionBusy || inFlight != null;
+    if (!waits) {
+      _pending[key] = shown;
+      // The gesture's revision: a board that changed during it is refused instead of being read anew.
+      return _startMove(key, move, revision ?? snapshot!.revision);
+    }
+    // A queued move is saved against a later revision, so one made on a board that changed during it moves nothing.
+    if (revision != null && revision != snapshot!.revision) {
+      refuseMove(move.id, 'planning changed while it was moved; move it again.');
+      _cardRefusals[key] = (words: moveProblem!, state: _stateOfKey(snapshot!, key));
       return;
     }
-    final next = PendingPlanningMove(
-      from,
-      shown.to,
-      isIssue: shown.isIssue,
-      corrects: shown.corrects,
-      version: shown.version,
+    // A queued move goes from where the card will stand: a move already queued for it starts from the same state, and
+    // one behind its own save from where that save goes.
+    final only = place >= 0 && _queuedOnly(key);
+    final from = place >= 0 ? _queue[place].shown.from : inFlight?.to ?? shown.from;
+    final queued = (
+      key: key,
+      move: move,
+      shown: PendingPlanningMove(
+        from,
+        shown.to,
+        isIssue: shown.isIssue,
+        corrects: shown.corrects,
+        version: shown.version,
+      ),
+      source: backend,
+      name: project,
+      confirmed: null,
     );
-    _pending[key] = next;
-    // The gesture's revision: a board that changed during it is refused instead of being read anew.
-    return _startMove(key, move, revision ?? snapshot!.revision);
-  }
-
-  /// Drops every question about [key]'s move, asked or waiting its turn; the next one waiting is asked.
-  void _dropQuestionsOf(String key) {
-    _laterQuestions.removeWhere((asked) => asked.key == key);
-    if (question?.key == key) {
-      question = null;
-      _nextQuestion();
+    if (place >= 0) _queue.removeAt(place);
+    if (only) _pending.remove(key);
+    if (queued.shown.to != from) {
+      // A card's move made while nothing of its last one was sent replaces it in its place.
+      _queue.insert(place >= 0 ? place : _queue.length, queued);
+      if (inFlight == null || only) _pending[key] = queued.shown;
     }
+    _changed();
+    unawaited(_askEarly());
   }
 
-  /// Asks about the next move waiting its turn whose card still has it out; a reopen asked for meanwhile runs once no
-  /// question stands.
-  void _nextQuestion() {
-    while (question == null && _laterQuestions.isNotEmpty) {
-      final next = _laterQuestions.removeAt(0);
-      if (_pending[next.key]?.to == next.move.to) question = next;
+  /// Drops [asked], a queued move's early question: the move leaves the queue and its card stands where it was.
+  void _dropEarlyQuestion(PlanningMoveQuestion asked) {
+    question = null;
+    final at = _queue.indexWhere((queued) => queued.key == asked.key && queued.confirmed == null);
+    if (at >= 0) {
+      final queued = _queue.removeAt(at);
+      if (identical(_pending[queued.key], queued.shown)) _pending.remove(queued.key);
     }
-    if (question == null && _reopenQueued) unawaited(_reopen());
+    _changed();
   }
 
-  /// Asks [asked] now, or in its turn behind the question that stands.
-  void _ask(PlanningMoveQuestion asked) {
-    if (question == null) {
-      question = asked;
-    } else {
-      _laterQuestions.add(asked);
+  /// A warning's identity across previews: its kind and the item it names.
+  static String _warningKey(PlanningMoveWarning warning) => '${warning.kind} ${warning.item}';
+
+  /// The move [key]'s card has out, as the planner was sent it.
+  PlanningMove _moveOf(String key, PendingPlanningMove shown) =>
+      shown.isIssue ? PlanningIssueMove(key.substring('issue '.length), shown.to) : PlanningStoryMove(key, shown.to);
+
+  /// Asks about the first queued move not asked about yet at once, while the saves before it run: it is previewed
+  /// with the moves out and queued before it, so its warnings count them, and only the warnings it adds are asked
+  /// about. A move whose own card has a save out, or whose preview cannot be had now, is asked about in its turn.
+  Future<void> _askEarly() async {
+    // Beside a story action nothing is sent: the action replaces the revision a preview would be judged on.
+    if (_disposed || _askingEarly || question != null || !takesMoves || actionBusy) return;
+    if (_queue.isEmpty) _earlyFailed.clear();
+    final at = _queue.indexWhere(
+      (queued) =>
+          queued.confirmed == null &&
+          !_earlyFailed.contains(queued.key) &&
+          identical(_pending[queued.key], queued.shown),
+    );
+    if (at < 0) return;
+    final queued = _queue[at];
+    if (!_sameBoard(queued.source, queued.name)) return;
+    final before = [
+      for (final entry in _pending.entries)
+        if (!_queuedOnly(entry.key)) _moveOf(entry.key, entry.value),
+      for (final earlier in _queue.take(at)) earlier.move,
+    ];
+    final source = backend;
+    final name = project;
+    final revision = snapshot!.revision;
+    _askingEarly = true;
+    final PlanningMovePreview preview;
+    final Set<String> already;
+    try {
+      preview = await source.previewMoves(name, [...before, queued.move]);
+      already = before.isEmpty
+          ? const {}
+          : {for (final warning in (await source.previewMoves(name, before)).warnings) _warningKey(warning)};
+    } catch (_) {
+      // Asked about in its turn, where the error is said; the moves behind it are asked about meanwhile.
+      _askingEarly = false;
+      _earlyFailed.add(queued.key);
+      return _askEarly();
+    } finally {
+      if (_disposed) _askingEarly = false;
     }
+    _askingEarly = false;
+    if (!_sameBoard(source, name)) return;
+    final now = _queue.indexWhere((each) => identical(each, queued));
+    // The move was made again, taken back or started meanwhile: the next one is asked about instead.
+    if (now < 0 || question != null) return _askEarly();
+    final own = [
+      for (final warning in preview.warnings)
+        if (!already.contains(_warningKey(warning))) warning,
+      ..._localWarnings(queued.move, preview),
+    ];
+    final asksReason = _asksReason(queued.move);
+    if (own.isEmpty && !asksReason) {
+      _queue[now] = _withConfirmed(queued, queued.move, const []);
+      return _askEarly();
+    }
+    question = PlanningMoveQuestion(
+      queued.key,
+      queued.move,
+      PlanningMovePreview(
+        revision: preview.revision,
+        digest: preview.digest,
+        targets: preview.targets,
+        issues: preview.issues,
+        warnings: own,
+      ),
+      revision,
+      asksReason: asksReason,
+      queued: true,
+    );
+    _changed();
   }
 
-  /// Previews and saves [move] of [key]'s pending card, made on the board at [revision].
-  Future<void> _startMove(String key, PlanningMove move, String revision) async {
-    moveProblem = null;
-    moveNotice = null;
+  static _QueuedMove _withConfirmed(_QueuedMove queued, PlanningMove move, List<PlanningMoveWarning> confirmed) => (
+    key: queued.key,
+    move: move,
+    shown: queued.shown,
+    source: queued.source,
+    name: queued.name,
+    confirmed: confirmed,
+  );
+
+  /// Previews and saves [move] of [key]'s pending card, made on the board at [revision]; a [drained] one keeps the
+  /// words of the moves before it and adds its own.
+  Future<void> _startMove(
+    String key,
+    PlanningMove move,
+    String revision, {
+    bool drained = false,
+    List<PlanningMoveWarning>? confirmed,
+  }) async {
+    saving = true;
+    if (!drained) {
+      moveProblem = null;
+      moveNotice = null;
+    }
     moveRefusal = null;
     final source = backend;
     final name = project;
     _changed();
-    await _preview(key, move, revision, source, name);
+    await _preview(key, move, revision, source, name, confirmed: confirmed);
   }
 
-  /// Previews [move] made on the board at [revision]; with no warning it is saved at once, else asked about. A move
-  /// the card's next move replaced meanwhile goes no further.
+  /// Previews [move] made on the board at [revision]; with no warning it is saved at once, else asked about.
   Future<void> _preview(
     String key,
     PlanningMove move,
@@ -1224,9 +1325,9 @@ extension BoardCommands on PlanningBoard {
     PlanningSource source,
     String name, {
     bool again = false,
+    List<PlanningMoveWarning>? confirmed,
   }) async {
-    final mine = _pending[key];
-    final corrects = mine?.corrects;
+    final corrects = _pending[key]?.corrects;
     final PlanningMovePreview preview;
     try {
       // The gesture began on another board than the one shown: what the person chose on may have changed meanwhile.
@@ -1236,40 +1337,19 @@ extension BoardCommands on PlanningBoard {
         });
       }
       preview = await source.previewMoves(name, [move]);
-      if (!_sameBoard(source, name) || !identical(_pending[key], mine)) return;
       // The planner previews the items as it holds them; one the board shows at another version, or does not show,
       // changed while it was moved, so the move is made again on the board read now rather than saved over what the
       // person did not see.
       final shown = seenOf(preview.targets.keys);
       // A move from an issue's page is judged on the page's copy while the board's part holding it is still unread.
-      if (mine?.version case final version? when version.isNotEmpty) shown.putIfAbsent(move.id, () => version);
-      // An item a pending save writes is previewed on the version that save leaves, which no board shows yet.
-      final queued = {
-        for (final save in pendingSaves)
-          for (final change in save.changes) change.target,
-      };
-      // While a save of the person is out, the planner previews on the board that save leaves, where it may work an
-      // item's derived fields out anew; only what the preview changes, the state it moves each item from, is compared
-      // then, so the person's second move is never refused by the first.
-      final outstanding =
-          pendingSaves.isNotEmpty ||
-          _pending.entries.any(
-            (entry) => entry.key != key && (entry.value.sending || entry.value.save != null || entry.value.unanswered),
-          );
-      final from = preview.from;
+      if (_pending[key]?.version case final version? when version.isNotEmpty) shown.putIfAbsent(move.id, () => version);
       final changed = [
         for (final target in preview.targets.entries)
-          if (shown[target.key] != target.value &&
-              !queued.contains(target.key) &&
-              (!outstanding ||
-                  !shown.containsKey(target.key) ||
-                  from[target.key] == null ||
-                  from[target.key] != _shownState(target.key)))
-            target.key,
+          if (shown[target.key] != target.value) target.key,
       ];
       if (changed.isNotEmpty) throw PlanningRefusal('ItemChanged', {'changed': changed});
     } catch (error) {
-      if (!_sameBoard(source, name) || !identical(_pending[key], mine)) return;
+      if (!_sameBoard(source, name)) return;
       final stale = error is PlanningRefusal && {'ItemChanged', 'BasisIncomplete'}.contains(error.name);
       final words = _refuseCard(
         key,
@@ -1280,14 +1360,19 @@ extension BoardCommands on PlanningBoard {
             : planningShown('${move.id} was not moved: ${planningFailureWords(error)}'),
       );
       final before = moveProblem;
+      // A queued move goes on only after the board is read again, so it is not refused as stale in turn.
+      final readAgain = stale || corrects != null;
+      _finishOperation(drain: !readAgain);
       // The board the gesture began on is gone; the person moves again on the one read now. A refused correction
       // reads the board too, since the warning it set right may have changed or gone.
-      if (stale || corrects != null) {
+      if (readAgain) {
         await reload();
         // The words stand on the board read again, where the refusal left the card.
         if (_cardRefusals[key] case final said? when snapshot != null) {
           _cardRefusals[key] = (words: said.words, state: _stateOfKey(snapshot!, key));
         }
+        // A read that could not run leaves the queue to go on against the board shown.
+        if (!saving) _drainQueue();
       }
       if (!_sameBoard(source, name)) return;
       moveRefusal = error is PlanningRefusal ? error : null;
@@ -1298,14 +1383,47 @@ extension BoardCommands on PlanningBoard {
       _changed();
       return;
     }
+    if (!_sameBoard(source, name)) return;
     final shown = preview.withWarnings(_localWarnings(move, preview));
+    if (confirmed != null) {
+      // Asked about at once when it was queued: saved without a further question, unless its save would do harm the
+      // person did not confirm.
+      final known = {for (final warning in confirmed) _warningKey(warning)};
+      final fresh = [
+        for (final warning in shown.warnings)
+          if (!known.contains(_warningKey(warning))) warning,
+      ];
+      if (fresh.isEmpty) {
+        await _save(key, move, shown, revision, source, name, confirmed: shown.warnings.isNotEmpty);
+        return;
+      }
+      final words = _refuseCard(
+        key,
+        planningShown(
+          '${move.id} was not moved: since it was confirmed, its move would also '
+          '${fresh.map((warning) => warning.kind).toSet().join(', ')}. Move it again.',
+        ),
+      );
+      _finishOperation();
+      _addProblem(words);
+      _changed();
+      return;
+    }
     final asksReason = _asksReason(move);
     // A correction's preview is always shown: the person confirms what it would change.
     if (shown.warnings.isEmpty && !again && !asksReason && corrects == null) {
       await _save(key, move, shown, revision, source, name);
       return;
     }
-    _ask(PlanningMoveQuestion(key, move, shown, revision, again: again, asksReason: asksReason, corrects: corrects));
+    question = PlanningMoveQuestion(
+      key,
+      move,
+      shown,
+      revision,
+      again: again,
+      asksReason: asksReason,
+      corrects: corrects,
+    );
     _changed();
   }
 
@@ -1329,7 +1447,7 @@ extension BoardCommands on PlanningBoard {
 
   /// Saves the move asked about, confirmed: the planner stops the running work it named with the save, after the
   /// preview's digest matched, and the window ends exactly the tasks the save names; a start this window handed on
-  /// that the planner does not report yet is cancelled here. The next move waiting its turn is asked about.
+  /// that the planner does not report yet is cancelled here.
   ///
   /// The reason typed goes with the move, trimmed, or none when it is empty; a question that asked only for the reason
   /// confirms no warning.
@@ -1337,7 +1455,21 @@ extension BoardCommands on PlanningBoard {
     final asked = question;
     if (_disposed || asked == null || asked.reasonRefused != null) return;
     question = null;
-    _nextQuestion();
+    if (asked.queued) {
+      final at = _queue.indexWhere((queued) => queued.key == asked.key && queued.confirmed == null);
+      if (at >= 0) {
+        for (final warning in asked.warnings) {
+          if (warning.kind == PlanningMoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
+        }
+        final move = asked.asksReason ? asked.move.withReason(asked.reason.value) : asked.move;
+        _queue[at] = _withConfirmed(_queue[at], move, asked.warnings);
+      }
+      _changed();
+      // A reopen asked for while the question stood runs first, as after any question.
+      if (_reopenQueued) unawaited(_reopen());
+      _drainQueue();
+      return _askEarly();
+    }
     _changed();
     for (final warning in asked.warnings) {
       if (warning.kind == PlanningMoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
@@ -1358,8 +1490,16 @@ extension BoardCommands on PlanningBoard {
   void cancelMove() {
     final asked = question;
     if (_disposed || asked == null) return;
+    if (asked.queued) {
+      _dropEarlyQuestion(asked);
+      if (_reopenQueued) unawaited(_reopen());
+      _drainQueue();
+      unawaited(_askEarly());
+      return;
+    }
     _dropQuestion();
-    _changed();
+    _finishOperation();
+    unawaited(_askEarly());
   }
 
   void _dropQuestion() {
@@ -1367,7 +1507,10 @@ extension BoardCommands on PlanningBoard {
     if (asked == null) return;
     question = null;
     _pending.remove(asked.key);
-    _nextQuestion();
+    // A next move of the card waited for this one, which is not made.
+    if (_queue.any((queued) => queued.key == asked.key)) {
+      _addProblem(_refuseCard(asked.key, planningShown('${asked.move.id} was not moved.')));
+    }
   }
 
   /// Reloads and reconciles pending destinations while retaining their individual refusals; with [fetch], the

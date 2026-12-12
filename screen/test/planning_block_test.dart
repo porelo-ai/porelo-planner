@@ -61,7 +61,7 @@ class _HeldSource extends FakePlanningSource {
   final gate = Completer<void>();
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<PlanningMoveResult> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {
@@ -71,6 +71,20 @@ class _HeldSource extends FakePlanningSource {
     await gate.future;
     return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
   }
+}
+
+/// A provider whose save of a move is refused, which leaves the move pending on the board.
+class _RefusingSource extends FakePlanningSource {
+  _RefusingSource(super.board);
+
+  @override
+  Future<PlanningMoveResult> saveMoves(
+    String project,
+    List<PlanningMove> moves,
+    Map<String, String> seen, {
+    required String digest,
+    bool confirm = false,
+  }) async => throw mockRefusal('TimedOut');
 }
 
 /// A planner whose discussions are offered with a start that waits for the person's key.
@@ -792,33 +806,28 @@ void main() {
 
   // Harm: the window's closing is asked as a move to another page.
   testWidgets('closing the window is passed on as quitting, and leaving to another page is not', (tester) async {
-    final source = _HeldSource(smallBoard());
-    final block = _block(host, FakePlanningClient([provider('local', source)]));
+    final block = _block(host, FakePlanningClient([provider('local', _RefusingSource(smallBoard()))]));
     addTearDown(block.dispose);
     await tester.pumpWidget(_Window(block, host));
     await tester.pump(const Duration(seconds: 1));
     final context = tester.element(find.byType(Scaffold));
-    unawaited(block.boards.selected!.move('S1', 'Finished'));
+    await block.boards.selected!.move('S1', 'Finished');
     await tester.pump();
-    expect(block.asksToLeave, isTrue, reason: 'the move is being sent');
+    expect(block.asksToLeave, isTrue);
 
     final closing = block.mayLeave(context, closing: true);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Wait for the planner’s answer before leaving.'), findsOneWidget);
-    source.gate.complete();
+    expect(find.textContaining('Close anyway?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('planning-stay')));
     await tester.pump(const Duration(seconds: 1));
-    expect(block.asksToLeave, isFalse, reason: 'the planner took the move into its queue');
-    expect(find.text('Close'), findsOneWidget, reason: 'closing the window is told as quitting');
-    await tester.tap(find.byKey(const Key('planning-leave')));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Close'), findsNothing);
-    expect(await closing, isTrue, reason: 'the window closes once the planner answered');
+    expect(await closing, isFalse);
 
     final leaving = block.mayLeave(context);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(AlertDialog), findsNothing, reason: 'nothing is asked while nothing waits');
-    expect(await leaving, isTrue);
+    expect(find.textContaining('Leave anyway?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('planning-stay')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(await leaving, isFalse);
     await tester.pumpWidget(const SizedBox());
     block.dispose();
     await tester.pump(const Duration(minutes: 5));

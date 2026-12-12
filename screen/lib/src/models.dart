@@ -1341,8 +1341,6 @@ class PlanningSnapshot {
       repositoryWarningsReported = source.repositoryWarningsReported,
       heldSaves = source.heldSaves,
       heldSavesReported = source.heldSavesReported,
-      pendingSaves = source.pendingSaves,
-      pendingSavesReported = source.pendingSavesReported,
       // A save may mend or break a rule; none is shown until the next whole board names them anew.
       rules = const [],
       rulesReported = false,
@@ -1372,11 +1370,6 @@ class PlanningSnapshot {
           if (save.id.isNotEmpty) save,
       ],
       heldSavesReported = map['heldSaves'] is List,
-      pendingSaves = [
-        for (final save in _planList(map['pendingSaves'], PlanningPendingSave.from))
-          if (save.id.isNotEmpty) save,
-      ],
-      pendingSavesReported = map['pendingSaves'] is List,
       rules = [
         for (final breach in _planList(map['rules'], PlanRuleBreach.from))
           if (breach.item.isNotEmpty && breach.words.isNotEmpty) breach,
@@ -1415,9 +1408,6 @@ class PlanningSnapshot {
       // A whole board names them; a list read leaves the last whole board's standing.
       heldSaves = board.heldSavesReported ? board.heldSaves : workflow.heldSaves,
       heldSavesReported = board.heldSavesReported || workflow.heldSavesReported,
-      // A whole board names them; a list read leaves the last whole board's standing.
-      pendingSaves = board.pendingSavesReported ? board.pendingSaves : workflow.pendingSaves,
-      pendingSavesReported = board.pendingSavesReported || workflow.pendingSavesReported,
       repositories = board.repositoriesReported ? board.repositories : workflow.repositories,
       repositoriesReported = board.repositoriesReported || workflow.repositoriesReported,
       // Only a whole board names them; a story list leaves the last whole board's standing.
@@ -1456,8 +1446,6 @@ class PlanningSnapshot {
       unlistedReported = source.unlistedReported,
       heldSaves = source.heldSaves,
       heldSavesReported = source.heldSavesReported,
-      pendingSaves = source.pendingSaves,
-      pendingSavesReported = source.pendingSavesReported,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
@@ -1489,8 +1477,6 @@ class PlanningSnapshot {
       unlistedReported = source.unlistedReported || prior.unlistedReported,
       heldSaves = source.heldSavesReported ? source.heldSaves : prior.heldSaves,
       heldSavesReported = source.heldSavesReported || prior.heldSavesReported,
-      pendingSaves = source.pendingSavesReported ? source.pendingSaves : prior.pendingSaves,
-      pendingSavesReported = source.pendingSavesReported || prior.pendingSavesReported,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
@@ -1521,8 +1507,6 @@ class PlanningSnapshot {
       unlistedReported = source.unlistedReported,
       heldSaves = source.heldSaves,
       heldSavesReported = source.heldSavesReported,
-      pendingSaves = source.pendingSaves,
-      pendingSavesReported = source.pendingSavesReported,
       repositories = source.repositories,
       repositoriesReported = source.repositoriesReported,
       repositoryWarnings = source.repositoryWarnings,
@@ -1570,12 +1554,6 @@ class PlanningSnapshot {
 
   /// Whether the planner sent the held saves, as a whole board does.
   final bool heldSavesReported;
-
-  /// The saves of the planner's queue for this project not yet ended, oldest first; empty when none were reported.
-  final List<PlanningPendingSave> pendingSaves;
-
-  /// Whether the planner sent the pending saves, as a whole board does.
-  final bool pendingSavesReported;
 
   /// The project's repositories, its own first, as a whole board names them; empty when none were reported.
   final List<String> repositories;
@@ -1879,47 +1857,26 @@ class PlanningIssueMove extends PlanningMove {
   Map<String, dynamic> toMap() => {'issue': issue, 'to': to, 'reason': ?planningReason(reason)};
 }
 
-/// The planner's answer to a batch of moves taken into the project's queue: the save's id, every item it moves, each
-/// once, and every run a confirmed batch stopped before it was queued.
-class PlanningSaveQueued {
-  /// Reads the fields the planner sends.
-  PlanningSaveQueued.from(Map<String, dynamic> map)
-    : save = map['save'] is String ? map['save'] as String : null,
-      items = [
-        if (map['items'] case final List<dynamic> items)
-          for (final item in items.whereType<Map<String, dynamic>>())
-            (id: _planText(item, 'id'), state: _planText(item, 'state')),
-      ],
+/// The daemon's confirmation, without inventing a missing result or revision.
+class PlanningMoveResult {
+  /// Reads the fields reported by the daemon.
+  PlanningMoveResult.from(Map<String, dynamic> map)
+    : revision = _planText(map, 'revision'),
+      moved = _planStrings(map['moved']),
+      complete = _planStringsReported(map['moved']),
       stopped = _planList(map['stopped'], PlanningStoppedRun.from);
-
-  /// The queued save, which the board's pending saves and held saves name; absent when the save changes nothing and
-  /// every item is UNCHANGED.
-  final String? save;
-
-  /// Each item the save moves, with its state in the queue.
-  final List<({String id, String state})> items;
 
   /// Each run a confirmed save stopped, whose tasks the window ends; empty when it stopped none.
   final List<PlanningStoppedRun> stopped;
-}
 
-/// A save of the planner's queue not yet ended: QUEUED while it waits, SAVING while it is written, with what it
-/// changes in the lines a held save carries, each naming its item as its target.
-class PlanningPendingSave {
-  /// Reads the fields the planner reports.
-  PlanningPendingSave.from(Map<String, dynamic> map)
-    : id = _planText(map, 'id'),
-      state = _planText(map, 'state'),
-      changes = _planList(map['changes'], PlanHeldChange.from);
+  /// The revision reported by the daemon.
+  final String revision;
 
-  /// The save's id.
-  final String id;
+  /// The moved reported by the daemon.
+  final List<String> moved;
 
-  /// QUEUED or SAVING.
-  final String state;
-
-  /// What it changes.
-  final List<PlanHeldChange> changes;
+  /// The complete reported by the daemon.
+  final bool complete;
 }
 
 /// A run a confirmed save of moves stopped, with each task at work the window must end.
@@ -2157,7 +2114,6 @@ class PlanningMovePreview {
     required this.digest,
     this.targets = const {},
     this.issues = const [],
-    this.stories = const {},
     this.warnings = const [],
   });
 
@@ -2170,11 +2126,6 @@ class PlanningMovePreview {
         if (map['issues'] case final List<dynamic> issues)
           for (final issue in issues.whereType<Map<String, dynamic>>()) PlanningMovedIssue.from(issue),
       ],
-      stories = {
-        if (map['stories'] case final List<dynamic> stories)
-          for (final story in stories.whereType<Map<String, dynamic>>())
-            _planText(story, 'id'): _planText(story, 'from'),
-      },
       warnings = [
         if (map['warnings'] case final List<dynamic> warnings)
           for (final warning in warnings.whereType<Map<String, dynamic>>()) PlanningMoveWarning.from(warning),
@@ -2192,12 +2143,6 @@ class PlanningMovePreview {
   /// Every issue the move carries.
   final List<PlanningMovedIssue> issues;
 
-  /// Every story the move moves, by id, with the state it shows now.
-  final Map<String, String> stories;
-
-  /// The state each item the move changes shows now, by id: its issues' and its stories'.
-  Map<String, String> get from => {for (final issue in issues) issue.id: issue.from, ...stories};
-
   /// What the move can do harm by; empty when it is saved without asking.
   final List<PlanningMoveWarning> warnings;
 
@@ -2209,7 +2154,6 @@ class PlanningMovePreview {
           digest: digest,
           targets: targets,
           issues: issues,
-          stories: stories,
           warnings: [...warnings, ...more],
         );
 }

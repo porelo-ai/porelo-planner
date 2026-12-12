@@ -3474,7 +3474,6 @@ Map<String, dynamic> planningSummary(Map<String, dynamic> board) => {
   for (final part in const ['states', 'phases', 'work', 'faults', 'rules', 'repositoryWarnings'])
     if (board[part] case final List<dynamic> value) part: value,
   if (board['heldSaves'] case final List<dynamic> heldSaves) 'heldSaves': heldSaves,
-  if (board['pendingSaves'] case final List<dynamic> pendingSaves) 'pendingSaves': pendingSaves,
   if (board['unlisted'] case final List<dynamic> unlisted)
     'unlisted': [
       for (final item in unlisted)

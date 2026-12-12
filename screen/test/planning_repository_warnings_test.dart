@@ -186,8 +186,8 @@ void main() {
   });
 
   // Harm: a repository's labels set right change the board at the revision it stands at, and the planner shows the
-  // change before it answers: a wait for a new revision, or for a board after the answer, waits until the deadline. A
-  // change the watch did not show is brought by the watch opened anew, as
+  // change before it answers: a wait for a new revision, or for a board after the answer, holds the moves queued
+  // behind the correction until the deadline. A change the watch did not show is brought by the watch opened anew, as
   // a read beside the watch lacks the repositories' warnings and would leave the corrected one shown.
   for (final shown in [true, false]) {
     test(
@@ -235,17 +235,25 @@ void main() {
         turns(async);
         expect(backend.correctionCalls, hasLength(1), reason: 'the correction was saved');
         if (shown) expect(board.repositoryWarnings, isEmpty, reason: 'the watch brought the board before the answer');
+        unawaited(board.moveIssue('B1', 'Finished'));
+        turns(async);
+        expect(board.queuedMoves, ['issue B1'], reason: 'the move waits for the correction');
+        // The queued move is shown, so the board it leaves is the one the watch brings.
         backend.unshown = false;
         backend.answerGate!.complete();
         turns(async);
         unawaited(confirming);
         expect(backend.reads, 0, reason: 'nothing is read at the answer');
-        if (!shown) {
+        if (shown) {
+          expect(backend.moveCalls, hasLength(1), reason: 'the board before the answer freed the queue');
+        } else {
+          expect(backend.moveCalls, isEmpty, reason: 'the queue waits for the board that shows the correction');
           expect(board.repositoryWarnings, isNotEmpty, reason: 'the watch has until the deadline');
           expect(backend.opened, 1);
           async.elapse(const Duration(milliseconds: 41));
           turns(async);
           expect(backend.opened, 2, reason: 'the watch was opened anew once');
+          expect(backend.moveCalls, hasLength(1), reason: 'the new watch\'s board freed the queue');
         }
         async.elapse(const Duration(milliseconds: 200));
         turns(async);

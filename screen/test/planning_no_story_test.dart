@@ -96,7 +96,7 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<PlanningMoveResult> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {
@@ -125,7 +125,7 @@ class _Source extends MockPlanningSource {
       throw const PlanningRefusal('TimedOut');
     }
     _muted = unshown;
-    final PlanningSaveQueued saved;
+    final PlanningMoveResult saved;
     try {
       saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
     } finally {
@@ -443,10 +443,10 @@ void main() {
     expect(board.noStoryIn('Finished').map((issue) => issue.id), ['B900'], reason: 'as the planner\'s board shows it');
   });
 
-  // Harm: the planner's board of a save, which came before the save's answer, is dropped, so the story's own state and
-  // figures stay stale until some later change, or a read beside the watch fetches them.
+  // Harm: the planner's board of a save, which came before the save's answer, is dropped for the screen's stand-in,
+  // so the story's own state and figures stay stale until some later change, or a read beside the watch fetches them.
   test(
-    'a board the watch brings before the save\'s answer is shown at once, with no read',
+    'a board the watch brings before the save\'s answer is shown at the save\'s end, with no read',
     () => fakeAsync((async) {
       final (source, board) = _open(readWait: const Duration(milliseconds: 20));
       turns(async);
@@ -454,6 +454,7 @@ void main() {
       source.retitled = 'As the planner holds it';
       unawaited(board.moveIssue('B900', 'Finished'));
       turns(async);
+      expect(board.snapshot!.revision, 'r1', reason: 'held back while the save is out');
       source.answerGate!.complete();
       turns(async);
       expect(board.snapshot!.revision, source.board('demo')['revision']);
@@ -469,9 +470,41 @@ void main() {
     }),
   );
 
-  // Harm: a save whose board the watch never brings shows as saving for good, or each such save reads the board.
+  // Harm: a queued move is judged and saved on a board that does not hold the save before it, because some other
+  // board came meanwhile; revisions are opaque, so only the saved revision itself proves the save is shown.
+  test('a queued move waits for the board of the saved revision, not for any board', () async {
+    final (source, board) = await _opened();
+    final before = source.board('demo');
+    source.unshown = true;
+    source.answerGate = Completer<void>();
+    final moving = board.moveIssue('I1', 'Finished');
+    await _turn();
+    unawaited(board.moveIssue('I2', 'Finished'));
+    await _turn();
+    expect(board.queuedMoves, ['issue I2']);
+    // Another person's change, read before the save was made, reaches the watch while the save is out.
+    final saved = source.board('demo');
+    source.push('demo', {...before, 'revision': 'elsewhere'});
+    source.boards['demo'] = saved;
+    await _turn();
+    source.answerGate!.complete();
+    source.answerGate = null;
+    await moving;
+    await _turn();
+    await _turn();
+    expect(source.moveCalls, hasLength(1), reason: 'the board of the save has not come');
+    expect(board.queuedMoves, ['issue I2']);
+    source.unshown = false;
+    source.push('demo', saved);
+    await _turn();
+    await _turn();
+    expect(source.moveCalls, hasLength(2), reason: 'the queue goes on once the saved revision is shown');
+    expect(source.boardReads, 0);
+  });
+
+  // Harm: a save whose board the watch never brings holds the moves queued behind it for good.
   test(
-    'saves whose board never comes are read whole once after the deadline',
+    'a save whose board never comes is read whole once after the deadline, and the queue goes on',
     () => fakeAsync((async) {
       final (source, board) = _open(readWait: const Duration(milliseconds: 40));
       turns(async);
@@ -481,18 +514,17 @@ void main() {
       turns(async);
       unawaited(board.moveIssue('I2', 'Finished'));
       turns(async);
-      expect(source.moveCalls, hasLength(2), reason: 'both were sent at once');
       source.answerGate!.complete();
       source.answerGate = null;
       turns(async);
       source.unshown = false;
       async.elapse(const Duration(milliseconds: 39));
       expect(source.boardReads, 0, reason: 'the watch has until the deadline');
-      expect(board.pending, hasLength(2));
+      expect(source.moveCalls, hasLength(1));
       async.elapse(const Duration(milliseconds: 2));
       turns(async);
-      expect(board.pending, isEmpty, reason: 'the board read shows both written');
-      expect(source.boardReads, 1, reason: 'read once, for both saves');
+      expect(source.moveCalls, hasLength(2), reason: 'the queued move was saved on the board read');
+      expect(source.boardReads, 1, reason: 'read once, for the first save');
       expect(board.noStory.map((issue) => issue.id), ['B900'], reason: 'the board read names them');
       expect(board.moveProblem, isNull);
     }),

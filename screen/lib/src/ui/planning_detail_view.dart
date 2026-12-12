@@ -124,8 +124,7 @@ class _PlanningDetailViewState extends State<PlanningDetailView> {
               widget.issue == null ? 'Reading the latest details…' : 'Waiting for the planner’s answer.',
               key: const Key('planning-waiting'),
             ),
-            if (widget.board.saving || widget.board.pending.isNotEmpty)
-              const Text('A change from this window is still being saved.'),
+            if (widget.board.saving) const Text('A change from this window is still being saved.'),
           ],
           if (widget.board.problem case final problem?) Text(problem, key: const Key('planning-watch-error')),
           if (!widget.board.live) const Text('Planning is no longer live. The last answer may be out of date.'),

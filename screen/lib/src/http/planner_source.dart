@@ -431,7 +431,7 @@ class HttpPlanningSource extends ChangeNotifier
   }
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<PlanningMoveResult> saveMoves(
     String project,
     List<PlanningMove> moves,
     Map<String, String> seen, {
@@ -447,28 +447,19 @@ class HttpPlanningSource extends ChangeNotifier
         'digest': digest,
         'confirm': confirm,
       },
-      revision: false,
     );
-    final save = answer['save'];
-    final items = answer['items'];
-    // A save that changes nothing names no save and every item UNCHANGED; any item QUEUED names its save.
-    if ((save != null && (save is! String || !PlanningJson.saveId.hasMatch(save))) ||
-        items is! List ||
-        items.any(
-          (item) =>
-              item is! Map<String, dynamic> ||
-              item['id'] is! String ||
-              !PlanningJson.issueId.hasMatch(item['id'] as String) ||
-              (item['state'] != 'QUEUED' && item['state'] != 'UNCHANGED'),
-        ) ||
-        (save == null && items.any((item) => (item as Map<String, dynamic>)['state'] == 'QUEUED'))) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not confirm the queued save and its items.');
+    final moved = answer['moved'];
+    if ((answer['revision'] as String).trim().isEmpty ||
+        moved is! List ||
+        moved.any((item) => item is! String || !PlanningJson.issueId.hasMatch(item)) ||
+        moved.toSet().length != moved.length) {
+      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not confirm the saved revision and moved issues.');
     }
     // Every task a confirmed save stopped must be ended, so an answer that names them unreadably is refused whole.
     if (!PlanningJson.stoppedReadable(answer['stopped'])) {
       throw const PlanningRefusal('BadAnswer', {}, 'The planner did not say which runs the save stopped.');
     }
-    return PlanningSaveQueued.from(answer);
+    return PlanningMoveResult.from(answer);
   }
 
   @override

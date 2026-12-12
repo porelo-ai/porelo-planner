@@ -171,7 +171,7 @@ void main() {
     source.moveHeld = Completer<void>();
     unawaited(board.moveIssue('PL2', 'Backlog'));
     await settle(tester);
-    expect(board.sendsMoves, isTrue, reason: 'the move is being sent');
+    expect(board.saving, isTrue, reason: 'the move is being saved');
     expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the count known before the save stays');
     source.moveHeld!.complete();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
