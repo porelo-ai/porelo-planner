@@ -33,13 +33,6 @@ import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.ChangeCursor;
-import org.fuin.porelo.planner.store.cache.OverlaidItem;
-import org.fuin.porelo.planner.store.cache.TrackedItem;
-import org.fuin.porelo.planner.store.cache.TrackedWait;
-import org.fuin.porelo.planner.store.cache.TrackerBoard;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssuePriority;
 import org.fuin.porelo.planner.store.issues.StoryStates;
@@ -113,8 +106,8 @@ public final class TrackerBoardReader implements BoardReader {
     /**
      * The issues a whole read answered, with every read laid since, until the store holds the board
      * it gives: then they replace {@link #held} in one step, so a save judged meanwhile takes its
-     * expectations from the board still held, never from a list that may lag. Null while no whole
-     * read waits to be taken in.
+     * expectations from the board still held, never from one it does not show yet. Null while no
+     * whole read waits to be taken in.
      */
     private @Nullable Map<String, Issue> takenIn;
 
@@ -211,8 +204,8 @@ public final class TrackerBoardReader implements BoardReader {
     // ------------------------------------------------------------------ whole reads
 
     /**
-     * Reads the whole board in one read, the schema once before it; the board answered carries the
-     * read's token, so it and its token are held together or not at all.
+     * Reads the whole board in one read, then the schema once, before the board is mapped; the
+     * board answered carries the read's token, so it and its token are held together or not at all.
      */
     @Override
     public Snapshot read(final ProjectConfig config) {
@@ -228,8 +221,10 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     private Snapshot wholeAsked(final ProjectConfig config, final View<BoardContent> view) {
-        final Schema read = schema(config);
+        // The whole read first: on an adapter that holds no cache it is the read that fills it,
+        // so the schema after it is answered from the cache and a start reads the board once.
         final BoardContent content = asked(config, view);
+        final Schema read = schema(config);
         final Snapshot whole = whole(config, defined(read), content.issues(), content.token());
         failed.set(null);
         return whole;
@@ -298,7 +293,7 @@ public final class TrackerBoardReader implements BoardReader {
         return issues.stream().filter(issue -> !issue.onBoard() && issue.open()).toList();
     }
 
-    /** The board's schema, read at the first whole read and kept. */
+    /** The board's schema, read at the first whole read, after its board, and kept. */
     private Schema schema(final ProjectConfig config) {
         final Schema held = schema.get();
         if (held != null) {
@@ -414,8 +409,8 @@ public final class TrackerBoardReader implements BoardReader {
 
     /**
      * Keeps each issue laid as it was named now, and forgets one laid that is gone: only once it is
-     * laid, so an issue the store kept out of a read, as a later read's or as a lagging answer,
-     * keeps the version the board shows for a save's expectations.
+     * laid, so an issue the store kept out of a read, as one a read or save begun later laid
+     * already, keeps the version the board shows for a save's expectations.
      */
     private void keep(final Set<String> laid, final Map<String, Issue> named) {
         synchronized (heldLock) {
@@ -454,9 +449,8 @@ public final class TrackerBoardReader implements BoardReader {
 
     /**
      * Answers the issues held as {@link #seen} does, after reading by name, from the tracker's
-     * cache, each issue the board names that no read of this process gave yet: a board taken from
-     * its picture and only looked at since holds none of the issues the look did not name. A failed
-     * read refuses with the tracker's failure, never as an unknown issue.
+     * cache, each issue the board names that no read of this process gave yet. A failed read
+     * refuses with the tracker's failure, never as an unknown issue.
      *
      * @param board the board held, which names each item's issue
      * @return what is held
@@ -559,32 +553,16 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * Holds the issues given as the tracker answered them, over what a later list or look gave: the
-     * store lays them over that list too, so a save's expectations follow the board shown.
-     *
-     * @param issues the issues, by their node ids
-     */
-    void holdOver(final Map<String, Issue> issues) {
-        synchronized (heldLock) {
-            held.putAll(issues);
-        }
-    }
-
-    /**
      * Takes in the issues the last whole read answered, with the reads laid since, as the ones a
-     * save's expectations come from, in one step with the issues given over them; without a whole
-     * read waiting, holds those over the issues held.
-     *
-     * @param over the issues the store lays over the whole list, by their node ids
+     * save's expectations come from, in one step as the store holds its board; nothing without a
+     * whole read waiting.
      */
-    void takeIn(final Map<String, Issue> over) {
+    void takeIn() {
         synchronized (heldLock) {
             final Map<String, Issue> waiting = takenIn;
             if (waiting == null) {
-                held.putAll(over);
                 return;
             }
-            waiting.putAll(over);
             held = waiting;
             takenIn = null;
         }
@@ -676,119 +654,6 @@ public final class TrackerBoardReader implements BoardReader {
     public Snapshot rewait(final ProjectConfig config, final Snapshot held) {
         final Reread delta = fetchWaits(config, held);
         return delta == null ? held : apply(held, delta);
-    }
-
-    // ------------------------------------------------------------------ the board's picture
-
-    /**
-     * The board's picture: its items as shown with the tracker's versions, a time and the tracker's
-     * token of the board shown, so a start shows it, asks the tracker only what changed since that
-     * token, and judges a save on an item unchanged since by the version the window was shown.
-     */
-    @Override
-    public @Nullable BoardCopy toCopy(
-            final Snapshot held, final ChangeCursor cursor, final List<OverlaidItem> heldItems) {
-        if (!board.equals(held.config().projectId())) {
-            return null;
-        }
-        final Snapshot picture =
-                new Snapshot(
-                        held.board(),
-                        held.items(),
-                        held.config(),
-                        held.raw(),
-                        held.fieldFaults(),
-                        held.fieldNames(),
-                        held.restFieldIds(),
-                        held.waits(),
-                        held.unlisted(),
-                        new Snapshot.Tokens(held.tokens().board(), Map.of()));
-        return BoardCopyMapping.toCopy(
-                picture, ChangeCursor.NONE, heldItems, Map.of(), clock.instant());
-    }
-
-    /**
-     * Shows the board's picture with the tracker's token and item versions of the board it shows,
-     * under files of the same shape; a picture without a token, or with an item without a version,
-     * shows its items without versions and no token, since nothing then tells the versions changed
-     * since. A copy that carries lists' tokens is of an older format and reads as no copy.
-     */
-    @Override
-    public @Nullable Snapshot fromCopy(final BoardCopy copy, final ProjectConfig config) {
-        final TrackerBoard copied = copy.board();
-        if (!copy.project().equals(BoardCopyMapping.project(config))
-                || !board.equals(copied.id())
-                || !Story.PRIORITIES.containsAll(copied.priorities())
-                || !copy.lists().isEmpty()) {
-            return null;
-        }
-        // The token and the versions stand for the board shown only under files of the same shape,
-        // and the token only beside every item's version: a picture written without them shows
-        // versions a save is refused by, so the next look reads whole.
-        final @Nullable String token =
-                copy.shape().equals(config.shape())
-                                && copy.items().stream().allMatch(item -> item.version() != null)
-                        ? copy.boardToken()
-                        : null;
-        final ProjectConfig read =
-                new ProjectConfig(
-                        config.forge(),
-                        config.project(),
-                        config.commit(),
-                        config.workflow(),
-                        config.work(),
-                        config.repositories(),
-                        copied.fieldIds(),
-                        copied.optionIds(),
-                        board,
-                        copied.priorities());
-        final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
-        for (final TrackedItem item : copy.items()) {
-            final BoardModel.ProjectItem shown = BoardCopyMapping.item(item);
-            items.putIfAbsent(
-                    item.id(),
-                    token != null
-                            ? shown
-                            : new BoardModel.ProjectItem(
-                                    shown.id(),
-                                    shown.archived(),
-                                    shown.issue(),
-                                    shown.values(),
-                                    shown.valuesPage(),
-                                    shown.valueCount(),
-                                    null));
-        }
-        final Map<String, Waited> waits = new LinkedHashMap<>();
-        for (final TrackedWait wait : copy.waits()) {
-            waits.put(wait.id(), new Waited(wait.repository(), wait.number(), wait.closed()));
-        }
-        final Set<String> named = Set.copyOf(config.names());
-        final List<Snapshot.Unlisted> unlisted =
-                copy.unlisted().stream()
-                        .filter(issue -> named.contains(issue.repository()))
-                        .map(
-                                issue ->
-                                        new Snapshot.Unlisted(
-                                                issue.id(),
-                                                issue.repository(),
-                                                issue.number(),
-                                                issue.title(),
-                                                issue.type(),
-                                                issue.author(),
-                                                issue.authorAssociation()))
-                        .toList();
-        final Snapshot shown =
-                BoardMapping.mappedSnapshot(
-                        read,
-                        BoardMapping.withStatusOptions(
-                                BoardMapping.withoutKinds(copied.faults()), read),
-                        items,
-                        copied.fieldNames(),
-                        copied.restFieldIds(),
-                        waits,
-                        unlisted,
-                        states);
-        return token == null ? shown : shown.withTokens(new Snapshot.Tokens(token, Map.of()));
     }
 
     // ------------------------------------------------------------------ an execute's answer
@@ -1127,6 +992,7 @@ public final class TrackerBoardReader implements BoardReader {
             case Failure.Invalid invalid -> new Failure.Invalid(invalid.part(), words);
             case Failure.Refused refused -> new Failure.Refused(refused.part(), words);
             case Failure.Unreachable ignored -> new Failure.Unreachable(words);
+            case Failure.NotLoaded ignored -> new Failure.NotLoaded(words);
             case Failure.Internal ignored -> new Failure.Internal(words);
         };
     }
@@ -1203,9 +1069,9 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * The fields of the board's schema, read once in this process when none was: a board held from
-     * the copy names its fields but not their kinds, which a field without options would be guessed
-     * wrong by.
+     * The fields of the board's schema, read once in this process when none was: a field's kind is
+     * taken from the schema, never guessed from the board held, which names a field without options
+     * but not its kind.
      */
     private Map<String, Field> defined(final Snapshot held) {
         return defined(schema(held.config()));
@@ -1326,7 +1192,8 @@ public final class TrackerBoardReader implements BoardReader {
                         issue.labels().size(),
                         issue.assignees(),
                         issue.author() == null ? null : issue.author().name(),
-                        issue.author() == null ? "NONE" : issue.author().standing().name());
+                        issue.author() == null ? "NONE" : issue.author().standing().name(),
+                        created(issue));
         return new BoardModel.ProjectItem(
                 issue.ref().value(),
                 issue.archived(),
@@ -1512,9 +1379,23 @@ public final class TrackerBoardReader implements BoardReader {
                             issue.title(),
                             issue.type(),
                             issue.author() == null ? null : issue.author().name(),
-                            issue.author() == null ? null : issue.author().standing().name()));
+                            issue.author() == null ? null : issue.author().standing().name(),
+                            created(issue)));
         }
         return unlisted;
+    }
+
+    /**
+     * When the tracker made an issue, as its issues service tells it: the one place the tracker's
+     * creation time enters the board, for a board issue and an issue outside the project alike.
+     * Null when the service told no time, so a held create whose outcome the tracker did not tell
+     * stays held for the person, as no look can judge it.
+     *
+     * @param issue the issue as the tracker answered it
+     * @return when it was made, or null when the tracker told no time
+     */
+    static @Nullable Instant created(final Issue issue) {
+        return issue.created();
     }
 
     /**

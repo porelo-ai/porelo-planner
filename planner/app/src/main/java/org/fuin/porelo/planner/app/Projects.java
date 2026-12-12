@@ -91,6 +91,8 @@ public final class Projects {
 
     private final List<Consumer<String>> saved = new CopyOnWriteArrayList<>();
 
+    private final List<Consumer<String>> changed = new CopyOnWriteArrayList<>();
+
     /**
      * The queues of projects no longer given whose drain did not end in time, drained again before
      * the project's next outbox opens; changed only under the project's lock.
@@ -286,6 +288,8 @@ public final class Projects {
                         Objects.requireNonNull(
                                 opener.open(project, source.repository(), source.branch()),
                                 "store"));
+        // Before its first read: the labels that read begins are told when read.
+        store.whenChanged(() -> changed.forEach(listener -> listener.accept(project)));
         @Nullable ProjectQueue kept = null;
         boolean opened = false;
         final Entry entry;
@@ -590,6 +594,16 @@ public final class Projects {
      */
     public void onSaved(final Consumer<String> listener) {
         saved.add(listener);
+    }
+
+    /**
+     * Tells a listener each project whose store's board changed outside every call to it, such as
+     * by its repositories' labels read after its first board; told on the store's own thread.
+     *
+     * @param listener takes the project's name
+     */
+    public void onChanged(final Consumer<String> listener) {
+        changed.add(listener);
     }
 
     /**

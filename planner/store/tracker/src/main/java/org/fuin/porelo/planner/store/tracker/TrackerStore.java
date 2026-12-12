@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -39,10 +38,6 @@ import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.cache.BoardCopies;
-import org.fuin.porelo.planner.store.cache.BoardCopy;
-import org.fuin.porelo.planner.store.cache.ChangeCursor;
-import org.fuin.porelo.planner.store.cache.TrackedItem;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.StoryStates;
@@ -88,10 +83,8 @@ public final class TrackerStore implements PlanningStore {
      * @param refusals turns a failure into the store's refusal
      * @param metrics gives a stage's numbers
      * @param storyStates derives a story's state
-     * @param copies keeps the board's copy on disk, which a start serves before GitHub is read, or
-     *     null to keep none
-     * @param labels the repositories' labels, read at the project's first read and at each refresh
-     * @param copyWrites runs each write of the copy, the newest board waiting the one written
+     * @param labels the repositories' labels, read right after the project's first board and at
+     *     each reload
      * @param nanos the monotonic clock of what a save holds and waits for, in nanoseconds
      */
     public record Parts(
@@ -100,9 +93,7 @@ public final class TrackerStore implements PlanningStore {
             AccessRefusals refusals,
             StageMetrics metrics,
             StoryStates storyStates,
-            @Nullable BoardCopies copies,
             RepositoryLabels labels,
-            Executor copyWrites,
             LongSupplier nanos) {
 
         /**
@@ -119,9 +110,7 @@ public final class TrackerStore implements PlanningStore {
                     AccessRefusals.DEFAULT,
                     StageMetrics.NONE,
                     storyStates,
-                    null,
                     RepositoryLabels.NONE,
-                    Runnable::run,
                     System::nanoTime);
         }
 
@@ -132,16 +121,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts probe(final ChangeProbe other) {
-            return new Parts(
-                    reader,
-                    other,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    copies,
-                    labels,
-                    copyWrites,
-                    nanos);
+            return new Parts(reader, other, refusals, metrics, storyStates, labels, nanos);
         }
 
         /**
@@ -151,8 +131,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts refusals(final AccessRefusals other) {
-            return new Parts(
-                    reader, probe, other, metrics, storyStates, copies, labels, copyWrites, nanos);
+            return new Parts(reader, probe, other, metrics, storyStates, labels, nanos);
         }
 
         /**
@@ -162,27 +141,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts metrics(final StageMetrics other) {
-            return new Parts(
-                    reader, probe, refusals, other, storyStates, copies, labels, copyWrites, nanos);
-        }
-
-        /**
-         * The same parts keeping the board's copy in another place.
-         *
-         * @param other the copies, or null to keep none
-         * @return the parts
-         */
-        public Parts copies(final @Nullable BoardCopies other) {
-            return new Parts(
-                    reader,
-                    probe,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    other,
-                    labels,
-                    copyWrites,
-                    nanos);
+            return new Parts(reader, probe, refusals, other, storyStates, labels, nanos);
         }
 
         /**
@@ -192,27 +151,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts labels(final RepositoryLabels other) {
-            return new Parts(
-                    reader,
-                    probe,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    copies,
-                    other,
-                    copyWrites,
-                    nanos);
-        }
-
-        /**
-         * The parts with the board's copy written by [other], so a save never waits for the disk.
-         *
-         * @param other runs each write of the copy; the newest board waiting is the one written
-         * @return the parts
-         */
-        public Parts copyWrites(final Executor other) {
-            return new Parts(
-                    reader, probe, refusals, metrics, storyStates, copies, labels, other, nanos);
+            return new Parts(reader, probe, refusals, metrics, storyStates, other, nanos);
         }
 
         /**
@@ -222,16 +161,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts nanos(final LongSupplier other) {
-            return new Parts(
-                    reader,
-                    probe,
-                    refusals,
-                    metrics,
-                    storyStates,
-                    copies,
-                    labels,
-                    copyWrites,
-                    other);
+            return new Parts(reader, probe, refusals, metrics, storyStates, labels, other);
         }
     }
 
@@ -314,36 +244,34 @@ public final class TrackerStore implements PlanningStore {
     private volatile @Nullable Snapshot snapshot;
 
     /**
-     * When the board held was last read whole from GitHub, or taken in its copy, with the revision
-     * of the board it was held with; null while none is held. One reference, so a time is never
-     * read with half of another.
+     * When the tracker last confirmed the board held, with its revision; null while none is held.
+     * One reference keeps a time paired with the board it describes.
      */
     private volatile @Nullable ReadTime readAt;
 
     /**
-     * The time of a whole read beside the board it describes.
+     * The time of a confirmation beside the board it describes.
      *
      * @param revision the board's revision
-     * @param at when its whole read began, or its copy was taken
+     * @param at when the tracker confirmed the board
      */
     private record ReadTime(org.fuin.porelo.planner.store.Revision revision, Instant at) {}
 
     private volatile boolean retired;
 
-    /** Whether the copy on disk was looked for; it is, once, on the first read of the board. */
-    private volatile boolean copyLooked;
+    /** Whether the labels' first read runs on its own thread, so no second one begins beside it. */
+    private final java.util.concurrent.atomic.AtomicBoolean labelsReading =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
-    /**
-     * Whether the board held was taken from the copy and GitHub has not been read whole since, so
-     * the next poll reads it whole rather than asking whether it changed since the copy.
-     */
-    private volatile boolean fromCopy;
+    /** Run when the labels' first read ended, so the board's followers are told it. */
+    private volatile Runnable changed = () -> {};
 
-    /**
-     * Whether the board taken from the copy carries the tracker's token of its whole read, so the
-     * next poll asks the tracker what changed since rather than reading it whole.
-     */
-    private volatile boolean copyLooks;
+    /** Runs the labels' first read on a thread of its own. */
+    static final Executor LABEL_READS =
+            task -> Thread.ofVirtual().name("planner-labels-read").start(task);
+
+    /** Runs the labels' first read; another only as a test runs it at a point of its own. */
+    private volatile Executor labelReads = LABEL_READS;
 
     /**
      * When the poll may read the board whole again after a whole read of a board held failed, or
@@ -372,10 +300,7 @@ public final class TrackerStore implements PlanningStore {
      */
     private volatile int unreadTries;
 
-    /**
-     * Held while the board held is replaced, its copy offered with it; nothing under it asks GitHub
-     * or writes to disk.
-     */
+    /** Held while the board held is replaced; nothing under it asks the tracker. */
     private final Object holding = new Object();
 
     /**
@@ -385,23 +310,11 @@ public final class TrackerStore implements PlanningStore {
     private final java.util.concurrent.locks.ReentrantLock reads =
             new java.util.concurrent.locks.ReentrantLock();
 
-    /** Writes the board's copy behind the saves, the newest board waiting the one written. */
-    private final CopyWriter copyWriter;
-
-    /** Where the tracker's look for changes stands, kept with the copy. */
-    private volatile ChangeCursor cursor = ChangeCursor.NONE;
-
     /**
-     * The items saved or read by id that the board holds over GitHub's last whole list until a list
-     * shows them, kept with the copy.
+     * The order the reads and the saves' answers began in, so no answer lays an older form of an
+     * item over a newer one the board holds.
      */
-    private final OwnSaves saves = new OwnSaves();
-
-    /**
-     * Each item's own last change as the tracker's list showed it at the last look that took it,
-     * kept with the copy, so a look sees a change the list shows by the item's time alone.
-     */
-    private final Map<String, Instant> listedAt = new ConcurrentHashMap<>();
+    private final ReadOrder order = new ReadOrder();
 
     /** A whole read whose items are read, while it waits to take them in; null otherwise. */
     private volatile @Nullable ReadProgress finishing;
@@ -412,9 +325,6 @@ public final class TrackerStore implements PlanningStore {
      */
     private final java.util.concurrent.locks.ReentrantReadWriteLock apart =
             new java.util.concurrent.locks.ReentrantReadWriteLock();
-
-    /** Held while the board's copy is looked for, so only the first board asked for loads it. */
-    private final Object copyLoad = new Object();
 
     /** Guards the Reloads asked for. */
     private final Object reloads = new Object();
@@ -552,7 +462,6 @@ public final class TrackerStore implements PlanningStore {
         this.tokens = tokens;
         this.lockWait = lockWait;
         this.touched = touched;
-        this.copyWriter = new CopyWriter(parts.copyWrites());
         this.filesBound = holding.bound();
         this.files = new AgedHold<>(again, holding.bound(), holding.nanos());
         this.refresh =
@@ -607,10 +516,6 @@ public final class TrackerStore implements PlanningStore {
         final Snapshot current = snapshot;
         if (current != null) {
             return served(current.board());
-        }
-        final Snapshot copied = fromCopy();
-        if (copied != null) {
-            return served(copied.board());
         }
         try {
             // A save waits for the read as long as it waits for the store, and is then refused
@@ -732,105 +637,9 @@ public final class TrackerStore implements PlanningStore {
         } catch (final RuntimeException e) {
             throw refused(e);
         }
-        final Board read = wholeBesideSaves(now, true, WholeRead.FIRST).board();
-        if (parts.labels().kept()) {
-            // The first read checks the repositories' labels once, whichever way it is served.
-            readLabels(read.names(), true);
-        }
-        return served(read);
-    }
-
-    /**
-     * Takes the board from its copy on disk, once per store and under its own monitor, so a start
-     * shows the board before GitHub is read; the next poll then reads GitHub whole.
-     *
-     * @return the board held now, or null when there is none and the copy gave none
-     */
-    private @Nullable Snapshot fromCopy() {
-        final BoardCopies copies = parts.copies();
-        if (copies == null || copyLooked) {
-            return null;
-        }
-        refuseRetired();
-        synchronized (copyLoad) {
-            return copied(copies);
-        }
-    }
-
-    /** Loads the board's copy, once, while no other first board is asked for. */
-    private @Nullable Snapshot copied(final BoardCopies copies) {
-        try {
-            if (copyLooked) {
-                return snapshot;
-            }
-            if (snapshot != null) {
-                copyLooked = true;
-                return snapshot;
-            }
-            final long began = System.nanoTime();
-            final ProjectConfig now = configForCopy();
-            copyLooked = true;
-            final long configured = System.nanoTime();
-            final BoardCopy copy = copies.read(BoardCopyMapping.project(now)).orElse(null);
-            if (copy == null) {
-                return null;
-            }
-            if (!copy.shape().equals(now.shape())) {
-                // Shown under the files as they stand now, and read whole behind it at once.
-                LOG.info(
-                        "The board's copy was held under project files of another shape; it is"
-                                + " shown under the files as they stand now and read anew");
-            }
-            final Snapshot loaded = parts.reader().fromCopy(copy, now);
-            final long taken = System.nanoTime();
-            if (loaded == null) {
-                LOG.info("The board's copy is not of the project as its files name it now");
-                return null;
-            }
-            synchronized (holding) {
-                final Snapshot held = snapshot;
-                if (held != null) {
-                    // A save's first read held a board meanwhile, newer than the copy.
-                    return held;
-                }
-                // Before the board is held, so a copy whose entries are refused leaves nothing
-                // behind.
-                saves.load(copy.held());
-                snapshot = loaded;
-                // A picture is no confirmation by the tracker: it has no time until the tracker
-                // answers.
-                readAt = null;
-                fromCopy = true;
-                // A copy of the same shape with the tracker's token is looked at, not read whole.
-                copyLooks = loaded.tokens().board() != null;
-                cursor = copy.cursor();
-                listedAt.clear();
-                for (final TrackedItem item : copy.items()) {
-                    final Instant at = item.updatedAt();
-                    if (at != null) {
-                        listedAt.put(item.id(), at);
-                    }
-                }
-            }
-            // The probe knows nothing from before the copy: its first look takes what it sees as
-            // this board, while the item look tells what changed on it since.
-            parts.probe().adoptNext();
-            LOG.info(
-                    "Took the board from its copy of {} items held at {} in {} ms ({} ms the"
-                            + " project's files, {} ms the copy); the tracker is read next",
-                    copy.items().size(),
-                    copy.takenAt(),
-                    millis(began, taken),
-                    millis(began, configured),
-                    millis(configured, taken));
-            return loaded;
-        } catch (final RuntimeException e) {
-            // The copy only spares a whole read: one that cannot be used leaves the read to do.
-            LOG.warn(
-                    "The board's copy could not be taken: {}; the tracker is read whole",
-                    e.getClass().getSimpleName());
-            return null;
-        }
+        // Its answer begins the first read of the repositories' labels, as every answer does
+        // while they were never read.
+        return served(wholeBesideSaves(now, true, WholeRead.FIRST).board());
     }
 
     /**
@@ -862,20 +671,21 @@ public final class TrackerStore implements PlanningStore {
         }
         final WholeRead why = snapshot == null ? WholeRead.FIRST : WholeRead.RELOAD;
         final Board read = wholeBesideSaves(now, true, why).board();
-        if (parts.labels().kept()) {
-            // A refresh is the one read after the first that checks the labels again.
-            readLabels(read.names(), false);
+        if (why == WholeRead.RELOAD && parts.labels().kept()) {
+            // A reload is the one read after the first that checks the labels again; the first
+            // board's answer begins their first read instead.
+            readLabels(read.names());
         }
         return served(read);
     }
 
     /**
      * Reads one issue, or one story with its issues, by id onto the board held, beside the saves:
-     * laid on the newest board in one step, as a read after a save is, and held over GitHub's lists
-     * until they show it, so the next whole read does not take it back. A whole read under way
-     * reads it again before its fold, as it does a save's items. It never reads the board whole:
-     * with no board held yet, or project files changed since the board was read, the refresh fails
-     * and says so, and a board held anew meanwhile has the item read again onto it once.
+     * laid on the newest board in one step, as a read after a save is, and laid over a whole read
+     * begun before it, so that read does not take it back. A whole read under way reads it again
+     * before its fold, as it does a save's items. It never reads the board whole: with no board
+     * held yet, or project files changed since the board was read, the refresh fails and says so,
+     * and a board held anew meanwhile has the item read again onto it once.
      */
     @Override
     public Board refreshItem(final String id) {
@@ -934,13 +744,12 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Where a save stands before its execute is sent: the count of reads begun and the board held
-     * then, so its answer never lays over what a read held after it.
+     * Where a save stands before its execute is sent: the board held then, so its answer never lays
+     * over what a read held after it.
      *
-     * @param began from {@link OwnSaves#begin()}
      * @param board the board held when the save began, or null when none was
      */
-    record SaveMark(long began, @Nullable Snapshot board) {}
+    record SaveMark(@Nullable Snapshot board) {}
 
     /**
      * Marks where a save stands, taken before its execute is sent.
@@ -949,13 +758,24 @@ public final class TrackerStore implements PlanningStore {
      */
     SaveMark beginSave() {
         synchronized (holding) {
-            return new SaveMark(saves.begin(), snapshot);
+            return new SaveMark(snapshot);
         }
     }
 
     /**
+     * How many items a read by id or a save's answer laid are held over the next whole read begun
+     * before them; none once a whole read or look begun after them is held.
+     *
+     * @return their count
+     */
+    int laidOverWhole() {
+        return order.size();
+    }
+
+    /**
      * Lays the issues an execute answered on the newest board held, as they come, never reading
-     * them again.
+     * them again. The answer counts as begun once the execute answered, when the tracker's cache
+     * holds the write already: a read begun before it never lays its items back.
      *
      * @param mark where the save stood before its execute was sent
      * @param issues the issues the answer gives, as the tracker holds them after the write
@@ -963,10 +783,10 @@ public final class TrackerStore implements PlanningStore {
      */
     Board answered(final SaveMark mark, final List<org.fuin.porelo.issues.api.model.Issue> issues) {
         final TrackerBoardReader reader = through();
+        final long began = order.begin();
         return served(
                 guarded(
                                 () -> {
-                                    final long began = mark.began();
                                     final Snapshot held = snapshot;
                                     if (held == null) {
                                         throw new StoreException.Unreadable(
@@ -978,7 +798,7 @@ public final class TrackerStore implements PlanningStore {
                                     // under
                                     // way, as it comes: never read back.
                                     final Snapshot fresh =
-                                            merged(reader.answered(held, newer), began, true);
+                                            merged(reader.answered(held, newer), began);
                                     if (fresh == null) {
                                         throw new StoreException.Unreadable(
                                                 config.own(),
@@ -1015,7 +835,7 @@ public final class TrackerStore implements PlanningStore {
     /** Reads one item by name onto a board, or answers null when another board is held now. */
     private @Nullable Snapshot itemRead(final Snapshot held, final String id) {
         final Touched.Ids asked = itemIds(held, id);
-        final long began = saves.begin();
+        final long began = order.begin();
         try {
             final Snapshot fresh = merged(fetchWithChildren(held, asked), began);
             if (fresh != null) {
@@ -1070,8 +890,6 @@ public final class TrackerStore implements PlanningStore {
     private enum WholeRead {
         FIRST("no board is held yet"),
         CONFIG("the project's files changed"),
-        UNTOLD("the change look gave no answer"),
-        COPY_CUT("the copy's issues outside the project were not all read"),
         PROBED("the change check saw a change"),
         RELOAD("a read anew was asked for");
 
@@ -1080,12 +898,6 @@ public final class TrackerStore implements PlanningStore {
         WholeRead(final String words) {
             this.words = words;
         }
-    }
-
-    /** Whether a board's lists of the issues outside the project were read in part. */
-    private static boolean listsCutShort(final Snapshot board) {
-        return board.board().faults().stream()
-                .anyMatch(fault -> fault.startsWith(BoardMapping.CUT_SHORT));
     }
 
     private static long millis(final long from, final long to) {
@@ -1134,10 +946,6 @@ public final class TrackerStore implements PlanningStore {
         final Snapshot current = snapshot;
         if (current != null) {
             return served(current.board());
-        }
-        final Snapshot copied = fromCopy();
-        if (copied != null) {
-            return served(copied.board());
         }
         throw locked;
     }
@@ -1235,10 +1043,7 @@ public final class TrackerStore implements PlanningStore {
                 : java.util.Optional.empty();
     }
 
-    /**
-     * When the board given was last read whole from GitHub, its copy's time while it is taken from
-     * that; empty once the store holds a board of another revision.
-     */
+    /** When the tracker last confirmed this board; empty once another revision is held. */
     @Override
     public java.util.Optional<Instant> boardReadAt(final Board board) {
         final ReadTime read = readAt;
@@ -1475,7 +1280,7 @@ public final class TrackerStore implements PlanningStore {
             }
             lay.add(fresh);
         }
-        final long began = saves.begin();
+        final long began = order.begin();
         merged(reader.answered(current(), lay), began);
         for (final org.fuin.porelo.issues.api.model.Issue fresh : lay) {
             final String id = seen.idOf(fresh.ref());
@@ -1796,6 +1601,8 @@ public final class TrackerStore implements PlanningStore {
                     new StoreException.Unreachable(config.own(), scrubbed(unreachable.message()));
             case org.fuin.porelo.issues.api.Failure.Internal internal ->
                     new StoreException.Unreachable(config.own(), scrubbed(internal.message()));
+            case org.fuin.porelo.issues.api.Failure.NotLoaded notLoaded ->
+                    new StoreException.Unreachable(config.own(), scrubbed(notLoaded.message()));
             case org.fuin.porelo.issues.api.Failure.Refused refused ->
                     new StoreException.NotSavable(config.own(), scrubbed(refused.message()));
             case org.fuin.porelo.issues.api.Failure.Invalid invalid ->
@@ -1968,8 +1775,6 @@ public final class TrackerStore implements PlanningStore {
                 reading.interrupt();
             }
         }
-        // The next start shows the last board held, not one a write still waiting would replace.
-        copyWriter.finish();
     }
 
     @Override
@@ -2022,7 +1827,7 @@ public final class TrackerStore implements PlanningStore {
             // Read by id before any lock, laid onto the newest board; a failed read forgets the
             // board, which this poll then reads whole.
             try {
-                final long began = saves.begin();
+                final long began = order.begin();
                 final Reread delta = parts.reader().fetch(configNow(), before, wrote, Map.of());
                 final Snapshot fresh = merged(delta, began);
                 if (fresh != null) {
@@ -2055,26 +1860,12 @@ public final class TrackerStore implements PlanningStore {
                 // Changed files are read at once, never held back by a failed read's wait.
                 return wholeBesideSaves(now, true, WholeRead.CONFIG);
             }
-            if (fromCopy && listsCutShort(current)) {
-                // The copy holds lists a read before it cut short: no look tells what they lack,
-                // so they are read anew at once, never shown with the fault of a past read.
-                return polledWhole(now, true, WholeRead.COPY_CUT, current);
-            }
-            if (fromCopy && !copyLooks) {
-                // A board taken from a copy without the tracker's token is read whole: no look
-                // tells what changed since.
-                return polledWhole(now, true, WholeRead.UNTOLD, current);
-            }
-            final long lookBegan = saves.begin();
+            final long lookBegan = order.begin();
             final Instant lookAt = parts.reader().now();
             final Snapshot looked = parts.probe().look(current);
             same = looked == current;
             if (same) {
                 confirmedAt(lookAt, current);
-            }
-            if (same && fromCopy) {
-                // The look took the copy's board as the tracker's: polled as any board from now.
-                fromCopy = false;
             }
             if (!same) {
                 // The board the look answered, with its token beside it: held together or not.
@@ -2082,8 +1873,6 @@ public final class TrackerStore implements PlanningStore {
                 final Snapshot held = lists == null ? null : listsHeld(current, lists, lookBegan);
                 if (held != null) {
                     confirmedAt(lookAt, held);
-                    // The look's answer is the tracker's board: polled as any board from now.
-                    fromCopy = false;
                     return held;
                 }
                 final Snapshot newer = snapshot;
@@ -2183,13 +1972,12 @@ public final class TrackerStore implements PlanningStore {
 
     /**
      * Holds the board a look answered (its delta, its lists off the board, or both laid on), when
-     * the board the look was made for is still the one held, with the planner's own saves laid over
-     * an item the answer still shows as it was before them; null when a save held another board
-     * meanwhile.
+     * the board the look was made for is still the one held, as the tracker's cache answers it;
+     * null when a save held another board meanwhile.
      *
      * @param looked the board the look was made for
      * @param lists the board the look's answer gives
-     * @param began when the look began, from {@link OwnSaves#begin()}
+     * @param began when the look began, from {@link ReadOrder#begin()}
      * @return the board held, or null
      */
     private @Nullable Snapshot listsHeld(
@@ -2200,20 +1988,17 @@ public final class TrackerStore implements PlanningStore {
             }
             LOG.info("The look's answer is laid on the board held; the board is not read whole");
             Snapshot board = lists;
-            if (!lists.config().projectId().isEmpty()) {
-                // As after a whole list: a save GitHub's answer still lags stays laid over it.
-                saves.listed(lists, began, touched.inFlight());
-                heldOverLists();
-                final Reread over = saves.over(lists);
+            if (!lists.config().projectId().isEmpty() && order.takesWhole(began)) {
+                // The look's answer stands for the whole board as the tracker held it when the
+                // look began; only what was laid after that is laid over it.
+                final Reread over = order.over(lists, began);
                 if (over != null) {
                     board = parts.reader().apply(lists, over);
                 }
             }
             holdNow(board, null);
-            // The token is the tracker's answer, which the board held lays the saves over.
+            // The token is the tracker's answer, under what was laid over it since the look began.
             parts.probe().held(lists);
-            // The look took the board as the tracker's, as for a board unchanged.
-            fromCopy = false;
             return board;
         }
     }
@@ -2232,7 +2017,7 @@ public final class TrackerStore implements PlanningStore {
             throw refused(e);
         }
         // GitHub is asked before the fold, which only lays the answer on the board in memory.
-        final long began = saves.begin();
+        final long began = order.begin();
         final Reread delta;
         try {
             delta = parts.reader().fetchWaits(now, board);
@@ -2256,7 +2041,7 @@ public final class TrackerStore implements PlanningStore {
                                 if (delta == null) {
                                     return base;
                                 }
-                                final Snapshot fresh = laidOn(base, delta, began, false);
+                                final Snapshot fresh = laidOn(base, delta, began);
                                 holdNow(fresh, null);
                                 return fresh;
                             }
@@ -2295,132 +2080,101 @@ public final class TrackerStore implements PlanningStore {
         return children;
     }
 
-    /**
-     * One read by id a whole read laid onto its board: the board before and after it, the items it
-     * put on or took off, and when it began.
-     */
-    private record Round(Snapshot before, Snapshot after, Set<String> items, long began) {}
+    /** One read by id a whole read laid onto its board: what it read, and when it began. */
+    private record Round(Reread delta, long began) {}
 
     /**
-     * Lays a read by id onto a board and takes it into the items held over GitHub's lists; an item
-     * a read begun later answered already keeps that answer, and one the read answers older than
-     * the board holds it keeps the board's. A read that fell back to a whole read is taken as a
-     * whole read's list.
+     * Lays a read by id or a save's answer onto a board; an item a read or answer begun later laid
+     * already keeps that form, and nothing is laid once a whole read begun later is held. A read
+     * that fell back to a whole read is taken as a whole read.
      *
      * @param base the board to lay it onto
-     * @param delta what was read
-     * @param began when the read began, from {@link OwnSaves#begin()}
-     * @param own whether it is the answer of a save of the planner's own, which tells the items as
-     *     that save left them
+     * @param delta what was read or answered
+     * @param began when the read or answer began, from {@link ReadOrder#begin()}
      * @return the board with it
      */
-    private Snapshot laidOn(
-            final Snapshot base, final Reread delta, final long began, final boolean own) {
+    private Snapshot laidOn(final Snapshot base, final Reread delta, final long began) {
         final Snapshot whole = delta.whole();
         if (whole != null) {
-            if (!saves.takesWhole(began)) {
+            if (!order.takesWhole(began)) {
                 // A whole read begun after this one is held already and shows all this one could.
                 return base;
             }
-            return overList(whole, whole, List.of(), base, began);
+            return overWhole(whole, List.of(), base, began);
         }
-        return saves.lay(base, delta, began, own, parts.reader()::apply);
+        return order.lay(base, delta, began, parts.reader()::apply);
     }
 
     /**
-     * Takes a whole read: its list releases the items held over it that it shows caught up or
-     * changed since, its reads by id update them, and those still held are laid over it.
+     * Takes a whole read: what its reads by id and every read or save's answer begun after it laid
+     * is laid over it, and what was laid before it is forgotten, since it shows that as it is now.
      *
-     * @param list the board as GitHub's whole list gave it
-     * @param result the board with the whole read's reads by id laid on
+     * @param result the board the whole read gives, its own reads by id laid on
      * @param rounds those reads by id, in the order they were laid on
      * @param previous the board held before, whose waits an item laid over keeps
-     * @param listBegan when the read of the list began, from {@link OwnSaves#begin()}
+     * @param began when the whole read began, from {@link ReadOrder#begin()}
      * @return the board
      */
-    private Snapshot overList(
-            final Snapshot list,
+    private Snapshot overWhole(
             final Snapshot result,
             final List<Round> rounds,
             final @Nullable Snapshot previous,
-            final long listBegan) {
-        final int had = saves.size();
-        if (list.config().projectId().isEmpty()) {
-            // Not read from GitHub's project, as the copy also tells: no item to lay over it.
-            saves.clear();
-        } else {
-            saves.listed(list, listBegan, touched.inFlight());
+            final long began) {
+        if (result.config().projectId().isEmpty()) {
+            // No project was read: no item can be laid over it.
+            order.clear();
         }
-        final int kept = saves.size();
         for (final Round round : rounds) {
-            saves.readById(round.before(), round.after(), round.items(), round.began());
-        }
-        if (had > 0) {
-            // A list that never catches up shows here as entries kept read after read.
-            LOG.info(
-                    "The whole read's list showed {} of {} items held over it; {} stay while it"
-                            + " lags",
-                    had - kept,
-                    had,
-                    kept);
+            order.noted(round.delta(), round.began());
         }
         takenInWhole();
-        final Reread over = saves.over(result);
+        final Reread over = order.over(result, began);
         if (over == null) {
             return result;
         }
         final Map<String, Waited> waits = new LinkedHashMap<>();
         if (previous != null) {
-            // An item laid over keeps the waits it was read with, which the lagging list lacks.
+            // An item laid over keeps the waits it was read with, which the whole read lacks.
             previous.waits().forEach(waits::put);
             waits.keySet().removeAll(result.waits().keySet());
         }
         return parts.reader()
                 .apply(
                         result,
-                        new Reread(over.read(), over.put(), over.issues(), over.archived(), waits));
+                        new Reread(
+                                over.read(),
+                                null,
+                                over.put(),
+                                over.issues(),
+                                over.archived(),
+                                waits,
+                                over.named()));
     }
 
     /**
-     * Holds for a save's expectations the issues of the items laid over a list, as the reads by
-     * name gave them: the list lags behind them, and a write is judged on the version the board
-     * shows.
-     */
-    private void heldOverLists() {
-        if (parts.reader() instanceof TrackerBoardReader reader) {
-            reader.holdOver(saves.heldIssues());
-        }
-    }
-
-    /**
-     * Takes a whole read's issues in as the ones a save's expectations come from, with those of the
-     * items laid over its list, in one step as its board is held.
+     * Takes a whole read's issues in as the ones a save's expectations come from, in one step as
+     * its board is held.
      */
     private void takenInWhole() {
         if (parts.reader() instanceof TrackerBoardReader reader) {
-            reader.takeIn(saves.heldIssues());
+            reader.takeIn();
         }
     }
 
-    /**
-     * Takes a whole read and holds the board it gives, in one step with the items held over it and
-     * the copy offered.
-     */
+    /** Takes a whole read and holds its board in one step with what is laid over it. */
     private Snapshot heldWhole(
-            final Snapshot list,
             final Snapshot result,
             final List<Round> rounds,
-            final long listBegan,
             final long newestBegan,
             final Instant wholeReadBegan) {
         synchronized (holding) {
             final Snapshot held = snapshot;
-            if (!saves.takesWhole(newestBegan) && held != null) {
+            if (!order.takesWhole(newestBegan) && held != null) {
                 // A save's whole read begun after this one is held already and shows all this
                 // one could.
                 return held;
             }
-            final Snapshot fresh = overList(list, result, rounds, snapshot, listBegan);
+            final Snapshot fresh = overWhole(result, rounds, snapshot, newestBegan);
             holdNow(fresh, wholeReadBegan);
             final Touched.Ids pending = unread;
             if (pending != null) {
@@ -2525,7 +2279,7 @@ public final class TrackerStore implements PlanningStore {
                 parts.probe().forget();
             }
             // Beside the saves, so a wait for GitHub's rate limit holds none of them.
-            final long listBegan = saves.begin();
+            final long listBegan = order.begin();
             final Instant wholeReadBegan = parts.reader().now();
             // Only a person's reload has the tracker throw away what it holds and read anew.
             final Snapshot read =
@@ -2555,7 +2309,7 @@ public final class TrackerStore implements PlanningStore {
                 if (saved.size() == fetched) {
                     break;
                 }
-                final long readBegan = saves.begin();
+                final long readBegan = order.begin();
                 final Reread delta =
                         parts.reader()
                                 .fetch(
@@ -2567,7 +2321,7 @@ public final class TrackerStore implements PlanningStore {
                 if (delta.whole() != null) {
                     newestBegan[0] = readBegan;
                 }
-                rounds.add(new Round(outside, next, delta.items(outside), readBegan));
+                rounds.add(new Round(delta, readBegan));
                 outside = next;
                 fetched = saved.size();
             }
@@ -2583,7 +2337,7 @@ public final class TrackerStore implements PlanningStore {
                                 }
                                 Snapshot result = before;
                                 if (saved.size() > readBefore) {
-                                    final long readBegan = saves.begin();
+                                    final long readBegan = order.begin();
                                     final Reread delta =
                                             parts.reader()
                                                     .fetch(
@@ -2598,9 +2352,7 @@ public final class TrackerStore implements PlanningStore {
                                     if (delta.whole() != null) {
                                         newestBegan[0] = readBegan;
                                     }
-                                    rounds.add(
-                                            new Round(
-                                                    result, next, delta.items(result), readBegan));
+                                    rounds.add(new Round(delta, readBegan));
                                     result = next;
                                 }
                                 if (!saved.isEmpty()) {
@@ -2610,14 +2362,7 @@ public final class TrackerStore implements PlanningStore {
                                             saved.size(),
                                             readBefore);
                                 }
-                                result =
-                                        heldWhole(
-                                                read,
-                                                result,
-                                                rounds,
-                                                listBegan,
-                                                newestBegan[0],
-                                                wholeReadBegan);
+                                result = heldWhole(result, rounds, newestBegan[0], wholeReadBegan);
                                 synchronized (fold) {
                                     inFlight = null;
                                 }
@@ -2727,7 +2472,7 @@ public final class TrackerStore implements PlanningStore {
                             // Its own hold, so a failure's words are scrubbed of the token it took.
                             CallHold.noting(
                                     () -> {
-                                        final long began = saves.begin();
+                                        final long began = order.begin();
                                         final Snapshot laid = parts.probe().look(fresh);
                                         if (laid != null && laid != fresh) {
                                             // A delta laid on the board still held moves the
@@ -2758,8 +2503,9 @@ public final class TrackerStore implements PlanningStore {
     private Board served(final Board board) {
         final RepositoryLabels labels = parts.labels();
         if (labels.kept() && !labels.everRead()) {
-            // The project's first read, by whichever way the board came, checks its labels once.
-            readLabels(board.names(), true);
+            // The project's first board, by whichever way it came, begins its labels' one first
+            // read, which this answer does not wait for.
+            labelsAside(board.names());
         }
         final List<String> faults = new ArrayList<>(labels.faults(board.names()));
         faults.addAll(parts.probe().pace().faults());
@@ -2774,20 +2520,91 @@ public final class TrackerStore implements PlanningStore {
      * Reads every repository's labels anew, the tracker lent the person's token for it alone; a
      * read that cannot be made leaves each repository a fault until the next.
      */
-    private void readLabels(final List<String> repositories, final boolean first) {
-        try {
-            // Asked first, so a token not at hand is told as such, not as each repository's
-            // unanswered read.
-            tokens.token(config.forge());
-        } catch (final RuntimeException e) {
-            parts.labels().unread(repositories, "no token for the tracker is at hand");
-            return;
-        }
-        if (first) {
-            parts.labels().readFirst(repositories);
-        } else {
+    private void readLabels(final List<String> repositories) {
+        if (tokenAtHand(repositories)) {
             parts.labels().read(repositories);
         }
+    }
+
+    /**
+     * Asks for the token before the labels are read, so a token not at hand is told as such, not as
+     * each repository's unanswered read; the labels then count as never read.
+     */
+    private boolean tokenAtHand(final List<String> repositories) {
+        try {
+            tokens.token(config.forge());
+            return true;
+        } catch (final RuntimeException e) {
+            parts.labels().unread(repositories, "no token for the tracker is at hand");
+            return false;
+        }
+    }
+
+    /**
+     * Begins the labels' first read on a thread of its own, unless one runs: the answer that begins
+     * it carries no label warning and no label fault, and once it ended the board's followers are
+     * told, so a window that holds the board sees them without waiting for its next poll. The read
+     * holds none of the store's locks, only the labels' own one that keeps two of their reads
+     * apart; with no token at hand it is not begun, and the answer carries that fault.
+     */
+    private void labelsAside(final List<String> repositories) {
+        if (!labelsReading.compareAndSet(false, true)) {
+            return;
+        }
+        boolean begun = false;
+        try {
+            if (!tokenAtHand(repositories)) {
+                return;
+            }
+            labelReads.execute(() -> firstLabels(repositories));
+            begun = true;
+        } finally {
+            if (!begun) {
+                labelsReading.set(false);
+            }
+        }
+    }
+
+    private void firstLabels(final List<String> repositories) {
+        try {
+            CallHold.outside(
+                    () -> {
+                        // Of several answers that found the labels unread, one reads them; a
+                        // store retired meanwhile asks its closed tracker for no further one.
+                        parts.labels().readFirst(repositories, () -> retired);
+                        return null;
+                    });
+        } catch (final RuntimeException e) {
+            LOG.info("The repositories' labels were not read: {}", e.getClass().getSimpleName());
+        } finally {
+            labelsReading.set(false);
+        }
+        if (retired || !parts.labels().everRead()) {
+            return;
+        }
+        try {
+            changed.run();
+        } catch (final RuntimeException e) {
+            LOG.info(
+                    "The board's followers were not told the labels read: {}",
+                    e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public void whenChanged(final Runnable told) {
+        changed = Objects.requireNonNull(told);
+    }
+
+    /**
+     * Runs the labels' first read through another executor, given before the first board is read.
+     *
+     * @param threads runs the read
+     * @return this store
+     */
+    TrackerStore labelReads(final Executor threads) {
+        labelReads = Objects.requireNonNull(threads);
+        return this;
     }
 
     @Override
@@ -2995,15 +2812,6 @@ public final class TrackerStore implements PlanningStore {
                 UNREAD_SAVED
                         + (names.isEmpty() ? "items of a save" : String.join(", ", names))
                         + "; they are read again at the next look or save");
-    }
-
-    /**
-     * The project's files for reading the copy: those the store was opened with, which its clone
-     * here last opened, so the copy is shown without waiting for the git remote; the first look and
-     * every save ask the remote whether they moved.
-     */
-    private ProjectConfig configForCopy() {
-        return config;
     }
 
     /**
@@ -3277,43 +3085,28 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Lays what a read by id found onto the newest board held, in one step with holding it, the
-     * items held over GitHub's lists and the copy offered, so neither a merge of other items nor a
-     * copy is lost.
+     * Lays what a read by id or a save's answer found onto the newest board held, in one step with
+     * holding it, so no merge of other items is lost.
      *
-     * @param delta what was read
-     * @param began when the read began, from {@link OwnSaves#begin()}
+     * @param delta what was read or answered
+     * @param began when the read or the save's answer began, from {@link ReadOrder#begin()}
      * @return the board held now, or null when the board was forgotten or read with other project
      *     files meanwhile, which the caller then reads whole
      */
     private @Nullable Snapshot merged(final Reread delta, final long began) {
-        return merged(delta, began, false);
-    }
-
-    /**
-     * Lays what a read by id or a save's answer found onto the newest board held, as {@link
-     * #merged(Reread, long)} does.
-     *
-     * @param delta what was read
-     * @param began when the read or the save began, from {@link OwnSaves#begin()}
-     * @param own whether it is the answer of a save of the planner's own
-     * @return the board held now, or null when the board was forgotten or read with other project
-     *     files meanwhile
-     */
-    private @Nullable Snapshot merged(final Reread delta, final long began, final boolean own) {
         synchronized (holding) {
             final Snapshot newest = snapshot;
             if (newest == null || !newest.config().shape().equals(delta.read().shape())) {
                 return null;
             }
-            final Snapshot fresh = laidOn(newest, delta, began, own);
+            final Snapshot fresh = laidOn(newest, delta, began);
             holdNow(fresh, null);
             return fresh;
         }
     }
 
     /**
-     * Holds a board and offers its copy.
+     * Holds a board and its last confirmation time.
      *
      * @param fresh the board
      * @param wholeReadBegan when the whole read it comes from began, or null for a read of some
@@ -3322,7 +3115,6 @@ public final class TrackerStore implements PlanningStore {
      */
     private void holdNow(final Snapshot fresh, final @Nullable Instant wholeReadBegan) {
         final boolean whole = wholeReadBegan != null;
-        final Snapshot previous = snapshot;
         final ReadTime before = readAt;
         final @Nullable Instant readTime =
                 whole ? wholeReadBegan : before == null ? null : before.at();
@@ -3333,54 +3125,15 @@ public final class TrackerStore implements PlanningStore {
             LOG.info("The Porelo-Vault is open again; project {} is read", config.own());
             vaultLocked = false;
         }
-        // Only the items held keep their times; one gone and back is compared anew.
-        listedAt.keySet().retainAll(fresh.raw().keySet());
         if (whole) {
-            // A whole board held without its list taken: its issues come in with it.
+            // A whole board held: its issues come in with it.
             takenInWhole();
-            // A look's cursor from before a whole read does not describe its board.
-            fromCopy = false;
-            cursor = ChangeCursor.NONE;
             // A whole read held, however it was asked: no failed one waits any longer.
             clearWholeWait();
         }
-        final BoardCopies copies = parts.copies();
-        if (copies == null || !whole && previous != null && previous.board() == fresh.board()) {
-            // No copy kept, or the board shown is the one held: only its token moved, which the
-            // picture does not keep.
-            return;
-        }
-        // Taken now, so the copy describes this board even when it is written after the next.
-        final ChangeCursor at = cursor;
-        final List<org.fuin.porelo.planner.store.cache.OverlaidItem> held = saves.copied();
-        final Map<String, Instant> listed = Map.copyOf(listedAt);
-        final boolean taken =
-                copyWriter.offer(
-                        () -> {
-                            try {
-                                final BoardCopy copy =
-                                        parts.reader().toCopy(fresh, at, held, listed);
-                                if (copy == null) {
-                                    copies.remove(BoardCopyMapping.project(fresh.config()));
-                                } else {
-                                    copies.write(copy);
-                                }
-                            } catch (final RuntimeException e) {
-                                // A copy that may be older than the board held is never shown at
-                                // the next
-                                // start.
-                                LOG.warn(
-                                        "The board's copy could not be written: {}",
-                                        e.getClass().getSimpleName());
-                                removeCopyNow(copies);
-                            }
-                        });
-        if (!taken) {
-            LOG.info("The board's copy is not written, since the store was retired");
-        }
     }
 
-    /** Forgets the board held and removes its copy, so neither comes back at the next read. */
+    /** Forgets the board held, so the next read asks the tracker whole. */
     private void drop() {
         files.drop();
         synchronized (holding) {
@@ -3388,30 +3141,9 @@ public final class TrackerStore implements PlanningStore {
             readAt = null;
             unread = null;
             unreadTries = 0;
-            // GitHub is read whole next: nothing read before is laid over it.
-            saves.clear();
-            listedAt.clear();
-            fromCopy = false;
-            cursor = ChangeCursor.NONE;
+            // The tracker is read whole next: nothing read before is laid over it.
+            order.clear();
             clearWholeWait();
-        }
-        removeCopy();
-    }
-
-    private void removeCopy() {
-        final BoardCopies copies = parts.copies();
-        if (copies == null) {
-            return;
-        }
-        // Ordered with the writes, so a copy removed never comes back from one waiting before it.
-        copyWriter.offer(() -> removeCopyNow(copies));
-    }
-
-    private void removeCopyNow(final BoardCopies copies) {
-        try {
-            copies.remove(BoardCopyMapping.project(config));
-        } catch (final RuntimeException e) {
-            LOG.warn("The board's copy could not be removed: {}", e.getClass().getSimpleName());
         }
     }
 

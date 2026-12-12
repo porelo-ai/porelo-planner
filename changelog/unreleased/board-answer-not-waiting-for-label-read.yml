@@ -1,2 +1,2 @@
-title: A board answer no longer waits for the labels of the project's repositories to be read at GitHub.
+title: A project's first board is shown without waiting for its repositories' labels, whose warnings reach the open window as soon as they are read.
 type: fixed

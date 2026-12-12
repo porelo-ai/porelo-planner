@@ -119,7 +119,7 @@ class RepositoryLabelsTest {
                     CompletableFuture.runAsync(
                             () -> {
                                 if (!labels.everRead()) {
-                                    labels.readFirst(List.of("alpha"));
+                                    labels.readFirst(List.of("alpha"), () -> false);
                                 }
                             }));
         }

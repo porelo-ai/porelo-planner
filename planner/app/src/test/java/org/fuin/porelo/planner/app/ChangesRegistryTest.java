@@ -48,6 +48,12 @@ class ChangesRegistryTest {
 
     private final AtomicInteger refreshes = new AtomicInteger();
 
+    /** What the store was given to run when its board changed outside every call. */
+    private volatile @Nullable Runnable changedAside;
+
+    /** The revision the store answers once its board changed aside, or null before. */
+    private volatile @Nullable String asideRevision;
+
     private final Projects projects =
             new Projects((project, repository, branch) -> store(repository));
 
@@ -589,6 +595,30 @@ class ChangesRegistryTest {
     }
 
     @Test
+    void aBoardItsStoreChangedAsideIsToldToTheWindowsWithoutAPoll() throws Exception {
+        // Harm: the labels' warnings read after the first board reached a window only at its
+        // next poll, minutes later.
+        projects.put("alpha", "one", null);
+        remote.put("one", "two");
+        final Changes.Subscription one = registry.subscribe("alpha");
+        final Runnable told = changedAside;
+        assertThat(told).as("the store given what it tells").isNotNull();
+        // The poll a new follower starts has told its board, so only the tell below tells another.
+        assertThat(one.next(Duration.ofSeconds(5)).map(board -> board.revision().value()))
+                .as("the first poll's board")
+                .contains("two");
+
+        asideRevision = "labelled";
+        java.util.Objects.requireNonNull(told).run();
+
+        assertThat(one.next(Duration.ofSeconds(5)).map(board -> board.revision().value()))
+                .as("the board told to the window")
+                .contains("labelled");
+        assertThat(refreshes).as("no poll for it").hasValue(1);
+        one.close();
+    }
+
+    @Test
     void aReadAfterASaveThatFailsNeverReplacesTheSavesAnswer() throws Exception {
         // Harm: a save answered with the read's failure instead of its own refusal or board, so
         // the window is offered no token, or told a written save failed and makes it again.
@@ -683,7 +713,13 @@ class ChangesRegistryTest {
                 if (repository.equals("slow")) {
                     awaitSlowRead();
                 }
-                return board;
+                final String aside = asideRevision;
+                return aside != null ? boardAt(aside) : board;
+            }
+
+            @Override
+            public void whenChanged(final Runnable told) {
+                changedAside = told;
             }
 
             @Override

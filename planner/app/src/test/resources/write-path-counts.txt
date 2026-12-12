@@ -234,16 +234,16 @@ refreshItem (four: 4 calls)
   four: saves 0 | before Issues 4 | writes - | after - | helpers files 8, token 4 | in lock 0 | 5600 ms | looks -
 
 opening, nothing waits, and the first read
-  one:  saves 0 | before BoardSchema 1, Labels 4, WholeBoard 1 | writes - | after - | helpers files 1, token 7 | in lock 0 | 4950 ms | looks -
-  four: saves 0 | before BoardSchema 1, Labels 4, WholeBoard 1 | writes - | after - | helpers files 1, token 7 | in lock 0 | 4950 ms | looks -
+  one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes - | after - | helpers files 1, token 3 | in lock 0 | 2150 ms | looks Labels 4, token 4
+  four: saves 0 | before BoardSchema 1, WholeBoard 1 | writes - | after - | helpers files 1, token 3 | in lock 0 | 2150 ms | looks Labels 4, token 4
 
 opening, a group waits
-  one:  saves 1 | before BoardSchema 1, Issues 1, Labels 4, WholeBoard 1 | writes batches 1, execute 1 | after - | helpers files 1, token 7 | in lock 2 | 5750 ms | looks -
-  four: saves 1 | before BoardSchema 1, Issues 1, Labels 4, WholeBoard 1 | writes batches 4, execute 1 | after - | helpers files 1, token 7 | in lock 2 | 5750 ms | looks -
+  one:  saves 1 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes batches 1, execute 1 | after - | helpers files 1, token 3 | in lock 2 | 2950 ms | looks Labels 4, token 4
+  four: saves 1 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes batches 4, execute 1 | after - | helpers files 1, token 3 | in lock 2 | 2950 ms | looks Labels 4, token 4
 
 opening, a task's group stopped at the record of its caller
-  one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 1, execute 1 | after Labels 4 | helpers files 1, token 6 | in lock 0 | 5050 ms | looks -
-  four: saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 4, execute 4 | after Labels 4 | helpers files 1, token 6 | in lock 0 | 6550 ms | looks -
+  one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 1, execute 1 | after - | helpers files 1, token 2 | in lock 0 | 2250 ms | looks Labels 4, token 4
+  four: saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 4, execute 4 | after - | helpers files 1, token 2 | in lock 0 | 3750 ms | looks Labels 4, token 4
 
 the place watch, a place read
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

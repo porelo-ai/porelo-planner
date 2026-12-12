@@ -137,15 +137,52 @@ class IssuesStoreOpenerTest {
     }
 
     @Test
-    void anOpenerKeepsTheLabelsAndReadsThemOnceAtTheFirstReadThroughTheTracker() {
+    void aPollOnAnAdapterThatLostItsCacheFillsItAndAsksAgain() throws InterruptedException {
+        // Harm: after the adapter restarts, every poll fails on its empty cache and the board
+        // stays unconfirmed until the person reloads it.
+        final ColdCache restarting = new ColdCache(memory);
+        final CountingTracker adapter = new CountingTracker(restarting);
+        final IssuesStoreOpener cold =
+                new IssuesStoreOpener(
+                        tokens,
+                        (access, board) -> adapter,
+                        instance -> null,
+                        Duration.ofSeconds(1));
+        final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
+        final org.fuin.porelo.planner.store.PlanningStore store = cold.open(project, () -> project);
+        final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
+        store.whenChanged(read::countDown);
+        store.board();
+        assertThat(read.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                .as("the labels read after the first board")
+                .isTrue();
+        restarting.drop();
+        adapter.reset();
+
+        store.poll();
+
+        assertThat(adapter.reads())
+                .as("the poll's reads: its question, the fill, its question again")
+                .extracting(view -> view.getClass().getSimpleName())
+                .containsExactly("ChangedSince", "WholeBoard", "ChangedSince");
+    }
+
+    @Test
+    void anOpenerKeepsTheLabelsAndReadsThemOnceAtTheFirstReadThroughTheTracker()
+            throws InterruptedException {
         // Harm: a project over the issues interface keeps no repository's labels, so no label
         // warning is shown, or reads them of another scope than the repository's, or at every
         // read of the board.
         final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
         final org.fuin.porelo.planner.store.PlanningStore store =
                 opener.open(project, () -> project);
+        final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
+        store.whenChanged(read::countDown);
 
         store.board();
+        assertThat(read.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                .as("the labels read after the first board")
+                .isTrue();
         store.board();
 
         assertThat(store.keepsRepositoryLabels()).as("the repositories' labels kept").isTrue();

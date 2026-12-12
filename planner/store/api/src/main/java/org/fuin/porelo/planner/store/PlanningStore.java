@@ -244,9 +244,10 @@ public interface PlanningStore {
     }
 
     /**
-     * Whether the store keeps its repositories' labels: it reads them at the project's first read
-     * and at each {@link #refresh()}, names each repository whose labels are not the topic labels
-     * in {@link Board#repositoryWarnings()}, and makes a correction's calls on them.
+     * Whether the store keeps its repositories' labels: it reads them right after the project's
+     * first board was answered, off that answer's thread, and at each {@link #refresh()}, names
+     * each repository whose labels are not the topic labels in {@link Board#repositoryWarnings()},
+     * and makes a correction's calls on them.
      *
      * @return true when {@link #correctLabels} is carried out
      */
@@ -962,6 +963,16 @@ public interface PlanningStore {
      * that waited for it is refused.
      */
     default void retire() {}
+
+    /**
+     * Gives the store what it runs when its board changed outside every call to it, such as when
+     * the repositories' labels, read after the first board was answered, have been read; it runs on
+     * the store's own thread, holding none of the store's locks. A store whose board changes only
+     * in a call runs it never.
+     *
+     * @param told run once for each such change
+     */
+    default void whenChanged(final Runnable told) {}
 
     /**
      * Answers how far a whole read of the board under way has come, at once and without a lock.

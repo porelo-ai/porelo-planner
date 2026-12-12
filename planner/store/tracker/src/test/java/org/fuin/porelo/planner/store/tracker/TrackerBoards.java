@@ -175,6 +175,9 @@ final class TrackerBoards {
                         (access, board) -> served,
                         instance -> null,
                         Duration.ofSeconds(2))
+                // The labels' first read on the answer's thread, so the reads a test counts
+                // never meet one running beside them.
+                .labelling(Runnable::run)
                 .open(project, () -> project);
     }
 
@@ -188,16 +191,6 @@ final class TrackerBoards {
      * files it opened with, for a test to change.
      */
     PlanningStore store(final java.util.concurrent.atomic.AtomicReference<TrackedProject> files) {
-        return store(files, null);
-    }
-
-    /**
-     * Opens the project's store keeping the board's picture in the copies given, its files as the
-     * reference holds them at each read.
-     */
-    PlanningStore store(
-            final java.util.concurrent.atomic.AtomicReference<TrackedProject> files,
-            final org.fuin.porelo.planner.store.cache.@Nullable BoardCopies copies) {
         final TrackedProject project =
                 new TrackedProject(
                         URI.create(FORGE),
@@ -219,7 +212,9 @@ final class TrackerBoards {
                         (access, board) -> served,
                         instance -> null,
                         Duration.ofSeconds(2));
-        return (copies == null ? opener : opener.keepingCopies(() -> copies))
+        // The labels' first read on the answer's thread, so the reads a test counts never meet
+        // one running beside them.
+        return opener.labelling(Runnable::run)
                 .open(project, () -> java.util.Objects.requireNonNull(files.get()));
     }
 }

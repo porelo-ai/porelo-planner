@@ -269,7 +269,7 @@ final class PlanRun {
     }
 
     /** Whether a failure of the whole call is certain to come before anything was sent. */
-    private static boolean unsent(final Failure failure) {
+    static boolean unsent(final Failure failure) {
         return switch (failure) {
             case Failure.RateLimited ignored -> true;
             case Failure.CredentialRefused ignored -> true;
@@ -278,6 +278,7 @@ final class PlanRun {
             case Failure.Invalid ignored -> true;
             case Failure.Refused ignored -> false;
             case Failure.Unreachable ignored -> false;
+            case Failure.NotLoaded ignored -> false;
             case Failure.Internal ignored -> false;
         };
     }

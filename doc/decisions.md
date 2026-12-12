@@ -21,6 +21,7 @@ What holds and why: one row per decision, and its full text below.
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
 | Build | [The planner is built for Linux alone](#the-planner-is-built-for-linux-alone) |
 | Work | [A move is saved at once, warned where it can do harm](#a-move-is-saved-at-once-warned-where-it-can-do-harm) |
+| Store | [The adapter owns the board's cache; the planner keeps no board content on disk](#the-adapter-owns-the-boards-cache-the-planner-keeps-no-board-content-on-disk) |
 | Screen | [A store's text is shown in its own format, never reaching out](#a-stores-text-is-shown-in-its-own-format-never-reaching-out) |
 
 ## A store takes a change at once
@@ -236,12 +237,11 @@ rendered piece, character references included. A text past a size or nesting bou
 since the parser follows nesting by recursion. The text is parsed again on each rebuild of its page: within the bounds
 that costs milliseconds, and a cache would hold a second copy of every description.
 
-## The adapter owns the board's copy; the planner keeps a picture, written by Apache Fory
+## The adapter owns the board's cache; the planner keeps no board content on disk
 
 The tracker's adapter alone owns the durable copy of a board: its file, its change tokens, the marks of the repositories'
-issue lists, the lag after its own writes and the one gate for the tracker's rate limit. Four copies, a memory and a
-file in each program, met writes, restarts, limits and failed calls, and each pair one of them did not handle fell back to
-a whole read of the board; one owner leaves no pair. The planner holds its board in memory, and beside it the adapter's
+issue lists, the lag after its own writes and the one gate for the tracker's rate limit. The planner holds its board
+in memory, and beside it the adapter's
 change token, which it never writes, judges or compares: it passes the token back on its next look and replaces it only
 together with the board the token describes, so an answer the planner never held is told again. A token the adapter
 cannot place costs a whole answer from the adapter's copy, never a walk of the tracker. The planner keeps no rate state:
@@ -253,52 +253,27 @@ caught up with the tracker; only a reload a person asks for, by the window's Ref
 tracker takes minutes, so nothing the planner does by itself, a start, an opened project or a poll, may ask for one.
 Two parts of the planner still stand beside this rule, and neither is a second owner. The reader keeps the end of the
 last wait the adapter named, so the poll and a look do not ask inside it; it counts nothing, holds no budget and never
-waits longer than the adapter said. The store keeps `OwnSaves`: a sequence mark taken when a read or a save begins, so
-an answer that began before a save is never laid over the save's answer. It also still lays the planner's own saves
-over each answer of a look (`TrackerStore.listsHeld`) and over a whole answer: an item the planner saved stays as its
-save left it while the answer shows an earlier version of it. That correction for a lagging list is the adapter's
-now, and it carries a risk: when a person sets an item back to the very version the planner's save replaced, the board
-keeps showing the planner's save until a later change of that item reaches it. It goes when `OwnSaves` is removed.
-A read by name can lag too, as a replica answers a moment after a write: an answer that shows an item changed earlier
-than the board holds it is kept out, and the board and the issues a save's expectations come from keep the newer
-version, so an item's version never goes back and a write sent with it is not refused as changed. An answer, or a
-whole list, that shows the item changed at the same time at a version the board held before is kept out too, but only
-until two reads by name begun after the planner took the newer version, or one whole list begun after it, have shown
-that same version: a person's change of a board field such as Status leaves the issue's time as it was, so a revert
-there looks like a lagging answer, and it is then laid and the item no longer held over the lists. An item found gone
-and shown again at the version it had is laid by the same rule. An answer that shows the item changed later is laid
-whatever version it shows. A save's own answer is laid as that save left the item, unless a read begun after the save
-answered the item already. Every answer laid, a look's included, also becomes what a save's expectations are taken
-from, and an item held over a lagging list keeps the issue its read by name gave for them; a whole read's issues take
-their place in one step as its board is held, so a save judged while the whole read is taken in is judged on the board
-still held. The versions compared are
-the ones the board shows, the tracker's own, so an edit no field of the board holds moves them too.
-The one file the planner keeps of a tracked board is a picture, so a start shows the board at once, before the adapter
-is asked: the items as shown with the tracker's versions, the time they were shown and the adapter's change token of
-the board shown. The versions stand for the board the token names, so the window is shown the version a save of an
-item unchanged since is judged by; a picture without a token, under files of another shape or with an item without a
-version, as an older build wrote it, shows its items without versions and no token, so the next look reads whole. A start shows the picture, marked unconfirmed, and asks the adapter what changed since that token,
-never for the whole board: a token the adapter cannot place is answered whole from its own copy. A save asks the adapter by name for each issue the board shows that no answer since the start
-named, so a save right after a start needs no whole read, and one the adapter cannot answer is refused with its failure.
-A poll's whole read of a board held that failed is not tried again before a wait of one minute, doubled with each
-failure in a row up to sixteen; the board stays shown, marked unconfirmed, meanwhile. The picture lies in the planner's cache, a file the person alone may read and write, checked on every
-read, and is never the truth: one the planner cannot read, or one written for another project or board, is dropped and
-the board shown once the adapter answers. A start opens the project from the files its clone here last opened and shows
-the picture before the git remote is asked. The picture holds a digest of what of the project's files shapes the board -
-forge, project, workflow, work rules, repositories - not their commit; one under another shape is not shown.
-Apache Fory writes it in its compatible mode, which reads a record by its components' names: a picture written before a
-component was added or removed is still read, a missing component taking its record's default or refusing the picture,
-so an upgrade keeps the board shown. The picture's format, `BoardCopies.FORMAT`, is raised by hand only where a picture
-written before would be read into a wrong board; a test holds the digest of the records, so every change of them is that
-decision. Measured in the native image as on the JVM: a record with a component moved, one removed and two added reads
-the older file, and a component whose type changed is refused. Fory writes with its strings compressed, the picture's
-records registered with it and its serializers made when the executable is built.
-On a board of 1,388 items, measured in the native executable against the same copy written as strict JSON by Jackson,
-a write took 25 ms against 59 ms (16 ms with the strings compressed), a read at start 18 to 22 ms against 57 to
-74 ms (14 to 16 ms compressed), and the file 4.6 MB compressed against 5.4 MB. The price is 13 MB more executable, a
-file no person can read, and a build that warns of Fory's use of `sun.misc.Unsafe`, which a later JDK may refuse;
-the picture is then dropped and the board shown once the adapter answers, as with any picture the planner cannot read. Fory carries the Janino
-compiler it builds its serializers with inside itself, so its separate jars are not linked.
+waits longer than the adapter said. The store keeps the order its reads and its saves' answers began in
+(`ReadOrder`): an answer of a read begun before the planner's newest save of an item, or before a newer read of it,
+is never laid over that item, and a whole answer begun before is laid with the newer items over it; a whole answer
+begun after them replaces them. A save's answer counts as begun once Execute answered, when the adapter's cache holds
+the write already. Beside that order, a save's answer alone is judged by version: an issue it gives is laid only
+while the board held shows that issue at the version it had when the save began, since a read held in between may
+carry a change made after the write, which the order, counting the answer as begun later, would lay the answer over.
+The planner lays nothing of its own writes over an answer beyond that order: the adapter lays what
+the tracker saved into its cache when Execute answers and holds its own saves over a list of the tracker's that still
+lags, so each look and whole answer shows the planner's saves. Every answer laid, a look's included, also becomes what
+a save's expectations are taken from; a whole read's issues take their place in one step as its board is held, so a
+save judged while the whole read is taken in is judged on the board still held.
+A planner start reads the adapter's `WholeBoard` view exactly once at its first board read, before the board's schema,
+so an adapter that holds no cache fills it with that read and answers the schema from it. Any other call the adapter
+answers `notLoaded` (its cache empty, as after a restart) is followed by one `WholeBoard` read that fills the cache and
+is asked again once; calls that meet the empty cache together wait for one such read, and a second `notLoaded`, or one
+to the fill itself, is refused as the adapter's fault. A start while the Porelo-Vault is locked shows no board, only the
+vault's refusal, until the vault opens; the first poll or board read after that reads it. The planner writes and reads
+no board content on disk: only held and queued saves remain in `outbox.json`, whose recovery reads the tracker before it
+settles a save. A failed whole read of a board already held is retried after one minute, doubled with each consecutive
+failure up to sixteen minutes; the board stays shown, marked unconfirmed, meanwhile.
 
 ## A save is judged by the tracker against what the person saw, and each command answered on its own
 

@@ -35,6 +35,30 @@ class TrackerBoardReaderTest {
     }
 
     @Test
+    void aColdStartReadsTheWholeBoardOnceAndTheSchemaFromTheCacheItFilled() {
+        // Harm: a start on an adapter that holds no cache reads the whole board twice, the first
+        // answer thrown away, minutes on a large project.
+        final CountingTracker adapter = new CountingTracker(new ColdCache(boards.memory));
+        final TrackerBoardReader started =
+                new TrackerBoardReader(
+                        new FilledCache(adapter),
+                        TrackerBoards.BOARD,
+                        states -> states.isEmpty() ? null : states.get(0));
+
+        final Snapshot read = started.read(config);
+
+        assertThat(read.board().issue(TrackerBoards.ISSUE_ID))
+                .as("the issue on the board read")
+                .isPresent();
+        assertThat(adapter.reads(View.WholeBoard.class))
+                .as("whole reads at a cold start")
+                .hasSize(1);
+        assertThat(adapter.reads(View.BoardSchema.class))
+                .as("schema reads at a cold start, from the cache the whole read filled")
+                .hasSize(1);
+    }
+
+    @Test
     void aLookAsksFromTheTokenOfTheBoardItIsGivenNotFromALaterReadTheStoreNeverHeld() {
         // Harm: a whole read whose board the store never held moves the token on, so the next
         // poll asks from a token whose changes the board held never got, and it stays stale.

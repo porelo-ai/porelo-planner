@@ -146,7 +146,19 @@ final class WritePathRig implements AutoCloseable {
     final MockMvc mvc;
     final List<String> helpers = new ArrayList<>();
 
+    /** What the project's opening and first read asked the tracker, in order. */
+    final List<StandInTracker.Request> started;
+
     private final ChangesRegistry changes;
+
+    /**
+     * The labels' first reads a first board's answer began, run by the rig at one point: after the
+     * call answered, among what it left running, so where they are counted never depends on a
+     * thread's timing.
+     */
+    private final java.util.Queue<Runnable> labelReads =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+
     private final java.util.concurrent.atomic.AtomicInteger saves =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -156,19 +168,17 @@ final class WritePathRig implements AutoCloseable {
      * @param state the folder the work record and the outbox lie in
      */
     WritePathRig(final Path state) {
-        this(state, true);
+        this(Map.of("XDG_STATE_HOME", state.toString()));
     }
 
     /**
-     * Opens the project, keeping its board's copy on disk or none, and reads its board.
+     * Opens the project and reads its board, the work record and the outbox under the account's
+     * folders an environment names.
      *
-     * @param state the folder the work record, the outbox and the copies lie in
-     * @param copies whether the board's copy is kept, as the planner keeps it
+     * @param environment the planner's environment, which names the account's folders
      */
-    WritePathRig(final Path state, final boolean copies) {
-        this.copies = copies;
-        cache = Map.of("XDG_CACHE_HOME", privateDirectory(state.resolve("cache")).toString());
-        records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), clock::nanos);
+    WritePathRig(final Map<String, String> environment) {
+        records = new WorkRecord(environment, clock::nanos);
         tracker =
                 new StandInTracker(
                         clock, StandInBoard.WORKFLOW.states(), () -> records.held(PROJECT));
@@ -220,6 +230,8 @@ final class WritePathRig implements AutoCloseable {
                         .build();
         projects.put(PROJECT, StandInBoard.CLONE, null);
         projects.store(PROJECT).refresh();
+        labelsRead();
+        started = tracker.take();
         forget();
     }
 
@@ -237,35 +249,14 @@ final class WritePathRig implements AutoCloseable {
                                 adapter -> (access, board) -> tracker,
                                 Duration.ofMinutes(2),
                                 opener ->
-                                        (copies
-                                                        ? opener.keepingCopies(
-                                                                () ->
-                                                                        StoreConfiguration
-                                                                                .boardCopies(cache))
-                                                        : opener)
-                                                .timed(clock::nanos)
+                                        opener.timed(clock::nanos)
                                                 // A held save's refresh asks the token and the
                                                 // files on a thread and a clock of its own, which
                                                 // would make the rows differ from run to run.
-                                                .refreshing(refresh -> {}))
+                                                .refreshing(refresh -> {})
+                                                .labelling(labelReads::add))
                         .open(PROJECT, project, () -> helper("files", 350, () -> project));
         return counted(store);
-    }
-
-    /** The environment whose cache the board's copies lie in, closed to others as the planner's. */
-    private final Map<String, String> cache;
-
-    private final boolean copies;
-
-    private static Path privateDirectory(final Path directory) {
-        try {
-            return java.nio.file.Files.createDirectories(
-                    directory,
-                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                            java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
-        } catch (final java.io.IOException e) {
-            throw new java.io.UncheckedIOException(e);
-        }
     }
 
     /** Runs as each save handed to the store begins. */
@@ -540,6 +531,7 @@ final class WritePathRig implements AutoCloseable {
 
     /** Forgets what was counted so far, and lets the hold's time run out. */
     void forget() {
+        labelsRead();
         clock.pass(Duration.ofMinutes(10));
         tracker.take();
         saves.set(0);
@@ -560,7 +552,8 @@ final class WritePathRig implements AutoCloseable {
             helpers.forEach(kind -> asked.merge(kind, 1, Integer::sum));
             helpers.clear();
         }
-        // What the calls left running asks after they answered.
+        // What the calls left running asks after they answered, the labels' first read among it.
+        labelsRead();
         final Map<String, Integer> looked = new TreeMap<>();
         tracker.take().stream()
                 .filter(request -> request != StandInTracker.BEGIN)
@@ -589,6 +582,13 @@ final class WritePathRig implements AutoCloseable {
             locked += request.locked() ? 1 : 0;
         }
         return new Counts(saves.get(), before, writes, after, asked, locked, millis, looked);
+    }
+
+    /** Runs the labels' first reads begun so far, in the order begun. */
+    private void labelsRead() {
+        for (Runnable read = labelReads.poll(); read != null; read = labelReads.poll()) {
+            read.run();
+        }
     }
 
     @Override

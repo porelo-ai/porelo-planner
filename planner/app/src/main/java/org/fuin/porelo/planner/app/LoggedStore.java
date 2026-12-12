@@ -388,6 +388,11 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
+    public void whenChanged(final Runnable told) {
+        store.whenChanged(told);
+    }
+
+    @Override
     public java.util.Optional<org.fuin.porelo.planner.store.ReadProgress> reading() {
         return store.reading();
     }

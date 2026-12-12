@@ -152,7 +152,11 @@ class AdapterTrackerHttpTest {
                                                                 lent.add(access);
                                                                 return tracker;
                                                             },
-                                                    java.time.Duration.ofSeconds(5))
+                                                    java.time.Duration.ofSeconds(5),
+                                                    // The labels' first read on the answer's
+                                                    // thread, so no read of them lands among
+                                                    // the requests a test takes after it.
+                                                    opener -> opener.labelling(Runnable::run))
                                             .open(name, project, () -> project);
                             return store;
                         },

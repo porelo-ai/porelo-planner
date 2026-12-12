@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
@@ -120,34 +121,44 @@ public final class RepositoryLabels {
             return;
         }
         synchronized (calling) {
-            readAll(calls, repositories);
+            readAll(calls, repositories, () -> false);
         }
     }
 
     /**
      * Reads every repository's labels as {@link #read} does, unless they were read once already: of
      * several board answers that find the labels unread at once, one reads them and the others,
-     * once it ends, find them read and ask the tracker nothing.
+     * once it ends, find them read and ask the tracker nothing. A read whose store stopped
+     * meanwhile asks the tracker for no further repository, logs nothing for the call under way,
+     * and keeps nothing of what it read, so the labels still count as never read.
      *
      * @param repositories the project's repositories
+     * @param stopped whether the store the labels are read for stopped, as a retired store does
+     *     once its tracker is closed
      */
-    public void readFirst(final List<String> repositories) {
+    public void readFirst(final List<String> repositories, final BooleanSupplier stopped) {
         final IssueTracker calls = tracker;
         if (calls == null) {
             return;
         }
         synchronized (calling) {
             if (!everRead()) {
-                readAll(calls, repositories);
+                readAll(calls, repositories, stopped);
             }
         }
     }
 
-    private void readAll(final IssueTracker calls, final List<String> repositories) {
+    private void readAll(
+            final IssueTracker calls,
+            final List<String> repositories,
+            final BooleanSupplier stopped) {
         final Map<String, Map<String, Kept>> found = new LinkedHashMap<>();
         final Map<String, String> failed = new LinkedHashMap<>();
         @Nullable String limited = null;
         for (final String repository : repositories) {
+            if (stopped.getAsBoolean()) {
+                return;
+            }
             if (limited != null) {
                 // The tracker is asked no more while its rate limit stands.
                 failed.put(repository, limited);
@@ -163,6 +174,10 @@ public final class RepositoryLabels {
                 }
                 failed.put(repository, refusedRead(e.failure()));
             } catch (final RuntimeException e) {
+                if (stopped.getAsBoolean()) {
+                    // The tracker of a stopped store is closed, which is no fault of its labels.
+                    return;
+                }
                 failed.put(repository, NO_ANSWER);
                 LOG.warn(
                         "The labels of a repository could not be read: {}",
@@ -424,6 +439,7 @@ public final class RepositoryLabels {
             return switch (e.failure()) {
                 // The call may have been sent before it broke.
                 case Failure.Unreachable ignored -> unknown(repository, calls.getFirst());
+                case Failure.NotLoaded ignored -> unknown(repository, calls.getFirst());
                 case Failure.Internal ignored -> unknown(repository, calls.getFirst());
                 default -> refusal(repository, null, e.failure());
             };
@@ -584,6 +600,7 @@ public final class RepositoryLabels {
                     new StoreException.CredentialRefused(repository);
             case Failure.Unreachable ignored ->
                     new StoreException.Unreachable(repository, NO_ANSWER);
+            case Failure.NotLoaded ignored -> new StoreException.Unreachable(repository, NO_ANSWER);
             case Failure.Internal ignored -> new StoreException.Unreachable(repository, NO_ANSWER);
             default -> null;
         };

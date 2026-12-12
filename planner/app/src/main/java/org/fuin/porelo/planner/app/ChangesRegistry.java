@@ -253,6 +253,7 @@ public final class ChangesRegistry implements AutoCloseable {
         this.held = held;
         projects.onRetired(this::drop);
         projects.onSaved(this::saved);
+        projects.onChanged(this::changedAside);
     }
 
     /**
@@ -487,6 +488,33 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     public void saved(final String project, final Projects.Given given) {
         savedOn(project, given.store());
+    }
+
+    /**
+     * Tells a followed project's windows the board its store changed outside every call, such as by
+     * the repositories' labels read after its first board; nothing is saved, so the plan notes
+     * nothing and no held save is judged. A project no window follows is told nothing: its next
+     * subscription reads the board as it stands.
+     *
+     * @param project the project's checked name
+     */
+    void changedAside(final String project) {
+        final Followed known;
+        synchronized (this) {
+            known = followed.get(project);
+        }
+        if (known == null) {
+            return;
+        }
+        try {
+            known.changes().saved();
+        } catch (final RuntimeException e) {
+            // The windows see the change at the next poll.
+            LOG.warn(
+                    "Telling project {} its changed board failed: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(e.getMessage())));
+        }
     }
 
     private void savedOn(final String project, final @Nullable PlanningStore wrote) {
