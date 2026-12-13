@@ -3481,6 +3481,7 @@ Map<String, dynamic> planningSummary(Map<String, dynamic> board) => {
     ],
   if (board['reasons'] case final bool reasons) 'reasons': reasons,
   if (board['tracker'] case final Map<String, dynamic> tracker) 'tracker': tracker,
+  if (board['installation'] case final Map<String, dynamic> installation) 'installation': installation,
   // A planner's event carries the board's freshness as its whole board does.
   for (final part in const ['confirmedAt', 'lookFailure'])
     if (board.containsKey(part)) part: board[part],

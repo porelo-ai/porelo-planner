@@ -265,6 +265,8 @@ class PlanningScreen extends StatelessWidget {
                   key: ObjectKey(board),
                   board: board,
                   openLink: host.openLink,
+                  host: host,
+                  provider: boards.machinesOf(board)[board] ?? '',
                   onStartWork: () => host.go(
                     PlanningPlace(project: board.project, source: boards.sourceOf(board), view: PlanningView.openWork),
                   ),

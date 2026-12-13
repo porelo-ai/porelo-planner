@@ -4,12 +4,14 @@
 /// The view reads the plan when it opens, when the board shows a change and when the person reads it again. It
 /// computes no schedule: a story moved in the stories' table is sent as the plan's order, and the planner's plan read
 /// anew. A planner that cannot be reached leaves the last picture with the time it was read; an ended plan is drawn
-/// and marked so; a narrow window shows the plan as a list, whole.
+/// and marked so; a narrow window shows the plan as a list, whole. On a computer with the minimal installation, which
+/// makes no plan, the view says so and names the step to the full one instead.
 library;
 
 import 'package:flutter/material.dart';
 
 import '../client.dart';
+import '../hooks.dart';
 import '../models.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
@@ -19,12 +21,28 @@ import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_gantt.dart';
 import 'plan_read.dart';
+import 'plans_need_full.dart';
 
 /// The plan of [board]'s project, read through its source.
 class PlanningPlanView extends StatefulWidget {
-  const PlanningPlanView({super.key, required this.board, this.now, this.openLink, this.onStartWork});
+  const PlanningPlanView({
+    super.key,
+    required this.board,
+    this.now,
+    this.openLink,
+    this.onStartWork,
+    this.host,
+    this.provider = '',
+  });
 
   final PlanningBoard board;
+
+  /// The window; under the minimal installation it offers the machine's Installation entry only when it is a
+  /// [PlanningMachinePage].
+  final PlanningHost? host;
+
+  /// The provider supplying the board, as the window's page is asked for it; none offers no way to the page.
+  final String provider;
 
   /// The time the chart's now line marks; the clock's when absent.
   final DateTime Function()? now;
@@ -66,6 +84,19 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   /// The board's revision the plan was last read at; a board read anew reads the plan anew.
   String? _boardSeen;
 
+  /// Whether the window answered the last press of Open the installation that it does not list the board's machine.
+  bool _installationNotOpened = false;
+
+  /// The installation the board named when last seen; another one is shown at once and the plan read anew.
+  PlanInstallation? _installationSeen;
+
+  /// Whether a read waits for the board's first answer, which names the installation the plan may need.
+  bool _waiting = false;
+
+  /// Counts the times what was read was dropped, on entering or leaving the minimal installation or on another board,
+  /// so an answer to a read asked before is dropped too.
+  int _dropped = 0;
+
   // The opened bar's story and issue, shown in the panel over the chart's right side.
   PlanningDetail? _detail;
   String? _story;
@@ -83,7 +114,26 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     super.initState();
     widget.board.addListener(_boardChanged);
     _boardSeen = widget.board.snapshot?.revision;
+    _installationSeen = widget.board.snapshot?.installation;
     _read();
+  }
+
+  /// Drops the plan, its extras, its open detail and why it could not be read, and every answer still in flight.
+  void _drop() {
+    _dropped++;
+    _extrasRead++;
+    _plan = null;
+    _readAt = null;
+    _failed = null;
+    _events = null;
+    _durations = null;
+    _eventsFailed = null;
+    _durationsFailed = null;
+    _detail?.dispose();
+    _detail = null;
+    _story = null;
+    _issue = null;
+    _panelWhole = false;
   }
 
   @override
@@ -92,7 +142,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     if (!identical(old.board, widget.board)) {
       old.board.removeListener(_boardChanged);
       widget.board.addListener(_boardChanged);
-      _close();
+      // Nothing of the other board's plan stays: the new one is seen from its own revision and installation.
+      _drop();
+      _boardSeen = widget.board.snapshot?.revision;
+      _installationSeen = widget.board.snapshot?.installation;
       _read();
     }
   }
@@ -104,17 +157,36 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     super.dispose();
   }
 
-  /// A board read anew may have moved the plan: the plan is read anew once per revision.
+  /// A board read anew may have moved the plan: the plan is read anew once per revision, and once per installation
+  /// the board names. Entering the minimal installation drops the plan and why it could not be read; leaving it reads
+  /// the plan anew with nothing of before shown meanwhile.
   void _boardChanged() {
-    final revision = widget.board.snapshot?.revision;
-    if (revision == _boardSeen) return;
+    final board = widget.board;
+    final revision = board.snapshot?.revision;
+    final installation = board.snapshot?.installation;
+    final answered = _waiting && (board.snapshot != null || board.problem != null);
+    if (!answered && revision == _boardSeen && installation == _installationSeen) return;
+    final wasMinimal = _installationSeen?.plansNeedFull ?? false;
     _boardSeen = revision;
+    _installationSeen = installation;
+    if (wasMinimal != (installation?.plansNeedFull ?? false)) setState(_drop);
     _read();
+  }
+
+  /// The minimal installation the board or the planner's refusal of the plan names, under which no plan is drawn; a
+  /// refusal the board does not back is answered once the board names the installation, or read again by the person.
+  PlanInstallation? get _needsFull {
+    if (widget.board.snapshot?.installation case final installation? when installation.plansNeedFull) {
+      return installation;
+    }
+    return _failed?.installation;
   }
 
   /// Reads the plan's events whole and the durations, each on its own; an answer to a read a later one overtook is
   /// dropped.
   Future<void> _readExtras(PlanningPlan source) async {
+    // The planner refuses the plan's events under the minimal installation, so none is asked.
+    if (widget.board.snapshot?.plansNeedFull ?? false) return;
     final project = widget.board.project;
     final read = ++_extrasRead;
     String why(PlanningRefusal refusal) => refusal.description.isEmpty ? refusal.name : refusal.description;
@@ -162,30 +234,43 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   Future<void> _read() async {
     final source = _source;
     if (source == null) return;
+    final board = widget.board;
+    // The board's first answer names the installation; until it comes, or fails, no plan route is asked.
+    if (board.snapshot == null && board.problem == null) {
+      _waiting = true;
+      return;
+    }
+    _waiting = false;
+    // The planner refuses every plan route under the minimal installation, so none is asked.
+    if (board.snapshot?.plansNeedFull ?? false) return;
     if (_reading) {
       _again = true;
       return;
     }
+    final dropped = _dropped;
     setState(() => _reading = true);
     try {
-      final plan = await source.readPlan(widget.board.project);
-      if (!mounted) return;
-      setState(() {
-        _plan = plan;
-        _readAt = DateTime.now();
-        _failed = null;
-      });
-      await _readExtras(source);
+      final plan = await source.readPlan(board.project);
+      if (mounted && dropped == _dropped) {
+        setState(() {
+          _plan = plan;
+          _readAt = DateTime.now();
+          _failed = null;
+        });
+        await _readExtras(source);
+      }
     } on PlanningRefusal catch (refusal) {
-      if (!mounted) return;
-      setState(() {
-        _failed = refusal;
-        // A plan the planner says is gone is no longer drawn; one it did not answer for stays with its time.
-        if (refusal.name == 'NoPlan') _plan = null;
-      });
+      if (mounted && dropped == _dropped) {
+        setState(() {
+          _failed = refusal;
+          // A plan the planner says is gone is no longer drawn; one it did not answer for stays with its time.
+          if (refusal.name == 'NoPlan') _plan = null;
+        });
+      }
     } on Object catch (error) {
-      if (!mounted) return;
-      setState(() => _failed = PlanningRefusal('BadAnswer', const {}, 'The plan could not be read: $error'));
+      if (mounted && dropped == _dropped) {
+        setState(() => _failed = PlanningRefusal('BadAnswer', const {}, 'The plan could not be read: $error'));
+      }
     } finally {
       if (mounted) setState(() => _reading = false);
     }
@@ -265,6 +350,15 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     if (_source == null) {
       return const Center(child: Text('This planner draws no plan.', key: Key('plan-unsupported')));
     }
+    if (_needsFull case final installation?) {
+      // A refusal the board does not back may be older than the installation, so the plan can be read again.
+      final board = widget.board.snapshot?.plansNeedFull ?? false;
+      return PlansNeedFullInstallation(
+        installation: installation,
+        openStep: _openInstallation(),
+        readAgain: board ? null : _readAgain(),
+      );
+    }
     if (plan == null) {
       return switch (_failed) {
         PlanningRefusal(name: 'NoPlan') => Center(
@@ -343,6 +437,36 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           ],
         );
       },
+    );
+  }
+
+  /// The window's way to the machine's Installation entry, where the window opens machine pages and the board names
+  /// its machine; none otherwise, which leaves the console command alone.
+  Widget? _openInstallation() {
+    final page = switch (widget.host) {
+      final PlanningMachinePage page when widget.provider.isNotEmpty => page,
+      _ => null,
+    };
+    if (page == null) return null;
+    return Wrap(
+      spacing: 16,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FilledButton.tonal(
+          key: const Key('plan-needs-full open'),
+          onPressed: () {
+            final opened = page.openMachinePage(provider: widget.provider, section: PlanningMachinePage.installation);
+            setState(() => _installationNotOpened = !opened);
+          },
+          child: const Text('Open the installation'),
+        ),
+        if (_installationNotOpened)
+          const Text(
+            'The window no longer lists this board\'s machine, so its installation was not opened.',
+            key: Key('plan-needs-full not-opened'),
+          ),
+      ],
     );
   }
 

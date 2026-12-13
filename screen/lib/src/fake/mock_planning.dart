@@ -34,14 +34,57 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   bool planUnreachable = false;
   Object? planReadError;
 
+  /// While set, a plan read waits for it before it gives the answer it had when asked, as the planner's answer in
+  /// flight does.
+  Completer<void>? planGate;
+
+  /// How often the plan's events and the durations were read, each page and each read counted.
+  int planExtrasReads = 0;
+
+  /// While set, a watch's first board waits for it, so that the board shows nothing until it is completed.
+  Completer<void>? boardGate;
+
   /// Each story order sent, in the order sent.
   final List<List<String>> planOrders = [];
+
+  /// Gives [project]'s board this computer's [installation], as the planner's `installation` names it, and shows the
+  /// board; under a minimal one each plan route is refused as the planner refuses it.
+  void install(String project, Map<String, dynamic> installation) =>
+      push(project, {...board(project), 'installation': installation});
+
+  /// Refuses a plan route of [project] as `PlansNeedFullInstallation` while its board names the minimal installation,
+  /// with the step and the command it names.
+  void _plansAllowed(String project) {
+    final installation = boards[project]?['installation'];
+    if (installation is! Map<String, dynamic> || installation['kind'] != 'MINIMAL') return;
+    final step = installation['step'] is String ? installation['step'] as String : '';
+    final command = installation['command'] is String ? installation['command'] as String : '';
+    throw PlanningRefusal('PlansNeedFullInstallation', {
+      'project': project,
+      'step': step,
+      'command': command,
+    }, 'Plans need the full installation: $step Run: $command');
+  }
 
   @override
   Future<PlanRead> readPlan(String project) async {
     planReads++;
+    final gate = planGate;
+    final PlanRead answer;
+    try {
+      answer = _planAnswer(project);
+    } on Object {
+      if (gate != null) await gate.future;
+      rethrow;
+    }
+    if (gate != null) await gate.future;
+    return answer;
+  }
+
+  PlanRead _planAnswer(String project) {
     if (planUnreachable) throw PlanningRefusal('PlannerUnreachable', const {}, 'The planner cannot be reached.');
     if (planReadError case final error?) throw error;
+    _plansAllowed(project);
     return switch (plans[project]) {
       final answer? => PlanRead.from(answer),
       null => throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.'),
@@ -52,6 +95,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// stories are kept in that order, one revision on. The mock places nothing anew.
   @override
   Future<void> orderPlan(String project, List<String> stories, int seen) async {
+    _plansAllowed(project);
     final answer = plans[project];
     if (answer == null) throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.');
     if (answer['revision'] != seen) {
@@ -72,6 +116,9 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
 
   @override
   Future<PlanDurations> readDurations(String project) async {
+    // The planner reads the durations through its query route, which knows no installation: unlike the plan's own
+    // routes it is not refused under the minimal one.
+    planExtrasReads++;
     if (durationsRefused[project] case final refused?) throw refused;
     return PlanDurations.fromRows(durations[project] ?? const []);
   }
@@ -94,6 +141,8 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// Answers the events of [project] from [since], [planEventsPage] at a time, as the planner pages them.
   @override
   Future<PlanEventsPage> readPlanEvents(String project, {required int since}) async {
+    planExtrasReads++;
+    _plansAllowed(project);
     if (planEventsRefused[project] case final refused?) throw refused;
     final oldest = planEventsOldest[project];
     if (since < 1) throw PlanningRefusal('InvalidName', const {}, 'A revision is a whole number from 1 on.');
@@ -112,6 +161,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// its rules as `InvalidInput`; the rename takes the plan one revision on.
   @override
   Future<PlanRead> renamePlan(String project, String name, int seen) async {
+    _plansAllowed(project);
     final answer = plans[project];
     if (answer == null) throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.');
     if (answer['revision'] != seen) {
@@ -1047,6 +1097,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       'faults': current['faults'] ?? <dynamic>[],
       'reasons': current['reasons'] ?? false,
       'tracker': ?current['tracker'],
+      'installation': ?current['installation'],
       'pendingSaves': current['pendingSaves'] ?? <dynamic>[],
     });
   }
@@ -1055,8 +1106,9 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   Stream<PlanningSnapshot> watchStories(String project) {
     final replies = StreamController<PlanningSnapshot>();
     StreamSubscription<(String, Map<String, dynamic>)>? subscription;
-    replies.onListen = () {
-      watchers++;
+    var cancelled = false;
+    void open() {
+      if (cancelled) return;
       try {
         final first = board(project);
         subscription = _changes.stream.listen(
@@ -1070,8 +1122,18 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       } catch (error, stack) {
         replies.addError(error, stack);
       }
+    }
+
+    replies.onListen = () {
+      watchers++;
+      if (boardGate case final gate?) {
+        unawaited(gate.future.then((_) => open()));
+      } else {
+        open();
+      }
     };
     replies.onCancel = () {
+      cancelled = true;
       watchers--;
       // A broadcast listener detaches at once; its cached future may belong to another test clock.
       unawaited(subscription?.cancel());

@@ -19,7 +19,8 @@ class _Window extends Fake implements PlanningHost, PlanningMachinePage {
   bool lists = true;
 
   @override
-  bool openMachinePage({required String provider}) {
+  bool openMachinePage({required String provider, String? section}) {
+    expect(section, isNull, reason: 'a hold is lifted on the machine\'s page as it opens');
     if (lists) opened.add(provider);
     return lists;
   }

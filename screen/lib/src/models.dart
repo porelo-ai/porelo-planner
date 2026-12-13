@@ -1380,6 +1380,73 @@ class PlanningTracker {
   String toString() => local ? 'PlanningTracker.local($items, $defaultItems)' : 'PlanningTracker.${kind.name}()';
 }
 
+/// The kinds of this computer's installation the planner names.
+enum PlanInstallationKind {
+  /// Makes plans.
+  full,
+
+  /// Runs a story's tasks one after the other and makes no plan.
+  minimal,
+
+  /// Cannot be read now; the planner makes no plan write.
+  unreadable,
+}
+
+/// This computer's installation as the planner reads it from Porelo, which decides whether the planner makes plans.
+@immutable
+class PlanInstallation {
+  /// The full installation, which makes plans.
+  const PlanInstallation.full() : kind = PlanInstallationKind.full, step = '', command = '', reason = '';
+
+  /// The minimal installation, with the [step] to the full one and its console [command], both in Porelo's words.
+  const PlanInstallation.minimal({required this.step, required this.command})
+    : kind = PlanInstallationKind.minimal,
+      reason = '';
+
+  /// An installation that cannot be read, for [reason].
+  const PlanInstallation.unreadable(this.reason) : kind = PlanInstallationKind.unreadable, step = '', command = '';
+
+  /// Reads the planner's `installation`; null where it is absent, so that a read that names none leaves the one named
+  /// before standing; a kind the screen does not know is read as the full installation.
+  static PlanInstallation? from(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    return switch (json['kind']) {
+      'MINIMAL' => PlanInstallation.minimal(step: _planText(json, 'step'), command: _planText(json, 'command')),
+      'UNREADABLE' => PlanInstallation.unreadable(_planText(json, 'reason')),
+      _ => const PlanInstallation.full(),
+    };
+  }
+
+  /// Which installation it is.
+  final PlanInstallationKind kind;
+
+  /// Under the minimal installation, the step to the full one, as Porelo words it; empty otherwise.
+  final String step;
+
+  /// Under the minimal installation, that step's console command, as Porelo words it; empty otherwise.
+  final String command;
+
+  /// Under an unreadable installation, why it cannot be read; empty otherwise.
+  final String reason;
+
+  /// Whether plans need the full installation this computer lacks.
+  bool get plansNeedFull => kind == PlanInstallationKind.minimal;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlanInstallation &&
+      other.kind == kind &&
+      other.step == step &&
+      other.command == command &&
+      other.reason == reason;
+
+  @override
+  int get hashCode => Object.hash(kind, step, command, reason);
+
+  @override
+  String toString() => 'PlanInstallation.${kind.name}($step, $command, $reason)';
+}
+
 /// A workflow or a whole board reply; absent fields stay empty.
 /// How fresh the planner says its board is: when the tracker last confirmed it, and why its last look failed.
 class PlanBoardFreshness {
@@ -1438,6 +1505,7 @@ class PlanningSnapshot {
   ) : states = source.states,
       phases = source.phases,
       tracker = source.tracker,
+      installation = source.installation,
       work = source.work,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
@@ -1468,6 +1536,7 @@ class PlanningSnapshot {
   PlanningSnapshot.from(Map<String, dynamic> map)
     : work = _planList(map['work'], PlanWorkRule.from),
       tracker = PlanningTracker.from(map['tracker']),
+      installation = PlanInstallation.from(map['installation']),
       faults = _planStrings(map['faults']),
       vaultLocked = map['vaultLocked'] == true,
       // A whole board carries its stories and workflow even when the unlocked vault is omitted.
@@ -1506,6 +1575,8 @@ class PlanningSnapshot {
     : work = workflow.work,
       // A whole board names it; a story list leaves the workflow's standing.
       tracker = board.tracker ?? workflow.tracker,
+      // A whole board names it; a story list leaves the workflow's standing.
+      installation = board.installation ?? workflow.installation,
       faults = workflow.faults,
       // A whole board says it; a list read leaves the workflow's standing.
       vaultLocked = board.vaultLockedReported ? board.vaultLocked : workflow.vaultLocked,
@@ -1548,6 +1619,7 @@ class PlanningSnapshot {
   PlanningSnapshot.ruledBy(PlanningSnapshot source, PlanningSnapshot whole)
     : work = source.work,
       tracker = source.tracker,
+      installation = source.installation,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -1579,6 +1651,7 @@ class PlanningSnapshot {
   PlanningSnapshot.keeping(PlanningSnapshot source, PlanningSnapshot prior)
     : work = source.work,
       tracker = source.tracker,
+      installation = source.installation ?? prior.installation,
       faults = source.faults,
       vaultLocked = source.vaultLockedReported ? source.vaultLocked : prior.vaultLocked,
       vaultLockedReported = source.vaultLockedReported || prior.vaultLockedReported,
@@ -1609,6 +1682,7 @@ class PlanningSnapshot {
   PlanningSnapshot.withNoStory(PlanningSnapshot source, this.noStory)
     : work = source.work,
       tracker = source.tracker,
+      installation = source.installation,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -1639,6 +1713,12 @@ class PlanningSnapshot {
 
   /// Where the planner keeps the project's stories and issues; null when it did not say.
   final PlanningTracker? tracker;
+
+  /// This computer's installation as the planner names it; null when it did not say, which is read as the full one.
+  final PlanInstallation? installation;
+
+  /// Whether the planner says plans need the full installation this computer lacks.
+  bool get plansNeedFull => installation?.plansNeedFull ?? false;
 
   /// The faults reported by the daemon.
   final List<String> faults;

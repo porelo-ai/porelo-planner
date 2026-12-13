@@ -224,13 +224,20 @@ abstract interface class PlanningForgeAccess {
 }
 
 /// What a window may also do for the screen: open its own page of the machine whose planner holds a plan, where the
-/// person lifts a hold of the account's starts.
+/// person lifts a hold of the account's starts, or that page's entry of the machine's installation, where the person
+/// takes the step from the minimal installation to the full one.
 ///
 /// Optional: the screen finds it by `host is PlanningMachinePage` and offers no way there to a host without it.
 abstract interface class PlanningMachinePage {
-  /// Opens the window's page of [provider], the machine whose planner said its plan is held; answers whether the window
+  /// The [openMachinePage] section of the machine's Installation entry.
+  static const installation = 'installation';
+
+  /// Opens the window's page of [provider], the machine whose planner the screen shows; answers whether the window
   /// lists that machine and opened its page.
-  bool openMachinePage({required String provider});
+  ///
+  /// [section] names the entry of that page to open: null opens the page as it opens, [installation] its
+  /// Installation entry.
+  bool openMachinePage({required String provider, String? section});
 }
 
 /// What a window may also do for the screen: open the Porelo-Vault of the machine whose planner said it is locked.

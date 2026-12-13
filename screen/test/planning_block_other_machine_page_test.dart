@@ -148,6 +148,21 @@ void main() {
     expect(host.openedMachines, ['a-id'], reason: 'this computer\'s page');
   });
 
+  // Harm: the plan view's way to the full installation opens the machine's page but not its Installation entry, or
+  // a hold's page opens at that entry.
+  test('the installation\'s section reaches the window, a plain page opens without one', () {
+    final planning = BlockPlanningHost(host, planner: 'planner-here');
+
+    expect(
+      planning.openMachinePage(provider: 'planner-here', section: PlanningMachinePage.installation),
+      isTrue,
+      reason: 'this computer is listed',
+    );
+    expect(planning.openMachinePage(provider: 'planner-here'), isTrue, reason: 'this computer is listed');
+    expect(host.openedMachines, ['a-id', 'a-id'], reason: 'this computer\'s page, both times');
+    expect(host.openedSections, ['installation', null], reason: 'the section is passed on as asked');
+  });
+
   // Harm: a machine the window no longer lists opened as nothing while the line says nothing, so the person thinks
   // the hold was lifted; or the page of another machine opened in its stead.
   test('a machine the window no longer lists opens nothing and says so', () {
