@@ -372,6 +372,35 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses a plan operation under MINIMAL, using the installation provider's words.
+     *
+     * @param project the project's name
+     * @param step the step to FULL
+     * @param command the console command to FULL
+     * @return the refusal
+     */
+    public static WorkRefusal plansNeedFullInstallation(
+            final String project, final String step, final String command) {
+        return new WorkRefusal(
+                "PlansNeedFullInstallation",
+                "Plans need the full installation. " + step + "; console: " + command,
+                Map.of("project", project, "step", step, "command", command));
+    }
+
+    /**
+     * Refuses a plan write when its installation fact cannot be read.
+     *
+     * @param reason the provider's reason, free of secrets
+     * @return the refusal
+     */
+    public static WorkRefusal installationUnreadable(final String reason) {
+        return new WorkRefusal(
+                "InstallationUnreadable",
+                "The installation cannot be read: " + reason,
+                Map.of("reason", reason));
+    }
+
+    /**
      * Refuses a change of a plan whose revision is not the one the person saw.
      *
      * @param project the project's name

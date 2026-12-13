@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRules;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
@@ -109,6 +110,16 @@ final class WorkViews {
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness) {
+        return workflowOf(board, reasons, tracker, freshness, Installation.Fact.full());
+    }
+
+    /** Maps the project's workflow and installation without a plan read. */
+    static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
+            final Board board,
+            final boolean reasons,
+            final org.fuin.porelo.planner.store.Tracker tracker,
+            final Freshness freshness,
+            final Installation.Fact installation) {
         final Workflow workflow = board.workflow();
         final WorkRules.Checked checked = WorkRules.check(workflow, board.work());
         final List<org.fuin.porelo.planner.app.answers.WorkRule> work = new ArrayList<>();
@@ -133,7 +144,19 @@ final class WorkViews {
                         .toList(),
                 work,
                 Stream.concat(board.faults().stream(), checked.faults().stream()).toList(),
-                reasons);
+                reasons,
+                installation(installation));
+    }
+
+    /** Maps the port's fact without treating an unreadable installation as a kind. */
+    static org.fuin.porelo.planner.app.answers.Installation installation(
+            final Installation.Fact fact) {
+        return new org.fuin.porelo.planner.app.answers.Installation(
+                org.fuin.porelo.planner.app.answers.Installation.KindEnum.fromValue(
+                        fact.kind().name()),
+                fact.step(),
+                fact.command(),
+                fact.reason());
     }
 
     static org.fuin.porelo.planner.app.answers.Board boardOf(
@@ -156,7 +179,8 @@ final class WorkViews {
                 pendingSaves,
                 plan,
                 placed,
-                new OpenWork.Counter(board));
+                new OpenWork.Counter(board),
+                Installation.Fact.full());
     }
 
     /**
@@ -174,10 +198,11 @@ final class WorkViews {
             final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
             final @Nullable String plan,
             final List<org.fuin.porelo.planner.core.plan.Placement> placed,
-            final OpenWork.Counter counter) {
+            final OpenWork.Counter counter,
+            final Installation.Fact installation) {
         final Map<String, String> least = StoryRules.leastPriorities(board);
         return board(
-                workflowOf(board, reasons, tracker, freshness),
+                workflowOf(board, reasons, tracker, freshness, installation),
                 board,
                 reasons,
                 board.stories().stream()
@@ -234,7 +259,8 @@ final class WorkViews {
                 rules,
                 pendingSaves,
                 noStory,
-                plan);
+                plan,
+                workflow.installation());
     }
 
     /** A breach of the stories' rules as the board answer carries it. */

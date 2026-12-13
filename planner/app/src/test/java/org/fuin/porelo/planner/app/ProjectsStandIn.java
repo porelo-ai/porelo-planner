@@ -12,7 +12,10 @@ import org.fuin.porelo.wire.varlink.TasksContract;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A porelod that lists one project this machine hosts, as the planner plans it. */
+/**
+ * A porelod that lists one project this machine hosts, as the planner plans it, on a computer of
+ * the full installation.
+ */
 final class ProjectsStandIn implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -89,6 +92,11 @@ final class ProjectsStandIn implements AutoCloseable {
                                                                 .path("repository")
                                                                 .asString())))));
         on.method("Projects", Allowed.OWNER, (caller, parameters, replies) -> replies.last(reply));
+        on.method(
+                "Installation",
+                Allowed.OWNER,
+                (caller, parameters, replies) ->
+                        replies.last(Map.of("kind", "local", "features", List.of())));
         on.method(
                 "WatchProjects",
                 Allowed.OWNER,

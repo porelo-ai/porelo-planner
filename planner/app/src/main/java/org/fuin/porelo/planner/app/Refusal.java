@@ -84,7 +84,9 @@ public final class Refusal extends RuntimeException {
                             "PlanRunning" ->
                             HttpStatus.CONFLICT;
                     case "RevisionGone" -> HttpStatus.GONE;
-                    case "WorkRecordUnavailable" -> HttpStatus.SERVICE_UNAVAILABLE;
+                    case "WorkRecordUnavailable", "InstallationUnreadable" ->
+                            HttpStatus.SERVICE_UNAVAILABLE;
+                    case "PlansNeedFullInstallation" -> HttpStatus.FORBIDDEN;
                     case "IdeaRefused", "ResultRefused", "PageTooLarge", "MoveNotAllowed" ->
                             HttpStatus.UNPROCESSABLE_CONTENT;
                     case "NotOffered" -> HttpStatus.NOT_IMPLEMENTED;

@@ -43,6 +43,7 @@ public class PlanController {
     public Plan getPlan(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        plans.requireInstallation(name);
         return plans.plan(name, placements(request.getParameterValues("placements"), name));
     }
 
@@ -57,6 +58,7 @@ public class PlanController {
     public Plan endPlan(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        plans.requireInstallation(name);
         return plans.end(name, seen(WorkRequests.read(request)));
     }
 
@@ -71,6 +73,7 @@ public class PlanController {
     public PlanEvents getPlanEvents(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        plans.requireInstallation(name);
         return plans.events(name, since(request.getParameterValues("since"), name));
     }
 
@@ -85,6 +88,7 @@ public class PlanController {
     public PlanPlacements setPlanInputs(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        plans.requireInstallation(name);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
         return plans.setInputs(name, revision(body.get("seen")), inputs(body));
     }
@@ -102,6 +106,7 @@ public class PlanController {
     public PlanPreview previewPlan(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        plans.requireInstallation(name);
         final boolean placements = placements(request.getParameterValues("placements"), name);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
         if (!body.isObject()
@@ -148,6 +153,7 @@ public class PlanController {
     public Plan renamePlan(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
+        plans.requireInstallation(name);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
         if (!body.isObject()
                 || body.propertyNames().stream()

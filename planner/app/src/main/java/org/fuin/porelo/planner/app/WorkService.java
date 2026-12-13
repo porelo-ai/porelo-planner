@@ -255,6 +255,17 @@ public class WorkService {
                         parsed.issues(),
                         parsed.findings());
         final Start begun = WorkRequests.start(request);
+        if (request.findings() != null) {
+            // The findings are written to the tracker before the order: a start the installation
+            // would refuse writes none of them first.
+            final org.fuin.porelo.planner.core.porelo.Installation.Fact installation =
+                    projects.installation();
+            if (installation.kind()
+                    == org.fuin.porelo.planner.core.porelo.Installation.Kind.UNREADABLE) {
+                throw org.fuin.porelo.planner.core.WorkRefusal.installationUnreadable(
+                        java.util.Objects.requireNonNull(installation.reason()));
+            }
+        }
         final WorkOrder.Decision decision =
                 request.findings() == null
                         ? chosen
@@ -355,7 +366,11 @@ public class WorkService {
         final PlanningStore store = projects.store(project);
         final Board board = store.board();
         return WorkViews.workflowOf(
-                board, store.keepsReasons(), store.tracker(), WorkViews.Freshness.of(store, board));
+                board,
+                store.keepsReasons(),
+                store.tracker(),
+                WorkViews.Freshness.of(store, board),
+                projects.installation());
     }
 
     /**
@@ -1092,7 +1107,7 @@ public class WorkService {
         private final PlanningStore store;
 
         /** The stream's answers, each laid on the one before. */
-        private final FrameAnswers frames = new FrameAnswers();
+        private final FrameAnswers frames = new FrameAnswers(projects::installation);
 
         private Follow(final String project, final PlanningStore store) {
             this.project = project;

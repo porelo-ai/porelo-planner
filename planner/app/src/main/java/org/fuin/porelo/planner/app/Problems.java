@@ -276,7 +276,10 @@ public class Problems {
         return refused(WorkRefusal.invalidSettings());
     }
 
-    /** Answers a Spring-free work refusal with typed parameters, including task arrays. */
+    /**
+     * Answers a core refusal with its typed parameters, including the installation provider's step,
+     * console command or failure reason. Those words pass through without replacement.
+     */
     @ExceptionHandler(WorkRefusal.class)
     public ResponseEntity<ProblemDetail> refused(final WorkRefusal refusal) {
         return refused(Refusal.work(refusal));

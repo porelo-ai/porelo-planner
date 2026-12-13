@@ -77,6 +77,8 @@ class ApiMatchesDescriptionTest {
                     Map.entry("Tracker", org.fuin.porelo.planner.app.answers.Tracker.class),
                     Map.entry("LookFailure", org.fuin.porelo.planner.app.answers.LookFailure.class),
                     Map.entry(
+                            "Installation", org.fuin.porelo.planner.app.answers.Installation.class),
+                    Map.entry(
                             "ItemsDirectoryRequest", TrackerController.ItemsDirectoryRequest.class),
                     Map.entry("State", org.fuin.porelo.planner.app.answers.State.class),
                     Map.entry("Phase", org.fuin.porelo.planner.app.answers.Phase.class),

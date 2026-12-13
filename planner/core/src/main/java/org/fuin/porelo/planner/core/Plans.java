@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.SaveMoves;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanStore;
@@ -93,10 +94,14 @@ public final class Plans {
      * The plan as last computed, never waiting for a writer: the plan's file with the events the
      * work record carries that the file has not taken yet; one whose end passed reads as ended.
      *
-     * @return the plan, or null when the project never had one
+     * @return the plan, or null when the project never had one or the installation is not known to
+     *     be a full one: no plan bounds a start, or is shown, while no write can keep it going
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     public @Nullable Plan plan() {
+        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+            return null;
+        }
         return current(record.latest(), clock.instant());
     }
 
@@ -358,6 +363,9 @@ public final class Plans {
      * @param standing the reasons that stand now
      */
     public void held(final List<PlanHeld> standing) {
+        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+            return;
+        }
         final List<Reason> now = new ArrayList<>();
         standing.forEach(each -> now.add(new Reason(each.code().name(), each.text())));
         final @Nullable Plan read = plan();
@@ -631,6 +639,14 @@ public final class Plans {
      * running, until a write starts one.
      */
     private @Nullable Plan runningPlan() {
+        final Installation.Fact installation = setup.installation().read();
+        if (installation.kind() == Installation.Kind.UNREADABLE) {
+            setup.told().accept("No plan writes: " + installation.reason());
+            return null;
+        }
+        if (installation.kind() == Installation.Kind.MINIMAL) {
+            return null;
+        }
         final int known = running.get();
         if (known == NONE) {
             synchronized (noting) {
@@ -986,10 +1002,14 @@ public final class Plans {
     /**
      * Every event the plan's log keeps, from the oldest on.
      *
-     * @return the events, in revision order
+     * @return the events, in revision order; none while the installation is not known to be a full
+     *     one, as the plan's routes answer none
      * @throws PlanStore.Unavailable when the plan's log cannot be read
      */
     public List<PlanEvent> kept() {
+        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+            return List.of();
+        }
         long since = 1;
         while (true) {
             try {

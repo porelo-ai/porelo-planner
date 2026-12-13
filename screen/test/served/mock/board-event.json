@@ -4946,5 +4946,8 @@
     "noRunHere" : false,
     "attention" : "NONE",
     "warnings" : [ ]
-  } ]
+  } ],
+  "installation" : {
+    "kind" : "FULL"
+  }
 }

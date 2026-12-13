@@ -107,7 +107,8 @@ final class BoardChanges {
                 && Objects.equals(before.open(), board.open())
                 && Objects.equals(before.rules(), board.rules())
                 && Objects.equals(before.pendingSaves(), board.pendingSaves())
-                && Objects.equals(before.plan(), board.plan());
+                && Objects.equals(before.plan(), board.plan())
+                && Objects.equals(before.installation(), board.installation());
     }
 
     /** Whether rows are those sent, or were laid on them and so tell what changed. */
@@ -174,7 +175,8 @@ final class BoardChanges {
                 changed(before.tracker(), board.tracker()),
                 changed(before.confirmedAt(), board.confirmedAt()),
                 changed(before.lookFailure(), board.lookFailure()),
-                changed(before.plan(), board.plan()));
+                changed(before.plan(), board.plan()),
+                changed(before.installation(), board.installation()));
     }
 
     /**

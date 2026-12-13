@@ -2718,6 +2718,9 @@ paths:
         plan names no person and no account: a maker is a kind, and a task is named by its role and its offer.
         Answers NoPlan (404) while the project has never had a plan. The mock mode answers a fixed plan of agent
         lanes, its times counted from the read.
+        Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
+        mode answers as it always did.
       tags: [plan]
       parameters:
         - name: placements
@@ -2738,6 +2741,8 @@ paths:
           $ref: '#/components/responses/InvalidName'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
         '404':
           $ref: '#/components/responses/NoPlan'
         '503':
@@ -2755,6 +2760,9 @@ paths:
         ended it. Tasks that run go on; groups not started stay not started and join a later plan only by the person.
         `seen` names the plan's revision the person saw; another revision is refused as PlanChanged (409). Answers
         the plan as it then stands. Answers NoPlan (404) when no plan runs.
+        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
+        mode answers as it always did.
       tags: [plan]
       requestBody:
         required: true
@@ -2774,7 +2782,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/NotForAgents'
+          $ref: '#/components/responses/PlansNeedFullInstallation'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -2804,6 +2812,9 @@ paths:
         no maker, and its moves are not told. A deputy's or an assistant's write that names no reason code is refused
         as ReasonMissing (400). Events name ids of runs, offers and saves only, nothing bound to an account. A `since` that
         is not one whole number from 1 on answers InvalidName (400).
+        Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
+        mode answers as it always did.
       tags: [plan]
       parameters:
         - name: since
@@ -2825,6 +2836,8 @@ paths:
           $ref: '#/components/responses/InvalidName'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
         '404':
           $ref: '#/components/responses/NoPlan'
         '410':
@@ -2849,6 +2862,9 @@ paths:
         PLACED event of the planner's that names the INPUT_CHANGED event's revision in `movedBy`. Nothing is written
         on the board: the order is the plan's own, and the board's priorities stay. Answers the placements the
         inputs give, at the plan's revision after them. Answers NoPlan (404) when no plan runs.
+        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
+        mode answers as it always did.
       tags: [plan]
       requestBody:
         required: true
@@ -2868,7 +2884,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/NotForAgents'
+          $ref: '#/components/responses/PlansNeedFullInstallation'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -2897,6 +2913,9 @@ paths:
         or sub-agents above 4 for a lane are refused as InvalidInput (400), a further story's id of no form as
         InvalidName (400), a body of another shape as InvalidSettings (400). Answers NoPlan (404) when no plan runs.
         The mock mode answers its fixed plan, nothing moved.
+        Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
+        mode answers as it always did.
       tags: [plan]
       parameters:
         - name: placements
@@ -2923,6 +2942,8 @@ paths:
           $ref: '#/components/responses/PlanInputRefused'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -2944,6 +2965,9 @@ paths:
         PLAN_RENAMED event of the person's in the plan's log, its change naming the new name in `name`; it places
         nothing anew, writes nothing on the board and reaches no store or tracker. Answers the plan, without its
         placements, at its revision after the rename. Answers NoPlan (404) when no plan runs.
+        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
+        mode answers as it always did.
       tags: [plan]
       requestBody:
         required: true
@@ -2963,7 +2987,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/NotForAgents'
+          $ref: '#/components/responses/PlansNeedFullInstallation'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -3157,6 +3181,8 @@ components:
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
         `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
+        While this computer's installation cannot be read, a plan route, and a call that would start a story's work
+        run, answers InstallationUnreadable(reason) instead, naming why; the board still reads and moves.
       headers:
         Retry-After:
           description: The seconds to wait before asking again, sent with VaultLocked.
@@ -4079,6 +4105,17 @@ components:
                   item: PL3
                   warnings:
                     - 'Plan line 1: Built at the request of a reviewer.'
+    PlansNeedFullInstallation:
+      description: >-
+        PlansNeedFullInstallation(project,step,command): this computer has the minimal installation, which makes no
+        plan. `step` names the step to the full installation and `command` its console command, both as Porelo's
+        answer about the installation gives them, and the detail says both; the planner writes neither and runs
+        neither. A task's call of an operation only the person calls answers NotForAgents instead, as that response
+        says.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     NoPlan:
       description: >-
         The project is not known (NoSuchProject), or it has no plan (NoPlan): getPlan and getPlanEvents while it never
@@ -4565,6 +4602,31 @@ components:
           type: string
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
 
+    Installation:
+      description: >-
+        This computer's installation, the WSL distribution's own on Windows, as Porelo reads it. FULL makes plans;
+        MINIMAL runs a story's tasks one after the other with no plan, and names the step to the full installation
+        and its console command; UNREADABLE names why it cannot be read: the planner then makes no plan write and
+        the board still reads and moves. The mock mode answers FULL.
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [FULL, MINIMAL, UNREADABLE]
+        step:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Under MINIMAL, the step to the full installation, in Porelo's words.
+        command:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Under MINIMAL, the console command of that step, in Porelo's words; the planner never runs it.
+        reason:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Under UNREADABLE, why the installation cannot be read.
+
     ProjectRow:
       description: One project of Porelo's list and where the planner stands to it.
       type: object
@@ -4646,6 +4708,14 @@ components:
           description: >-
             Whether the store keeps a move's `reason` with the item it closes; a window offers the reason only when
             true and reads an answer without it as false.
+        installation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            This computer's installation, which decides whether the planner makes plans; a window that reads none
+            reads it as the full installation.
+          allOf:
+            - $ref: '#/components/schemas/Installation'
+
     State:
       description: One state of the workflow.
       type: object
@@ -4877,6 +4947,11 @@ components:
           description: >-
             The id of the project's running plan, as getPlan answers it; absent while no plan runs, and a window
             that reads none shows the board as it always did.
+        installation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: As the Workflow's `installation`.
+          allOf:
+            - $ref: '#/components/schemas/Installation'
 
     BoardDelta:
       description: >-
@@ -5014,6 +5089,11 @@ components:
           description: >-
             Present when the running plan changed to another; as `Board.plan` says. A board whose running plan went
             away is sent whole as a board event instead, since a change cannot clear a member.
+        installation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/Installation'
+          description: Present when this computer's installation changed; as `Board.installation` says.
 
     RuleBreach:
       description: >-
@@ -8610,6 +8690,12 @@ components:
               description: >-
                 For Busy, the time in UTC after which the planner sends itself a save the tracker turned away for its
                 rate limit; present only for such a save.
+            step:
+              type: string
+              description: For PlansNeedFullInstallation, the step to the full installation, in Porelo's words.
+            command:
+              type: string
+              description: For PlansNeedFullInstallation, that step's console command, in Porelo's words.
             reason:
               type: string
             issues:

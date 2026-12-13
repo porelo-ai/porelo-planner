@@ -18,6 +18,19 @@ for, and how to install it, are on the [overview](index.md).
   answer it empty.
 - **It tells the window of changes** over Server-Sent Events, whether the planner made them or someone else did.
 
+## Installation and plans
+
+The planner makes plans only on the full installation of the computer it runs on. On the minimal one a story's
+work order still runs its tasks one after the other - build, reading, rework - but no run makes or joins a plan: no
+plan event is written, no plan bounds a start and no run carries a plan id. Each write reads the installation
+anew, so after a switch to the full installation the next run makes its plan, while a run started without one stays
+without one until it ends. Every plan route, a task's plan tools among them, answers `PlansNeedFullInstallation`
+on the minimal installation, with the step to the full one and its console command as Porelo gives them. While the
+installation cannot be read, a plan route and a new work run are refused as `InstallationUnreadable` with the
+reason, and the board still reads and moves. The workflow and the board carry the installation for the window. The
+planner asks Porelo once, then serves its last answer and asks again beside the work once that answer is a few
+seconds old, so no write waits on Porelo; the mock mode always answers the full one.
+
 ## The planning repository's settings
 
 The planner clones the project's own repository with the person's own Git login and reads its own settings there,

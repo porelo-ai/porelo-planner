@@ -54,6 +54,9 @@ final class FrameAnswers {
 
     private static final Logger LOG = LoggerFactory.getLogger(FrameAnswers.class);
 
+    /** This computer's installation, read for each frame, since it can change under a stream. */
+    private final org.fuin.porelo.planner.core.porelo.Installation installation;
+
     private @Nullable Laid laid;
 
     /** The frames after the first mapped whole, not laid on the answer before. */
@@ -61,6 +64,14 @@ final class FrameAnswers {
 
     /** Whether a fault while laying a frame was told. */
     private boolean toldFault;
+
+    FrameAnswers() {
+        this(org.fuin.porelo.planner.core.porelo.Installation.FULL);
+    }
+
+    FrameAnswers(final org.fuin.porelo.planner.core.porelo.Installation installation) {
+        this.installation = installation;
+    }
 
     /**
      * A board's answer, with what its rows changed against the rows of the answer before when they
@@ -98,7 +109,16 @@ final class FrameAnswers {
             final @Nullable String plan,
             final List<org.fuin.porelo.planner.core.plan.Placement> placed) {
         final Inputs inputs =
-                new Inputs(held, snapshot, reasons, tracker, freshness, pendingSaves, plan, placed);
+                new Inputs(
+                        held,
+                        snapshot,
+                        reasons,
+                        tracker,
+                        freshness,
+                        pendingSaves,
+                        plan,
+                        placed,
+                        installation.read());
         final @Nullable Laid before = laid;
         @Nullable Laid next = null;
         if (before != null) {
@@ -153,7 +173,8 @@ final class FrameAnswers {
                         inputs.pendingSaves(),
                         inputs.plan(),
                         inputs.placed(),
-                        counter);
+                        counter,
+                        inputs.installation());
         int notWhole = 0;
         for (final Story story : board.stories()) {
             if (!story.issuesWhole()) {
@@ -188,7 +209,8 @@ final class FrameAnswers {
             WorkViews.Freshness freshness,
             List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
             @Nullable String plan,
-            List<org.fuin.porelo.planner.core.plan.Placement> placed) {}
+            List<org.fuin.porelo.planner.core.plan.Placement> placed,
+            org.fuin.porelo.planner.core.porelo.Installation.Fact installation) {}
 
     /** Where two lists stop holding the same items: the same before, the same after. */
     private record Window(int from, int toBefore, int toNow) {
@@ -471,7 +493,11 @@ final class FrameAnswers {
             final org.fuin.porelo.planner.app.answers.Board answer =
                     WorkViews.board(
                             WorkViews.workflowOf(
-                                    now, inputs.reasons(), inputs.tracker(), inputs.freshness()),
+                                    now,
+                                    inputs.reasons(),
+                                    inputs.tracker(),
+                                    inputs.freshness(),
+                                    inputs.installation()),
                             now,
                             inputs.reasons(),
                             stories.answer(),

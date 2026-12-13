@@ -12,7 +12,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 /** Calls to porelod that answer from a function and remember what they were asked. */
 final class FakeCalls implements PoreloCalls {
 
-    final List<String> asked = new ArrayList<>();
+    final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
 
     private final Function<String, Map<String, Object>> answers;
 

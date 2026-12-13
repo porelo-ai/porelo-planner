@@ -158,5 +158,8 @@
     }
   } ],
   "faults" : [ ],
-  "reasons" : true
+  "reasons" : true,
+  "installation" : {
+    "kind" : "FULL"
+  }
 }

@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -106,6 +107,7 @@ public final class Projects {
     private final WorkRecord records;
 
     private final Velocities velocities;
+    private final Installation installation;
 
     private volatile @Nullable Source opensUnknown;
 
@@ -148,10 +150,30 @@ public final class Projects {
             final WorkRecord records,
             final ProjectQueues queues,
             final Velocities velocities) {
+        this(opener, records, queues, velocities, Installation.FULL);
+    }
+
+    /** Creates projects whose work reads the installation before writing plan events. */
+    Projects(
+            final Opener opener,
+            final WorkRecord records,
+            final ProjectQueues queues,
+            final Velocities velocities,
+            final Installation installation) {
         this.opener = opener;
         this.records = records;
         this.queues = queues;
         this.velocities = velocities;
+        this.installation = installation;
+    }
+
+    /**
+     * The current installation, without opening a store or changing the board.
+     *
+     * @return the fact, including a reason when unreadable
+     */
+    public Installation.Fact installation() {
+        return installation.read();
     }
 
     /**
@@ -386,7 +408,7 @@ public final class Projects {
      * board holds them, else the built-in ones. The velocity samples are those last read outside
      * the record's lock; until a read ended, the forecasts keep their stored 80th percentile ends.
      */
-    private static org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
+    private org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
             final String project,
             final PlanningStore store,
             final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
@@ -399,7 +421,8 @@ public final class Projects {
                         LOG.warn(
                                 "The plan of project {} is not written: {}",
                                 LogText.of(project),
-                                LogText.of(why)));
+                                LogText.of(why)),
+                installation);
     }
 
     /**

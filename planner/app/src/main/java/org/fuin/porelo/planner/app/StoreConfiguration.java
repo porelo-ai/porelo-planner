@@ -17,6 +17,7 @@ import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.core.VelocitySamples;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
@@ -53,6 +54,19 @@ public class StoreConfiguration {
 
     private static final org.slf4j.Logger LOG =
             org.slf4j.LoggerFactory.getLogger(StoreConfiguration.class);
+
+    /**
+     * This computer's installation, which plan writes, plan routes and the board's reads ask.
+     *
+     * @param calls the calls to porelod
+     * @param mode present only in the mock mode, which reaches no porelod
+     * @return the installation as Porelo answers it
+     */
+    @Bean
+    public Installation installation(final PoreloCalls calls, final ObjectProvider<MockMode> mode) {
+        return new org.fuin.porelo.planner.app.porelo.InstallationOverCalls(
+                calls, () -> mode.getIfAvailable() != null);
+    }
 
     /**
      * Answers a refused item of a batch as the call alone would answer it, for the board's service.
@@ -718,7 +732,8 @@ public class StoreConfiguration {
             final ObjectProvider<MockStore> mocks,
             final WorkRecord records,
             final ObjectProvider<LimitFactors> limits,
-            final QueryRecords taskRecords) {
+            final QueryRecords taskRecords,
+            final Installation installation) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
@@ -740,7 +755,8 @@ public class StoreConfiguration {
                 gits.getObject(),
                 records,
                 factors,
-                taskRecords.velocities(factors.polling(VelocitySamples.EVERY)));
+                taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
+                installation);
     }
 
     /**
@@ -754,14 +770,16 @@ public class StoreConfiguration {
                 git,
                 new WorkRecord(Map.of(), true),
                 LimitFactors.DEFAULT,
-                Projects.Velocities.NONE);
+                Projects.Velocities.NONE,
+                Installation.FULL);
     }
 
     private static Projects fromGit(
             final GitProjects git,
             final WorkRecord records,
             final LimitFactors limits,
-            final Projects.Velocities velocities) {
+            final Projects.Velocities velocities,
+            final Installation installation) {
         return new Projects(
                 (project, repository, branch) -> {
                     final CloneUrl url = checkedSource(project, repository, branch);
@@ -773,7 +791,8 @@ public class StoreConfiguration {
                 },
                 records,
                 new RunnerQueues(java.time.Clock.systemUTC(), limits),
-                velocities);
+                velocities,
+                installation);
     }
 
     private static CloneUrl checkedSource(

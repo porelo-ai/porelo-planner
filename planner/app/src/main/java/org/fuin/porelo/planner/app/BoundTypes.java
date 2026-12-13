@@ -72,6 +72,7 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.CorrectionSaved.class,
                     org.fuin.porelo.planner.app.answers.ItemRefreshed.class,
                     org.fuin.porelo.planner.app.answers.Board.class,
+                    org.fuin.porelo.planner.app.answers.Installation.class,
                     org.fuin.porelo.planner.app.answers.BoardDelta.class,
                     org.fuin.porelo.planner.app.answers.ProjectRow.class,
                     org.fuin.porelo.planner.app.answers.Plan.class,

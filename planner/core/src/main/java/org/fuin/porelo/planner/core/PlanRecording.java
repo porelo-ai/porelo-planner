@@ -17,6 +17,8 @@ import org.fuin.porelo.planner.core.plan.PlanJournal;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
+import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanStore;
@@ -141,6 +143,20 @@ final class PlanRecording implements WorkRun.Record {
         }
         // The run tells the save the store wrote; the board it left is the planner's own.
         done.saved = saved;
+        // Read once a write: under the minimal installation no run makes or joins a plan, and an
+        // unreadable fact refuses a new run, which might need one, rather than guess its kind.
+        final Installation.Fact installation = setup.installation().read();
+        if (installation.kind() == Installation.Kind.UNREADABLE) {
+            final String reason = Objects.requireNonNull(installation.reason());
+            if (starts(before, after)) {
+                throw WorkRefusal.installationUnreadable(reason);
+            }
+            setup.told().accept("No plan events were written: " + reason);
+            return after;
+        }
+        if (installation.kind() == Installation.Kind.MINIMAL) {
+            return after;
+        }
         final List<PlanStore.Line> lines = new ArrayList<>(after.planEvents());
         try {
             final Maker maker = setup.makers().maker(before, written(before, after));
@@ -168,6 +184,16 @@ final class PlanRecording implements WorkRun.Record {
             return after;
         }
         return lines.size() == after.planEvents().size() ? after : after.withPlanEvents(lines);
+    }
+
+    /** Whether a write starts a run, of a story that had none or in place of an ended one. */
+    private static boolean starts(final Snapshot before, final Snapshot after) {
+        return after.runs().values().stream()
+                .anyMatch(
+                        run -> {
+                            final @Nullable Run was = before.runs().get(run.story());
+                            return was == null || !was.id().equals(run.id());
+                        });
     }
 
     /** The one story whose run a write changes, or null when it changes none or several. */
