@@ -104,10 +104,12 @@ class PlanRunTest {
         final PlanRun.Ran ran = run.run(plan);
 
         assertThat(ran.commands())
-                .as("both commands are a conflict at the state")
+                .as("both commands are a conflict at the state, naming the issue that moved")
                 .containsExactly(
-                        new CommandWritten.Conflict("move-" + ref.value(), List.of("STATE")),
-                        new CommandWritten.Conflict("worker-" + ref.value(), List.of("STATE")));
+                        new CommandWritten.Conflict(
+                                "move-" + ref.value(), List.of("STATE"), List.of(ref.value())),
+                        new CommandWritten.Conflict(
+                                "worker-" + ref.value(), List.of("STATE"), List.of(ref.value())));
         final Issue now = BatchesRig.issue(rig.tracker, ref);
         assertThat(now.column()).as("the person's change stands").isEqualTo("Done");
         assertThat(now.fields())

@@ -1366,7 +1366,7 @@ public final class TrackerStore implements PlanningStore {
             final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
             for (final Command command : commands) {
                 final org.fuin.porelo.planner.store.CommandWritten each =
-                        namedByItem(now, command, byId.get(command.id()));
+                        withTaken(command, namedByItem(now, command, byId.get(command.id())));
                 ordered.add(
                         each != null
                                 ? each
@@ -1636,6 +1636,24 @@ public final class TrackerStore implements PlanningStore {
         return written;
     }
 
+    /**
+     * A new story's outcome naming the issues it took, in the order the command names them: it made
+     * none of them, so what it made names them not.
+     */
+    private static org.fuin.porelo.planner.store.@Nullable CommandWritten withTaken(
+            final Command command,
+            final org.fuin.porelo.planner.store.@Nullable CommandWritten written) {
+        if (command instanceof Command.CreateStory story
+                && written instanceof org.fuin.porelo.planner.store.CommandWritten.Done done
+                && done.created() instanceof CommandOutcome.Created made
+                && made.issues().isEmpty()) {
+            return new org.fuin.porelo.planner.store.CommandWritten.Done(
+                    done.command(),
+                    new CommandOutcome.Created(made.item(), story.story().existing()));
+        }
+        return written;
+    }
+
     /** A command's outcome with an issue it made named by the planner's id, never the reference. */
     private static org.fuin.porelo.planner.store.CommandWritten told(
             final ProjectConfig config,
@@ -1666,6 +1684,22 @@ public final class TrackerStore implements PlanningStore {
             }
             return new org.fuin.porelo.planner.store.CommandWritten.Done(
                     done.command(), new CommandOutcome.Created(item, issues));
+        }
+        if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Conflict conflict
+                && !conflict.items().isEmpty()) {
+            // An issue the answer leaves out is named as the board names it: its repository's name
+            // alone, lowercased, and its number; the tracker's reference would be no item at all.
+            final Set<String> items = new LinkedHashSet<>();
+            for (final String ref : conflict.items()) {
+                final @Nullable String id = idOf(config, answered, made, ref);
+                items.add(
+                        id != null
+                                ? id
+                                : ref.substring(ref.lastIndexOf('/') + 1)
+                                        .toLowerCase(java.util.Locale.ROOT));
+            }
+            return new org.fuin.porelo.planner.store.CommandWritten.Conflict(
+                    conflict.command(), conflict.places(), List.copyOf(items));
         }
         return written;
     }

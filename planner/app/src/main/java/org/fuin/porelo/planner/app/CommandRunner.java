@@ -1442,9 +1442,17 @@ final class CommandRunner implements CommandQueue {
             try {
                 switch (each) {
                     case CommandWritten.Conflict conflict -> {
-                        outbox.conflict(command.id(), conflict.places());
+                        // A new story's target is its repository, no item: it is named by the
+                        // items that moved, as the story an issue it takes left. Every other
+                        // command keeps its target, which its caller tells its refusals by.
+                        final List<String> moved =
+                                command instanceof Command.CreateStory
+                                                && !conflict.items().isEmpty()
+                                        ? conflict.items()
+                                        : List.of(changed(run, command));
+                        outbox.conflict(command.id(), conflict.places(), moved.getFirst());
                         state = CommandOutbox.State.REFUSED;
-                        cause = new StoreException.Changed(List.of(changed(run, command)));
+                        cause = new StoreException.Changed(moved);
                     }
                     case CommandWritten.Failed failed -> {
                         state = outbox.refused(command.id(), failed.why(), false, board);

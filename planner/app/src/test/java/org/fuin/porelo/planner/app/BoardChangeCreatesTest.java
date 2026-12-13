@@ -435,4 +435,37 @@ class BoardChangeCreatesTest {
         rig.forget();
         return rig.board().story(WritePathRig.story(9)).orElseThrow().priority();
     }
+
+    @Test
+    void aNewStoryFromAnIssueAPersonMovedNamesThatIssueNotTheRepository() throws Exception {
+        // Harm: the window shows the project's repository as gone, and the person cannot tell
+        // which issue to look at again.
+        final String moved = WritePathRig.free(0);
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        body.putObject("story")
+                .put("title", "Tag stories")
+                .put("gain", "People find them.")
+                .put("test", "Tag one.")
+                .put("priority", "High");
+        body.putArray("existing").add(moved);
+        body.set("seen", WritePathRig.JSON.readTree(rig.seen(List.of(moved))));
+        rig.tracker.personEdits(moved, "parent", WritePathRig.story(8));
+
+        final var answer = rig.send("POST", "/stories", List.of(), body.toString(), null);
+
+        assertThat(answer.getStatus()).as(answer.getContentAsString()).isEqualTo(409);
+        final JsonNode problem = WritePathRig.JSON.readTree(answer.getContentAsString());
+        assertThat(problem.path("title").asString()).isEqualTo("ItemChanged");
+        final List<String> items = new java.util.ArrayList<>();
+        problem.path("parameters")
+                .path("items")
+                .forEach(item -> items.add(item.path("id").asString()));
+        assertThat(items)
+                .as("the items named changed")
+                .isNotEmpty()
+                .allSatisfy(id -> assertThat(id).isIn(moved, WritePathRig.story(8)));
+        problem.path("parameters")
+                .path("items")
+                .forEach(item -> assertThat(item.path("gone").asBoolean()).as("gone").isFalse());
+    }
 }

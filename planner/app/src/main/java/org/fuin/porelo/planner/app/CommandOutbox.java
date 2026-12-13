@@ -1685,13 +1685,25 @@ final class CommandOutbox implements AutoCloseable {
      * @param places the places, by their fixed names
      */
     synchronized void conflict(final String id, final List<String> places) {
+        conflict(id, places, entries.get(inFlight(id)).target());
+    }
+
+    /**
+     * Ends a command as {@link #conflict(String, List)} does, naming the item that moved, which may
+     * be another than the one it writes, as the story a moved issue left.
+     *
+     * @param id the command's id
+     * @param places the places, by their fixed names
+     * @param moved the id of the item that moved
+     */
+    synchronized void conflict(final String id, final List<String> places, final String moved) {
         running();
         final int at = inFlight(id);
         final Entry entry = entries.get(at);
         ended(
                 at,
                 entry.resumed() ? State.HELD : State.REFUSED,
-                new Why("Changed", OutboxRecovery.subject(entry.target()), "", places),
+                new Why("Changed", OutboxRecovery.subject(moved), "", places),
                 Answer.NONE,
                 false);
     }

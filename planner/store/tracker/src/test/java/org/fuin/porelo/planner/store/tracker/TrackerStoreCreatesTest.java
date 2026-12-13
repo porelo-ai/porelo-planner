@@ -411,6 +411,85 @@ class TrackerStoreCreatesTest {
     }
 
     @Test
+    void aStoryTakingAnIssueFromTheStoryTheSaveBeforeTookOneFromIsWritten() {
+        // Harm: the save before changed the old story's children, which the tracker answers as an
+        // issue the batch changed; were the old story not laid from that answer, held at its old
+        // version it would make the next save that takes one of its issues fail as changed.
+        final IssueRef second = boards.memory.seed("The second issue", "Idea");
+        boards.memory.asPerson(
+                boards.story,
+                entry -> entry.children = new java.util.ArrayList<>(List.of(boards.issue, second)));
+        boards.memory.asPerson(second, entry -> entry.parent = boards.story);
+        store.board();
+        final GroupWritten first =
+                save(
+                        new Command.CreateStory(
+                                "first",
+                                new StoryFromIssues(
+                                        "A first story",
+                                        "A gain",
+                                        "A test",
+                                        "High",
+                                        List.of(TrackerBoards.ISSUE_ID)),
+                                Basis.of(store.board()),
+                                Recheck.none()));
+        assertThat(made(first).issues())
+                .as("the first story names the issue it took")
+                .containsExactly(TrackerBoards.ISSUE_ID);
+
+        final GroupWritten next =
+                save(
+                        new Command.CreateStory(
+                                "second",
+                                new StoryFromIssues(
+                                        "A second story",
+                                        "A gain",
+                                        "A test",
+                                        "High",
+                                        List.of("example-project#3")),
+                                Basis.of(store.board()),
+                                Recheck.none()));
+
+        assertThat(next.commands())
+                .as("the second story, taking an issue of the same story")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void aStoryTakingAnIssueFromAStoryAPersonChangedNamesThatStory() {
+        // Harm: the refusal names the repository the story is made in, which the window answers
+        // as gone, so nobody sees which story changed.
+        store.board();
+        final IssueRef other = boards.memory.seed("A person's issue", "Idea");
+        boards.memory.asPerson(
+                boards.story,
+                entry -> entry.children = new java.util.ArrayList<>(List.of(boards.issue, other)));
+
+        final GroupWritten refused =
+                save(
+                        new Command.CreateStory(
+                                "story",
+                                new StoryFromIssues(
+                                        "A story",
+                                        "A gain",
+                                        "A test",
+                                        "High",
+                                        List.of(TrackerBoards.ISSUE_ID)),
+                                Basis.of(store.board()),
+                                Recheck.none()));
+
+        assertThat(refused.commands())
+                .as("the refusal, naming the story a person changed")
+                .singleElement()
+                .isInstanceOfSatisfying(
+                        CommandWritten.Conflict.class,
+                        conflict ->
+                                assertThat(conflict.items())
+                                        .containsExactly(TrackerBoards.STORY_ID));
+    }
+
+    @Test
     void anIssueAnsweredNotOnTheProjectAlthoughPlacedIsOnTheBoardInTheStateItWasSavedIn() {
         // Harm: a made issue vanishes from the items, or shows without a state, because the
         // tracker's project had not caught up when it answered.

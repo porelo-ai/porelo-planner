@@ -312,7 +312,10 @@ final class PlanRun {
                         conflict.batch().value(),
                         changed(conflict.changed()));
                 final List<String> places = places(conflict.changed());
-                yield all(planned, id -> new CommandWritten.Conflict(id, places));
+                // Named by the tracker's references; the store names them by the board's ids.
+                final List<String> moved =
+                        conflict.changed().keySet().stream().map(IssueRef::value).sorted().toList();
+                yield all(planned, id -> new CommandWritten.Conflict(id, places, moved));
             }
             case BatchResult.NotWritten refused -> {
                 final CommandId atFault = refused.command();

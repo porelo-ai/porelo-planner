@@ -45,12 +45,26 @@ public sealed interface CommandWritten
      *
      * @param command the command's id
      * @param places the places, as {@link Written.Conflict} names them
+     * @param items the ids of the items that moved, which may be others than the one the command
+     *     writes, as the story a moved issue leaves; none when the store cannot tell them
      */
-    record Conflict(String command, List<String> places) implements CommandWritten {
+    record Conflict(String command, List<String> places, List<String> items)
+            implements CommandWritten {
 
         /** Checks the places as a conflict of one command alone checks them. */
         public Conflict {
             places = new Written.Conflict(places).places();
+            items = List.copyOf(items);
+        }
+
+        /**
+         * A conflict that names no item that moved.
+         *
+         * @param command the command's id
+         * @param places the places, as {@link Written.Conflict} names them
+         */
+        public Conflict(final String command, final List<String> places) {
+            this(command, places, List.of());
         }
     }
 
