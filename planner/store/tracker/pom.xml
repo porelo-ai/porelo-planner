@@ -18,17 +18,8 @@
     </properties>
     <dependencies>
         <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-planner-store-files</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
