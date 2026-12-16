@@ -101,6 +101,18 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-varlink</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire-adapter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-tasks-contract</artifactId>
+        </dependency>
         <!-- The planner's log file is set up in code, so the native image carries no logging XML. -->
         <dependency>
             <groupId>org.slf4j</groupId>

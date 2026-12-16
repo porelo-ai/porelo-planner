@@ -2,11 +2,12 @@ package org.fuin.porelo.planner.app;
 
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -23,9 +24,13 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
+import org.fuin.porelo.planner.app.relationsplant.PlantedWireUse;
 import org.fuin.porelo.planner.core.relationsplant.PlantedUse;
 import org.fuin.porelo.planner.store.files.FilePlanStore;
 import org.fuin.porelo.planted.Unlisted;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -41,30 +46,68 @@ class ModuleRelationsTest {
 
     private static final String PORELO = "org.fuin.porelo..";
 
+    private static final String WIRE = "org.fuin.porelo.wire.";
+
+    /** The classes porelo-wire's package lends to the adapter protocol's artifact. */
+    private static final Set<String> ADAPTER_WORDS =
+            Set.of(WIRE + "AdapterWords", WIRE + "ChosenEnvironment", WIRE + "BuildFields");
+
+    /** The classes porelo-wire's package lends to the varlink transport's artifact. */
+    private static final Set<String> SOCKETS = Set.of(WIRE + "SocketContext", WIRE + "LiveSocket");
+
+    /** The daemon's contract, which shares its package with the varlink transport. */
+    private static final String TASKS_CONTRACT = WIRE + "varlink.TasksContract";
+
     /**
-     * The packages of every Porelo artifact a module may declare. The store's interface package is
-     * named exactly, since the store implementations nest in it.
+     * What every Porelo artifact a module may declare holds. The store's interface package is named
+     * exactly, since the store implementations nest in it; porelo-wire's packages are split across
+     * four artifacts, so those are told apart by class where they share a package.
      */
-    private static final Map<String, String> PACKAGES =
+    private static final Map<String, Holding> HOLDS =
             Map.ofEntries(
-                    Map.entry("porelo-planner-app", "org.fuin.porelo.planner.app.."),
-                    Map.entry("porelo-planner-client", "org.fuin.porelo.planner.client.."),
-                    Map.entry("porelo-planner-core", "org.fuin.porelo.planner.core.."),
-                    Map.entry("porelo-planner-store-api", "org.fuin.porelo.planner.store"),
+                    Map.entry("porelo-planner-app", Holding.of("org.fuin.porelo.planner.app..")),
                     Map.entry(
-                            "porelo-planner-store-files", "org.fuin.porelo.planner.store.files.."),
-                    Map.entry("porelo-planner-store-git", "org.fuin.porelo.planner.store.git.."),
+                            "porelo-planner-client",
+                            Holding.of("org.fuin.porelo.planner.client..")),
+                    Map.entry("porelo-planner-core", Holding.of("org.fuin.porelo.planner.core..")),
+                    Map.entry(
+                            "porelo-planner-store-api",
+                            Holding.of("org.fuin.porelo.planner.store")),
+                    Map.entry(
+                            "porelo-planner-store-files",
+                            Holding.of("org.fuin.porelo.planner.store.files..")),
+                    Map.entry(
+                            "porelo-planner-store-git",
+                            Holding.of("org.fuin.porelo.planner.store.git..")),
                     Map.entry(
                             "porelo-planner-store-issues",
-                            "org.fuin.porelo.planner.store.issues.."),
+                            Holding.of("org.fuin.porelo.planner.store.issues..")),
                     Map.entry(
-                            "porelo-planner-store-local", "org.fuin.porelo.planner.store.local.."),
+                            "porelo-planner-store-local",
+                            Holding.of("org.fuin.porelo.planner.store.local..")),
                     Map.entry(
                             "porelo-planner-store-tracker",
-                            "org.fuin.porelo.planner.store.tracker.."),
-                    Map.entry("porelo-build-api", "org.fuin.porelo.build.api.."),
-                    Map.entry("porelo-issues-api", "org.fuin.porelo.issues.api.."),
-                    Map.entry("porelo-wire", "org.fuin.porelo.wire.."));
+                            Holding.of("org.fuin.porelo.planner.store.tracker..")),
+                    Map.entry("porelo-build-api", Holding.of("org.fuin.porelo.build.api..")),
+                    Map.entry("porelo-issues-api", Holding.of("org.fuin.porelo.issues.api..")),
+                    Map.entry(
+                            "porelo-wire",
+                            new Holding(
+                                    "org.fuin.porelo.wire",
+                                    Set.of(),
+                                    union(ADAPTER_WORDS, SOCKETS))),
+                    Map.entry(
+                            "porelo-wire-varlink",
+                            new Holding(
+                                    "org.fuin.porelo.wire.varlink..",
+                                    SOCKETS,
+                                    Set.of(TASKS_CONTRACT))),
+                    Map.entry(
+                            "porelo-wire-adapter",
+                            new Holding("org.fuin.porelo.wire.adapter..", ADAPTER_WORDS, Set.of())),
+                    Map.entry(
+                            "porelo-tasks-contract",
+                            new Holding(null, Set.of(TASKS_CONTRACT), Set.of())));
 
     /**
      * Each module with main code, by its folder, and the Porelo artifacts its main code may use.
@@ -85,7 +128,10 @@ class ModuleRelationsTest {
                                     "porelo-planner-store-tracker",
                                     "porelo-build-api",
                                     "porelo-issues-api",
-                                    "porelo-wire")),
+                                    "porelo-wire",
+                                    "porelo-wire-varlink",
+                                    "porelo-wire-adapter",
+                                    "porelo-tasks-contract")),
                     "planner/client",
                     new Module("porelo-planner-client", Set.of()),
                     "planner/core",
@@ -147,27 +193,39 @@ class ModuleRelationsTest {
     void everyPlannerClassLiesInAModulesOwnPackage() {
         var own =
                 MODULES.values().stream()
-                        .map(module -> PACKAGES.get(module.artifact()))
-                        .toArray(String[]::new);
+                        .map(module -> HOLDS.get(module.artifact()).predicate())
+                        .reduce((first, second) -> first.or(second))
+                        .orElseThrow();
         var outside =
                 CLASSES.stream()
                         .filter(resideInAPackage("org.fuin.porelo.planner.."))
-                        .filter(not(resideInAnyPackage(own)))
+                        .filter(not(own))
                         .map(type -> type.getName())
                         .collect(Collectors.toCollection(TreeSet::new));
 
         assertThat(outside).as("planner main classes outside every module's own package").isEmpty();
     }
 
-    // Harm: an empty import, or a package renamed away, passes every rule silently.
+    // Harm: an empty import, or a package or class moved away, passes every rule silently.
     @Test
-    void theImportHoldsTheMainClassesOfEveryListedPackage() {
+    void theImportHoldsTheMainClassesOfEveryListedArtifact() {
         var empty =
-                PACKAGES.values().stream()
-                        .filter(pkg -> CLASSES.stream().noneMatch(resideInAPackage(pkg)))
+                HOLDS.entrySet().stream()
+                        .filter(entry -> CLASSES.stream().noneMatch(entry.getValue().predicate()))
+                        .map(Map.Entry::getKey)
+                        .collect(Collectors.toCollection(TreeSet::new));
+        var missing =
+                HOLDS.values().stream()
+                        .flatMap(
+                                holding ->
+                                        Stream.concat(
+                                                holding.borrowed().stream(),
+                                                holding.lent().stream()))
+                        .filter(name -> !CLASSES.contain(name))
                         .collect(Collectors.toCollection(TreeSet::new));
 
-        assertThat(empty).as("listed packages whose main classes the import lacks").isEmpty();
+        assertThat(empty).as("listed artifacts whose main classes the import lacks").isEmpty();
+        assertThat(missing).as("classes named one by one that the import lacks").isEmpty();
     }
 
     // Harm: a map that drifts from the poms guards dependencies nobody declares any more.
@@ -219,6 +277,57 @@ class ModuleRelationsTest {
                 .hasMessageContaining(Unlisted.class.getName());
     }
 
+    // Harm: a nested class of a class lent to another artifact counts under its package's artifact,
+    // so a use of it is judged by the wrong artifact's rule.
+    @Test
+    void eachWireClassBelongsToTheOneArtifactOfItsTopLevelClass() {
+        var wire = CLASSES.stream().filter(resideInAPackage("org.fuin.porelo.wire..")).toList();
+        var wrong = new TreeMap<String, String>();
+        for (var type : wire) {
+            var owners = owners(type);
+            var topLevel = owners(CLASSES.get(type.getName().replaceFirst("\\$.*", "")));
+            if (owners.size() != 1 || !owners.equals(topLevel)) {
+                wrong.put(type.getName(), owners + " beside its top-level class's " + topLevel);
+            }
+        }
+
+        assertThat(wire)
+                .as("nested classes of a lent class the import holds")
+                .anyMatch(type -> type.getName().startsWith(WIRE + "SocketContext$"));
+        assertThat(wrong).as("wire classes by the artifacts that claim them").isEmpty();
+    }
+
+    // Harm: where porelo-wire's packages are split, a module that names one artifact of a package
+    // uses a class of its neighbor, which only another dependency brings along.
+    @Test
+    void theRuleTellsTheSplitWireArtifactsApartByClass() {
+        var planted = imported(PlantedWireUse.class);
+        var app = MODULES.get("planner/app");
+        var withoutContractAndProtocol =
+                new Module(
+                        app.artifact(),
+                        app.uses().stream()
+                                .filter(
+                                        artifact ->
+                                                !Set.of(
+                                                                "porelo-tasks-contract",
+                                                                "porelo-wire-adapter")
+                                                        .contains(artifact))
+                                .collect(Collectors.toSet()));
+
+        assertThatThrownBy(() -> rule(withoutContractAndProtocol).check(planted))
+                .as(
+                        "the app's rule without the contract and the protocol over a class that uses both")
+                .hasMessageContaining(PlantedWireUse.class.getName())
+                .hasMessageContaining(TASKS_CONTRACT)
+                .hasMessageContaining(WIRE + "AdapterWords")
+                .hasMessageNotContaining("class object <" + VarlinkClient.class.getName() + ">")
+                .hasMessageNotContaining("class object <" + LimitFactors.class.getName() + ">");
+        assertThat(rule(app).evaluate(planted).hasViolation())
+                .as("the app's rule as its pom stands over the same class")
+                .isFalse();
+    }
+
     /** The main classes, and the planted test classes named. */
     private static JavaClasses imported(Class<?>... planted) {
         var files =
@@ -234,16 +343,23 @@ class ModuleRelationsTest {
                 .importPackages("org.fuin.porelo");
     }
 
+    private static Set<String> owners(JavaClass type) {
+        return HOLDS.entrySet().stream()
+                .filter(entry -> entry.getValue().predicate().test(type))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
     private static ArchRule rule(Module module) {
         var allowed =
                 Stream.concat(Stream.of(module.artifact()), module.uses().stream())
-                        .map(PACKAGES::get)
-                        .toArray(String[]::new);
+                        .map(artifact -> HOLDS.get(artifact).predicate())
+                        .reduce((first, second) -> first.or(second))
+                        .orElseThrow();
         return noClasses()
-                .that()
-                .resideInAPackage(PACKAGES.get(module.artifact()))
+                .that(HOLDS.get(module.artifact()).predicate())
                 .should()
-                .dependOnClassesThat(resideInAPackage(PORELO).and(not(resideInAnyPackage(allowed))))
+                .dependOnClassesThat(resideInAPackage(PORELO).and(not(allowed)))
                 .because(module.artifact() + " uses only the Porelo packages its pom declares");
     }
 
@@ -294,5 +410,35 @@ class ModuleRelationsTest {
         return found.isEmpty() ? "" : found.get(0).getTextContent().trim();
     }
 
+    private static Set<String> union(Set<String> first, Set<String> second) {
+        return Stream.concat(first.stream(), second.stream()).collect(Collectors.toSet());
+    }
+
     private record Module(String artifact, Set<String> uses) {}
+
+    /**
+     * What one artifact holds: the classes of a package pattern (none for porelo-tasks-contract),
+     * minus {@code lent}, its package's classes another artifact holds, plus {@code borrowed},
+     * classes of another package it holds; a nested class goes with its top-level class.
+     */
+    private record Holding(@Nullable String packages, Set<String> borrowed, Set<String> lent) {
+
+        static Holding of(String packages) {
+            return new Holding(packages, Set.of(), Set.of());
+        }
+
+        DescribedPredicate<JavaClass> predicate() {
+            DescribedPredicate<JavaClass> named = fullyNameIn(borrowed);
+            if (packages == null) {
+                return named;
+            }
+            return resideInAPackage(packages).and(not(fullyNameIn(lent))).or(named);
+        }
+
+        private static DescribedPredicate<JavaClass> fullyNameIn(Set<String> names) {
+            return DescribedPredicate.describe(
+                    "named one of " + new TreeSet<>(names),
+                    type -> names.contains(type.getName().replaceFirst("\\$.*", "")));
+        }
+    }
 }

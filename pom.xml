@@ -68,7 +68,8 @@
         <openapi-generator.version>7.27.0</openapi-generator.version>
         <!-- The templates for null-checked records; moved to their first release when there is one. -->
         <porelo.openapi.templates.version>0.1.0-SNAPSHOT</porelo.openapi.templates.version>
-        <!-- porelo's wire records, LimitFactors among them: the four factors every time limit follows. -->
+        <!-- porelo's wire modules, released together: porelo-wire (LimitFactors among its records: the four factors
+             every time limit follows), the varlink transport, the adapter protocol and the daemon's Tasks1 contract. -->
         <porelo.wire.version>0.5.1-SNAPSHOT</porelo.wire.version>
         <!-- porelo's adapter kit: the forge access an adapter is lent and the service it is started as. -->
         <porelo.build-api.version>0.5.1-SNAPSHOT</porelo.build-api.version>
@@ -100,6 +101,21 @@
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-wire</artifactId>
+                <version>${porelo.wire.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-wire-varlink</artifactId>
+                <version>${porelo.wire.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-wire-adapter</artifactId>
+                <version>${porelo.wire.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-tasks-contract</artifactId>
                 <version>${porelo.wire.version}</version>
             </dependency>
             <dependency>
