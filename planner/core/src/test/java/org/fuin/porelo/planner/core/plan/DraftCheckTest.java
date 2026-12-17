@@ -1,0 +1,216 @@
+package org.fuin.porelo.planner.core.plan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.core.plan.DraftCheck.Kind;
+import org.fuin.porelo.planner.core.plan.DraftCheck.Settle;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/** A draft names each check that stands against its release, over the board read now. */
+class DraftCheckTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-17T08:00:00Z");
+
+    /** Backlog is the state before the first measured one, Implementing. */
+    private static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Backlog", "Implementing", "Review", "Finishing", "Done"),
+                    List.of(),
+                    List.of("Done"),
+                    List.of("Implementing", "Review"));
+
+    static Board board(final Issue... issues) {
+        return new Board(
+                new Revision("r1"),
+                WORKFLOW,
+                List.of(
+                        new Story(
+                                "ST1",
+                                "One",
+                                "Backlog",
+                                "High",
+                                null,
+                                List.of("AA1", "AA3"),
+                                "",
+                                null),
+                        new Story("ST2", "Two", "Backlog", "High", null, List.of("BB1"), "", null)),
+                List.of(issues),
+                new Work(Map.of(), List.of()));
+    }
+
+    static Issue issue(
+            final String id,
+            final String state,
+            final @Nullable Double estimate,
+            final @Nullable String parent,
+            final String... by) {
+        return new Issue(
+                id,
+                "alpha",
+                "An issue",
+                state,
+                "M",
+                List.of(by),
+                parent,
+                null,
+                "",
+                Worker.AGENT,
+                Risk.ORDINARY,
+                estimate,
+                null);
+    }
+
+    /** A draft of the issues given, in their order. */
+    static Plan draft(final Scope.Entry... entries) {
+        return new Plan(
+                "plan-2",
+                PlanState.DRAFT,
+                1,
+                T0,
+                new Scope(List.of(entries)),
+                Bounds.of(T0.plusSeconds(12 * 3600), 1),
+                Inputs.EMPTY,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                null);
+    }
+
+    @Test
+    void aSettledDraftOfTwoStoriesAndAnIssueOfNoStoryHasNoCheck() {
+        // Harm: a draft the person may release is held by a check that names nothing true.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null),
+                        issue("AA1.1", "Backlog", 10.0, "AA1", "AA1"),
+                        issue("BB1", "Backlog", 20.0, null, "AA1"),
+                        issue("NN1", "Backlog", 15.0, null, "DD9"),
+                        issue("DD9", "Done", 5.0, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(
+                                new Scope.Entry("AA1", "ST1"),
+                                new Scope.Entry("AA1.1", "ST1"),
+                                new Scope.Entry("BB1", "ST2"),
+                                new Scope.Entry("NN1", null)),
+                        board,
+                        Map.of("plan-1", Set.of("CC1")));
+
+        assertThat(checks).as("a blocker in the draft or done holds nothing").isEmpty();
+    }
+
+    @Test
+    void eachOpenCheckIsNamedWithWhatThePersonMayDo() {
+        // Harm: a release starts an issue another plan works, one not ready to be built, or one
+        // whose dependency nobody builds.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null, "OO1", "HH1"),
+                        issue("AA3", "Implementing", 30.0, null),
+                        issue("BB1", "Backlog", null, null),
+                        issue("HH1", "Backlog", 10.0, null),
+                        issue("OO1", "Backlog", 10.0, null),
+                        issue("PP1", "Backlog", 10.0, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(
+                                new Scope.Entry("AA1", "ST1"),
+                                new Scope.Entry("AA3", "ST1"),
+                                new Scope.Entry("BB1", "ST2"),
+                                new Scope.Entry("PP1", null)),
+                        board,
+                        Map.of("plan-1", Set.of("HH1", "PP1")));
+
+        assertThat(checks)
+                .as("the checks, in the draft's order")
+                .extracting(
+                        DraftCheck.Check::kind,
+                        DraftCheck.Check::issue,
+                        DraftCheck.Check::names,
+                        DraftCheck.Check::settles)
+                .containsExactly(
+                        tuple(
+                                Kind.DEPENDENCY_OUTSIDE,
+                                "AA1",
+                                "OO1",
+                                List.of(Settle.TAKE_IN, Settle.LEAVE_OUT)),
+                        tuple(
+                                Kind.NOT_IN_BACKLOG,
+                                "AA3",
+                                "Implementing",
+                                List.of(Settle.LEAVE_OUT)),
+                        tuple(Kind.NO_ESTIMATE, "BB1", null, List.of(Settle.LEAVE_OUT)),
+                        tuple(Kind.HELD_BY_PLAN, "PP1", "plan-1", List.of(Settle.LEAVE_OUT)));
+    }
+
+    @Test
+    void aSubIssueOfAnIssueARunningPlanHoldsIsHeldByThatPlan() {
+        // Harm: a sub-issue is built twice, as a step of one plan and as an issue of another.
+        final Board board =
+                board(issue("AA1", "Backlog", 30.0, null), issue("AA1.1", "Backlog", 5.0, "AA1"));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("AA1.1", "ST1")),
+                        board,
+                        Map.of("plan-1", Set.of("AA1")));
+
+        assertThat(checks)
+                .extracting(DraftCheck.Check::kind, DraftCheck.Check::names)
+                .containsExactly(tuple(Kind.HELD_BY_PLAN, "plan-1"));
+    }
+
+    @Test
+    void anIssueWhoseOpenSubIssueARunningPlanHoldsIsHeldByThatPlan() {
+        // Harm: two plans work one sub-issue, one as an issue and one as a step of its parent.
+        final Board board =
+                board(issue("AA1", "Backlog", 30.0, null), issue("AA1.1", "Backlog", 5.0, "AA1"));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("AA1", "ST1")),
+                        board,
+                        Map.of("plan-1", Set.of("AA1.1")));
+
+        assertThat(checks)
+                .extracting(
+                        DraftCheck.Check::kind, DraftCheck.Check::issue, DraftCheck.Check::names)
+                .containsExactly(tuple(Kind.HELD_BY_PLAN, "AA1", "plan-1"));
+    }
+
+    @Test
+    void anIssueOffTheBoardOrOutsideItsStoryIsNamed() {
+        // Harm: a release orders a story's work for an issue the story does not need.
+        final Board board = board(issue("BB1", "Backlog", 20.0, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("BB1", "ST1"), new Scope.Entry("ZZ1", null)),
+                        board,
+                        Map.of());
+
+        assertThat(checks)
+                .extracting(
+                        DraftCheck.Check::kind, DraftCheck.Check::issue, DraftCheck.Check::names)
+                .containsExactly(
+                        tuple(Kind.NOT_IN_STORY, "BB1", "ST1"),
+                        tuple(Kind.NOT_ON_BOARD, "ZZ1", null));
+    }
+}

@@ -19,13 +19,19 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanFold;
+import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The plan's events committed by the durable work record and appended to the plan's log. */
+/**
+ * The plans' events committed by the durable work record and appended to each plan's log, each plan
+ * in a folder of its own.
+ */
 class WorkRecordPlanTest {
 
     private static final String SOURCE = "https://example.org/store.git";
@@ -44,13 +50,15 @@ class WorkRecordPlanTest {
             assertThat(record.latest().planEvents())
                     .as("the record keeps no event the log holds")
                     .isEmpty();
-            assertThat(texts(record.plan().read(1, 1 << 20)))
+            assertThat(texts(record.plan("plan-1").read(1, 1 << 20)))
                     .as("each event once, numbered in order")
                     .containsExactly("one", "two");
         }
         try (WorkRecord again = new WorkRecord(environment(directory), false)) {
             final WorkRun.Record record = again.open("project", SOURCE, null);
-            assertThat(record.plan().last()).as("a restart keeps the log as it was").isEqualTo(2);
+            assertThat(record.plan("plan-1").last())
+                    .as("a restart keeps the log as it was")
+                    .isEqualTo(2);
         }
     }
 
@@ -63,12 +71,13 @@ class WorkRecordPlanTest {
             record.locked(
                     session -> {
                         final Snapshot first =
-                                session.read().withPlanEvents(List.of(event("once")));
+                                session.read()
+                                        .withPlanEvents(Map.of("plan-1", List.of(event("once"))));
                         session.write(first.withGeneration(1));
                         session.write(first.withGeneration(2));
                         return null;
                     });
-            assertThat(record.plan().last()).as("one event, not two").isEqualTo(1);
+            assertThat(record.plan("plan-1").last()).as("one event, not two").isEqualTo(1);
         }
     }
 
@@ -92,7 +101,11 @@ class WorkRecordPlanTest {
                                                 session.write(
                                                         seen.withGeneration(seen.generation() + 1)
                                                                 .withPlanEvents(
-                                                                        List.of(event("locked"))));
+                                                                        Map.of(
+                                                                                "plan-1",
+                                                                                List.of(
+                                                                                        event(
+                                                                                                "locked")))));
                                                 return null;
                                             }));
             await(read);
@@ -101,11 +114,17 @@ class WorkRecordPlanTest {
                             "save-1",
                             snapshot ->
                                     snapshot.withPlanEvents(
-                                            append(snapshot.planEvents(), event("marked"))));
+                                            Map.of(
+                                                    "plan-1",
+                                                    append(
+                                                            snapshot.planEvents()
+                                                                    .getOrDefault(
+                                                                            "plan-1", List.of()),
+                                                            event("marked")))));
             marked.countDown();
             writer.get(10, TimeUnit.SECONDS);
             record.abandon(mark);
-            assertThat(texts(record.plan().read(1, 1 << 20)))
+            assertThat(texts(record.plan("plan-1").read(1, 1 << 20)))
                     .as("both events, each with a revision of its own")
                     .containsExactly("marked", "locked");
         }
@@ -119,7 +138,7 @@ class WorkRecordPlanTest {
             final WorkRun.Record record = records.open("project", SOURCE, null);
             write(record, new PlanStore.Line(0, "{\"revision\":0,\"marker\":\"unreadable\"}"));
             assertThat(record.latest().generation()).as("the run's write stands").isEqualTo(1);
-            assertThatThrownBy(() -> record.plan().plan())
+            assertThatThrownBy(() -> record.plan("plan-1").plan())
                     .as("the plan says it is damaged instead of answering without the event")
                     .isInstanceOf(PlanStore.Unavailable.class);
         }
@@ -131,9 +150,9 @@ class WorkRecordPlanTest {
         try (WorkRecord records = new WorkRecord(environment(directory), false)) {
             final WorkRun.Record record = records.open("project", SOURCE, null);
             write(record, event("run"));
-            final PlanStore.Line line = record.commitPlan(WorkRecordPlanTest::planLine);
+            final PlanStore.Line line = record.commitPlan("plan-1", WorkRecordPlanTest::planLine);
             assertThat(line.revision()).as("the next revision").isEqualTo(2);
-            assertThat(record.plan().last()).as("forced before it answered").isEqualTo(2);
+            assertThat(record.plan("plan-1").last()).as("forced before it answered").isEqualTo(2);
         }
     }
 
@@ -148,7 +167,7 @@ class WorkRecordPlanTest {
         final Path work = projectDirectory().resolve("work.json");
         final var tree =
                 (tools.jackson.databind.node.ObjectNode) WorkRecord.JSON.readTree(work.toFile());
-        final var events = tree.putArray("planEvents");
+        final var events = tree.putObject("planEvents").putArray("plan-1");
         events.addObject().put("revision", 1).put("line", line(1, "before"));
         events.addObject().put("revision", 2).put("line", line(2, "pending"));
         final String pending = WorkRecord.JSON.writeValueAsString(tree);
@@ -156,7 +175,7 @@ class WorkRecordPlanTest {
         try (WorkRecord records = new WorkRecord(environment(directory), false)) {
             final WorkRun.Record record =
                     records.open("project", "https://example.org/other.git", null);
-            assertThat(texts(record.plan().read(1, 1 << 20)))
+            assertThat(texts(record.plan("plan-1").read(1, 1 << 20)))
                     .as("the pending event is in the log though the record was cleared")
                     .containsExactly("before", "pending");
         }
@@ -173,7 +192,7 @@ class WorkRecordPlanTest {
             segment = onlySegment();
             Files.setPosixFilePermissions(segment, PosixFilePermissions.fromString("r--------"));
             write(record, event("two"));
-            assertThat(record.latest().planEvents())
+            assertThat(record.latest().planEvents().get("plan-1"))
                     .as("the record still carries the event the log refused")
                     .extracting(PlanStore.Line::revision)
                     .containsExactly(2L);
@@ -184,7 +203,7 @@ class WorkRecordPlanTest {
         try (WorkRecord again = new WorkRecord(environment(directory), false)) {
             final WorkRun.Record record = again.open("project", SOURCE, null);
             write(record, event("three"));
-            assertThat(texts(record.plan().read(1, 1 << 20)))
+            assertThat(texts(record.plan("plan-1").read(1, 1 << 20)))
                     .as("each event once, in order, after the log takes them again")
                     .containsExactly("one", "two", "three");
         }
@@ -203,7 +222,7 @@ class WorkRecordPlanTest {
                 assertThatThrownBy(() -> write(record, event("unsure")))
                         .as("the record cannot be written")
                         .isInstanceOf(RuntimeException.class);
-                assertThatThrownBy(() -> record.commitPlan(WorkRecordPlanTest::planLine))
+                assertThatThrownBy(() -> record.commitPlan("plan-1", WorkRecordPlanTest::planLine))
                         .as("no revision is given while the record's write is unsure")
                         .isInstanceOf(PlanStore.Unavailable.class);
             } finally {
@@ -211,9 +230,54 @@ class WorkRecordPlanTest {
                         project, PosixFilePermissions.fromString("rwx------"));
             }
             write(record, event("two"));
-            assertThat(record.commitPlan(WorkRecordPlanTest::planLine).revision())
+            assertThat(record.commitPlan("plan-1", WorkRecordPlanTest::planLine).revision())
                     .as("a write that stands lets the plan go on")
                     .isEqualTo(3);
+        }
+    }
+
+    // Harm: a read of a plan the project does not hold, or a change of a plan the record refuses,
+    // leaves an empty folder that every later start lists as one more plan of the project.
+    @Test
+    void neitherAReadOfAnUnknownPlanNorARefusedChangeOfOneMakesAFolder() throws Exception {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = records.open("project", SOURCE, null);
+            write(record, event("one"));
+
+            assertThat(record.plan("plan-read").plan())
+                    .as("an unknown plan reads as none")
+                    .isNull();
+            assertThat(record.plan("plan-read").last()).as("with no event").isZero();
+
+            final Path project = projectDirectory();
+            Files.setPosixFilePermissions(project, PosixFilePermissions.fromString("r-x------"));
+            try {
+                assertThatThrownBy(() -> write(record, event("unsure")))
+                        .as("the record cannot be written")
+                        .isInstanceOf(RuntimeException.class);
+                assertThatThrownBy(
+                                () ->
+                                        record.commitPlan(
+                                                "plan-refused", WorkRecordPlanTest::planLine))
+                        .as("the change refused while the record's write is unsure")
+                        .isInstanceOf(PlanStore.Unavailable.class);
+            } finally {
+                Files.setPosixFilePermissions(
+                        project, PosixFilePermissions.fromString("rwx------"));
+            }
+
+            assertThat(record.planIds()).as("the plans the record keeps").containsExactly("plan-1");
+            assertThat(project.resolve("plans").resolve("plan-read"))
+                    .as("no folder for the read")
+                    .doesNotExist();
+            assertThat(project.resolve("plans").resolve("plan-refused"))
+                    .as("no folder for the refused change")
+                    .doesNotExist();
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            assertThat(again.open("project", SOURCE, null).planIds())
+                    .as("a restart lists no other plan")
+                    .containsExactly("plan-1");
         }
     }
 
@@ -226,7 +290,7 @@ class WorkRecordPlanTest {
         }
         final Path from = projectDirectory();
         final List<Path> planFiles;
-        try (Stream<Path> listed = Files.list(from)) {
+        try (Stream<Path> listed = Files.list(from.resolve("plans/plan-1"))) {
             planFiles =
                     listed.filter(
                                     path ->
@@ -244,19 +308,271 @@ class WorkRecordPlanTest {
         Files.createDirectory(to.getParent(), owner);
         Files.createDirectory(to, owner);
         for (final Path file : planFiles) {
-            Files.copy(file, to.resolve(file.getFileName()));
+            Files.createDirectories(to.resolve("plans/plan-1"), owner);
+            Files.copy(file, to.resolve("plans/plan-1").resolve(file.getFileName()));
         }
         Files.copy(from.resolve("work.json"), to.resolve("work.json"));
         try (WorkRecord records = new WorkRecord(environment(elsewhere), false)) {
             final WorkRun.Record record = records.open("project", SOURCE, null);
-            assertThat(texts(record.plan().read(1, 1 << 20)))
+            assertThat(texts(record.plan("plan-1").read(1, 1 << 20)))
                     .as("the same events from another state directory")
                     .containsExactly("one");
         }
     }
 
+    // Harm: two plans of one project share a folder or a journal, so ending one ends or changes
+    // the other, or a restart reads back only one of them.
+    @Test
+    void twoPlansKeepAFolderAndJournalEachAndEndingOneLeavesTheOtherAsItWas() throws Exception {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = records.open("project", SOURCE, null);
+            record.locked(
+                    session -> {
+                        final Snapshot seen = session.read();
+                        session.write(
+                                seen.withGeneration(seen.generation() + 1)
+                                        .withPlanEvents(
+                                                Map.of(
+                                                        "plan-a",
+                                                        List.of(started("plan-a", "ST1")),
+                                                        "plan-b",
+                                                        List.of(started("plan-b", "ST2")))));
+                        return null;
+                    });
+            assertThat(record.planIds())
+                    .as("a journal of each plan")
+                    .containsExactlyInAnyOrder("plan-a", "plan-b");
+            assertThat(segments("plan-a")).as("the first plan's own folder").isNotEmpty();
+            assertThat(segments("plan-b")).as("the second plan's own folder").isNotEmpty();
+            final List<PlanStore.Line> before = record.plan("plan-b").read(1, 1 << 20).lines();
+
+            record.commitPlan("plan-a", revision -> ended(revision, "plan-a"));
+
+            assertThat(state(record, "plan-a")).as("the first plan").isEqualTo(PlanState.ENDED);
+            assertThat(state(record, "plan-b")).as("the second plan").isEqualTo(PlanState.RUNNING);
+            assertThat(record.plan("plan-b").read(1, 1 << 20).lines())
+                    .as("the second plan's events, unchanged")
+                    .isEqualTo(before);
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(record.planIds())
+                    .as("both plans read back after a restart")
+                    .containsExactlyInAnyOrder("plan-a", "plan-b");
+            assertThat(state(record, "plan-a")).as("the first plan").isEqualTo(PlanState.ENDED);
+            assertThat(state(record, "plan-b")).as("the second plan").isEqualTo(PlanState.RUNNING);
+        }
+    }
+
+    // Harm: a plan the project kept before each plan had a folder of its own is read as one of
+    // the new plans, or stays on the disk unsaid.
+    @Test
+    void theProjectsOneOldPlanIsDroppedAtTheOpenWithALogLine() throws Exception {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            write(records.open("project", SOURCE, null), event("kept"));
+        }
+        final var ownerOnly = PosixFilePermissions.fromString("rw-------");
+        final Path oldPlan = projectDirectory().resolve("plan.json");
+        final Path oldSegment = projectDirectory().resolve("events-1.jsonl");
+        Files.writeString(oldPlan, "{}", StandardCharsets.UTF_8);
+        Files.writeString(oldSegment, line(1, "old") + "\n", StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(oldPlan, ownerOnly);
+        Files.setPosixFilePermissions(oldSegment, ownerOnly);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        final ch.qos.logback.classic.Logger log =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(WorkRecord.class);
+        log.addAppender(lines);
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(record.planIds())
+                    .as("the plan kept in its folder")
+                    .containsExactly("plan-1");
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertThat(oldPlan).as("the old plan's file").doesNotExist();
+        assertThat(oldSegment).as("the old plan's log").doesNotExist();
+        assertThat(lines.list)
+                .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .as("one line that says so")
+                .filteredOn(line -> line.contains("single plan"))
+                .singleElement()
+                .satisfies(
+                        line ->
+                                assertThat(line)
+                                        .as("naming the project")
+                                        .contains("project")
+                                        .contains("one folder each"));
+    }
+
+    // Harm: a restart drops the whole record, a plan's run and every idea, result and report with
+    // it, because a run beside it belongs to no plan, as every run of a Start on a story does.
+    @Test
+    void aRunOfNoPlanBesideARunOfAPlanIsKeptAfterARestart() throws Exception {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            records.open("project", SOURCE, null)
+                    .locked(
+                            session -> {
+                                session.write(
+                                        new Snapshot(
+                                                1,
+                                                Map.of(
+                                                        "ST1",
+                                                        planless("ST1"),
+                                                        "ST2",
+                                                        ofPlan(planless("ST2"), "plan-2"))));
+                                return null;
+                            });
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(record.latest().runs()).as("both runs kept").containsOnlyKeys("ST1", "ST2");
+            assertThat(java.util.Objects.requireNonNull(record.latest().runs().get("ST1")).plan())
+                    .as("the run of the Start still of no plan")
+                    .isNull();
+            assertThat(java.util.Objects.requireNonNull(record.latest().runs().get("ST2")).plan())
+                    .as("the run of the plan still of its plan")
+                    .isEqualTo("plan-2");
+            assertThat(record.latest().generation()).as("no reset").isEqualTo(1);
+        }
+        withoutPlanProperty();
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(record.latest().runs())
+                    .as("a record whose runs name no plan property is kept too")
+                    .containsOnlyKeys("ST1", "ST2");
+            assertThat(record.latest().runs().values())
+                    .as("each run then of no plan")
+                    .allSatisfy(run -> assertThat(run.plan()).as("its plan").isNull());
+        }
+    }
+
+    // Harm: an entry under the plans folder that is no plan's folder is passed over, or fails the
+    // open with an error the person cannot read.
+    @Test
+    void anEntryOfThePlansFolderThatIsNoPlanRefusesTheRecordWithItsReason() throws Exception {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            write(records.open("project", SOURCE, null), event("kept"));
+        }
+        final Path stray = projectDirectory().resolve("plans").resolve("Not A Plan");
+        Files.writeString(stray, "marker", StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(stray, PosixFilePermissions.fromString("rw-------"));
+
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            assertThatThrownBy(() -> again.open("project", SOURCE, null))
+                    .as("the record refused")
+                    .isInstanceOf(org.fuin.porelo.planner.core.WorkRefusal.class)
+                    .hasMessageContaining("no plan's folder");
+        }
+    }
+
+    private List<Path> segments(final String plan) throws java.io.IOException {
+        try (Stream<Path> listed = Files.list(projectDirectory().resolve("plans").resolve(plan))) {
+            return listed.filter(path -> path.getFileName().toString().startsWith("events-"))
+                    .toList();
+        }
+    }
+
+    private static PlanState state(final WorkRun.Record record, final String plan) {
+        final org.fuin.porelo.planner.core.plan.@org.jspecify.annotations.Nullable Plan read =
+                PlanFold.apply(CODEC, null, record.plan(plan).read(1, 1 << 20).lines());
+        return java.util.Objects.requireNonNull(read, "the plan " + plan).state();
+    }
+
+    /** A plan's start of a story, numbered by the record. */
+    private static PlanStore.Line started(final String plan, final String story) {
+        return new PlanStore.Line(
+                0,
+                CODEC.line(
+                        new PlanEvent(
+                                0,
+                                Instant.parse("2026-12-10T08:00:00Z"),
+                                EventKind.PLAN_STARTED,
+                                Maker.PERSON,
+                                new Reason("STARTED", "Started."),
+                                null,
+                                plan,
+                                Map.of(
+                                        "end", "2026-12-10T20:00:00Z",
+                                        "tokens", "1000",
+                                        "story", story,
+                                        "issues", "AA1"))));
+    }
+
+    /** The person's end of a plan, at a revision. */
+    private static String ended(final long revision, final String plan) {
+        return CODEC.line(
+                new PlanEvent(
+                        revision,
+                        Instant.parse("2026-12-10T09:00:00Z"),
+                        EventKind.PLAN_ENDED,
+                        Maker.PERSON,
+                        new Reason("ENDED_BY_PERSON", "The person ended the plan."),
+                        null,
+                        plan,
+                        Map.of()));
+    }
+
+    /** A run kept before each run had its plan. */
+    private static Run planless(final String story) {
+        return new Run(
+                "00000000-0000-0000-0000-000000000001",
+                story,
+                "Building",
+                "AGENT",
+                "",
+                "START",
+                2,
+                List.of(),
+                List.of(),
+                "2026-01-01T00:00:00Z",
+                List.of(),
+                Map.of(),
+                false,
+                false,
+                null);
+    }
+
+    /** The record as one written before each run had its plan leaves it: no run names a plan. */
+    private void withoutPlanProperty() throws java.io.IOException {
+        final Path work = projectDirectory().resolve("work.json");
+        final var tree =
+                (tools.jackson.databind.node.ObjectNode) WorkRecord.JSON.readTree(work.toFile());
+        for (final var run : tree.path("runs")) {
+            ((tools.jackson.databind.node.ObjectNode) run).remove("plan");
+        }
+        Files.writeString(work, WorkRecord.JSON.writeValueAsString(tree), StandardCharsets.UTF_8);
+    }
+
+    /** A run as it is under another id, belonging to a plan. */
+    private static Run ofPlan(final Run run, final String plan) {
+        return new Run(
+                "00000000-0000-0000-0000-000000000002",
+                plan,
+                run.story(),
+                run.to(),
+                run.mode(),
+                run.comment(),
+                run.coordinator(),
+                run.readingRounds(),
+                run.issueReadingRounds(),
+                run.repositories(),
+                run.since(),
+                run.offers(),
+                run.issues(),
+                run.stopped(),
+                run.halted(),
+                run.pending(),
+                run.places(),
+                run.placeOffers(),
+                run.heldBack());
+    }
+
     private Path onlySegment() throws java.io.IOException {
-        try (Stream<Path> listed = Files.list(projectDirectory())) {
+        try (Stream<Path> listed = Files.list(projectDirectory().resolve("plans/plan-1"))) {
             return listed.filter(path -> path.getFileName().toString().startsWith("events-"))
                     .reduce(
                             (one, two) -> {
@@ -288,7 +604,14 @@ class WorkRecordPlanTest {
                     final Snapshot seen = session.read();
                     session.write(
                             seen.withGeneration(seen.generation() + 1)
-                                    .withPlanEvents(append(seen.planEvents(), event)));
+                                    .withPlanEvents(
+                                            Map.of(
+                                                    "plan-1",
+                                                    append(
+                                                            seen.planEvents()
+                                                                    .getOrDefault(
+                                                                            "plan-1", List.of()),
+                                                            event))));
                     return null;
                 });
     }

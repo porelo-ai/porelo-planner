@@ -92,8 +92,22 @@ class MockModeTest {
     void theMockPlanPlacesEachIssueOfItsOwnBoardOnAnAgentsLane() throws Exception {
         // Harm: the window's plan picture and MCP's fixtures meet no agent lane, sub-lane, step,
         // need or critical path, or cite issues outside the mock board.
+        final JsonNode listed = json(call(runtime, "GET", "/projects/any/plans", null));
+        assertThat(
+                        listed.get("plans")
+                                .valueStream()
+                                .map(each -> each.get("id").asString())
+                                .toList())
+                .as("the mock lists its one plan")
+                .containsExactly("mock-plan");
+        final HttpResponse<String> other =
+                call(runtime, "GET", "/projects/any/plans/another-plan", null);
+        assertThat(other.statusCode()).as("a plan the mock does not hold").isEqualTo(404);
+        assertThat(JSON.readTree(other.body()).get("title").asString())
+                .as("its refusal")
+                .isEqualTo("NoPlan");
         final JsonNode plan =
-                json(call(runtime, "GET", "/projects/any/plan?placements=true", null));
+                json(call(runtime, "GET", "/projects/any/plans/mock-plan?placements=true", null));
         assertThat(plan.get("name").asString())
                 .as("the mock plan's name")
                 .isEqualTo("The mock round");
@@ -146,7 +160,7 @@ class MockModeTest {
         // Harm: the window's plan picture is tested against groups per repository that no
         // planner answers any more.
         final JsonNode plan =
-                json(call(runtime, "GET", "/projects/any/plan?placements=true", null));
+                json(call(runtime, "GET", "/projects/any/plans/mock-plan?placements=true", null));
 
         assertThat(plan.path("placements").valueStream().toList())
                 .as("the mock plan's placements")
@@ -180,25 +194,41 @@ class MockModeTest {
         // Harm: the window's rename test meets no answer, or a name of one test leaks into the
         // next.
         final long seen =
-                json(call(runtime, "GET", "/projects/any/plan", null)).get("revision").asLong();
+                json(call(runtime, "GET", "/projects/any/plans/mock-plan", null))
+                        .get("revision")
+                        .asLong();
         final String at = ",\"seen\":{\"revision\":" + seen + "}}";
 
         final HttpResponse<String> renamed =
-                call(runtime, "PUT", "/projects/any/plan/name", "{\"name\":\"Renamed\"" + at);
+                call(
+                        runtime,
+                        "PUT",
+                        "/projects/any/plans/mock-plan/name",
+                        "{\"name\":\"Renamed\"" + at);
         assertThat(renamed.statusCode()).as("the rename").isEqualTo(200);
         assertThat(json(renamed).get("name").asString())
                 .as("the name answered")
                 .isEqualTo("Renamed");
-        assertThat(json(call(runtime, "GET", "/projects/any/plan", null)).get("name").asString())
+        assertThat(
+                        json(call(runtime, "GET", "/projects/any/plans/mock-plan", null))
+                                .get("name")
+                                .asString())
                 .as("the name read")
                 .isEqualTo("Renamed");
         assertThat(
-                        call(runtime, "PUT", "/projects/any/plan/name", "{\"name\":\" \"" + at)
+                        call(
+                                        runtime,
+                                        "PUT",
+                                        "/projects/any/plans/mock-plan/name",
+                                        "{\"name\":\" \"" + at)
                                 .statusCode())
                 .as("only blanks")
                 .isEqualTo(400);
         call(runtime, "POST", "/mock/reset", null);
-        assertThat(json(call(runtime, "GET", "/projects/any/plan", null)).get("name").asString())
+        assertThat(
+                        json(call(runtime, "GET", "/projects/any/plans/mock-plan", null))
+                                .get("name")
+                                .asString())
                 .as("the mock's own name after a reset")
                 .isEqualTo("The mock round");
     }
@@ -440,13 +470,13 @@ class MockModeTest {
     void aPreviewOfTheMockPlanAnswersItsStoriesItsCriticalPathAndNothingMoved() throws Exception {
         // Harm: an agent's tests of the preview get nothing from the mock, or a mock that moves.
         final JsonNode plan =
-                json(call(runtime, "GET", "/projects/any/plan?placements=true", null));
+                json(call(runtime, "GET", "/projects/any/plans/mock-plan?placements=true", null));
         final JsonNode preview =
                 json(
                         call(
                                 runtime,
                                 "POST",
-                                "/projects/any/plan/preview?placements=true",
+                                "/projects/any/plans/mock-plan/preview?placements=true",
                                 "{\"inputs\":{\"wip\":2},\"seen\":{\"revision\":"
                                         + plan.path("revision").asLong()
                                         + "}}"));

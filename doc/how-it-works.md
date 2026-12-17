@@ -20,16 +20,16 @@ for, and how to install it, are on the [overview](index.md).
 
 ## Installation and plans
 
-The planner makes plans only on the full installation of the computer it runs on. On the minimal one a story's
-work order still runs its tasks one after the other - build, reading, rework - but no run makes or joins a plan: no
-plan event is written, no plan bounds a start and no run carries a plan id. Each write reads the installation
-anew, so after a switch to the full installation the next run makes its plan, while a run started without one stays
-without one until it ends. Every plan route, a task's plan tools among them, answers `PlansNeedFullInstallation`
-on the minimal installation, with the step to the full one and its console command as Porelo gives them. While the
-installation cannot be read, a plan route and a new work run are refused as `InstallationUnreadable` with the
-reason, and the board still reads and moves. The workflow and the board carry the installation for the window. The
-planner asks Porelo once, then serves its last answer and asks again beside the work once that answer is a few
-seconds old, so no write waits on Porelo; the mock mode always answers the full one.
+The planner keeps plans only on the full installation of the computer it runs on. A Start on a story makes no plan
+on either: its work order runs its tasks one after the other - build, reading, rework - free of every plan's lanes and
+WIP limit, and its run carries no plan id. On the minimal installation no run enters a plan at all: no plan event is
+written and no plan bounds a start. Each write of a run of a plan reads the installation anew, so a run started
+without a plan stays without one until it ends. Every plan route, a task's plan tools among them, answers
+`PlansNeedFullInstallation` on the minimal installation, with the step to the full one and its console command as
+Porelo gives them. While the installation cannot be read, a plan route and a new run of a plan are refused as
+`InstallationUnreadable` with the reason, and the board still reads and moves. The workflow and the board carry the
+installation for the window. The planner asks Porelo once, then serves its last answer and asks again beside the
+work once that answer is a few seconds old, so no write waits on Porelo; the mock mode always answers the full one.
 
 ## The planning repository's settings
 
@@ -176,15 +176,50 @@ What it answers:
 
 ## The plan
 
-A project's work runs under a plan, an object of the planner's own: its id, its state (DRAFT, RUNNING, ENDED), its
-scope, its bounds, its inputs, the placements of its groups, a baseline per story and a forecast. The scope is one
+A project's released work runs under a plan, an object of the planner's own: its id, its state (DRAFT, RUNNING, ENDED),
+its scope, its bounds, its inputs, the placements of its groups, a baseline per story and a forecast. The scope is one
 ordered list of the plan's issues, each with its story or none. A group is one issue of a story, which the task of its
 story and repository works; it is what is placed, on the lane of the agent responsible for its repository. An issue of
 no story owns its group itself, as a story owns its issues' groups, with its own baseline and planned end; groups,
 baselines and forecasts are kept per story, and per issue of no story.
 
-- **Start work makes or joins the plan.** A Start on a story while no plan runs makes a plan of that story; while one
-  runs, the story joins it. A story's baseline is frozen as it joins. There is one running plan per project.
+- **A Start on a story enters no plan; a plan starts from its draft's release.** A Start on a story makes no plan and
+  joins none, and its run names none, so its tasks start free of every plan's lanes and WIP limit. A run enters a plan
+  only by the release of that plan's draft, and names that plan; a run that replaces one whose plan still runs keeps
+  that plan, and no run ever moves to another plan. A story's baseline is frozen as its plan starts. Several plans of
+  one project run at once, each with its own file, journal and events. The runs stay kept by story, one run per story,
+  until one story can be in two plans. Every plan path names its plan: `/projects/{project}/plans/{plan}` and the
+  paths below it answer that plan alone, NoPlan for an id the project does not hold; `/projects/{project}/plan` is no path.
+- **A plan is drafted from chosen issues and released as a plan of its own.** A draft is a plan in state DRAFT under an
+  id of its own; each change of it is one DRAFT_CHANGED event that names its whole scope, each issue with its story or
+  none, and the bounds the work rules give at that time. A draft names each open check over the board read now: an issue
+  the board does not hold, one its story does not hold, one outside the workflow's backlog state, one without an
+  estimate, a dependency not done that neither the draft nor a running plan holds (settled by taking it in or leaving
+  the issue out, nothing else), and an issue another running plan of the project holds (settled only by leaving it out);
+  a sub-issue counts as held with its parent, and an issue as held with an open sub-issue of it, which the draft's plan
+  would place as its step. The release is refused as DraftEmpty for a draft of no issue, and as DraftNotReady with the
+  open checks while one is open; neither changes anything. Otherwise it is one PLAN_STARTED under the draft's own id
+  that names the whole scope and the work rules' bounds from the release on, never a SCOPE_CHANGED: the released plan
+  keeps the draft's name and never joins another plan. A plan that is no longer a draft is not released again. A
+  DRAFT_CHANGED changes nothing of a plan that is no draft.
+- **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
+  makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
+  id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last
+  read, set its issues at the revision seen, and delete it; `POST /projects/{project}/plans/{plan}/release` releases
+  it at the revision seen. A task may read a draft, which is not to be acted on; only the person changes or releases
+  one. A deleted draft ends as one PLAN_ENDED with the reason DRAFT_DELETED before it ever ran; its log is kept, and no
+  plan path answers it after. Under the minimal installation every one of these paths is refused as
+  PlansNeedFullInstallation before its request is read, changing nothing.
+- **A release orders each story of the plan by itself into it.** Right after the PLAN_STARTED, each story of the
+  scope is ordered with its chosen issues alone, toward the state its backlog leads to, in the first mode its work rule
+  offers, as a Start that names the released plan; the run it makes names that plan, and the write of the run carries
+  one RUN_ORDERED event of the plan. A story refused at its order is named with its refusal in the release's answer and
+  written as one RUN_ORDERED with the reason ORDER_REFUSED; the others run. An issue of no story is held by the plan
+  and refused at its order as IssueOfNoStory, since work is ordered by its story. The offers start as every offer does,
+  an attended one when the person presses it. When the planner stops between the release and an order, its next
+  opening of the project orders, once, each story of a released, running plan that neither a run of the plan nor a
+  RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not written, so that
+  opening orders it again.
 - **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
   600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
   rules, and the plan takes the built-in bounds.
@@ -193,12 +228,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   lane of its own, named by the repository, so a project without owners places as before. An owner naming a
   repository the project does not hold, or a repository under two owners, is a load fault naming both, and the plan
   takes the built-in bounds.
-- **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends
-  it (`POST /projects/{project}/plan/end` with the revision seen); or when its end time passes. Running tasks run on;
-  a group not started stays not started and joins a later plan only by the person's Start.
+- **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends it
+  (`POST /projects/{project}/plans/{plan}/end` with the revision seen); or when its end time passes. Running tasks run
+  on; a group not started stays not started and joins a later plan only by that plan's release.
 - **Every change is an event** with its revision, time, maker, reason code and text, the rule where one applies, its
   subject and what changed: each start, end, stop, gate wait, landing, attention and save of a run of the plan, the
-  plan's start, a story joining, a placement, each move of an item of the scope and the plan's end. The maker is a
+  plan's start, a placement, each move of an item of the scope and the plan's end. The maker is a
   kind: a call over the person's socket is the person's, a signed call a task's, named by its role and the offer of
   the written story's run that names the task, and a change made in no call the planner's. A task's call that no
   offer, or more than one run's offer, names is given to no maker: its write stands, its events are not written, and
@@ -218,8 +253,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   passes over a move so told. A stop between the write and the event leaves the mark, and the next start writes each
   event the plan's log does not hold for that command and item yet, so none is lost and none is written twice. A
   task's save keeps its record naming the task and its events as two duties of one mark, each cleared on its own. A
-  mark the plan can never take - no plan runs, or another plan than the one the save began under - is dropped with a
-  log line saying why; an item no longer in the plan's scope is passed over. A run's save is told by its run and keeps
+  mark the plan can never take - that plan no longer runs, or the project keeps it no more - is dropped with a log
+  line saying why; an item no longer in the plan's scope is passed over. A save that moves items of several plans
+  keeps each plan's moves apart, each written to its own plan's log. A run's save is told by its run and keeps
   no mark. A save of the local directory store writes without the outbox and is told by its board's note alone.
 - **After a restart the first read only notes the board**: a move made on the tracker while the planner was down is
   absorbed without an event.
@@ -234,7 +270,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   the row of its lane free first, the agent's own row on a tie. Porelo's task works one story's issues in one
   repository, so a lane's rows work at any time only the issues of the one task its agent runs: the sub-agents take
   the task's other issues, and an agent with several repositories, or several stories in one repository, works their
-  tasks one after another, each task's issues together while one of them is ready. An issue takes its estimate (the
+  tasks one after another, each task's issues together while one of them is ready. A lane runs one task at a time
+  per plan: each plan places its own groups on lanes of its own, so two plans of one project start tasks on one
+  repository, and with one agent, at the same time. An issue takes its estimate (the
   person's remaining estimate first, else the board's), a tenth longer on a sub-agent's row; one without an estimate
   counts zero minutes.
 - **An open sub-issue of an issue of the plan is a step of that issue**, its own group `<story>:<issue>:<sub-issue>`
@@ -251,7 +289,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   what starts now and in the forecast after. A group at work ends its whole estimate after its task's start, or what the
   person set as left after now, and a late one is taken to end now, so what waits for it moves with the time. A group at
   work or started holds its lane and its place under the limit for at least a minute, so a late or unestimated one still
-  counts. A group whose work waits at its gate, or that a fixed wait or an issue outside the plan holds, has no time,
+  counts. A group whose work waits at its gate, or that a wait the person named or an issue outside the plan holds, has no time,
   takes no lane and starts nothing; what waits on it has no time either, and a story with work of no time has no
   forecast end. A group no run of this planner works starts nothing but keeps its minutes in the forecast. Readings and
   reworks are offered at once and never placed.
@@ -337,29 +375,32 @@ baselines and forecasts are kept per story, and per issue of no story.
   kept per project and read again on a thread of its own once five minutes old, so the plan never waits for porelod
   inside the work record's lock. A failed read keeps the samples last read; until the first read ends, a recompute
   keeps each story's stored 80th percentile end instead of dropping it.
-- **The person sets the plan's inputs** (`PATCH /projects/{project}/plan/inputs` with the revision seen): the order of
-  the stories, sub-agents per lane (at most 4), the WIP limit, the end, the usage bound and per story what the
+- **The person sets the plan's inputs** (`PATCH /projects/{project}/plans/{plan}/inputs` with the revision seen): the
+  order of the stories, sub-agents per lane (at most 4), the WIP limit, the end, the usage bound and per story what the
   assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's
   lock, and the groups are then placed anew; nothing is written on the board, whose priorities stay. A task's signed
   call is refused, as for every operation of the person's.
-- **A caller previews the plan under given inputs** (`POST /projects/{project}/plan/preview` with the revision seen):
-  the same inputs as `PATCH .../plan/inputs`, and a further story of the board weighed as joined. The plan as it runs
+- **A caller previews the plan under given inputs** (`POST /projects/{project}/plans/{plan}/preview` with the revision
+  seen): the same inputs as `PATCH .../inputs`, and a further story of the board weighed as joined. The plan as it runs
   and the plan with the inputs are each placed anew over a copy at one time, with the same scheduler and the same
-  folding of PLACED events as setting the inputs, so the preview's placements are those setting the inputs would
-  give; it answers each story's ends, the critical path and the groups whose lane, start or end differs between the
-  two. Nothing is written: no event, no revision, no board, no lock of the work record, and no window is told. A
-  task's signed call is answered too, since only setting the inputs is the person's. A stale revision is refused as
+  folding of PLACED events as setting the inputs, so the preview's placements are those setting the inputs would give;
+  it answers each story's ends, the critical path and the groups whose lane, start or end differs between the two.
+  Nothing is written: no event, no revision, no board, no lock of the work record, and no window is told. A task's
+  signed call is answered too, since only setting the inputs is the person's. A stale revision is refused as
   PlanChanged.
-- **The person names the plan** (`PUT /projects/{project}/plan/name` with the revision seen): 1 to 120 code points
-  without a control character, a line or paragraph separator or an unpaired surrogate, blanks at its ends taken off. The rename is one PLAN_RENAMED event of the person's in the plan's log; it
-  places nothing anew, reads no board and tells no window, and getPlan answers the name from then on. A plan file
-  written before names were kept loads without one, and the window then shows `Plan <id>`. A task's signed call is
-  refused, and MCP does not offer it.
-- **`GET /projects/{project}/plan`** answers the plan as last computed and never waits for a writer; with
-  `placements=true` it names the placements too. The board names the running plan's id in `plan`; a person who never
-  looks at the plan sees the board as before.
-- **`GET /projects/{project}/plan/events?since=<revision>`** answers the events from a revision on in pages under
-  60,000 JSON characters, each at least one whole event, `next` naming where the following page starts. A revision
+- **The person names the plan** (`PUT /projects/{project}/plans/{plan}/name` with the revision seen): 1 to 120 code
+  points without a control character, a line or paragraph separator or an unpaired surrogate, blanks at its ends taken
+  off. The rename is one PLAN_RENAMED event of the person's in the plan's log; it places nothing anew, reads no board
+  and tells no window, and getPlan answers the name from then on. A plan file written before names were kept loads
+  without one, and the window then shows `Plan <id>`. A task's signed call is refused, and MCP does not offer it.
+- **`GET /projects/{project}/plans`** lists the project's plans in the order they started, each with its id, its name
+  where it has one, its state, when it started and, once ended, when it ended; the end's time is read from the plan's
+  log. A project that never had a plan lists none.
+- **`GET /projects/{project}/plans/{plan}`** answers the plan as last computed and never waits for a writer; with
+  `placements=true` it names the placements too. The board names the newest running plan's id in `plan`; a person who
+  never looks at the plan sees the board as before.
+- **`GET /projects/{project}/plans/{plan}/events?since=<revision>`** answers the events from a revision on in pages
+  under 60,000 JSON characters, each at least one whole event, `next` naming where the following page starts. A revision
   below the oldest the log keeps answers RevisionGone with that oldest, also for a later page whose start was dropped
   after the page before; never an empty page. A task's signed call is answered too.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
@@ -417,7 +458,12 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 
 ### The plan's files
 
-- **`plan.json` holds the project's plan as its events built it**, with `taken`, the last revision it took, and
+- **Each plan has a folder of its own, `plans/<plan id>/`, beside the work record**, read at each start; a plan id is 1
+  to 64 of `a-z`, `0-9` and `-`. An entry of `plans/` that is no plan's folder makes the work record unavailable,
+  naming it. A project's one plan kept beside the work record as `plan.json` and `events-*.jsonl`, from before each
+  plan had a folder, is deleted at the start with one line in the log; a work record whose runs name no plan is
+  dropped under the full installation as one reset, since nothing is kept compatible with it.
+- **`plan.json` holds the plan as its events built it**, with `taken`, the last revision it took, and
   `oldest`, the oldest revision the log keeps; it is replaced whole and forced, at most 16 MiB.
 - **`events-<first revision>.jsonl` hold the events**, one JSON line each, starting with its revision, at most 4 KiB;
   only appended, each append forced before anything answers, a new segment begun at 1 MiB with its name forced.

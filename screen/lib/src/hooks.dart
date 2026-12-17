@@ -91,7 +91,8 @@ class PlanningStartHooks {
   final PlanningWizards? wizards;
 }
 
-/// Which list the planning screen shows of a project: its board, or its stories by what is left of them.
+/// Which list the planning screen shows: a project's board, its stories by what is left of them, one of its plans, or
+/// every plan of the machine.
 enum PlanningView {
   /// The board, its stories by state in columns.
   board,
@@ -101,6 +102,9 @@ enum PlanningView {
 
   /// The plan: each agent's lane over time, with the issues placed on it.
   plan,
+
+  /// Every plan the machine's planner keeps, of every project it plans, from which a plan is opened.
+  plans,
 }
 
 /// Which stories the board shows by their open work; each value keeps the stories with at least one issue of it.
@@ -138,7 +142,15 @@ enum PlanningFilter {
 @immutable
 class PlanningPlace {
   /// Takes the place; all absent is the board of the chosen project, unfiltered.
-  const PlanningPlace({this.project, this.source, this.story, this.issue, this.view = PlanningView.board, this.filter});
+  const PlanningPlace({
+    this.project,
+    this.source,
+    this.story,
+    this.issue,
+    this.view = PlanningView.board,
+    this.filter,
+    this.plan,
+  });
 
   /// The project's name.
   final String? project;
@@ -158,6 +170,9 @@ class PlanningPlace {
   /// The board's filter, or null to show every story; kept on a story or an issue for the way back.
   final PlanningFilter? filter;
 
+  /// The plan opened from the machine's plans, by its id, or null for none named.
+  final String? plan;
+
   /// This place with the fields given changed; a nullable field is given as a function, so it can be cleared.
   PlanningPlace copyWith({
     ValueGetter<String?>? project,
@@ -166,6 +181,7 @@ class PlanningPlace {
     ValueGetter<String?>? issue,
     PlanningView? view,
     ValueGetter<PlanningFilter?>? filter,
+    ValueGetter<String?>? plan,
   }) => PlanningPlace(
     project: project == null ? this.project : project(),
     source: source == null ? this.source : source(),
@@ -173,6 +189,7 @@ class PlanningPlace {
     issue: issue == null ? this.issue : issue(),
     view: view ?? this.view,
     filter: filter == null ? this.filter : filter(),
+    plan: plan == null ? this.plan : plan(),
   );
 
   @override
@@ -183,15 +200,16 @@ class PlanningPlace {
       other.story == story &&
       other.issue == issue &&
       other.view == view &&
-      other.filter == filter;
+      other.filter == filter &&
+      other.plan == plan;
 
   @override
-  int get hashCode => Object.hash(project, source, story, issue, view, filter);
+  int get hashCode => Object.hash(project, source, story, issue, view, filter, plan);
 
   @override
   String toString() =>
       'PlanningPlace(project: $project, source: $source, story: $story, issue: $issue, view: ${view.name}, '
-      'filter: ${filter?.name})';
+      'filter: ${filter?.name}, plan: $plan)';
 }
 
 /// What the window does for the screen: where it stands, how it moves and what it opens.

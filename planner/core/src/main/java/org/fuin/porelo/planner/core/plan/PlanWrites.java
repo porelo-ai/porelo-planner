@@ -15,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The plan's events of one write of the work record, read from what the write changes: a Start that
- * makes or joins a plan, each start, end, stop, gate wait, landing, attention and save of a run of
- * the plan's scope, the groups placed anew, and the plan's end by its time or because its work is
+ * makes a plan, each start, end, stop, gate wait, landing, attention and save of a run of the
+ * plan's scope, the groups placed anew, and the plan's end by its time or because its work is
  * built. Every event is numbered 0; the record numbers it as it writes. Ids of runs, offers,
  * stories, issues and saves only; a task's container, machine or label is never copied.
  */
@@ -40,37 +40,46 @@ public final class PlanWrites {
     }
 
     /**
-     * The events a write makes.
+     * The events of a write by plan id, each numbered 0 for its own journal to number.
      *
-     * @param plan the plan as it stands before the write, or null for none
-     * @param before the record before the write
-     * @param after the record the write puts in its place
-     * @param maker who makes the write
-     * @param now the time
-     * @return the events, in order, each numbered 0
+     * @param plans the plans before the write, by id
+     * @param before the previous record
+     * @param after the replacement record
+     * @param maker the maker of the write
+     * @param now the time of the write
+     * @param saved whether the write records a save the store wrote
+     * @return each plan's events in order
      */
-    public List<PlanEvent> events(
-            final @Nullable Plan plan,
+    public Map<String, List<PlanEvent>> events(
+            final Map<String, Plan> plans,
             final Snapshot before,
             final Snapshot after,
             final Maker maker,
-            final Instant now) {
-        return events(plan, before, after, maker, now, false);
+            final Instant now,
+            final boolean saved) {
+        final java.util.Set<String> ids = new java.util.TreeSet<>(plans.keySet());
+        after.runs()
+                .values()
+                .forEach(
+                        run -> {
+                            final @Nullable String id = run.plan();
+                            if (id != null) {
+                                ids.add(id);
+                            }
+                        });
+        final Map<String, List<PlanEvent>> events = new LinkedHashMap<>();
+        for (final String id : ids) {
+            final List<PlanEvent> made =
+                    events(id, plans.get(id), before, after, maker, now, saved);
+            if (!made.isEmpty()) {
+                events.put(id, made);
+            }
+        }
+        return events;
     }
 
-    /**
-     * The events of one write, as {@link #events(Plan, Snapshot, Snapshot, Maker, Instant)} says,
-     * where {@code saved} tells that the write records a save the store wrote.
-     *
-     * @param plan the plan before the write, or null for none
-     * @param before the record before the write
-     * @param after the record the write puts in place
-     * @param maker who made the write
-     * @param now the time
-     * @param saved whether the write records a save the store wrote; only such a save moved items
-     * @return the events, in order, each numbered 0
-     */
-    public List<PlanEvent> events(
+    private List<PlanEvent> events(
+            final String id,
             final @Nullable Plan plan,
             final Snapshot before,
             final Snapshot after,
@@ -88,11 +97,14 @@ public final class PlanWrites {
                     Map.of());
         }
         for (final Run run : after.runs().values()) {
+            if (!id.equals(run.plan())) {
+                continue;
+            }
             final Run was = before.runs().get(run.story());
             if (was != null && was.id().equals(run.id())) {
                 continue;
             }
-            started(out, run, maker);
+            started(out, was, run, maker);
         }
         final @Nullable Plan current = out.plan;
         if (current == null) {
@@ -102,7 +114,7 @@ public final class PlanWrites {
         // too.
         for (final String story : current.scope().byRun().keySet()) {
             final Run run = after.runs().get(story);
-            if (run == null) {
+            if (run == null || !id.equals(run.plan())) {
                 continue;
             }
             final Run was = before.runs().get(story);
@@ -146,36 +158,46 @@ public final class PlanWrites {
                 Map.of());
     }
 
-    /** A new run: a plan of its story while none runs, else the story joins the running one. */
-    private void started(final Events out, final Run run, final Maker maker) {
-        final List<String> issues = issues(run);
-        if (!out.running()) {
-            final PlanRules rules = setup.rules().get();
-            final Map<String, String> change = new LinkedHashMap<>();
-            change.put("end", out.now.plus(rules.duration()).toString());
-            change.put("tokens", Long.toString(rules.tokens()));
-            if (!rules.owners().isEmpty()) {
-                change.put(PlanFold.OWNERS, PlanFold.pairs(rules.owners()));
+    /**
+     * A new run starts its own plan; an existing plan keeps its original start. A run that names a
+     * running plan its story's run before did not name was ordered into a released plan: it is told
+     * as one event with the run, written with the run itself, so an order a crash cut off is found.
+     */
+    private void started(
+            final Events out, final @Nullable Run was, final Run run, final Maker maker) {
+        if (out.plan != null) {
+            if (out.running() && (was == null || !out.id().equals(was.plan()))) {
+                final Map<String, String> change = new LinkedHashMap<>();
+                change.put("run", run.id());
+                change.put("story", run.story());
+                change.put("issues", String.join(",", issues(run)));
+                out.add(
+                        EventKind.RUN_ORDERED,
+                        maker,
+                        PlanReasons.ORDERED,
+                        null,
+                        run.story(),
+                        change);
             }
-            change.put("story", run.story());
-            change.put("issues", String.join(",", issues));
-            change.put("run", run.id());
-            out.add(
-                    EventKind.PLAN_STARTED,
-                    maker,
-                    PlanReasons.STARTED_WORK,
-                    null,
-                    setup.ids().get(),
-                    change);
-        } else if (!out.plan().scope().runs().contains(run.story())) {
-            out.add(
-                    EventKind.SCOPE_CHANGED,
-                    maker,
-                    PlanReasons.STORY_JOINED,
-                    null,
-                    run.story(),
-                    Map.of("issues", String.join(",", issues), "run", run.id()));
+            return;
         }
+        final PlanRules rules = setup.rules().get();
+        final Map<String, String> change = new LinkedHashMap<>();
+        change.put("end", out.now.plus(rules.duration()).toString());
+        change.put("tokens", Long.toString(rules.tokens()));
+        if (!rules.owners().isEmpty()) {
+            change.put(PlanFold.OWNERS, PlanFold.pairs(rules.owners()));
+        }
+        change.put("story", run.story());
+        change.put("issues", String.join(",", issues(run)));
+        change.put("run", run.id());
+        out.add(
+                EventKind.PLAN_STARTED,
+                maker,
+                PlanReasons.STARTED_WORK,
+                null,
+                java.util.Objects.requireNonNull(run.plan()),
+                change);
     }
 
     /** What changed in a run of the scope: its offers, places, attentions and save. */
@@ -488,7 +510,7 @@ public final class PlanWrites {
         }
         for (final String story : plan.scope().byRun().keySet()) {
             final Run run = after.runs().get(story);
-            if (run == null || !built(run)) {
+            if (run == null || !plan.id().equals(run.plan()) || !built(run)) {
                 return false;
             }
         }

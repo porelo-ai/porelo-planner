@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/hooks.dart';
@@ -12,6 +14,7 @@ import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/plan/plan_view.dart';
 import 'package:porelo_planning/src/planning_board.dart';
 
+import 'support/plan_support.dart';
 import 'support/story_work_support.dart';
 
 /// The planner's mock plan, over the mock board's own made-up stories and issues.
@@ -32,8 +35,8 @@ Future<(MockPlanningSource, PlanningBoard)> _board(WidgetTester tester, {Map<Str
   return (source, board);
 }
 
-/// The plan view of [board] at [width], at 90 minutes into the mock plan.
-Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1600, VoidCallback? onStartWork}) async {
+/// The plan view of [board] at [width], at [at], or else at 90 minutes into the mock plan.
+Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1600, DateTime? at}) async {
   tester.view
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
@@ -42,11 +45,7 @@ Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 160
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanningPlanView(
-          board: board,
-          now: () => start.add(const Duration(minutes: 90)),
-          onStartWork: onStartWork,
-        ),
+        body: PlanningPlanView(board: board, now: () => at ?? start.add(const Duration(minutes: 90))),
       ),
     ),
   );
@@ -109,8 +108,15 @@ void main() {
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
-    expect(source.planOrders.single.first, isNot(first));
-    expect(source.planOrders.single[1], first);
+    // The order names the plan's issues by their groups, each story's together.
+    final owners = <String>[];
+    for (final group in source.planOrders.single) {
+      if (!owners.contains(group.split(':').first)) owners.add(group.split(':').first);
+    }
+    expect(owners.first, isNot(first));
+    expect(owners[1], first);
+    expect(find.byKey(const Key('plan-order-refused')), findsNothing, reason: 'the order was taken');
+    expect(source.plans['demo']!['revision'], before.revision + 1, reason: 'the plan moved one revision on');
     expect(source.planReads, reads + 1, reason: 'the plan the planner answers is drawn');
   });
 
@@ -130,10 +136,13 @@ void main() {
     expect(source.planOrders, isEmpty, reason: 'the stale order was refused');
     expect(source.planReads, reads + 1, reason: 'the refusal reads the plan again');
     expect(find.byKey(const Key('plan-order-refused')), findsOneWidget, reason: 'the person is told');
+    final held = source.plans['demo']!['revision'] as int;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     expect(source.planOrders, hasLength(1), reason: 'the press on the plan read again is taken');
+    expect(find.byKey(const Key('plan-order-refused')), findsNothing, reason: 'the second order was taken');
+    expect(source.plans['demo']!['revision'], held + 1, reason: 'the plan moved one revision on');
   });
 
   // Harm: the plan the view shows stays behind a board the planner read anew.
@@ -167,14 +176,14 @@ void main() {
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the last picture stays');
   });
 
-  // Harm: a project without a plan shows an empty chart or an error, with no way to start.
-  testWidgets('no plan says so and offers Start work', (tester) async {
+  // Harm: a project without a plan shows an empty chart or an error, or offers Start work as if it made a plan,
+  // though a Start on a story enters no plan.
+  testWidgets('no plan says so and offers no Start work', (tester) async {
     final (_, board) = await _board(tester);
-    var started = 0;
-    await _show(tester, board, onStartWork: () => started++);
+    await _show(tester, board);
     expect(find.byKey(const Key('plan-none')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('plan-start-work')));
-    expect(started, 1);
+    expect(find.text('Start work'), findsNothing);
+    expect(find.text('A plan is made when work starts on its stories.'), findsNothing);
   });
 
   // Harm: a planner gone for a moment blanks the picture the person was reading.
@@ -285,5 +294,148 @@ void main() {
     expect(find.byKey(const Key('plan-events-failed')), findsNothing);
     expect(find.byKey(const Key('plan-durations-failed')), findsOneWidget);
     expect(find.textContaining('No other group could start.'), findsOneWidget, reason: 'the events still show');
+  });
+  group('a change in the picture', () {
+    /// Half an hour into [smallPlanJson].
+    final at = DateTime.utc(2026, 1, 1, 8, 30);
+
+    /// Drags the first bar of the first row to the row's right end, with a mouse, and waits for the plan read anew.
+    Future<void> dragFirstToEnd(WidgetTester tester) async {
+      final chart = tester.getTopLeft(find.byKey(const Key('plan-gantt')));
+      final width = tester.getSize(find.byKey(const Key('plan-gantt'))).width;
+      const y = PlanGantt.axisHeight + PlanGantt.rowHeight / 2;
+      await tester.dragFrom(chart + const Offset(30, y), Offset(width - 36, 0), kind: PointerDeviceKind.mouse);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await settle(tester);
+    }
+
+    // Harm: a moved bar never reaches the planner, or lands on a plan revision the person never saw.
+    testWidgets('a bar dragged sends the plan\'s issues in the new order on the revision seen', (tester) async {
+      final (source, board) = await _board(tester, plan: smallPlanJson());
+      await _show(tester, board, at: at);
+      final reads = source.planReads;
+      await dragFirstToEnd(tester);
+      expect(source.planOrders, [
+        ['ST9:A1', 'B900'],
+      ]);
+      expect(source.plans['demo']!['revision'], 4, reason: 'taken on the revision 3 the view read');
+      expect(source.planReads, reads + 1, reason: 'the plan the planner answers is drawn');
+      expect(find.byKey(const Key('plan-undo-moves')), findsOneWidget);
+    });
+
+    // Harm: a stale revision loses the person's move without a word, or every later move is refused too.
+    testWidgets('a move refused as changed is named, the plan read again and the next move taken', (tester) async {
+      final (source, board) = await _board(tester, plan: smallPlanJson());
+      await _show(tester, board, at: at);
+      source.plans['demo']!['revision'] = 8;
+      await dragFirstToEnd(tester);
+      expect(source.planOrders, isEmpty);
+      final words = tester.widget<Text>(find.byKey(const Key('plan-order-refused'))).data!;
+      expect(words, contains('Moving B900 was not made: the plan changed since it was read'));
+      await dragFirstToEnd(tester);
+      expect(source.planOrders, hasLength(1), reason: 'the move on the plan read again is taken');
+    });
+
+    // Harm: the person cannot pick issues of two stories and of no story for a plan of their own, or a release
+    // changes the plan that runs.
+    testWidgets('issues picked of a story and of no story make a draft, which is released into a plan', (tester) async {
+      final plan = smallPlanJson();
+      (plan['placements'] as List).removeAt(0);
+      (plan['stories'] as List).removeAt(1);
+      final (source, board) = await _board(tester, plan: plan);
+      await _show(tester, board, at: at);
+      await tester.tap(find.byKey(const Key('plan-add')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'SL35');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('plan-pick-story ST2')));
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
+      await settle(tester);
+      expect(find.text('No story'), findsOneWidget, reason: 'an issue of no story stands in a group of its own');
+      await tester.tap(find.byKey(const Key('plan-pick-story no story')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('plan-pick-add')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await settle(tester);
+      expect(source.drafts['demo'], isNotNull);
+      expect(find.byKey(const Key('plan-draft')), findsOneWidget, reason: 'the draft is shown');
+      await tester.tap(find.byKey(const Key('plan-draft-release')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await settle(tester);
+      expect(source.releasedPlans['demo'], hasLength(1));
+      expect(
+        {for (final placed in source.releasedPlans['demo']!.single['placements'] as List) (placed as Map)['group']},
+        {'ST2:SL35', 'B900'},
+      );
+      expect(find.byKey(const Key('plan-draft-words')), findsOneWidget);
+      expect(source.plans['demo']!['revision'], 3, reason: 'the running plan is left as it is');
+      expect(find.text('The small round'), findsOneWidget, reason: 'the running plan is drawn again');
+    });
+  });
+
+  group('a narrow window', () {
+    /// Half an hour into [smallPlanJson].
+    final at = DateTime.utc(2026, 1, 1, 8, 30);
+    const longName =
+        'The round that brings the split of app-base and app-model to its end, with the wire and core split after it';
+
+    /// Expects the text drawn by [finder] whole: not cut to its lines and inside the window's [width].
+    void whole(WidgetTester tester, Finder finder, double width) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: finder, matching: find.byType(RichText)).first,
+      );
+      expect(paragraph.didExceedMaxLines, isFalse, reason: paragraph.text.toPlainText());
+      final box = tester.getRect(finder);
+      expect(box.right, lessThanOrEqualTo(width), reason: '${paragraph.text.toPlainText()} at $box');
+    }
+
+    // Harm: a long plan name runs off the window, cut, and pushes the line beside it out, as at 560 it did.
+    testWidgets('a long plan name wraps at 560, and its line stays whole', (tester) async {
+      final (_, board) = await _board(tester, plan: smallPlanJson()..['name'] = longName);
+      await _show(tester, board, width: 560, at: at);
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+      expect(find.text(longName), findsOneWidget);
+      whole(tester, find.byKey(const Key('plan-name')), 560);
+      whole(tester, find.byKey(const Key('plan-summary')), 560);
+      expect(tester.widget<Text>(find.byKey(const Key('plan-summary'))).data, contains('critical path: '));
+    });
+
+    // Harm: the legend's entries are drawn over each other in a narrow window.
+    testWidgets('the legend\'s entries stand apart at 560', (tester) async {
+      final (_, board) = await _board(tester, plan: smallPlanJson());
+      await _show(tester, board, width: 560, at: at);
+      final texts = find.descendant(of: find.byKey(const Key('plan-legend')), matching: find.byType(Text));
+      final boxes = [for (final element in texts.evaluate()) tester.getRect(find.byWidget(element.widget))];
+      expect(boxes, hasLength(greaterThanOrEqualTo(5)));
+      for (final (i, a) in boxes.indexed) {
+        expect(a.right, lessThanOrEqualTo(560));
+        for (final b in boxes.skip(i + 1)) {
+          expect(a.overlaps(b), isFalse, reason: '$a over $b');
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    // Harm: the picker's count and Clear all are cut in a narrow window, and one issue is counted as "1 issues".
+    for (final width in [390.0, 560.0]) {
+      testWidgets('the picker\'s count wraps at ${width.toInt()} and says one issue so', (tester) async {
+        final (_, board) = await _board(tester);
+        await _show(tester, board, width: width, at: at);
+        await tester.tap(find.byKey(const Key('plan-none-pick')));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'nothing overflows');
+        whole(tester, find.byKey(const Key('plan-pick-count')), width);
+        expect(tester.getRect(find.byKey(const Key('plan-pick-clear'))).right, lessThanOrEqualTo(width));
+        await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('plan-pick-story no story')));
+        await settle(tester);
+        expect(tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data, startsWith('1 issue of 0 stories'));
+        expect(find.text('Add 1 issue'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('plan-pick-open no story')));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'an opened story\'s issues fit too');
+      });
+    }
   });
 }

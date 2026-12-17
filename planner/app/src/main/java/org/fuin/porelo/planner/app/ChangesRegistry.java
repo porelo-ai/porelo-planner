@@ -613,10 +613,7 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     private void noteSaved(final String project) {
         try {
-            final @Nullable Plans plans = projects.work(project).plans();
-            if (plans != null) {
-                plans.saved();
-            }
+            projects.work(project).allPlans().forEach(Plans::saved);
         } catch (final RuntimeException e) {
             LOG.warn(
                     "The plan of project {} did not note a save: {}",
@@ -633,10 +630,7 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     private Board polled(final String project, final Board board) {
         try {
-            final @Nullable Plans plans = projects.work(project).plans();
-            if (plans != null) {
-                plans.polled(board);
-            }
+            projects.work(project).allPlans().forEach(plans -> plans.polled(board));
         } catch (final RuntimeException e) {
             LOG.warn(
                     "The plan of project {} did not note a read: {}",

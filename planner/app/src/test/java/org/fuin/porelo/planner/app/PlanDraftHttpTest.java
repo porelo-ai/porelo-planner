@@ -1,0 +1,522 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.core.PlanReleases;
+import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * A plan is drafted from chosen issues, read with its checks, changed, deleted and released as a
+ * running plan of its own over the person's socket, as the description answers it.
+ */
+class PlanDraftHttpTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String PLANS = "/projects/project/plans";
+    private static final String START =
+            """
+            {"project":"project","story":"STORY","to":"Building","mode":"AGENT","seen":"SEEN"}
+            """;
+
+    private static final String ONE = "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"}]}";
+
+    private MockMvc mvc;
+    private Board board;
+    private Projects projects;
+
+    @BeforeEach
+    void serveAFakeBoardThroughTheRealControllersAndAdvice() {
+        board =
+                new Board(
+                        new Revision("board@1"),
+                        // The backlog is the state before the first measured one.
+                        new Workflow(
+                                List.of("Backlog", "Building", "Review", "Done"),
+                                List.of(),
+                                List.of("Done"),
+                                List.of("Building")),
+                        List.of(
+                                story("ST1", "AA1", "AA3"),
+                                story("ST2", "AA2"),
+                                story("ST3", "AA5"),
+                                story("ST4", "AA4")),
+                        List.of(
+                                issue("AA1", 60.0),
+                                issue("AA2", 30.0),
+                                issue("AA3", 45.0),
+                                issue("AA4", null),
+                                issue("AA5", 20.0),
+                                issue("NS1", 15.0)),
+                        new Work(
+                                Map.of(
+                                        "Building",
+                                        new WorkRule(
+                                                List.of("Backlog"),
+                                                "Review",
+                                                null,
+                                                null,
+                                                WorkRule.Per.REPOSITORY,
+                                                List.of("AGENT"),
+                                                "Build {story}: {issues}; {tasks}",
+                                                Map.of("codex", "model-a"),
+                                                Roles.forRule(null, null))),
+                                List.of()),
+                        org.fuin.porelo.planner.store.ProjectRepository.named(
+                                List.of("project", "alpha")));
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        return board;
+                    }
+
+                    @Override
+                    public java.util.Optional<org.fuin.porelo.planner.store.Revision> held() {
+                        return java.util.Optional.of(board.revision());
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return board;
+                    }
+                };
+        projects = new Projects((project, repository, branch) -> store);
+        projects.put("project", "https://example.org/p/project.git", null);
+        final ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        java.time.Duration.ofHours(1),
+                        java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
+        mvc =
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes),
+                                new PlanController(new PlanService(projects, changes)))
+                        .setControllerAdvice(new Problems(projects))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
+                        .build();
+    }
+
+    @Test
+    void aDraftIsMadeUnderAnIdOfItsOwnReadWithItsIssuesAndListedBesideTheRunningPlan()
+            throws Exception {
+        // Harm: a draft overwrites or joins the running plan, loses the person's choices, or is
+        // not found again under its id.
+        json(start("ST3"), 200);
+        final String running = only(listed("RUNNING"));
+
+        final JsonNode made =
+                json(
+                        create(
+                                """
+                                {"issues":[{"issue":"AA1","story":"ST1"},
+                                {"issue":"AA2","story":"ST2"},{"issue":"NS1"}]}
+                                """),
+                        200);
+
+        final String id = made.path("id").asString();
+        assertThat(id).as("an id of its own").isNotEqualTo(running).matches("[a-z0-9-]{1,64}");
+        assertThat(made.path("revision").asLong()).as("its first revision").isPositive();
+        assertThat(made.path("checks")).as("nothing stands against it").isEmpty();
+        final JsonNode read = json(read(PLANS + "/" + id + "/draft"), 200);
+        assertThat(read.path("issues").toString())
+                .as("the issues in the person's order, each with its story")
+                .isEqualTo(
+                        "[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                + "{\"issue\":\"AA2\",\"story\":\"ST2\"},"
+                                + "{\"issue\":\"NS1\"}]");
+        assertThat(listed("DRAFT")).as("listed as a draft").containsExactly(id);
+        assertThat(listed("RUNNING")).as("the running plan as it was").containsExactly(running);
+        assertThat(json(read(PLANS + "/" + running + "/draft"), 404).path("title").asString())
+                .as("a running plan is no draft")
+                .isEqualTo("NoPlan");
+    }
+
+    @Test
+    void aDraftNamesAnIssueARunningPlanHoldsAndHowItIsSettled() throws Exception {
+        // Harm: a released plan takes an issue another plan works, so two tasks build it.
+        json(start("ST1"), 200);
+        final String running = only(listed("RUNNING"));
+
+        final JsonNode made = json(create(ONE), 200);
+
+        final JsonNode check = made.path("checks").get(0);
+        assertThat(check.path("kind").asString()).as("the check").isEqualTo("HELD_BY_PLAN");
+        assertThat(check.path("issue").asString()).as("its issue").isEqualTo("AA1");
+        assertThat(check.path("names").asString()).as("the plan holding it").isEqualTo(running);
+        assertThat(check.path("settles").toString()).as("how").isEqualTo("[\"LEAVE_OUT\"]");
+    }
+
+    @Test
+    void aReleaseWhileACheckIsOpenIsRefusedNamingItAndChangesNothingThenGoesOnceSettled()
+            throws Exception {
+        // Harm: work starts on an issue nobody estimated, or a refused release leaves half a plan.
+        final JsonNode made =
+                json(
+                        create(
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA4\",\"story\":\"ST4\"}]}"),
+                        200);
+        final String id = made.path("id").asString();
+        final long seen = made.path("revision").asLong();
+        assertThat(made.path("checks").get(0).path("kind").asString())
+                .as("the open check")
+                .isEqualTo("NO_ESTIMATE");
+
+        final JsonNode refused = json(release(id, seen), 409);
+
+        assertThat(refused.path("title").asString()).as("the refusal").isEqualTo("DraftNotReady");
+        final JsonNode check = refused.path("parameters").path("checks").get(0);
+        assertThat(check.path("kind").asString()).as("the check named").isEqualTo("NO_ESTIMATE");
+        assertThat(check.path("issue").asString()).as("its issue").isEqualTo("AA4");
+        assertThat(json(read(PLANS + "/" + id + "/draft"), 200).path("revision").asLong())
+                .as("the draft unchanged")
+                .isEqualTo(seen);
+        assertThat(listed("RUNNING")).as("no plan runs").isEmpty();
+        assertThat(projects.work("project").work("ST1")).as("no story ordered").isNull();
+
+        final JsonNode settled =
+                json(
+                        putDraft(
+                                id,
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"}],"
+                                        + "\"seen\":{\"revision\":"
+                                        + seen
+                                        + "}}"),
+                        200);
+        assertThat(settled.path("checks")).as("settled by leaving it out").isEmpty();
+        final JsonNode released = json(release(id, settled.path("revision").asLong()), 200);
+        assertThat(released.path("plan").path("state").asString())
+                .as("released")
+                .isEqualTo("RUNNING");
+    }
+
+    @Test
+    void aReleaseStartsAPlanOfItsOwnBesideTheRunningOneAndOrdersEachStoryByItself()
+            throws Exception {
+        // Harm: a release joins the running plan, changes its scope, orders a story's other
+        // issues, or one refused order stops the rest.
+        json(start("ST3"), 200);
+        final String running = only(listed("RUNNING"));
+        final List<String> before = kinds(running);
+        final JsonNode made =
+                json(
+                        create(
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA2\",\"story\":\"ST2\"},"
+                                        + "{\"issue\":\"NS1\"}]}"),
+                        200);
+        final String id = made.path("id").asString();
+
+        final JsonNode released = json(release(id, made.path("revision").asLong()), 200);
+
+        final JsonNode plan = released.path("plan");
+        assertThat(plan.path("id").asString()).as("the draft's own id").isEqualTo(id);
+        assertThat(plan.path("state").asString()).as("it runs").isEqualTo("RUNNING");
+        final List<String> owners = new ArrayList<>();
+        plan.path("stories")
+                .forEach(
+                        each ->
+                                owners.add(
+                                        each.has("story")
+                                                ? each.path("story").asString()
+                                                : each.path("issue").asString()));
+        assertThat(owners).as("exactly the draft's").containsExactly("ST1", "ST2", "NS1");
+        final JsonNode orders = released.path("orders");
+        assertThat(orders).as("one order per story and issue of no story").hasSize(3);
+        for (final int at : List.of(0, 1)) {
+            assertThat(orders.get(at).path("offers")).as("%s ordered", at).isNotEmpty();
+            assertThat(orders.get(at).has("refused")).as("%s not refused", at).isFalse();
+        }
+        assertThat(orders.get(0).path("issues").toString())
+                .as("the story's chosen issue alone, not its other one")
+                .isEqualTo("[\"AA1\"]");
+        assertThat(orders.get(2).path("run").asString()).as("the issue").isEqualTo("NS1");
+        assertThat(orders.get(2).path("refused").asString())
+                .as("named, the others run")
+                .isEqualTo("IssueOfNoStory");
+        assertThat(projects.work("project").work("ST1").plan())
+                .as("the story's run in the released plan")
+                .isEqualTo(id);
+        assertThat(projects.work("project").work("ST3").plan())
+                .as("the running plan's run where it was")
+                .isEqualTo(running);
+        assertThat(listed("RUNNING")).as("both run").containsExactlyInAnyOrder(running, id);
+        assertThat(kinds(running))
+                .as("the running plan's log takes no scope of the release")
+                .doesNotContain("SCOPE_CHANGED", "RUN_ORDERED")
+                .startsWith(before.toArray(String[]::new));
+        assertThat(kinds(id))
+                .as("started once, then each order told")
+                .startsWith("DRAFT_CHANGED", "PLAN_STARTED")
+                .containsSubsequence("RUN_ORDERED", "RUN_ORDERED", "RUN_ORDERED");
+    }
+
+    @Test
+    void aReleaseNeverJoinsTheRunningPlanOfTheSameStory() throws Exception {
+        // Harm: a story's further issue released on its own lands in the plan its run is in.
+        json(start("ST1", "AA1"), 200);
+        final String running = only(listed("RUNNING"));
+        final JsonNode made =
+                json(create("{\"issues\":[{\"issue\":\"AA3\",\"story\":\"ST1\"}]}"), 200);
+        assertThat(made.path("checks")).as("the further issue is held by no plan").isEmpty();
+        final String id = made.path("id").asString();
+
+        json(release(id, made.path("revision").asLong()), 200);
+
+        assertThat(kinds(running))
+                .as("the running plan takes nothing of it")
+                .doesNotContain("SCOPE_CHANGED", "RUN_ORDERED");
+        assertThat(listed("RUNNING"))
+                .as("a plan of its own")
+                .containsExactlyInAnyOrder(running, id);
+    }
+
+    @Test
+    void aDeletedDraftIsAnsweredByNoPathAndAStaleOrUnknownDraftIsRefused() throws Exception {
+        // Harm: a deleted draft comes back, or a change made on what another window replaced.
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final long seen = made.path("revision").asLong();
+
+        assertThat(
+                        json(
+                                        putDraft(
+                                                id,
+                                                "{\"issues\":[],\"seen\":{\"revision\":"
+                                                        + (seen + 1)
+                                                        + "}}"),
+                                        409)
+                                .path("title")
+                                .asString())
+                .as("a stale change")
+                .isEqualTo("PlanChanged");
+        assertThat(json(release(id, seen + 1), 409).path("title").asString())
+                .as("a stale release")
+                .isEqualTo("PlanChanged");
+        assertThat(remove(id, seen + 1).getStatus()).as("a stale delete").isEqualTo(409);
+        assertThat(json(read(PLANS + "/no-such-plan/draft"), 404).path("title").asString())
+                .as("an unknown draft")
+                .isEqualTo("NoPlan");
+
+        assertThat(remove(id, seen).getStatus()).as("deleted").isEqualTo(204);
+
+        assertThat(listed("DRAFT")).as("no longer listed").isEmpty();
+        assertThat(listed("ENDED")).as("nor as ended").isEmpty();
+        for (final MockHttpServletResponse after :
+                List.of(
+                        read(PLANS + "/" + id + "/draft"),
+                        read(PLANS + "/" + id),
+                        release(id, seen + 1),
+                        remove(id, seen + 1))) {
+            assertThat(json(after, 404).path("title").asString())
+                    .as("no path answers it")
+                    .isEqualTo("NoPlan");
+        }
+    }
+
+    @Test
+    void aDraftOfAnotherShapeIsRefusedAndMakesNoPlan() throws Exception {
+        // Harm: an issue named twice or a member a draft does not know reaches the plan's log.
+        for (final String body :
+                List.of(
+                        "{\"issues\":[{\"issue\":\"AA1\"},{\"issue\":\"AA1\"}]}",
+                        "{\"issues\":[{\"issue\":\"AA1\",\"wait\":30}]}",
+                        "{\"issues\":[{\"issue\":\"AA1\",\"owner\":\"x\"}]}",
+                        "{\"issues\":[{\"issue\":\"not an id\"}]}",
+                        "{\"issues\":[],\"seen\":{\"revision\":1}}",
+                        "{\"issues\":{}}")) {
+            assertThat(json(create(body), 400).path("title").asString())
+                    .as("%s", body)
+                    .isEqualTo("InvalidSettings");
+        }
+        assertThat(json(read(PLANS), 200).path("plans")).as("no plan made").isEmpty();
+    }
+
+    @Test
+    void afterAStopBetweenTheReleaseAndItsOrdersEachStoryLeftIsOrderedOnce() throws Exception {
+        // Harm: a stop right after the release leaves a running plan whose stories never start,
+        // or orders one twice.
+        final JsonNode made =
+                json(
+                        create(
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA2\",\"story\":\"ST2\"},"
+                                        + "{\"issue\":\"NS1\"}]}"),
+                        200);
+        final String id = made.path("id").asString();
+        // The release's own write stands, and the planner stopped before any order.
+        final Plans draft =
+                projects.work("project").allPlans().stream()
+                        .filter(each -> each.id().equals(id))
+                        .findFirst()
+                        .orElseThrow();
+        draft.release(made.path("revision").asLong(), board, Map::of, "project");
+        assertThat(projects.work("project").work("ST1")).as("nothing ordered yet").isNull();
+
+        final List<PlanReleases.Ordered> resumed =
+                projects.work("project").releases().resume("project");
+
+        assertThat(resumed.stream().map(PlanReleases.Ordered::run).toList())
+                .as("each story and issue the release left")
+                .containsExactly("ST1", "ST2", "NS1");
+        assertThat(resumed.get(0).order()).as("ST1 ordered").isNotNull();
+        assertThat(resumed.get(1).order()).as("ST2 ordered").isNotNull();
+        assertThat(resumed.get(2).refused()).as("NS1 refused").isNotNull();
+        assertThat(projects.work("project").work("ST1").plan())
+                .as("into the released plan")
+                .isEqualTo(id);
+        final String first = projects.work("project").work("ST1").id();
+
+        assertThat(projects.work("project").releases().resume("project"))
+                .as("a second look orders nothing again")
+                .isEmpty();
+        assertThat(projects.work("project").work("ST1").id())
+                .as("the run ordered once")
+                .isEqualTo(first);
+    }
+
+    private static Story story(final String id, final String... issues) {
+        return new Story(
+                id, "Story " + id, "Backlog", "High", null, List.of(issues), "Description", null);
+    }
+
+    private static Issue issue(final String id, final Double estimate) {
+        return new Issue(
+                id,
+                "alpha",
+                "Issue " + id,
+                "Backlog",
+                null,
+                List.of(),
+                null,
+                null,
+                "",
+                org.fuin.porelo.planner.store.Worker.AGENT,
+                org.fuin.porelo.planner.store.Risk.ORDINARY,
+                estimate,
+                null);
+    }
+
+    /** The ids of the project's plans in a state, in the order they are listed. */
+    private List<String> listed(final String state) throws Exception {
+        final List<String> ids = new ArrayList<>();
+        json(read(PLANS), 200)
+                .path("plans")
+                .forEach(
+                        each -> {
+                            if (each.path("state").asString().equals(state)) {
+                                ids.add(each.path("id").asString());
+                            }
+                        });
+        return ids;
+    }
+
+    private static String only(final List<String> ids) {
+        assertThat(ids).as("one plan").hasSize(1);
+        return ids.getFirst();
+    }
+
+    /** The kinds of a plan's events, in revision order. */
+    private List<String> kinds(final String id) throws Exception {
+        final List<String> kinds = new ArrayList<>();
+        json(read(PLANS + "/" + id + "/events?since=1"), 200)
+                .path("events")
+                .forEach(event -> kinds.add(event.path("kind").asString()));
+        return kinds;
+    }
+
+    private MockHttpServletResponse read(final String path) throws Exception {
+        return mvc.perform(get(path).with(PersonCalls.mvc())).andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse create(final String body) throws Exception {
+        return mvc.perform(
+                        post(PLANS)
+                                .contentType("application/json")
+                                .content(body)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse putDraft(final String id, final String body) throws Exception {
+        return mvc.perform(
+                        put(PLANS + "/" + id + "/draft")
+                                .contentType("application/json")
+                                .content(body)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse remove(final String id, final long seen) throws Exception {
+        return mvc.perform(delete(PLANS + "/" + id + "/draft?seen=" + seen).with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse release(final String id, final long seen) throws Exception {
+        return mvc.perform(
+                        post(PLANS + "/" + id + "/release")
+                                .contentType("application/json")
+                                .content("{\"seen\":{\"revision\":" + seen + "}}")
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse start(final String story) throws Exception {
+        return start(story, null);
+    }
+
+    /** The person's Start of a story, of the issue named alone, or of the story's own. */
+    private MockHttpServletResponse start(final String story, final @Nullable String issue)
+            throws Exception {
+        final String body =
+                START.replace("STORY", story)
+                        .replace("\"SEEN\"", Seens.of(board))
+                        .replace(
+                                "\"mode\"",
+                                issue == null
+                                        ? "\"mode\""
+                                        : "\"issues\":[\"" + issue + "\"],\"mode\"");
+        return mvc.perform(
+                        post("/projects/project/stories/" + story + "/work")
+                                .contentType("application/json")
+                                .content(body)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private static JsonNode json(final MockHttpServletResponse response, final int status)
+            throws Exception {
+        assertThat(response.getStatus())
+                .as("HTTP status with body %s", response.getContentAsString())
+                .isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+}

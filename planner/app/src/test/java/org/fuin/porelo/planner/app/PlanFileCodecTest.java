@@ -9,10 +9,13 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.junit.jupiter.api.Test;
@@ -449,6 +452,30 @@ class PlanFileCodecTest {
                 .as("the owners")
                 .containsEntry("alpha", "Planner")
                 .containsEntry("beta", "Planner");
+        assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
+    }
+
+    @Test
+    void aDraftsScopeAndItsStateReadBackAsWrittenAndAnIssueOfNoStoryNamesNone() {
+        // Harm: a restart gives a draft's issue another story, or reads the draft as a running
+        // plan.
+        final Scope drafted =
+                new Scope(List.of(new Scope.Entry("AA1", "ST1"), new Scope.Entry("BB1", null)));
+        final PlanEvent draft =
+                PlanDrafts.drafted("plan-2", drafted, PlanRules.DEFAULT, Maker.PERSON, null, AT)
+                        .withRevision(1);
+
+        final byte[] bytes =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(draft))), 1);
+        final PlanFile file = codec.file(bytes);
+
+        assertThat(file.plan().state()).as("a draft").isEqualTo(PlanState.DRAFT);
+        assertThat(file.plan().scope()).as("the scope").isEqualTo(drafted);
+        assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .as("the story, none named for the issue of no story")
+                .contains(
+                        "\"scope\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                + "{\"issue\":\"BB1\"}]");
         assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
     }
 }

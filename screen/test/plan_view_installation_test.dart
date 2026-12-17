@@ -61,9 +61,9 @@ class _PlainWindow extends Fake implements PlanningHost {}
 const _openInstallation = Key('plan-needs-full open');
 const _notOpened = Key('plan-needs-full not-opened');
 
-/// The plan view of [board] at [width], at 90 minutes into the mock plan, counting each press of Start work; the
-/// same view is given another board by showing it again. [host] and [provider] are the window and the board's machine.
-Future<List<int>> _show(
+/// The plan view of [board] at [width], at 90 minutes into the mock plan; the same view is given another board by
+/// showing it again. [host] and [provider] are the window and the board's machine.
+Future<void> _show(
   WidgetTester tester,
   PlanningBoard board, {
   double width = 1600,
@@ -74,7 +74,6 @@ Future<List<int>> _show(
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final started = [0];
   final start = PlanRead.from(_plan()).placements.first.start!;
   await tester.pumpWidget(
     MaterialApp(
@@ -82,7 +81,6 @@ Future<List<int>> _show(
         body: PlanningPlanView(
           board: board,
           now: () => start.add(const Duration(minutes: 90)),
-          onStartWork: () => started[0]++,
           host: host,
           provider: provider,
         ),
@@ -90,7 +88,6 @@ Future<List<int>> _show(
     ),
   );
   await _wait(tester);
-  return started;
 }
 
 /// The planner's refusal of a plan route under the minimal installation, with [_step] and [_command].
@@ -124,7 +121,7 @@ void _expectNeedsFull({String step = _step, String command = _command}) {
   expect(find.byKey(const Key('plan-gantt')), findsNothing);
   expect(find.byKey(const Key('plan-list')), findsNothing);
   expect(find.byKey(const Key('plan-none')), findsNothing);
-  expect(find.byKey(const Key('plan-start-work')), findsNothing);
+  expect(find.text('Start work'), findsNothing);
 }
 
 Text _text(Finder finder) => finder.evaluate().single.widget as Text;

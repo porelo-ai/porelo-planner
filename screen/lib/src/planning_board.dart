@@ -9,6 +9,8 @@ import 'models.dart';
 import 'plan_keys.dart';
 import 'planning_limits.dart';
 import 'planning_machines.dart';
+import 'plan/plan_read.dart';
+import 'plan/plans_read.dart';
 import 'project_work.dart';
 import 'hooks.dart';
 import 'run_attention.dart';
@@ -1286,11 +1288,22 @@ class PlanningBoards extends ChangeNotifier {
     }
     client.addListener(_sync);
     seen?.addListener(_changed);
+    plans.addListener(_plansChanged);
     _sync();
   }
 
   /// The providers of planning and what the window tells them.
   final PlanningClient client;
+
+  /// Every plan of this machine, read through the first of its sources that reads plans; read when asked, never by
+  /// itself.
+  late final plans = PlanningPlans(
+    () => client.providers.map((provider) => provider.source).whereType<PlanningPlan>().firstOrNull,
+  );
+
+  void _plansChanged() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// What the person marked seen in Needs you, kept by the window; null when the window keeps no marks.
   final PlanningSeen? seen;
@@ -1678,6 +1691,9 @@ class PlanningBoards extends ChangeNotifier {
     _boards.clear();
     _review.dispose();
     _open.dispose();
+    plans
+      ..removeListener(_plansChanged)
+      ..dispose();
     super.dispose();
   }
 }

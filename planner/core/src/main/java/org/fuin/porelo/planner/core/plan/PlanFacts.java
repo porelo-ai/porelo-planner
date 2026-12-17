@@ -69,7 +69,9 @@ final class PlanFacts {
                                     .flatMap(alone -> Optional.ofNullable(alone.priority()))
                             : board.story(story.getKey()).map(Story::priority))
                     .ifPresent(priority -> priorities.put(story.getKey(), priority));
-            final @Nullable Run run = work.runs().get(story.getKey());
+            final @Nullable Run foundRun = work.runs().get(story.getKey());
+            final @Nullable Run run =
+                    foundRun != null && plan.id().equals(foundRun.plan()) ? foundRun : null;
             for (final String id : story.getValue()) {
                 final Optional<Issue> found = board.issue(id);
                 if (found.isPresent()) {

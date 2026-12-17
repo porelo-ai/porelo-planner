@@ -1,6 +1,8 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.plan.Placement;
@@ -11,26 +13,35 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Names the group of the running plan an offer belongs to, and the plan's placements, from one read
- * of the plan: the read of the placements fixes the plan the groups are named by, so both rest on
- * the same plan. An offer is a group's of the plan only while its run's story is in the plan's
- * scope and the plan places the group; an offer of work at its gate, a reading or a rework, goes on
- * as the gate's person ordered it, so it is no group the placements hold back.
+ * Names the group of the running plan an offer belongs to, and the plans' placements, from one read
+ * of the project's plans: the read of the placements fixes the plans the groups are named by, so
+ * both rest on the same plans. An offer is a group's of a plan only while its run belongs to that
+ * plan, the run's story is in the plan's scope and the plan places the group; an offer of work at
+ * its gate, a reading or a rework, goes on as the gate's person ordered it, so it is no group the
+ * placements hold back.
  */
 public final class PlanGroups implements Supplier<List<Placement>> {
 
-    private final Supplier<@Nullable Plan> plan;
+    private final Supplier<List<Plan>> plans;
     private final Function<String, @Nullable String> storyOf;
-    private @Nullable Plan read;
+    private final Function<String, @Nullable String> planOf;
+
+    /** The running plans of the last read, by id. */
+    private final Map<String, Plan> read = new LinkedHashMap<>();
 
     /**
-     * @param plan the project's plan as last computed, or null where it never had one
+     * @param plans the project's plans as last computed, none where it never had one
      * @param storyOf the story of a run by the run's id, or null for a run the record does not hold
+     * @param planOf the plan of a run by the run's id, or null for a run of no plan or one the
+     *     record does not hold
      */
     public PlanGroups(
-            final Supplier<@Nullable Plan> plan, final Function<String, @Nullable String> storyOf) {
-        this.plan = plan;
+            final Supplier<List<Plan>> plans,
+            final Function<String, @Nullable String> storyOf,
+            final Function<String, @Nullable String> planOf) {
+        this.plans = plans;
         this.storyOf = storyOf;
+        this.planOf = planOf;
     }
 
     /**
@@ -50,40 +61,60 @@ public final class PlanGroups implements Supplier<List<Placement>> {
     }
 
     /**
-     * Reads the plan and whether it runs; the placements and groups named until the next read rest
-     * on it.
+     * The plan of a run in a work record.
+     *
+     * @param work the work record
+     * @param run the run's id
+     * @return its plan, or null where the record holds no such run or the run belongs to no plan
+     */
+    public static @Nullable String planOf(final Snapshot work, final String run) {
+        for (final Run each : work.runs().values()) {
+            if (each.id().equals(run)) {
+                return each.plan();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Reads the project's plans and whether one runs; the placements and groups named until the
+     * next read rest on them.
      *
      * @return whether a plan runs
      */
     public synchronized boolean running() {
-        read = plan.get();
-        final @Nullable Plan now = read;
-        return now != null && now.running();
+        read.clear();
+        for (final Plan plan : plans.get()) {
+            if (plan.running()) {
+                read.put(plan.id(), plan);
+            }
+        }
+        return !read.isEmpty();
     }
 
     /**
-     * The placements of the plan last read, empty where none runs.
+     * The placements of the running plans last read, each plan's in its own order.
      *
-     * @return the placements, in order
+     * @return the placements, none while no plan runs
      */
     @Override
     public synchronized List<Placement> get() {
-        final @Nullable Plan now = read;
-        return now == null || !now.running() ? List.of() : now.placements();
+        return read.values().stream().flatMap(each -> each.placements().stream()).toList();
     }
 
     /**
-     * The group an offer belongs to under the plan last read: of its task's issues, the one the
-     * plan places to start now on its agent's own row, else the first placed. A task's offer starts
-     * as soon as the agent itself takes up one of its issues; its sub-agents follow inside the
-     * task.
+     * The group an offer belongs to under the plans last read, in the plan its run belongs to: of
+     * its task's issues, the one that plan places to start now on its agent's own row, else the
+     * first placed. A task's offer starts as soon as the agent itself takes up one of its issues;
+     * its sub-agents follow inside the task.
      *
      * @param candidate the offer
-     * @return the group, or null where no running plan places it: no plan runs, the story is not in
-     *     its scope, or each issue of its task is done or waits at its gate
+     * @return the group, or null where no running plan places it: the run's plan does not run, the
+     *     story is not in its scope, or each issue of its task is done or waits at its gate
      */
     public synchronized @Nullable String group(final OfferStarts.Candidate candidate) {
-        final @Nullable Plan now = read;
+        final @Nullable String id = planOf.apply(candidate.run());
+        final @Nullable Plan now = id == null ? null : read.get(id);
         if (now == null || !now.running()) {
             return null;
         }

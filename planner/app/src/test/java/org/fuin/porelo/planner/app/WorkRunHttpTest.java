@@ -426,6 +426,7 @@ class WorkRunHttpTest {
                                 "ST1",
                                 new Run(
                                         run.id(),
+                                        run.plan(),
                                         run.story(),
                                         run.to(),
                                         run.mode(),
@@ -446,7 +447,10 @@ class WorkRunHttpTest {
                                                         "")),
                                         false,
                                         false,
-                                        null)));
+                                        null,
+                                        java.util.Map.of(),
+                                        java.util.List.of(),
+                                        java.util.List.of())));
         assertThat(stopped.runs().get("ST1").issues().get("AA1").rounds().stopped())
                 .as("the fixture's reading of AA1 stopped")
                 .isTrue();
@@ -1412,6 +1416,7 @@ class WorkRunHttpTest {
                         : List.<Offer>of();
         return new Run(
                 template.id(),
+                template.plan(),
                 story,
                 template.to(),
                 template.mode(),
@@ -1425,7 +1430,10 @@ class WorkRunHttpTest {
                 Map.of("AA1", progress),
                 false,
                 false,
-                null);
+                null,
+                java.util.Map.of(),
+                java.util.List.of(),
+                java.util.List.of());
     }
 
     private JsonNode offerWork(final String story) throws Exception {

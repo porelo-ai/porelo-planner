@@ -92,7 +92,7 @@ void main() {
   };
 
   // Harm: the rail shows planning at its top, where no machine's planner stands behind it, and none under a machine.
-  test('answers Planning, Board, Open work and Plan under each watched machine and none for no machine', () async {
+  test('answers Planning, Board, Open work and Plans under each watched machine and none for no machine', () async {
     here.serve(await serving(_rows(2, 3)));
     final remote = await serving(_rows(1));
     host.connecting = (machine, service) async => PlannerWay(remote);
@@ -102,7 +102,12 @@ void main() {
     await _until(() => rows(planning, 'laptop')['planning']?.$1 != null, 'this computer\'s count');
     await _until(() => rows(planning, 'build')['planning']?.$1 != null, 'the other machine\'s count');
 
-    expect(rows(planning, 'laptop').keys, ['planning', 'board', 'openWork', 'plan'], reason: 'the four rows, in order');
+    expect(rows(planning, 'laptop').keys, [
+      'planning',
+      'board',
+      'openWork',
+      'plans',
+    ], reason: 'the four rows, in order');
     expect(rows(planning, 'laptop')['planning'], (5, '5 items need you'), reason: 'the sum of its rows');
     expect(rows(planning, 'build')['planning'], (1, '1 item needs you'), reason: 'its own planner\'s sum');
     expect(rows(planning, 'laptop')['board'], (5, '5 items need you'), reason: 'each of the rows carries it');
@@ -127,7 +132,7 @@ void main() {
       'planning',
       'board',
       'openWork',
-      'plan',
+      'plans',
     ], reason: 'the rows stand all the same');
     expect(rows(planning, 'build')['planning'], (null, null), reason: 'unknown is no count, never 0');
   });
@@ -259,13 +264,13 @@ void main() {
       'planning': '1?view=board',
       'board': '1',
       'openWork': '1?view=openWork',
-      'plan': '1?view=plan',
+      'plans': '1?view=plans',
     }, reason: 'this computer with no project chosen and no reviews waiting');
     expect(places('build'), {
       'planning': '1?view=board',
       'board': '1',
       'openWork': '1?view=openWork',
-      'plan': '1?view=plan',
+      'plans': '1?view=plans',
     }, reason: 'another machine opens its own boards, with no project chosen');
 
     host.go(const BlockPlace(place: '1?project=demo&source=local'));
@@ -275,13 +280,13 @@ void main() {
       'planning': '1?view=board',
       'board': '1?project=demo&source=local',
       'openWork': '1?project=demo&source=local&view=openWork',
-      'plan': '1?project=demo&source=local&view=plan',
+      'plans': '1?view=plans',
     }, reason: 'this computer\'s rows follow the project shown');
     expect(places('build'), {
       'planning': '1?view=board',
       'board': '1',
       'openWork': '1?view=openWork',
-      'plan': '1?view=plan',
+      'plans': '1?view=plans',
     }, reason: 'another machine\'s rows never take this computer\'s project');
   });
 }

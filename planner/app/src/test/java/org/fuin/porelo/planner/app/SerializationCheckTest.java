@@ -51,10 +51,17 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
-                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 50),
+                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 51),
                     Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 20),
                     Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 27),
                     Map.entry(org.fuin.porelo.planner.app.answers.Plan.class, 10),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanList.class, 1),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanListed.class, 5),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanDraft.class, 5),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanDraftIssue.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanDraftCheck.class, 4),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanReleased.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanOrder.class, 6),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanBounds.class, 4),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanStoryBound.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanStory.class, 8),
@@ -320,7 +327,7 @@ class SerializationCheckTest {
                 WorkRecord.JSON.readValue(
                         WorkRecord.JSON.writeValueAsString(sample), WorkRecord.Document.class);
 
-        assertThat(record.planEvents())
+        assertThat(record.planEvents().get("plan-1"))
                 .as("the event the check writes, read back with its revision and line")
                 .extracting(org.fuin.porelo.planner.store.PlanStore.Line::revision)
                 .containsExactly(1L);

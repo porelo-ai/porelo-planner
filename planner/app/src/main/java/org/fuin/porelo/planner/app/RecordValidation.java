@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
@@ -33,6 +34,12 @@ import org.jspecify.annotations.Nullable;
 final class RecordValidation {
 
     private RecordValidation() {}
+
+    private static void planId(final String id) {
+        if (!PlanIds.valid(id)) {
+            throw new IllegalArgumentException("a plan id fails its check");
+        }
+    }
 
     private static void present(final @Nullable Object... values) {
         for (final @Nullable Object value : values) {
@@ -53,11 +60,16 @@ final class RecordValidation {
                         });
         doc.reports().keySet().forEach(Ids::task);
         doc.results().forEach(HandedResults::validate);
+        doc.planEvents().keySet().forEach(RecordValidation::planId);
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(
                         (story, run) -> {
                             Ids.story(story);
+                            final @Nullable String plan = run.plan();
+                            if (plan != null) {
+                                planId(plan);
+                            }
                             present(
                                     run.to(),
                                     run.mode(),

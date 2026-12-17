@@ -401,3 +401,47 @@ its group `<issue>` with its own baseline and planned end, as a story does; the 
 by `story` and an issue of no story's by `issue`. Keying them per issue would change every reader of the groups and
 the window's picture at once, for no change in what is placed. A plan file whose scope still names stories by their
 ids is refused as a file of another version is, and the plan is unavailable with the reason in the log.
+
+
+## A Start on a story enters no plan; plans start from their drafts, several per project, one folder each
+
+A plan that every Start joined while it ran put unrelated work under one set of bounds, one forecast and one end, so the
+person could neither end one piece of work nor see what one Start cost; a plan that each Start made put every Start's
+tasks under a plan's lanes and WIP limit the person never chose. A Start on a story therefore makes no plan and joins
+none: its run names no plan and its tasks start free of every plan. A plan starts only from the release of its draft,
+which names the plan its runs belong to, and the plans of one project run side by side. Each plan keeps its file and
+its log in a folder of its own, `plans/<plan id>/`, so a plan is ended, read back or dropped without touching another,
+and the work record carries each plan's pending events apart, numbered and committed by that plan's log. A plan places
+only its own groups, so its lanes are busy only with its own work: two plans of one project may start tasks on one
+repository at the same time. The runs stay kept by their story, an issue of no story's by its own id, one run each,
+until one story can run in two plans; only then are they kept by plan as well. Nothing is kept compatible with the one
+plan a project kept before: it is deleted at the start. A run that names no plan is an ordinary run under either
+installation and is kept as it is.
+
+## A draft is a plan in state DRAFT, released by the start of a plan of its own
+
+A plan can be drafted from chosen issues before any work starts, so a draft is a plan record of its own in state
+DRAFT with an id of its own, not a second kind of record: one journal per plan holds its draft's events and, after the
+release, its running plan's, and one fold computes both. Each DRAFT_CHANGED names the draft's whole scope, so a fold
+never has to know which change took an issue out. A scope entry is the issue and its story or none, nothing else: a
+dependency outside the draft is settled by taking it in or leaving the issue out, never by a wait, so an issue the
+plan starts never waits on work no plan holds. The release is one
+PLAN_STARTED under the draft's own id that names its whole scope, never a SCOPE_CHANGED, so it cannot join a running
+plan; the running plans are only read, for the check that names an issue one of them holds, which the person can only
+settle by leaving it out. A release is refused while a check is open, by a value that names the checks rather than by
+an exception, so the caller answers each check. Under the minimal installation every plan route is refused by the
+installation's own check, so the release adds none of its own.
+
+## A new draft is made by POST, and a release orders its stories one by one
+
+A new draft is made by `POST /projects/{project}/plans`, which answers the id the planner made for it, and not by a
+`PUT` on an id the caller chose: every plan's id is made by the planner, so two windows never draft under one id and a
+stale `PUT` on a draft deleted meanwhile is refused as NoPlan rather than making a new one. A draft is deleted by one
+PLAN_ENDED with the reason DRAFT_DELETED, since a plan's log only grows; no path answers it after, so it is listed
+nowhere. A release first starts the plan by one event, then orders each story through the same order the person's
+Start takes, naming the released plan, so a refusal of one story leaves the others running and the release itself is
+never undone. Each run ordered into the plan writes one RUN_ORDERED with the run, in the same write, and each refusal
+one RUN_ORDERED of its own; together with the runs that name the plan they say which stories a stop cut off, so the next
+opening of the project orders each of those once. An issue of no story is held by the plan but not ordered, as work is
+ordered by its story. The plan's chat `plan-<id>` and a key stock purpose of `planner/<plan>` are not set by an order:
+the start of a task names no chat, and the stock's purpose is `planner/<run>`, which ends with its run.

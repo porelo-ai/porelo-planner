@@ -439,6 +439,7 @@ final class StartOrders {
                     final Run run =
                             new Run(
                                     UUID.randomUUID().toString(),
+                                    record.planFor(old, start.into()),
                                     storyId,
                                     to,
                                     decision.mode(),

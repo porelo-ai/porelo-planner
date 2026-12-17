@@ -1,0 +1,2 @@
+title: The planner lists a project's plans under /projects/{project}/plans and answers, ends, renames, previews and sets the inputs of each plan under its own path /projects/{project}/plans/{plan}, so the single plan path /projects/{project}/plan is gone.
+type: changed

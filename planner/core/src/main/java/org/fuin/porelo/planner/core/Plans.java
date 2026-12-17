@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.InputsChange;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
@@ -20,9 +21,11 @@ import org.fuin.porelo.planner.core.plan.PlanMakers;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.SaveMoves;
+import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -30,11 +33,13 @@ import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A project's plan as the runs write it: read as last computed, without waiting, and ended by the
- * person. A plan whose end time passed reads as ended; its end is written by the next write.
+ * One plan of a project as its runs write it, kept in a journal of its own: read as last computed,
+ * without waiting, and ended by the person. A plan whose end time passed reads as ended; its end is
+ * written by the next write.
  */
 public final class Plans {
 
+    private final String id;
     private final WorkRun.Record record;
     private final PlanSetup setup;
     private final Clock clock;
@@ -72,22 +77,34 @@ public final class Plans {
     private final Supplier<Board> board;
 
     /**
-     * The plan of a record.
+     * One plan of a record.
      *
-     * @param record the work record, whose journal keeps the plan
+     * @param id the plan's id, which names its journal
+     * @param record the work record, which keeps the plan's journal
      * @param setup the plan's setup
      * @param clock the time source
      * @param board reads the board the store holds
      */
     Plans(
+            final String id,
             final WorkRun.Record record,
             final PlanSetup setup,
             final Clock clock,
             final Supplier<Board> board) {
+        this.id = id;
         this.record = record;
         this.board = board;
         this.setup = setup;
         this.clock = clock;
+    }
+
+    /**
+     * The plan's id.
+     *
+     * @return the id
+     */
+    public String id() {
+        return id;
     }
 
     /**
@@ -103,6 +120,50 @@ public final class Plans {
             return null;
         }
         return current(record.latest(), clock.instant());
+    }
+
+    /**
+     * A plan as the plan list names it.
+     *
+     * @param plan the plan as last computed
+     * @param ended when an ended plan ended, or null for one not ended
+     */
+    public record Listed(Plan plan, @Nullable Instant ended) {}
+
+    /**
+     * The plan as last computed, with when it ended, both read from one snapshot of the work
+     * record: an end the record carries that the plan's log has not taken yet counts as well.
+     *
+     * @return the plan, or null as {@link #plan()} answers null
+     * @throws PlanStore.Unavailable when the plan's files cannot be read
+     */
+    public @Nullable Listed listed() {
+        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+            return null;
+        }
+        final Snapshot work = record.latest();
+        final @Nullable Plan plan = current(work, clock.instant());
+        if (plan == null) {
+            return null;
+        }
+        if (plan.state() != PlanState.ENDED) {
+            return new Listed(plan, null);
+        }
+        // The last end event, kept or still carried; a plan whose end passed without one ended
+        // at that end.
+        Instant at = plan.bounds().end();
+        for (final PlanEvent event : kept()) {
+            if (event.kind() == EventKind.PLAN_ENDED) {
+                at = event.at();
+            }
+        }
+        for (final PlanStore.Line line : work.planEvents().getOrDefault(id, List.of())) {
+            final PlanEvent event = setup.codec().event(line.line());
+            if (event.kind() == EventKind.PLAN_ENDED) {
+                at = event.at();
+            }
+        }
+        return new Listed(plan, at);
     }
 
     /** The plan over a snapshot of the work record; one whose end passed reads as ended. */
@@ -121,16 +182,17 @@ public final class Plans {
      * @param seen the plan's revision the person saw
      * @param project the project's name, for a refusal
      * @return the plan as ended
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
-     *     is not the one seen
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
+     *     revision is not the one seen
      */
     public Plan end(final long seen, final String project) {
         final Plan[] ended = new Plan[1];
         record.commitPlan(
+                id,
                 revision -> {
                     final Plan plan = current(record.latest());
                     if (plan == null || !plan.running()) {
-                        throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+                        throw WorkRefusal.noPlan(project, "The plan does not run.");
                     }
                     if (plan.revision() != seen) {
                         throw WorkRefusal.planChanged(project);
@@ -160,8 +222,8 @@ public final class Plans {
      * @param name the new name, its blanks at the ends taken off
      * @param project the project's name, for a refusal
      * @return the plan with its new name
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
-     *     is not the one seen, {@code InvalidInput} for a name outside the rules of {@link
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
+     *     revision is not the one seen, {@code InvalidInput} for a name outside the rules of {@link
      *     PlanFold#checkedName}
      */
     public Plan rename(final long seen, final String name, final String project) {
@@ -172,10 +234,11 @@ public final class Plans {
         }
         final Plan[] renamed = new Plan[1];
         record.commitPlan(
+                id,
                 revision -> {
                     final Plan plan = current(record.latest());
                     if (plan == null || !plan.running()) {
-                        throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+                        throw WorkRefusal.noPlan(project, "The plan does not run.");
                     }
                     if (plan.revision() != seen) {
                         throw WorkRefusal.planChanged(project);
@@ -197,6 +260,235 @@ public final class Plans {
     }
 
     /**
+     * The plan while it is a draft.
+     *
+     * @param project the project's name, for a refusal
+     * @return the draft
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft
+     */
+    public Plan draft(final String project) {
+        final @Nullable Plan plan = plan();
+        if (plan == null || plan.state() != PlanState.DRAFT) {
+            throw notADraft(project);
+        }
+        return plan;
+    }
+
+    /**
+     * Sets the draft's scope as the person chose it, as one event of the person's; a plan of no
+     * event yet becomes a draft with it. Nothing runs and the board is not written.
+     *
+     * @param seen the draft's revision the person saw, or null for a new draft
+     * @param scope the issues chosen, each with its story or none
+     * @param project the project's name, for a refusal
+     * @return the draft as it then stands
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft, or a new draft's id names a
+     *     plan already, {@code PlanChanged} when its revision is not the one seen
+     */
+    public Plan setDraft(final @Nullable Long seen, final Scope scope, final String project) {
+        final Plan[] drafted = new Plan[1];
+        record.commitPlan(
+                id,
+                revision -> {
+                    final @Nullable Plan plan = current(record.latest());
+                    if (seen == null) {
+                        // A new draft's id is made for it, so a plan of that id is no draft.
+                        if (plan != null) {
+                            throw notADraft(project);
+                        }
+                    } else if (plan == null || plan.state() != PlanState.DRAFT) {
+                        throw notADraft(project);
+                    } else if (plan.revision() != seen.longValue()) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    final PlanEvent event =
+                            PlanDrafts.drafted(
+                                            id,
+                                            scope,
+                                            setup.rules().get(),
+                                            Maker.PERSON,
+                                            null,
+                                            clock.instant())
+                                    .withRevision(revision);
+                    drafted[0] = PlanFold.apply(plan, event);
+                    return setup.codec().line(event);
+                });
+        return java.util.Objects.requireNonNull(drafted[0], "drafted");
+    }
+
+    /**
+     * Deletes the draft the person saw: it ends as one event of the person's before it ever ran,
+     * its log kept, and no plan path answers it after.
+     *
+     * @param seen the draft's revision the person saw
+     * @param project the project's name, for a refusal
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
+     *     revision is not the one seen
+     */
+    public void deleteDraft(final long seen, final String project) {
+        record.commitPlan(
+                id,
+                revision -> {
+                    final @Nullable Plan plan = current(record.latest());
+                    if (plan == null || plan.state() != PlanState.DRAFT) {
+                        throw notADraft(project);
+                    }
+                    if (plan.revision() != seen) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    return setup.codec()
+                            .line(
+                                    new PlanEvent(
+                                            revision,
+                                            clock.instant(),
+                                            EventKind.PLAN_ENDED,
+                                            Maker.PERSON,
+                                            PlanReasons.DRAFT_DELETED,
+                                            null,
+                                            id,
+                                            java.util.Map.of()));
+                });
+    }
+
+    /**
+     * Whether a plan was deleted as a draft, which no plan path answers.
+     *
+     * @param plan the plan
+     * @return whether it ended by the deletion of its draft
+     */
+    public static boolean deleted(final Plan plan) {
+        final @Nullable Reason ended = plan.ended();
+        return plan.state() == PlanState.ENDED
+                && ended != null
+                && ended.code().equals(PlanReasons.DRAFT_DELETED.code());
+    }
+
+    /**
+     * Releases the draft the person saw while no check of it is open: one event starts it as a
+     * running plan of its own with the draft's issues, which never joins another plan. Its stories
+     * and issues are ordered after, each by itself.
+     *
+     * @param seen the draft's revision the person saw
+     * @param board the board read now
+     * @param running gives, under the record's lock, the issues each running plan of the project
+     *     holds, by the plan's id
+     * @param project the project's name, for a refusal
+     * @return the plan as it started
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
+     *     revision is not the one seen, {@code DraftNotReady} with the open checks
+     */
+    public Plan release(
+            final long seen,
+            final Board board,
+            final Supplier<java.util.Map<String, java.util.Set<String>>> running,
+            final String project) {
+        final Plan[] released = new Plan[1];
+        record.commitPlan(
+                id,
+                revision -> {
+                    final @Nullable Plan plan = current(record.latest());
+                    if (plan == null || plan.state() != PlanState.DRAFT) {
+                        throw notADraft(project);
+                    }
+                    if (plan.revision() != seen) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    final PlanDrafts.Release release =
+                            PlanDrafts.release(
+                                    plan,
+                                    setup.rules().get(),
+                                    board,
+                                    running.get(),
+                                    Maker.PERSON,
+                                    null,
+                                    clock.instant());
+                    final PlanEvent event =
+                            switch (release) {
+                                case PlanDrafts.Started started ->
+                                        started.event().withRevision(revision);
+                                case PlanDrafts.DraftNotReady open ->
+                                        throw WorkRefusal.draftNotReady(project, open.checks());
+                                case PlanDrafts.NotADraft none -> throw notADraft(project);
+                                case PlanDrafts.EmptyDraft empty ->
+                                        throw WorkRefusal.draftEmpty(project);
+                            };
+                    released[0] = PlanFold.apply(plan, event);
+                    return setup.codec().line(event);
+                });
+        started();
+        return java.util.Objects.requireNonNull(released[0], "released");
+    }
+
+    /**
+     * Writes that the order of a released plan's story or issue of no story was refused, so it is
+     * not ordered again; the plan's other stories and issues run.
+     *
+     * @param run the story, or the issue of no story
+     * @param refusal the refusal's name
+     */
+    public void orderRefused(final String run, final String refusal) {
+        record.commitPlan(
+                id,
+                revision ->
+                        setup.codec()
+                                .line(
+                                        new PlanEvent(
+                                                revision,
+                                                clock.instant(),
+                                                EventKind.RUN_ORDERED,
+                                                Maker.PLANNER,
+                                                PlanReasons.ORDER_REFUSED,
+                                                null,
+                                                run,
+                                                java.util.Map.of("refused", refusal))));
+    }
+
+    /**
+     * The stories and issues of no story of a released, running plan whose order its log does not
+     * name, neither as made nor as refused: those a stop of the planner cut off after the release.
+     *
+     * @return them, in the plan's order; none for a plan that does not run or was not released
+     * @throws PlanStore.Unavailable when the plan's log cannot be read
+     */
+    public List<String> unordered() {
+        final @Nullable Plan plan = plan();
+        if (plan == null || !plan.running()) {
+            return List.of();
+        }
+        // A run the record holds in the plan was ordered, whatever the log kept of it; the log is
+        // read only for a plan that names a story no such run holds.
+        final java.util.Set<String> ordered = new java.util.HashSet<>();
+        record.latest()
+                .runs()
+                .values()
+                .forEach(
+                        run -> {
+                            if (id.equals(run.plan())) {
+                                ordered.add(run.story());
+                            }
+                        });
+        if (ordered.containsAll(plan.scope().runs())) {
+            return List.of();
+        }
+        boolean released = false;
+        for (final PlanEvent event : kept()) {
+            if (event.kind() == EventKind.PLAN_STARTED) {
+                released = event.reason().code().equals(PlanReasons.RELEASED.code());
+            } else if (event.kind() == EventKind.RUN_ORDERED) {
+                ordered.add(event.subject());
+            }
+        }
+        if (!released) {
+            return List.of();
+        }
+        return plan.scope().runs().stream().filter(run -> !ordered.contains(run)).toList();
+    }
+
+    private static WorkRefusal notADraft(final String project) {
+        return WorkRefusal.noPlan(project, "The plan is no draft.");
+    }
+
+    /**
      * Sets the running plan's inputs the person saw, as one event, then places its groups anew; the
      * board is not written.
      *
@@ -204,18 +496,20 @@ public final class Plans {
      * @param change the inputs to set
      * @param project the project's name, for a refusal
      * @return the plan with its new placements
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
-     *     is not the one seen, {@code InvalidInput} for an issue of the order the plan does not
-     *     hold or one named twice, or sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
+     *     revision is not the one seen, {@code InvalidInput} for an issue of the order the plan
+     *     does not hold or one named twice, or sub-agents above {@link
+     *     PlanSchedule#MOST_SUB_AGENTS}
      */
     public Plan setInputs(final long seen, final InputsChange change, final String project) {
         final Plan[] set = new Plan[1];
         final PlanStore.Line committed =
                 record.commitPlan(
+                        id,
                         revision -> {
                             final Plan plan = current(record.latest());
                             if (plan == null || !plan.running()) {
-                                throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+                                throw WorkRefusal.noPlan(project, "The plan does not run.");
                             }
                             if (plan.revision() != seen) {
                                 throw WorkRefusal.planChanged(project);
@@ -247,6 +541,7 @@ public final class Plans {
             final Plan[] after = new Plan[1];
             try {
                 record.commitPlan(
+                        id,
                         revision -> {
                             final Plan current = current(record.latest());
                             if (current == null || current.revision() != expected) {
@@ -275,10 +570,10 @@ public final class Plans {
      * @param story a story of the board to weigh as joined, or null for none
      * @param project the project's name, for a refusal
      * @return the preview at the plan's revision
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
-     *     is not the one seen, {@code InvalidInput} for a story the board does not hold, an issue
-     *     of the order the plan and the preview do not hold or one named twice, or sub-agents above
-     *     {@link PlanSchedule#MOST_SUB_AGENTS}
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
+     *     revision is not the one seen, {@code InvalidInput} for a story the board does not hold,
+     *     an issue of the order the plan and the preview do not hold or one named twice, or
+     *     sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}
      */
     public org.fuin.porelo.planner.core.plan.PlanPreview preview(
             final long seen,
@@ -290,7 +585,7 @@ public final class Plans {
         final Instant now = clock.instant();
         final @Nullable Plan running = current(work, now);
         if (running == null || !running.running()) {
-            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
         if (running.revision() != seen) {
             throw WorkRefusal.planChanged(project);
@@ -377,6 +672,7 @@ public final class Plans {
         for (int left = now.size() + PlanHeld.Code.values().length; left > 0; left--) {
             try {
                 record.commitPlan(
+                        id,
                         revision -> {
                             final @Nullable Plan plan = current(record.latest());
                             final @Nullable PlanEvent event =
@@ -631,10 +927,10 @@ public final class Plans {
         }
     }
 
-    /** Whether a run's save is marked and not yet ended. */
+    /** Whether a save of a run of this plan is marked and not yet ended. */
     private boolean saving() {
         return record.latest().runs().values().stream()
-                .anyMatch(run -> run.pending() != null && !run.halted());
+                .anyMatch(run -> id.equals(run.plan()) && run.pending() != null && !run.halted());
     }
 
     /**
@@ -715,7 +1011,7 @@ public final class Plans {
                             event.rule(),
                             event.subject(),
                             event.change());
-            record.commitPlan(revision -> setup.codec().line(made.withRevision(revision)));
+            record.commitPlan(id, revision -> setup.codec().line(made.withRevision(revision)));
         }
     }
 
@@ -824,6 +1120,7 @@ public final class Plans {
         for (final SaveMoves.Move move : moves.moves()) {
             try {
                 record.commitPlan(
+                        id,
                         revision -> {
                             final @Nullable Plan current = current(record.latest());
                             if (current == null
@@ -978,7 +1275,7 @@ public final class Plans {
         long from = since;
         long taken = 0;
         while (true) {
-            final PlanStore.Page page = record.plan().read(from, READ);
+            final PlanStore.Page page = record.plan(id).read(from, READ);
             for (final PlanStore.Line line : page.lines()) {
                 if (line.revision() != from) {
                     throw new PlanStore.Unavailable(
@@ -1058,11 +1355,11 @@ public final class Plans {
      * @return the plan, or null for none
      */
     @Nullable Plan current(final Snapshot work) {
-        final byte[] bytes = record.plan().plan();
+        final byte[] bytes = record.plan(id).plan();
         final PlanFile file = bytes == null ? null : setup.codec().file(bytes);
         final long taken = file == null ? 0 : file.taken();
         final List<PlanStore.Line> carried =
-                work.planEvents().stream()
+                work.planEvents().getOrDefault(id, List.of()).stream()
                         .filter(line -> line.revision() == 0 || line.revision() > taken)
                         .toList();
         return PlanFold.apply(setup.codec(), file == null ? null : file.plan(), carried);

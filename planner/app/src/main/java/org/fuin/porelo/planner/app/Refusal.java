@@ -81,7 +81,9 @@ public final class Refusal extends RuntimeException {
                             "SaveOfRun",
                             "SaveNotHeld",
                             "PlanChanged",
-                            "PlanRunning" ->
+                            "PlanRunning",
+                            "DraftNotReady",
+                            "DraftEmpty" ->
                             HttpStatus.CONFLICT;
                     case "RevisionGone" -> HttpStatus.GONE;
                     case "WorkRecordUnavailable", "InstallationUnreadable" ->

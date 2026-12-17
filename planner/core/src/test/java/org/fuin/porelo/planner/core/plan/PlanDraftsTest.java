@@ -1,0 +1,271 @@
+package org.fuin.porelo.planner.core.plan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.fuin.porelo.planner.core.plan.DraftCheckTest.board;
+import static org.fuin.porelo.planner.core.plan.DraftCheckTest.issue;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.store.Board;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/** A plan is drafted from chosen issues and released as a running plan of its own. */
+class PlanDraftsTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-17T08:00:00Z");
+
+    private static final Instant T1 = T0.plus(Duration.ofHours(1));
+
+    /** Two issues of two stories and one of no story. */
+    private static final Scope CHOSEN =
+            new Scope(
+                    List.of(
+                            new Scope.Entry("AA1", "ST1"),
+                            new Scope.Entry("BB1", "ST2"),
+                            new Scope.Entry("NN1", null)));
+
+    private static Board ready() {
+        return board(
+                issue("AA1", "Backlog", 30.0, null),
+                issue("BB1", "Backlog", 20.0, null),
+                issue("NN1", "Backlog", 15.0, null),
+                issue("CC1", "Backlog", 10.0, null));
+    }
+
+    private static Plan fold(final @Nullable Plan plan, final PlanEvent event, final long at) {
+        return java.util.Objects.requireNonNull(PlanFold.apply(plan, event.withRevision(at)));
+    }
+
+    private static Plan drafted(final Scope scope) {
+        return fold(
+                null,
+                PlanDrafts.drafted("plan-2", scope, PlanRules.DEFAULT, Maker.PERSON, null, T0),
+                1);
+    }
+
+    @Test
+    void aDraftOfTwoStoriesAndAnIssueOfNoStoryIsReleasedAsARunningPlanOfItsOwnHoldingExactlyThem() {
+        // Harm: a release joins the running plan, takes issues the person did not choose, or loses
+        // the issue of no story.
+        final Plan draft = drafted(CHOSEN);
+        assertThat(draft.state()).as("a draft before its release").isEqualTo(PlanState.DRAFT);
+
+        final PlanDrafts.Release release =
+                PlanDrafts.release(
+                        draft,
+                        PlanRules.DEFAULT,
+                        ready(),
+                        Map.of("plan-1", Set.of("CC1")),
+                        Maker.PERSON,
+                        null,
+                        T1);
+
+        assertThat(release).as("the release goes").isInstanceOf(PlanDrafts.Started.class);
+        final PlanEvent start = ((PlanDrafts.Started) release).event();
+        assertThat(start.kind())
+                .as("one start, never a change of scope")
+                .isEqualTo(EventKind.PLAN_STARTED);
+        assertThat(start.subject()).as("under the draft's own id").isEqualTo("plan-2");
+        assertThat(start.change())
+                .as("it names no story that joins a plan")
+                .doesNotContainKeys("story", "run", PlanFold.ALONE);
+        assertThat(start.reason()).as("its reason").isEqualTo(PlanReasons.RELEASED);
+
+        final Plan running = fold(draft, start, 2);
+        assertThat(running.id()).as("the plan's own id").isEqualTo("plan-2");
+        assertThat(running.state()).as("running").isEqualTo(PlanState.RUNNING);
+        assertThat(running.scope().issues())
+                .as("exactly the chosen issues, with their stories")
+                .extracting(Scope.Entry::issue, Scope.Entry::story)
+                .containsExactly(tuple("AA1", "ST1"), tuple("BB1", "ST2"), tuple("NN1", null));
+        assertThat(running.baselines().keySet())
+                .as("a baseline for each story and the issue of no story")
+                .containsExactly("ST1", "ST2", "NN1");
+        assertThat(running.started()).as("started at its release").isEqualTo(T1);
+        assertThat(running.bounds().end())
+                .as("its end from the work rules at its release")
+                .isEqualTo(T1.plus(PlanRules.DEFAULT.duration()));
+    }
+
+    @Test
+    void aDraftWithAnOpenCheckIsRefusedNamingTheCheckAndNothingIsStarted() {
+        // Harm: a release starts an issue another plan works, and the person is not told why a
+        // release is refused.
+        final Plan draft = drafted(CHOSEN);
+
+        final PlanDrafts.Release release =
+                PlanDrafts.release(
+                        draft,
+                        PlanRules.DEFAULT,
+                        ready(),
+                        Map.of("plan-1", Set.of("BB1")),
+                        Maker.PERSON,
+                        null,
+                        T1);
+
+        assertThat(release)
+                .as("refused with the open check, and no event to write")
+                .isEqualTo(
+                        new PlanDrafts.DraftNotReady(
+                                List.of(
+                                        new DraftCheck.Check(
+                                                DraftCheck.Kind.HELD_BY_PLAN,
+                                                "BB1",
+                                                "plan-1",
+                                                List.of(DraftCheck.Settle.LEAVE_OUT)))));
+        assertThat(draft.state()).as("the draft stays a draft").isEqualTo(PlanState.DRAFT);
+    }
+
+    @Test
+    void aDraftOfNoIssueIsRefusedAndNothingIsStarted() {
+        // Harm: a plan of nothing runs until its end, built by nothing and never ended as built.
+        final PlanDrafts.Release release =
+                PlanDrafts.release(
+                        drafted(Scope.EMPTY),
+                        PlanRules.DEFAULT,
+                        ready(),
+                        Map.of(),
+                        Maker.PERSON,
+                        null,
+                        T1);
+
+        assertThat(release).as("refused, no event").isEqualTo(new PlanDrafts.EmptyDraft());
+    }
+
+    @Test
+    void aPlanThatIsNoDraftIsNotReleasedAgain() {
+        // Harm: a second release starts a running plan anew and drops its placements and events.
+        final Plan draft = drafted(CHOSEN);
+        final Plan running =
+                fold(
+                        draft,
+                        ((PlanDrafts.Started)
+                                        PlanDrafts.release(
+                                                draft,
+                                                PlanRules.DEFAULT,
+                                                ready(),
+                                                Map.of(),
+                                                Maker.PERSON,
+                                                null,
+                                                T1))
+                                .event(),
+                        2);
+
+        assertThat(
+                        PlanDrafts.release(
+                                running,
+                                PlanRules.DEFAULT,
+                                ready(),
+                                Map.of(),
+                                Maker.PERSON,
+                                null,
+                                T1))
+                .isEqualTo(new PlanDrafts.NotADraft(PlanState.RUNNING));
+    }
+
+    @Test
+    void aDraftChangeSetsTheWholeScopeAndKeepsTheNameWhichTheReleaseKeepsToo() {
+        // Harm: a change of the draft leaves issues the person took out, or forgets the plan's
+        // name, so the released plan is not the one the person drafted.
+        Plan draft = drafted(CHOSEN);
+        draft =
+                fold(
+                        draft,
+                        new PlanEvent(
+                                0,
+                                T0,
+                                EventKind.PLAN_RENAMED,
+                                Maker.PERSON,
+                                PlanReasons.RENAMED,
+                                null,
+                                "plan-2",
+                                Map.of(PlanFold.NAME, "Release work")),
+                        2);
+        final Scope fewer =
+                new Scope(List.of(new Scope.Entry("BB1", "ST2"), new Scope.Entry("AA1", "ST1")));
+        draft =
+                fold(
+                        draft,
+                        PlanDrafts.drafted(
+                                "plan-2", fewer, PlanRules.DEFAULT, Maker.PERSON, null, T1),
+                        3);
+
+        assertThat(draft.scope()).as("the whole scope set anew").isEqualTo(fewer);
+        assertThat(draft.name()).as("the name kept").isEqualTo("Release work");
+        assertThat(draft.started()).as("drafted when first made").isEqualTo(T0);
+        assertThat(draft.revision()).as("its revision").isEqualTo(3);
+
+        final Plan running =
+                fold(
+                        draft,
+                        ((PlanDrafts.Started)
+                                        PlanDrafts.release(
+                                                draft,
+                                                PlanRules.DEFAULT,
+                                                ready(),
+                                                Map.of(),
+                                                Maker.PERSON,
+                                                null,
+                                                T1))
+                                .event(),
+                        4);
+        assertThat(running.name()).as("the released plan keeps it").isEqualTo("Release work");
+        assertThat(running.scope()).as("and the draft's scope").isEqualTo(fewer);
+    }
+
+    @Test
+    void aDraftChangeChangesNothingOfARunningPlan() {
+        // Harm: a stray change of a draft rewrites the scope of a plan at work.
+        final Plan draft = drafted(CHOSEN);
+        final Plan running =
+                fold(
+                        draft,
+                        ((PlanDrafts.Started)
+                                        PlanDrafts.release(
+                                                draft,
+                                                PlanRules.DEFAULT,
+                                                ready(),
+                                                Map.of(),
+                                                Maker.PERSON,
+                                                null,
+                                                T1))
+                                .event(),
+                        2);
+
+        final Plan after =
+                fold(
+                        running,
+                        PlanDrafts.drafted(
+                                "plan-2",
+                                new Scope(List.of(new Scope.Entry("CC1", null))),
+                                PlanRules.DEFAULT,
+                                Maker.PERSON,
+                                null,
+                                T1),
+                        3);
+
+        assertThat(after.scope()).as("the running plan's scope").isEqualTo(running.scope());
+        assertThat(after.state()).as("still running").isEqualTo(PlanState.RUNNING);
+    }
+
+    @Test
+    void aScopeReadsBackAsItWasWrittenAndAMalformedOneIsRefused() {
+        // Harm: a restart reads a draft's issues with other stories than were written.
+        assertThat(PlanFold.scope(PlanFold.scope(CHOSEN))).as("read back").isEqualTo(CHOSEN);
+        assertThat(PlanFold.scope(PlanFold.scope(Scope.EMPTY)))
+                .as("an empty one")
+                .isEqualTo(Scope.EMPTY);
+        assertThatThrownBy(() -> PlanFold.scope("AA1"))
+                .as("an entry without its story's place")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PlanFold.scope("AA1;ST1;30"))
+                .as("an entry with a place more")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}

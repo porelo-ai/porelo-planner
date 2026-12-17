@@ -12,6 +12,7 @@ String planningPlaceWritten(PlanningPlace place) {
     'issue': ?place.issue,
     if (place.view != PlanningView.board) 'view': place.view.name,
     'filter': ?place.filter?.name,
+    'plan': ?place.plan,
   };
   return parts.isEmpty ? _version : '$_version?${Uri(queryParameters: parts).query}';
 }
@@ -37,5 +38,6 @@ PlanningPlace planningPlaceOf(String? text) {
     issue: story == null ? null : parts['issue'],
     view: view ?? PlanningView.board,
     filter: PlanningFilter.values.where((each) => each.name == parts['filter']).firstOrNull,
+    plan: parts['plan'],
   );
 }

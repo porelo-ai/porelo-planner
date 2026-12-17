@@ -209,11 +209,46 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                         List.of(),
                         null);
         return new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board, Map::of)
-                .place(plan, planner.record.latest(), now).placements().stream()
+                .place(plan, inPlan(planner.record.latest(), plan.id()), now).placements().stream()
                         .findFirst()
                         .orElseThrow()
                         .reason()
                         .code();
+    }
+
+    /**
+     * The record with each run belonging to the plan: these runs are ordered without a plan's
+     * setup, and a plan places only its own runs' work.
+     */
+    private static org.fuin.porelo.planner.core.work.Snapshot inPlan(
+            final org.fuin.porelo.planner.core.work.Snapshot work, final String plan) {
+        final Map<String, Run> runs = new java.util.LinkedHashMap<>();
+        work.runs()
+                .forEach(
+                        (story, run) ->
+                                runs.put(
+                                        story,
+                                        new Run(
+                                                run.id(),
+                                                plan,
+                                                run.story(),
+                                                run.to(),
+                                                run.mode(),
+                                                run.comment(),
+                                                run.coordinator(),
+                                                run.readingRounds(),
+                                                run.issueReadingRounds(),
+                                                run.repositories(),
+                                                run.since(),
+                                                run.offers(),
+                                                run.issues(),
+                                                run.stopped(),
+                                                run.halted(),
+                                                run.pending(),
+                                                run.places(),
+                                                run.placeOffers(),
+                                                run.heldBack())));
+        return work.withRuns(work.generation(), runs);
     }
 
     @Test

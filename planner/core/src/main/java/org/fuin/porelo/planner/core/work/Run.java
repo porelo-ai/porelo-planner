@@ -12,10 +12,12 @@ import org.jspecify.annotations.Nullable;
  * waits, by the issue's id, and the offers a read of a kept place or a freed issue's made, by their
  * ids: those follow no end, so no reply to a task's event names them. It also names the issues of
  * the story its Start held back from the building work by a blocker or a wait not done, each until
- * its own building work is offered.
+ * its own building work is offered. It names the plan it belongs to, set when its order made it; a
+ * run of the minimal installation belongs to none.
  */
 public record Run(
         String id,
+        @Nullable String plan,
         String story,
         String to,
         String mode,
@@ -44,7 +46,49 @@ public record Run(
         heldBack = List.copyOf(heldBack);
     }
 
-    /** A run that holds no issue back. */
+    /** A run of no plan, as the minimal installation makes it. */
+    public Run(
+            final String id,
+            final String story,
+            final String to,
+            final String mode,
+            final String comment,
+            final String coordinator,
+            final int readingRounds,
+            final List<WorkProposal.IssueRounds> issueReadingRounds,
+            final List<WorkProposal.Repository> repositories,
+            final String since,
+            final List<Offer> offers,
+            final Map<String, NextStep.Progress> issues,
+            final boolean stopped,
+            final boolean halted,
+            final @Nullable PendingSave pending,
+            final Map<String, IssuePlace> places,
+            final List<String> placeOffers,
+            final List<String> heldBack) {
+        this(
+                id,
+                null,
+                story,
+                to,
+                mode,
+                comment,
+                coordinator,
+                readingRounds,
+                issueReadingRounds,
+                repositories,
+                since,
+                offers,
+                issues,
+                stopped,
+                halted,
+                pending,
+                places,
+                placeOffers,
+                heldBack);
+    }
+
+    /** A run of no plan that holds no issue back. */
     public Run(
             final String id,
             final String story,
@@ -65,6 +109,7 @@ public record Run(
             final List<String> placeOffers) {
         this(
                 id,
+                null,
                 story,
                 to,
                 mode,
@@ -84,7 +129,7 @@ public record Run(
                 List.of());
     }
 
-    /** A run no read of a kept place offered anything in. */
+    /** A run of no plan no read of a kept place offered anything in. */
     public Run(
             final String id,
             final String story,
@@ -104,6 +149,7 @@ public record Run(
             final Map<String, IssuePlace> places) {
         this(
                 id,
+                null,
                 story,
                 to,
                 mode,
@@ -119,10 +165,11 @@ public record Run(
                 halted,
                 pending,
                 places,
+                List.of(),
                 List.of());
     }
 
-    /** A run keeping no issue's place. */
+    /** A run of no plan keeping no issue's place. */
     public Run(
             final String id,
             final String story,
@@ -141,6 +188,7 @@ public record Run(
             final @Nullable PendingSave pending) {
         this(
                 id,
+                null,
                 story,
                 to,
                 mode,
@@ -156,6 +204,7 @@ public record Run(
                 halted,
                 pending,
                 Map.of(),
+                List.of(),
                 List.of());
     }
 }

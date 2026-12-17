@@ -7,18 +7,28 @@ import java.util.Map;
 import org.fuin.porelo.planner.app.answers.Plan;
 import org.fuin.porelo.planner.app.answers.PlanBaseline;
 import org.fuin.porelo.planner.app.answers.PlanBounds;
+import org.fuin.porelo.planner.app.answers.PlanDraft;
+import org.fuin.porelo.planner.app.answers.PlanDraftCheck;
+import org.fuin.porelo.planner.app.answers.PlanDraftCheckKind;
+import org.fuin.porelo.planner.app.answers.PlanDraftIssue;
+import org.fuin.porelo.planner.app.answers.PlanDraftSettle;
 import org.fuin.porelo.planner.app.answers.PlanEvent;
 import org.fuin.porelo.planner.app.answers.PlanEvents;
+import org.fuin.porelo.planner.app.answers.PlanList;
+import org.fuin.porelo.planner.app.answers.PlanListed;
 import org.fuin.porelo.planner.app.answers.PlanMaker;
 import org.fuin.porelo.planner.app.answers.PlanMove;
+import org.fuin.porelo.planner.app.answers.PlanOrder;
 import org.fuin.porelo.planner.app.answers.PlanPlacement;
 import org.fuin.porelo.planner.app.answers.PlanPlacements;
 import org.fuin.porelo.planner.app.answers.PlanPreview;
 import org.fuin.porelo.planner.app.answers.PlanReason;
+import org.fuin.porelo.planner.app.answers.PlanReleased;
 import org.fuin.porelo.planner.app.answers.PlanSpot;
 import org.fuin.porelo.planner.app.answers.PlanStory;
 import org.fuin.porelo.planner.app.answers.PlanStoryBound;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -26,6 +36,7 @@ import org.fuin.porelo.planner.core.plan.Baseline;
 import org.fuin.porelo.planner.core.plan.Forecast;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -37,8 +48,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Reads and ends a project's plan and sets its inputs for the controller; a read never waits for a
- * writer.
+ * Lists a project's plans, and reads, ends, renames and sets the inputs of the one a path names,
+ * for the controller; a read never waits for a writer.
  */
 @Service
 public class PlanService {
@@ -121,19 +132,21 @@ public class PlanService {
     private @Nullable ObjectProvider<org.fuin.porelo.planner.app.mock.MockStore> mockStore;
 
     /**
-     * Gives the running plan the name the person chose and answers the plan, without its
-     * placements.
+     * Gives a running plan the name the person chose and answers the plan, without its placements.
      *
      * @param project the project's checked name
+     * @param id the plan's checked id
      * @param seen the revision the person saw
      * @param name the new name
      * @return the plan at its revision after the rename
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
-     *     is not the one seen, {@code InvalidInput} for a name outside its rules, {@code
-     *     WorkRecordUnavailable} when the plan's log cannot be written
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
+     *     run, {@code PlanChanged} when the revision is not the one seen, {@code InvalidInput} for
+     *     a name outside its rules, {@code WorkRecordUnavailable} when the plan's log cannot be
+     *     written
      */
-    public Plan rename(final String project, final long seen, final String name) {
+    public Plan rename(final String project, final String id, final long seen, final String name) {
         if (mock != null && mock.getIfAvailable() != null && mockStore != null) {
+            requireMockPlan(project, id);
             // The mock reaches no store: it checks the name as a planner does and keeps it in
             // memory until the next reset.
             final String kept = org.fuin.porelo.planner.core.plan.PlanFold.checkedName(name);
@@ -146,39 +159,88 @@ public class PlanService {
         }
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
-            plan = plans(project).rename(seen, name, project);
+            plan = plans(project, id).rename(seen, name, project);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
         // Nothing placed and nothing on the board changed, so no window or starter is told.
         return answer(plan, false, Facts.NONE);
     }
 
     /**
-     * The project's plan as last computed.
+     * Every plan of the project, in the order they started, the oldest first.
      *
      * @param project the project's checked name
+     * @return the plans, none for a project that never had one
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when a plan's files cannot be read
+     */
+    public PlanList list(final String project) {
+        if (mock != null && mock.getIfAvailable() != null) {
+            final Plan plan = mockPlan(false);
+            return new PlanList(
+                    List.of(
+                            new PlanListed(
+                                    plan.id(),
+                                    plan.name(),
+                                    PlanListed.StateEnum.fromValue(plan.state().getValue()),
+                                    mockStarted().toString(),
+                                    null)));
+        }
+        final List<PlanListed> listed = new java.util.ArrayList<>();
+        try {
+            for (final Plans plans : projects.work(project).allPlans()) {
+                final Plans.@Nullable Listed read = plans.listed();
+                if (read != null && !Plans.deleted(read.plan())) {
+                    final org.fuin.porelo.planner.core.plan.Plan plan = read.plan();
+                    final @Nullable Instant ended = read.ended();
+                    listed.add(
+                            new PlanListed(
+                                    plan.id(),
+                                    plan.name(),
+                                    PlanListed.StateEnum.fromValue(plan.state().name()),
+                                    plan.started().toString(),
+                                    ended == null ? null : ended.toString()));
+                }
+            }
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            // A record that keeps no plan lists none, as each plan's own read answers none.
+            return new PlanList(List.of());
+        }
+        listed.sort(
+                java.util.Comparator.comparing((PlanListed each) -> Instant.parse(each.started()))
+                        .thenComparing(PlanListed::id));
+        return new PlanList(listed);
+    }
+
+    /**
+     * One plan of the project as last computed.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
      * @param placements whether the answer names the placements
      * @return the plan
-     * @throws WorkRefusal {@code NoPlan} while the project never had one, {@code
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold, {@code
      *     WorkRecordUnavailable} when the plan's files cannot be read
      */
-    public Plan plan(final String project, final boolean placements) {
+    public Plan plan(final String project, final String id, final boolean placements) {
         if (mock != null && mock.getIfAvailable() != null) {
+            requireMockPlan(project, id);
             return mockPlan(placements);
         }
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
-            plan = plans(project).plan();
+            plan = plans(project, id).plan();
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw WorkRefusal.noPlan(project, "The project has no plan.");
+            throw noSuchPlan(project);
         }
         if (plan == null) {
-            throw WorkRefusal.noPlan(project, "The project has no plan.");
+            throw noSuchPlan(project);
         }
         return answer(plan, placements, facts(project));
     }
@@ -239,49 +301,54 @@ public class PlanService {
     }
 
     /**
-     * Ends the running plan the person saw.
+     * Ends a running plan the person saw; the project's other plans stay as they are.
      *
      * @param project the project's checked name
+     * @param id the plan's checked id
      * @param seen the revision the person saw
      * @return the plan as ended
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
-     *     is not the one seen, {@code WorkRecordUnavailable} when the plan's log cannot be written
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
+     *     run, {@code PlanChanged} when the revision is not the one seen, {@code
+     *     WorkRecordUnavailable} when the plan's log cannot be written
      */
-    public Plan end(final String project, final long seen) {
+    public Plan end(final String project, final String id, final long seen) {
         try {
-            final Plan ended = answer(plans(project).end(seen, project), false, Facts.NONE);
+            final Plan ended = answer(plans(project, id).end(seen, project), false, Facts.NONE);
             // The board names its running plan, so its windows learn of the end at once.
             changes.saved(project);
             return ended;
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
     }
 
     /**
-     * Sets the running plan's inputs the person saw and answers the placements they give.
+     * Sets a running plan's inputs the person saw and answers the placements they give.
      *
      * @param project the project's checked name
+     * @param id the plan's checked id
      * @param seen the revision the person saw
      * @param change the inputs to set
      * @return the placements at the plan's revision after them
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
-     *     is not the one seen, {@code InvalidInput} for a story or sub-agents refused, {@code
-     *     WorkRecordUnavailable} when the plan's log cannot be written
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
+     *     run, {@code PlanChanged} when the revision is not the one seen, {@code InvalidInput} for
+     *     a story or sub-agents refused, {@code WorkRecordUnavailable} when the plan's log cannot
+     *     be written
      */
     public PlanPlacements setInputs(
             final String project,
+            final String id,
             final long seen,
             final org.fuin.porelo.planner.core.plan.InputsChange change) {
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
-            plan = plans(project).setInputs(seen, change, project);
+            plan = plans(project, id).setInputs(seen, change, project);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
         // The new placements start or take back offers, so the starter and the windows look again.
         changes.saved(project);
@@ -293,35 +360,39 @@ public class PlanService {
     }
 
     /**
-     * The running plan as given inputs and a further story would place it; nothing is saved and the
+     * A running plan as given inputs and a further story would place it; nothing is saved and the
      * windows are not told.
      *
      * @param project the project's checked name
+     * @param id the plan's checked id
      * @param seen the revision the caller saw
      * @param change the inputs to weigh
      * @param story a story of the board to weigh as joined, or null for none
      * @param placements whether the answer names every placement
      * @return the preview
-     * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when the revision
-     *     is not the one seen, {@code InvalidInput} for a story or sub-agents refused, {@code
-     *     WorkRecordUnavailable} when the plan's files cannot be read
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
+     *     run, {@code PlanChanged} when the revision is not the one seen, {@code InvalidInput} for
+     *     a story or sub-agents refused, {@code WorkRecordUnavailable} when the plan's files cannot
+     *     be read
      */
     public PlanPreview preview(
             final String project,
+            final String id,
             final long seen,
             final org.fuin.porelo.planner.core.plan.InputsChange change,
             final @Nullable String story,
             final boolean placements) {
         if (mock != null && mock.getIfAvailable() != null) {
+            requireMockPlan(project, id);
             return mockPreview(placements);
         }
         final org.fuin.porelo.planner.core.plan.PlanPreview preview;
         try {
-            preview = plans(project).preview(seen, change, story, project);
+            preview = plans(project, id).preview(seen, change, story, project);
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw WorkRefusal.noPlan(project, "No plan runs in the project.");
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
         final org.fuin.porelo.planner.core.plan.Plan plan = preview.plan();
         // A preview names no facts: it reads no board, as the inputs it weighs are not saved.
@@ -382,22 +453,22 @@ public class PlanService {
     }
 
     /**
-     * One page of the plan's events from a revision on: whole events in revision order, none
-     * skipped, the page's JSON under {@link #MOST_PAGE} characters, {@code next} on every page but
-     * the last.
+     * One page of a plan's events from a revision on: whole events in revision order, none skipped,
+     * the page's JSON under {@link #MOST_PAGE} characters, {@code next} on every page but the last.
      *
      * @param project the project's checked name
+     * @param id the plan's checked id
      * @param since the first revision wanted
      * @return the page
-     * @throws WorkRefusal {@code NoPlan} while the project never had one, {@code RevisionGone} with
-     *     the oldest kept when {@code since} lies below it, {@code WorkRecordUnavailable} when the
-     *     plan's log cannot be read
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold, {@code RevisionGone}
+     *     with the oldest kept when {@code since} lies below it, {@code WorkRecordUnavailable} when
+     *     the plan's log cannot be read
      */
-    public PlanEvents events(final String project, final long since) {
-        final Plans plans = plans(project);
+    public PlanEvents events(final String project, final String id, final long since) {
+        final Plans plans = plans(project, id);
         try {
             if (plans.plan() == null) {
-                throw WorkRefusal.noPlan(project, "The project has no plan.");
+                throw noSuchPlan(project);
             }
             final Plans.EventPage page =
                     plans.page(
@@ -411,7 +482,7 @@ public class PlanService {
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw WorkRefusal.noPlan(project, "The project has no plan.");
+            throw noSuchPlan(project);
         }
     }
 
@@ -437,13 +508,229 @@ public class PlanService {
                 new LinkedHashMap<>(event.change()));
     }
 
-    private Plans plans(final String project) {
-        final WorkRun work = projects.work(project);
-        final @Nullable Plans plans = work.plans();
-        if (plans == null) {
-            throw WorkRefusal.noPlan(project, "The project has no plan.");
+    /**
+     * Drafts a new plan from the issues the person chose, under an id made for it.
+     *
+     * @param project the project's checked name
+     * @param scope the issues chosen
+     * @return the new draft with its open checks
+     * @throws WorkRefusal {@code NoPlan} in the mock mode, which keeps no draft, {@code
+     *     WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public PlanDraft createDraft(final String project, final Scope scope) {
+        refuseMockDraft(project);
+        try {
+            return draft(projects.work(project).releases().create(scope, project));
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
-        return plans;
+    }
+
+    /**
+     * A plan's draft with its open checks on the board as last read.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @return the draft
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
+     *     draft, {@code WorkRecordUnavailable} when the plan's log cannot be read
+     */
+    public PlanDraft draft(final String project, final String id) {
+        refuseMockDraft(project);
+        try {
+            final WorkRun work = projects.work(project);
+            return draft(work.releases().read(plans(project, id), project));
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    /**
+     * Sets a draft's issues the person saw.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param seen the revision the person saw
+     * @param scope the issues chosen
+     * @return the draft with its open checks
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
+     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code
+     *     WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public PlanDraft setDraft(
+            final String project, final String id, final long seen, final Scope scope) {
+        refuseMockDraft(project);
+        try {
+            final WorkRun work = projects.work(project);
+            return draft(work.releases().set(plans(project, id), seen, scope, project));
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    /**
+     * Deletes a draft the person saw.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param seen the revision the person saw
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
+     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code
+     *     WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public void deleteDraft(final String project, final String id, final long seen) {
+        refuseMockDraft(project);
+        try {
+            plans(project, id).deleteDraft(seen, project);
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    /**
+     * Releases a draft the person saw as a running plan of its own, then orders each of its stories
+     * into it; a story refused at its order is named and the others run.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param seen the revision the person saw
+     * @return the plan as it started, with what became of each order
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
+     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code DraftNotReady}
+     *     while a check is open, {@code WorkRecordUnavailable} when the plan's log cannot be
+     *     written
+     */
+    public PlanReleased release(final String project, final String id, final long seen) {
+        refuseMockDraft(project);
+        final PlanReleases.Released released;
+        try {
+            final WorkRun work = projects.work(project);
+            released = work.releases().release(plans(project, id), seen, project);
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+        // The board names its running plans and the runs ordered, so its windows learn of both at
+        // once; the runs go on with no window, so the project stays read and polled.
+        changes.saved(project);
+        if (released.orders().stream().anyMatch(order -> order.order() != null)) {
+            changes.keepRunning(project);
+        }
+        return new PlanReleased(
+                answer(released.plan(), false, Facts.NONE),
+                released.orders().stream().map(PlanService::order).toList());
+    }
+
+    /** Refuses every draft path in the mock mode, which keeps no draft. */
+    private void refuseMockDraft(final String project) {
+        if (mock != null && mock.getIfAvailable() != null) {
+            throw WorkRefusal.noPlan(project, "The mock mode keeps no draft.");
+        }
+    }
+
+    /**
+     * A draft as the description answers it.
+     *
+     * @param draft the draft with its checks
+     * @return the answer
+     */
+    static PlanDraft draft(final PlanReleases.Draft draft) {
+        final org.fuin.porelo.planner.core.plan.Plan plan = draft.plan();
+        return new PlanDraft(
+                plan.id(),
+                plan.name(),
+                plan.revision(),
+                plan.scope().issues().stream()
+                        .map(entry -> new PlanDraftIssue(entry.issue(), entry.story()))
+                        .toList(),
+                draft.checks().stream()
+                        .map(
+                                check ->
+                                        new PlanDraftCheck(
+                                                PlanDraftCheckKind.fromValue(check.kind().name()),
+                                                check.issue(),
+                                                check.names(),
+                                                check.settles().stream()
+                                                        .map(
+                                                                settle ->
+                                                                        PlanDraftSettle.fromValue(
+                                                                                settle.name()))
+                                                        .toList()))
+                        .toList());
+    }
+
+    /**
+     * What became of one order of a release, as the description answers it.
+     *
+     * @param ordered the order
+     * @return the answer
+     */
+    static PlanOrder order(final PlanReleases.Ordered ordered) {
+        final org.fuin.porelo.planner.core.work.@Nullable Order made = ordered.order();
+        final @Nullable WorkRefusal refused = ordered.refused();
+        return new PlanOrder(
+                ordered.run(),
+                ordered.story(),
+                ordered.issues(),
+                made == null
+                        ? List.of()
+                        : made.tasks().stream()
+                                .map(org.fuin.porelo.planner.core.work.Offered::offer)
+                                .toList(),
+                refused == null ? null : refused.name(),
+                refused == null ? null : String.valueOf(refused.getMessage()));
+    }
+
+    /**
+     * The plan of the project a path names, found among those it holds, so an id it never had makes
+     * no plan.
+     */
+    private Plans plans(final String project, final String id) {
+        final WorkRun work = projects.work(project);
+        for (final Plans plans : work.allPlans()) {
+            if (plans.id().equals(id)) {
+                if (deleted(plans)) {
+                    break;
+                }
+                return plans;
+            }
+        }
+        throw noSuchPlan(project);
+    }
+
+    /** Whether a plan is a deleted draft, which no path answers; one not read is not taken so. */
+    private static boolean deleted(final Plans plans) {
+        final org.fuin.porelo.planner.core.plan.@Nullable Plan plan;
+        try {
+            plan = plans.plan();
+        } catch (final RuntimeException unread) {
+            // The path's own read says why the plan cannot be read.
+            return false;
+        }
+        return plan != null && Plans.deleted(plan);
+    }
+
+    private static WorkRefusal noSuchPlan(final String project) {
+        return WorkRefusal.noPlan(project, "The project holds no such plan.");
+    }
+
+    /** Refuses in the mock mode every id but its fixed plan's. */
+    private void requireMockPlan(final String project, final String id) {
+        if (!mockPlan(false).id().equals(id)) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    /** When the mock plan started: 90 minutes before the read, as its times are counted. */
+    private static Instant mockStarted() {
+        return Instant.now().minus(java.time.Duration.ofMinutes(90));
     }
 
     /**

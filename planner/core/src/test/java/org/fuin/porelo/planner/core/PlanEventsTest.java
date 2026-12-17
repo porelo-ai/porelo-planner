@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.Revision;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** The plan's events are read in pages that skip none, each move with its maker and reason. */
@@ -93,7 +94,7 @@ class PlanEventsTest {
         }
 
         Plans plans() {
-            return recording.plans();
+            return recording.plans("plan-1");
         }
 
         /** Moves an issue on the tracker's board, as a save or a hand on the tracker does. */
@@ -110,6 +111,7 @@ class PlanEventsTest {
                     snapshot,
                     new org.fuin.porelo.planner.core.work.Run(
                             run.id(),
+                            run.plan(),
                             run.story(),
                             run.to(),
                             run.mode(),
@@ -123,21 +125,34 @@ class PlanEventsTest {
                             run.issues(),
                             run.stopped(),
                             run.halted(),
-                            null));
+                            null,
+                            java.util.Map.of(),
+                            java.util.List.of(),
+                            java.util.List.of()));
         }
 
+        /** Orders ST1's work into plan-1, as the release of plan-1's draft does. */
         void order() {
             run.order(
                     "ST1",
                     "Building",
                     new WorkOrder.Decision("AGENT", Basis.of(f.store.board()), null, "", 1, null),
-                    Start.NONE);
+                    Start.into("plan-1"));
+        }
+
+        /** Orders a story's work into a plan, as the release of that plan's draft does. */
+        void order(final String story, final String plan) {
+            run.order(
+                    story,
+                    "Building",
+                    new WorkOrder.Decision("AGENT", Basis.of(f.store.board()), null, "", 1, null),
+                    Start.into(plan));
         }
 
         /** The plan's recording as a new start of the planner opens it on the same record. */
         record Restarted(PlanRecording recording) {
             Plans plans() {
-                return recording.plans();
+                return recording.plans("plan-1");
             }
         }
 
@@ -160,6 +175,7 @@ class PlanEventsTest {
         void commit(final int count) {
             for (int at = 0; at < count; at++) {
                 record.commitPlan(
+                        "plan-1",
                         revision ->
                                 codec.line(
                                         new PlanEvent(
@@ -529,6 +545,219 @@ class PlanEventsTest {
     }
 
     /** Marks a save of the run of ST1 in flight, as a run's save does before it writes. */
+    /**
+     * The fake record behind the lock the durable record keeps: a write of the record and a read of
+     * its plans' ids each take it, and a read of the ids tells first that it asks for it.
+     */
+    private static final class Locking implements WorkRun.Record {
+        private final WorkRun.Record record;
+        private final java.util.concurrent.locks.ReentrantLock mutex;
+        private final java.util.concurrent.CountDownLatch asked;
+
+        Locking(
+                final WorkRun.Record record,
+                final java.util.concurrent.locks.ReentrantLock mutex,
+                final java.util.concurrent.CountDownLatch asked) {
+            this.record = record;
+            this.mutex = mutex;
+            this.asked = asked;
+        }
+
+        @Override
+        public Snapshot latest() {
+            return record.latest();
+        }
+
+        @Override
+        public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
+            mutex.lock();
+            try {
+                return record.locked(action);
+            } finally {
+                mutex.unlock();
+            }
+        }
+
+        @Override
+        public WorkRun.Mark mark(
+                final String id, final java.util.function.UnaryOperator<Snapshot> change) {
+            mutex.lock();
+            try {
+                return record.mark(id, change);
+            } finally {
+                mutex.unlock();
+            }
+        }
+
+        @Override
+        public Snapshot outcome(
+                final WorkRun.Mark mark, final java.util.function.UnaryOperator<Snapshot> change) {
+            mutex.lock();
+            try {
+                return record.outcome(mark, change);
+            } finally {
+                mutex.unlock();
+            }
+        }
+
+        @Override
+        public void abandon(final WorkRun.Mark mark) {
+            record.abandon(mark);
+        }
+
+        @Override
+        public boolean awaitEnded(final String id) {
+            return record.awaitEnded(id);
+        }
+
+        @Override
+        public org.fuin.porelo.planner.core.plan.PlanJournal plan(final String id) {
+            return record.plan(id);
+        }
+
+        @Override
+        public java.util.Set<String> planIds() {
+            asked.countDown();
+            mutex.lock();
+            try {
+                return record.planIds();
+            } finally {
+                mutex.unlock();
+            }
+        }
+
+        @Override
+        public PlanStore.Line commitPlan(
+                final String id, final java.util.function.LongFunction<String> line) {
+            mutex.lock();
+            try {
+                return record.commitPlan(id, line);
+            } finally {
+                mutex.unlock();
+            }
+        }
+    }
+
+    @Test
+    void aWriteOpenAcrossThePlansAndAWriteOfTheRecordNeverWaitForEachOther() throws Exception {
+        // Harm: a call that opens a write across the plans holds the plans' lock while it asks
+        // for the record's, as a write of the record holds the record's lock while it asks for
+        // the plans': both wait for ever and the project answers nothing any more.
+        final Planned p = new Planned();
+        p.order();
+        final java.util.concurrent.locks.ReentrantLock mutex =
+                new java.util.concurrent.locks.ReentrantLock();
+        final java.util.concurrent.CountDownLatch writerHolds =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch openerAsks =
+                new java.util.concurrent.CountDownLatch(1);
+        final PlanRecording recording =
+                new PlanRecording(
+                        new Locking(p.record, mutex, openerAsks),
+                        p.setup,
+                        p.f.clock,
+                        p.f.store::board);
+        final org.fuin.porelo.planner.core.work.PendingSave pending = WorkRunSupport.pendingMark();
+        final Thread writer =
+                new Thread(
+                        () -> {
+                            mutex.lock();
+                            try {
+                                writerHolds.countDown();
+                                // The opener asks for the record's lock before this write
+                                // asks for the plans'.
+                                if (!openerAsks.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException("the opener never asked");
+                                }
+                                recording.mark(
+                                        pending.id(),
+                                        snapshot ->
+                                                WorkRunSupport.withRun(
+                                                        snapshot,
+                                                        WorkRunSupport.marked(
+                                                                Objects.requireNonNull(
+                                                                        snapshot.runs().get("ST1"),
+                                                                        "run"),
+                                                                pending)));
+                            } catch (final InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            } finally {
+                                mutex.unlock();
+                            }
+                        });
+        final Thread opener = new Thread(() -> recording.writing().run());
+        writer.setDaemon(true);
+        opener.setDaemon(true);
+
+        writer.start();
+        assertThat(writerHolds.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                .as("the writer holds the record's lock")
+                .isTrue();
+        opener.start();
+        writer.join(10_000);
+        opener.join(10_000);
+
+        assertThat(writer.isAlive()).as("the write of the record ended").isFalse();
+        assertThat(opener.isAlive())
+                .as("the write across the plans was opened and closed")
+                .isFalse();
+        assertThat(Objects.requireNonNull(recording.latest().runs().get("ST1"), "run").pending())
+                .as("the record's write stands")
+                .isNotNull();
+    }
+
+    @Test
+    void aWriteAcrossThePlansClosedFirstNeverLeavesTheOtherOpenOnAPlanMadeMeanwhile() {
+        // Harm: two writes opened while the project has no plan close each other's entry, so the
+        // later one stays open on a plan made meanwhile and every read of the tracker waits for
+        // ever, never telling a move made outside.
+        final Planned p = new Planned();
+        final Runnable first = p.recording.writing();
+        final Runnable second = p.recording.writing();
+        second.run();
+        p.order();
+        first.run();
+        p.plans().saved();
+
+        p.move("AA1", "Review");
+        p.plans().polled(p.f.store.current);
+
+        assertThat(p.moves().stream().map(PlanEvent::maker).toList())
+                .as("the hand's move, told by the read")
+                .containsExactly(Maker.OUTSIDE);
+    }
+
+    @Test
+    void aRunsSaveNotesTheBoardForItsOwnPlanAloneAndLeavesAnotherPlansMoveToItsRead() {
+        // Harm: the save of one plan's run notes the board as every plan's own, so a move of
+        // another plan's issue the board shows meanwhile is never told.
+        final Planned p = new Planned();
+        p.order();
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.order("ST2", "plan-2");
+        final Plans other = p.recording.plans("plan-2");
+        p.plans().saved();
+        other.saved();
+        final WorkRun.Mark mark = mark(p);
+
+        p.move("AA1", "Review");
+        p.move("AA3", "Building");
+        p.recording.saved(mark, Planned::unmarked);
+        other.polled(p.f.store.current);
+
+        assertThat(
+                        other.kept().stream()
+                                .filter(event -> event.kind() == EventKind.ISSUE_MOVED)
+                                .toList())
+                .as("the other plan's move, told by the read")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.OUTSIDE);
+                            assertThat(event.subject()).as("its issue").isEqualTo("AA3");
+                        });
+    }
+
     private static WorkRun.Mark mark(final Planned p) {
         final org.fuin.porelo.planner.core.work.PendingSave pending = WorkRunSupport.pendingMark();
         return p.recording.mark(
@@ -568,7 +797,7 @@ class PlanEventsTest {
                 new Planned(new PlanStore.Retention(Duration.ofDays(7), 10, 16L * 1024 * 1024));
         p.order();
         p.commit(30);
-        final long last = p.record.plan().last();
+        final long last = p.record.plan("plan-1").last();
 
         final PlanStore.Gone below =
                 catchThrowableOfType(
@@ -602,7 +831,7 @@ class PlanEventsTest {
                 new Planned(new PlanStore.Retention(Duration.ofDays(7), 10, 16L * 1024 * 1024));
         p.order();
         p.commit(30);
-        final long last = p.record.plan().last();
+        final long last = p.record.plan("plan-1").last();
         final Plans.EventPage first = p.plans().page(last - 9, 3, event -> 1);
         final long next = Objects.requireNonNull(first.next(), "next");
 

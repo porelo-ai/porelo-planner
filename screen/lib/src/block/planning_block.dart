@@ -278,6 +278,8 @@ class PlanningBlock implements Block {
     };
     // The place shown is this computer's board; another machine's rows open its own, with no project chosen yet.
     final shown = machine.isThisComputer;
+    // How many plans the machine's planner keeps, once read; an unread count is none, never 0.
+    final plans = (shown ? boards : _others[machine.id]?.boards)?.plans.count;
     return [
       BlockEntry(
         id: 'planning',
@@ -296,23 +298,42 @@ class PlanningBlock implements Block {
         icon: Icons.view_kanban_outlined,
         startsOpen: true,
       ),
-      for (final view in PlanningView.values) ...[
-        BlockEntry(
-          id: view.name,
-          parent: 'planning',
-          place: planningPlaceWritten(
-            PlanningPlace(project: shown ? project : null, source: shown ? place.source : null, view: view),
+      // One plan is opened from the machine's Plans, which stand for every project, so they name none.
+      for (final view in const [PlanningView.board, PlanningView.openWork, PlanningView.plans]) ...[
+        if (view == PlanningView.plans)
+          BlockEntry(
+            id: view.name,
+            parent: 'planning',
+            place: planningPlaceWritten(const PlanningPlace(view: PlanningView.plans)),
+            label: _viewName(view),
+            icon: Icons.view_timeline_outlined,
+            count: plans,
+            countWords: switch (plans) {
+              null => null,
+              1 => '1 plan',
+              _ => '$plans plans',
+            },
+          )
+        else
+          BlockEntry(
+            id: view.name,
+            parent: 'planning',
+            place: planningPlaceWritten(
+              PlanningPlace(project: shown ? project : null, source: shown ? place.source : null, view: view),
+            ),
+            label: _viewName(view),
+            icon: switch (view) {
+              PlanningView.openWork => Icons.checklist_outlined,
+              _ => Icons.view_column_outlined,
+            },
+            count: count,
+            countWords: words,
           ),
-          label: _viewName(view),
-          icon: switch (view) {
-            PlanningView.board => Icons.view_column_outlined,
-            PlanningView.openWork => Icons.checklist_outlined,
-            PlanningView.plan => Icons.view_timeline_outlined,
-          },
-          count: count,
-          countWords: words,
-        ),
-        if (shown && host.place != null && place.story != null && place.view == view)
+        // A story opened from one plan stands under the Plans it was opened from.
+        if (shown &&
+            host.place != null &&
+            place.story != null &&
+            (place.view == view || view == PlanningView.plans && place.view == PlanningView.plan))
           BlockEntry(
             id: 'story',
             parent: view.name,
@@ -353,6 +374,7 @@ class PlanningBlock implements Block {
     PlanningView.board => 'Board',
     PlanningView.openWork => 'Open work',
     PlanningView.plan => 'Plan',
+    PlanningView.plans => 'Plans',
   };
 
   @override
@@ -372,6 +394,10 @@ class PlanningBlock implements Block {
     _shownPlace = place;
     final at = planningPlaceOf((host.place ?? place).place);
     _selectKept(at.project, at);
+    // The machine's plans are read once its planning page is first shown, so the rail counts them from then on; the
+    // Plans page reads them anew each time it opens. A block whose page was never shown asks for none.
+    final plans = (other?.boards ?? boards).plans;
+    if (plans.offered && plans.readAt == null && plans.failed == null && !plans.reading) unawaited(plans.read());
     return Builder(
       builder: (context) {
         _page = context;
@@ -387,6 +413,8 @@ class PlanningBlock implements Block {
           pageButton: frame.help,
           pageNote: frame.note,
           chooseDirectory: _chooseDirectory,
+          plansSortKept: _preferences.plansSortOf(_sortMachine(other)),
+          keepPlansSort: (sort) => _preferences.keepPlansSort(_sortMachine(other), sort),
         );
         return switch (other?.planner ?? client) {
           final OffersThePlannerService service => PlannerServicePage(
@@ -402,6 +430,9 @@ class PlanningBlock implements Block {
       },
     );
   }
+
+  /// The machine the Plans page's sort is kept for: [other]'s, else this computer's, by the window's id.
+  String _sortMachine(_MachineBoards? other) => other?.machine ?? listedMachine(host, null)?.id ?? 'this computer';
 
   /// The planner and boards of the machine [place] names where it is not this computer; null for this computer's.
   _MachineBoards? _otherOf(BlockPlace place) {
@@ -463,6 +494,13 @@ class PlanningBlock implements Block {
   @override
   BlockPlace? above(BlockPlace place) {
     final at = planningPlaceOf(place.place);
+    // One plan stands under the machine's Plans, from which it was opened.
+    if (at.story == null && at.view == PlanningView.plan) {
+      return BlockPlace(
+        machine: _placeMachine(place),
+        place: planningPlaceWritten(const PlanningPlace(view: PlanningView.plans)),
+      );
+    }
     if (at.story == null) {
       // A filtered list stands under its view, whose row the window selects for it.
       if (at.filter == null) return null;

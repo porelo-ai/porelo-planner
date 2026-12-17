@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.store.Basis;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** Work without a plan must still reach its readings and chosen rework. */
@@ -89,12 +90,16 @@ class MinimalInstallationTest {
         assertThat(Objects.requireNonNull(run.work("ST1")).issues().get("AA1").rounds().rounds())
                 .as("work progress is retained without plan events")
                 .isEqualTo(1);
-        assertThat(record.plan().read(1, Integer.MAX_VALUE).lines())
+        assertThat(record.planIds()).as("no plan's journal").isEmpty();
+        assertThat(record.plan("plan-full").read(1, Integer.MAX_VALUE).lines())
                 .as("no plan events or conversation identity")
                 .isEmpty();
-        assertThat(record.plan().plan()).as("no plan file").isNull();
+        assertThat(record.plan("plan-full").plan()).as("no plan file").isNull();
         assertThat(run.snapshot().planEvents()).as("no pending plan events").isEmpty();
-        assertThat(Objects.requireNonNull(run.plans()).plan()).as("no plan id").isNull();
+        assertThat(run.plans()).as("no plan selected").isNull();
+        assertThat(Objects.requireNonNull(run.work("ST1")).plan())
+                .as("a minimal run belongs to no plan")
+                .isNull();
     }
 
     @Test
@@ -104,16 +109,31 @@ class MinimalInstallationTest {
         installation.set(Installation.Fact.full());
         start(build, "build", new ArrayList<>());
         end(build, "build", "Built");
-        assertThat(record.plan().read(1, Integer.MAX_VALUE).lines())
+        assertThat(record.planIds()).as("no plan's journal").isEmpty();
+        assertThat(record.plan("plan-full").read(1, Integer.MAX_VALUE).lines())
                 .as("only a new run may start a plan after the switch")
                 .isEmpty();
     }
 
     @Test
-    void anUnreadableFactRefusesANewRunBeforeItCanBeSavedOrStarted() {
+    void anUnreadableFactRefusesARunIntoAPlanBeforeItCanBeSavedOrStarted() {
         // Harm: an unknown installation silently enables plan writes and dispatches work.
         installation.set(Installation.Fact.unreadable("The installation answer is missing."));
-        final WorkRefusal refused = catchThrowableOfType(this::order, WorkRefusal.class);
+        final WorkRefusal refused =
+                catchThrowableOfType(
+                        () ->
+                                run.order(
+                                        "ST1",
+                                        "Building",
+                                        new WorkOrder.Decision(
+                                                "AGENT",
+                                                Basis.of(f.store.board()),
+                                                null,
+                                                "",
+                                                2,
+                                                null),
+                                        org.fuin.porelo.planner.core.work.Start.into("plan-full")),
+                        WorkRefusal.class);
         assertThat(refused).as("the unreadable fact is a refusal").isNotNull();
         assertThat(refused.name())
                 .as("the refusal names the failure")
@@ -122,9 +142,23 @@ class MinimalInstallationTest {
                 .as("the port's reason is preserved")
                 .contains("The installation answer is missing.");
         assertThat(run.snapshot().runs()).as("no work dispatched on a guess").isEmpty();
-        assertThat(record.plan().read(1, Integer.MAX_VALUE).lines())
+        assertThat(record.planIds()).as("no plan's journal").isEmpty();
+        assertThat(record.plan("plan-full").read(1, Integer.MAX_VALUE).lines())
                 .as("nothing journaled")
                 .isEmpty();
+    }
+
+    @Test
+    void aStartOnAStoryNeedsNoInstallationReadSinceItEntersNoPlan() {
+        // Harm: a Start on a story, which makes no plan, is refused for a fact only a plan needs.
+        installation.set(Installation.Fact.unreadable("The installation answer is missing."));
+
+        order();
+
+        assertThat(Objects.requireNonNull(run.work("ST1")).plan())
+                .as("the run belongs to no plan")
+                .isNull();
+        assertThat(record.planIds()).as("no plan's journal").isEmpty();
     }
 
     private Offered order() {
@@ -141,8 +175,20 @@ class MinimalInstallationTest {
         final PlanStarts starts =
                 new PlanStarts(
                         new PlanGroups(
-                                () -> Objects.requireNonNull(run.plans()).plan(),
-                                id -> PlanGroups.storyOf(run.snapshot(), id)),
+                                () -> {
+                                    final List<org.fuin.porelo.planner.core.plan.Plan> read =
+                                            new ArrayList<>();
+                                    for (final Plans each : run.allPlans()) {
+                                        final org.fuin.porelo.planner.core.plan.@Nullable Plan
+                                                plan = each.plan();
+                                        if (plan != null) {
+                                            read.add(plan);
+                                        }
+                                    }
+                                    return read;
+                                },
+                                id -> PlanGroups.storyOf(run.snapshot(), id),
+                                id -> PlanGroups.planOf(run.snapshot(), id)),
                         () -> {
                             throw new AssertionError("no plan reads its start conditions");
                         },

@@ -156,11 +156,39 @@ class HttpPlanningSource extends ChangeNotifier
   @override
   Future<PlanningSnapshot> planningWorkflow(String project) => _workflow(project);
 
-  /// Reads `GET /projects/{project}/plan?placements=true`, which answers no revision; an answer that cannot be read is
-  /// the planner's `BadAnswer`.
+  /// Reads `GET /projects/{project}/plans` and then `GET /projects/{project}/plans/{plan}?placements=true` of the
+  /// newest running plan it lists, else of the newest; neither answers a revision. A project that lists no plan is
+  /// refused as `NoPlan`, and an answer that cannot be read is the planner's `BadAnswer`.
   @override
   Future<PlanRead> readPlan(String project) async {
-    final answer = await _calls.read(project, ['plan'], query: {'placements': 'true'}, revision: false);
+    final listed = await _calls.read(project, ['plans'], revision: false);
+    final String id;
+    try {
+      id = _shownPlan(listed);
+    } on FormatException catch (error) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered plans that cannot be read: ${error.message}');
+    } on TypeError {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered plans that cannot be read');
+    }
+    return _readPlan(project, id);
+  }
+
+  /// The id of the plan the screen shows of a list as getProjectPlans answers it, in the order the plans started: the
+  /// newest running one, else the newest.
+  static String _shownPlan(Map<String, dynamic> listed) {
+    final plans = (listed['plans'] as List<dynamic>).cast<Map<String, dynamic>>();
+    if (plans.isEmpty) throw const PlanningRefusal('NoPlan', {}, 'The project has no plan.');
+    final running = plans.where((plan) => plan['state'] == 'RUNNING');
+    final shown = running.isNotEmpty ? running.last : plans.last;
+    final id = shown['id'];
+    if (id is! String || id.isEmpty) throw const FormatException('a plan without its id');
+    return id;
+  }
+
+  /// Reads `GET /projects/{project}/plans/{plan}?placements=true`, which answers no revision; an answer that cannot be
+  /// read is the planner's `BadAnswer`.
+  Future<PlanRead> _readPlan(String project, String plan) async {
+    final answer = await _calls.read(project, ['plans', plan], query: {'placements': 'true'}, revision: false);
     try {
       return PlanRead.from(answer);
     } on FormatException catch (error) {
@@ -201,10 +229,10 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
-  /// Reads `GET /projects/{project}/plan/events`, which answers no revision.
+  /// Reads `GET /projects/{project}/plans/{plan}/events`, which answers no revision.
   @override
-  Future<PlanEventsPage> readPlanEvents(String project, {required int since}) async {
-    final answer = await _calls.read(project, ['plan', 'events'], query: {'since': '$since'}, revision: false);
+  Future<PlanEventsPage> readPlanEvents(String project, String plan, {required int since}) async {
+    final answer = await _calls.read(project, ['plans', plan, 'events'], query: {'since': '$since'}, revision: false);
     try {
       return PlanEventsPage.from(answer);
     } on FormatException catch (error) {
@@ -216,13 +244,13 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
-  /// Sends `PUT /projects/{project}/plan/name`, which answers the plan without its placements and no board revision;
-  /// an answer that cannot be read is the planner's `BadAnswer`.
+  /// Sends `PUT /projects/{project}/plans/{plan}/name`, which answers the plan without its placements and no board
+  /// revision; an answer that cannot be read is the planner's `BadAnswer`.
   @override
-  Future<PlanRead> renamePlan(String project, String name, int seen) async {
+  Future<PlanRead> renamePlan(String project, String plan, String name, int seen) async {
     final answer = await _calls.write(
       project,
-      ['plan', 'name'],
+      ['plans', plan, 'name'],
       {
         'name': name,
         'seen': {'revision': seen},
@@ -237,33 +265,75 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
-  /// Sends `PATCH /projects/{project}/plan/inputs` with the plan's order alone, which answers the placements the
-  /// planner laid; the plan is read anew to draw them. The planner orders the plan's issues: each of [stories] stands
-  /// for the issues the plan places of it, in the plan's order, so the plan is read first to name them.
+  /// Sends `PATCH /projects/{project}/plans/{plan}/inputs` with the plan's order alone, which answers the placements
+  /// the planner laid; the plan is read anew to draw them. The planner's `issueOrder` names issues, so each group of
+  /// [issues] gives its issue, the part after its story.
   @override
-  Future<void> orderPlan(String project, List<String> stories, int seen) async {
-    final plan = await readPlan(project);
-    final issues = <String>[];
-    for (final story in stories) {
-      for (final placed in plan.placements) {
-        // A step is a sub-issue of an issue the order names already.
-        if (placed.parent != null || placed.story != story) continue;
-        final parts = placed.group.split(':');
-        final issue = parts.length > 1 ? parts[1] : parts.first;
-        if (!issues.contains(issue)) issues.add(issue);
-      }
-    }
+  Future<void> orderPlan(String project, String plan, List<String> issues, int seen) async {
     await _calls.write(
       project,
-      ['plan', 'inputs'],
+      ['plans', plan, 'inputs'],
       {
-        'issueOrder': issues,
+        'issueOrder': [for (final group in issues) group.split(':').last],
         'seen': {'revision': seen},
       },
       revision: false,
       method: 'PATCH',
     );
   }
+
+  /// Sends `PATCH /projects/{project}/plans/{plan}/inputs` with the inputs [inputs] names alone, which answers the
+  /// placements the planner laid; the plan is read anew to draw them.
+  @override
+  Future<void> setPlanInputs(String project, String plan, PlanInputsSet inputs, int seen) async {
+    await _calls.write(
+      project,
+      ['plans', plan, 'inputs'],
+      {
+        ...inputs.toJson(),
+        'seen': {'revision': seen},
+      },
+      revision: false,
+      method: 'PATCH',
+    );
+  }
+
+  /// The planner offers no draft routes yet.
+  @override
+  Future<PlanRead?> readDraft(String project) async =>
+      throw const PlanningUnsupported('the planner keeps no draft of a plan yet');
+
+  /// The planner offers no draft routes yet.
+  @override
+  Future<PlanRead> putDraft(String project, List<String> issues) async =>
+      throw const PlanningUnsupported('the planner keeps no draft of a plan yet');
+
+  /// The planner offers no draft routes yet.
+  @override
+  Future<PlanRead> releaseDraft(String project, int seen) async =>
+      throw const PlanningUnsupported('the planner keeps no draft of a plan yet');
+
+  /// Reads `GET /plans` at the planner's root, which answers every plan of the machine and no revision; an answer that
+  /// cannot be read is the planner's `BadAnswer`.
+  @override
+  Future<PlansList> readPlans() async {
+    final answer = await _http.call('GET', base.replace(pathSegments: const ['plans']), null, revision: false);
+    try {
+      return PlansList.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered plans that cannot be read: ${error.message}');
+    }
+  }
+
+  /// The planner offers no release of a draft yet.
+  @override
+  Future<PlanSummary> releasePlan(String project, String plan, int seen) async =>
+      throw const PlanningUnsupported('the planner releases no draft yet');
+
+  /// The planner offers no new draft yet.
+  @override
+  Future<PlanSummary> newPlan(String project) async =>
+      throw const PlanningUnsupported('the planner makes no draft yet');
 
   /// Reads `GET /projects/{project}/work`, which answers no revision; an answer that cannot be read is the planner's
   /// `BadAnswer`.

@@ -370,6 +370,16 @@ public final class Projects {
                             planSetup(project, store, velocities.of(project, store)));
             // Readers no longer repair, so a save that died midway is settled here, once.
             work.repair();
+            // A released plan whose orders a stop cut off orders each story it left, once; a
+            // failure of that is told, and the project opens all the same.
+            try {
+                resumed(project, work.releases().resume(project));
+            } catch (final RuntimeException unresumed) {
+                LOG.warn(
+                        "The released plans of project {} were not resumed: {}",
+                        LogText.of(project),
+                        LogText.of(unresumed.toString()));
+            }
             entry = new Entry(source, store, work, queue, kept);
         } catch (final RuntimeException | Error e) {
             try {
@@ -718,6 +728,23 @@ public final class Projects {
         }
         return new Given(
                 entry.source().repository(), entry.source().branch(), entry.store(), entry.work());
+    }
+
+    /**
+     * Tells each order a released plan's resume made at the project's opening; their offers start
+     * as every offer does, an attended one when the person presses it.
+     */
+    private static void resumed(
+            final String project,
+            final List<org.fuin.porelo.planner.core.PlanReleases.Ordered> orders) {
+        for (final org.fuin.porelo.planner.core.PlanReleases.Ordered order : orders) {
+            final org.fuin.porelo.planner.core.@Nullable WorkRefusal refused = order.refused();
+            LOG.info(
+                    "Resumed the release's order of {} in project {}: {}",
+                    LogText.of(order.run()),
+                    LogText.of(project),
+                    refused == null ? "ordered" : LogText.of(refused.name()));
+        }
     }
 
     /** Answers a known project's work service with the same lifetime as its store. */

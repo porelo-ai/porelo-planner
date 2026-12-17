@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../hooks.dart';
 import '../items_directory.dart';
 import '../plan/plan_view.dart';
+import '../plan/plans_page.dart';
 import '../planning_board.dart';
 import '../planning_limits.dart';
 import '../planning_machines.dart';
@@ -80,8 +81,16 @@ class PlanningScreen extends StatelessWidget {
     this.pageNote,
     this.limits,
     this.chooseDirectory,
+    this.plansSortKept,
+    this.keepPlansSort,
     super.key,
   });
+
+  /// The Plans page's sort kept for the machine shown, by its name; null for the first.
+  final String? plansSortKept;
+
+  /// Keeps the Plans page's sort for the machine shown.
+  final void Function(String sort)? keepPlansSort;
 
   /// The window's folder dialog, through which a local project's planning directory is chosen; without one the
   /// screen takes a typed path.
@@ -185,6 +194,32 @@ class PlanningScreen extends StatelessWidget {
         );
       }
 
+      // The machine's plans stand for every project, so they are shown with or without a board chosen.
+      if (place.view == PlanningView.plans && place.story == null) {
+        final machine = host is PlanningMachineProjects ? (host as PlanningMachineProjects).machine : null;
+        return framed(
+          PlansPage(
+            plans: boards.plans,
+            machine: machine == null || machine.isThisComputer ? null : machine.name,
+            projects: boards.projects,
+            sortKept: plansSortKept,
+            keepSort: keepPlansSort,
+            pageButton: pageButton,
+            pageNote: pageNote,
+            onOpen: (plan) {
+              final owner = boards.sources.where((each) => each.project == plan.project).firstOrNull;
+              host.go(
+                PlanningPlace(
+                  project: plan.project,
+                  source: owner == null ? null : boards.sourceOf(owner),
+                  view: PlanningView.plan,
+                  plan: plan.id,
+                ),
+              );
+            },
+          ),
+        );
+      }
       if (board == null) {
         return framed(
           Column(
@@ -267,10 +302,8 @@ class PlanningScreen extends StatelessWidget {
                   openLink: host.openLink,
                   host: host,
                   provider: boards.machinesOf(board)[board] ?? '',
-                  onStartWork: () => host.go(
-                    PlanningPlace(project: board.project, source: boards.sourceOf(board), view: PlanningView.openWork),
-                  ),
                 ),
+                PlanningView.plans => const SizedBox.shrink(),
               },
             ),
             if (place.story != null && detailBoard != null)

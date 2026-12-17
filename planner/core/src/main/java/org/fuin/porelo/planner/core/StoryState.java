@@ -168,6 +168,13 @@ public final class StoryState {
     }
 
     /**
+     * @return F, the first measured state, right after B, where a story from its backlog is built
+     */
+    public String building() {
+        return states.get(backlog + 1);
+    }
+
+    /**
      * @return R, the state a story waits in for the person's review
      */
     public String review() {

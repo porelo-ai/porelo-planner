@@ -414,6 +414,69 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses the order of an issue of no story a released plan holds: work is ordered by its
+     * story, so the plan holds the issue and no run works it.
+     *
+     * @param issue the issue
+     * @return the refusal
+     */
+    public static WorkRefusal issueOfNoStory(final String issue) {
+        return new WorkRefusal(
+                "IssueOfNoStory",
+                "Work is ordered by its story; the plan holds the issue of no story, and no run"
+                        + " works it.",
+                Map.of("issue", issue));
+    }
+
+    /**
+     * Refuses the release of a draft that holds no issue.
+     *
+     * @param project the project's name
+     * @return the refusal
+     */
+    public static WorkRefusal draftEmpty(final String project) {
+        return new WorkRefusal(
+                "DraftEmpty",
+                "The draft holds no issue; put issues in before the release.",
+                Map.of("project", project));
+    }
+
+    /**
+     * Refuses the release of a draft while a check of it is open.
+     *
+     * @param project the project's name
+     * @param checks the open checks, each with its kind, its issue, what it names and how it is
+     *     settled
+     * @return the refusal
+     */
+    public static WorkRefusal draftNotReady(
+            final String project,
+            final java.util.List<org.fuin.porelo.planner.core.plan.DraftCheck.Check> checks) {
+        final java.util.List<Map<String, Object>> named = new java.util.ArrayList<>();
+        for (final org.fuin.porelo.planner.core.plan.DraftCheck.Check check : checks) {
+            final Map<String, Object> one = new java.util.LinkedHashMap<>();
+            one.put("kind", check.kind().name());
+            one.put("issue", check.issue());
+            final @org.jspecify.annotations.Nullable String names = check.names();
+            if (names != null) {
+                one.put("names", names);
+            }
+            one.put("settles", check.settles().stream().map(Enum::name).toList());
+            named.add(java.util.Collections.unmodifiableMap(one));
+        }
+        return new WorkRefusal(
+                "DraftNotReady",
+                "The draft has "
+                        + checks.size()
+                        + " open check"
+                        + (checks.size() == 1 ? "" : "s")
+                        + "; settle "
+                        + (checks.size() == 1 ? "it" : "each")
+                        + " before the release.",
+                Map.of("project", project, "checks", java.util.List.copyOf(named)));
+    }
+
+    /**
      * Refuses a second running plan beside the one that runs.
      *
      * @param project the project's name

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.views;
 
 import java.util.List;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
@@ -41,20 +42,19 @@ public interface PlanReads {
     List<PlanEvent> events();
 
     /**
-     * The reads of a project's plans.
+     * The reads of a project's plan, found only when a query reads it, so a plan that cannot be
+     * read fails only the views of the plan.
      *
-     * @param plans the project's plans, or null when it keeps none
+     * @param plans finds the project's plan, or null when it keeps none
      * @return the reads
      */
-    static PlanReads of(final @Nullable Plans plans) {
-        if (plans == null) {
-            return NONE;
-        }
+    static PlanReads of(final Supplier<@Nullable Plans> plans) {
         return new PlanReads() {
             @Override
             public @Nullable Plan plan() {
                 try {
-                    return plans.plan();
+                    final @Nullable Plans found = plans.get();
+                    return found == null ? null : found.plan();
                 } catch (final UnsupportedOperationException none) {
                     return null;
                 }
@@ -63,7 +63,8 @@ public interface PlanReads {
             @Override
             public List<PlanEvent> events() {
                 try {
-                    return plans.kept();
+                    final @Nullable Plans found = plans.get();
+                    return found == null ? List.of() : found.kept();
                 } catch (final UnsupportedOperationException none) {
                     return List.of();
                 }

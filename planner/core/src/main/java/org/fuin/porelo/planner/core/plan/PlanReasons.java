@@ -14,6 +14,28 @@ public final class PlanReasons {
     public static final Reason STORY_JOINED =
             new Reason("STORY_JOINED", "Work started on a story, which joined the running plan.");
 
+    /** The person changed a plan's draft. */
+    public static final Reason DRAFTED =
+            new Reason("DRAFTED", "The person changed the plan's draft.");
+
+    /** The person released a plan's draft, which started as a plan of its own. */
+    public static final Reason RELEASED =
+            new Reason("RELEASED", "The person released the plan's draft as a plan of its own.");
+
+    /** The person deleted a plan's draft, which ends it before it ever ran. */
+    public static final Reason DRAFT_DELETED =
+            new Reason("DRAFT_DELETED", "The person deleted the plan's draft.");
+
+    /** A released plan's story or issue of no story was ordered into the plan. */
+    public static final Reason ORDERED =
+            new Reason("ORDERED", "The released plan's story or issue was ordered into it.");
+
+    /** The order of a released plan's story or issue of no story was refused. */
+    public static final Reason ORDER_REFUSED =
+            new Reason(
+                    "ORDER_REFUSED",
+                    "The order of the released plan's story or issue was refused; the others run.");
+
     /** The person ended the plan. */
     public static final Reason ENDED_BY_PERSON =
             new Reason("ENDED_BY_PERSON", "The person ended the plan.");

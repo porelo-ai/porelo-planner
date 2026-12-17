@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.store.Role;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -62,6 +61,11 @@ class PlanStartsTest {
 
     private List<String> order = new ArrayList<>(List.of("S1", "S2"));
 
+    /**
+     * The plan of each story that is not the first plan's, as each Start makes a plan of its own.
+     */
+    private final Map<String, String> planOfStory = new LinkedHashMap<>();
+
     /** The agent of each repository, empty where each repository is a lane of its own. */
     private Map<String, String> owners = Map.of();
 
@@ -70,7 +74,8 @@ class PlanStartsTest {
 
     private final PlanStarts planStarts =
             new PlanStarts(
-                    new PlanGroups(this::plan, run -> run.substring(1)),
+                    new PlanGroups(
+                            this::plans, run -> run.substring(1), run -> planOf(run.substring(1))),
                     () -> conditions,
                     reasons -> {
                         writtenInsidePass |= Thread.holdsLock(this.rule());
@@ -110,17 +115,34 @@ class PlanStartsTest {
         return issues;
     }
 
-    /** The running plan, its groups placed by the real scheduler over the items as they stand. */
-    private @Nullable Plan plan() {
+    /** The plan a story belongs to. */
+    private String planOf(final String story) {
+        return planOfStory.getOrDefault(story, "plan-1");
+    }
+
+    /** The project's plans, the first one's first, each over the items of its own stories. */
+    private List<Plan> plans() {
+        final List<String> ids = new ArrayList<>();
+        ids.add("plan-1");
+        planOfStory.values().stream().filter(id -> !ids.contains(id)).forEach(ids::add);
+        return ids.stream().map(this::plan).toList();
+    }
+
+    /**
+     * A plan of the project, its groups placed by the real scheduler over the items of its stories
+     * as they stand; each plan places on its own lanes.
+     */
+    private Plan plan(final String id) {
         final Map<String, List<String>> stories = new LinkedHashMap<>();
-        items.values()
-                .forEach(
-                        item ->
-                                stories.computeIfAbsent(item.story(), key -> new ArrayList<>())
-                                        .add(item.issue()));
+        final List<PlanSchedule.Item> own =
+                items.values().stream().filter(item -> planOf(item.story()).equals(id)).toList();
+        own.forEach(
+                item ->
+                        stories.computeIfAbsent(item.story(), key -> new ArrayList<>())
+                                .add(item.issue()));
         final Plan bare =
                 new Plan(
-                        "plan-1",
+                        id,
                         running ? PlanState.RUNNING : PlanState.ENDED,
                         1,
                         T0,
@@ -139,11 +161,7 @@ class PlanStartsTest {
                         List.of(),
                         null);
         final List<org.fuin.porelo.planner.core.plan.Placement> placements =
-                PlanSchedule.schedule(
-                                bare,
-                                new PlanSchedule.Facts(List.copyOf(items.values()), Map.of()),
-                                T0)
-                        .placements();
+                PlanSchedule.schedule(bare, new PlanSchedule.Facts(own, Map.of()), T0).placements();
         return new Plan(
                 bare.id(),
                 bare.state(),
@@ -251,6 +269,31 @@ class PlanStartsTest {
 
         assertThat(started()).as("offered by itself once the first ended").containsExactly("o2");
         assertThat(placed().held()).as("nothing waits any more").isEmpty();
+    }
+
+    @Test
+    void two_plans_start_tasks_on_one_repository_at_once_each_on_its_own_lane() {
+        // Harm: a plan waits for the lane of another plan, so its task never starts while the
+        // other plan works, though each plan's lane runs one task at a time of that plan alone;
+        // or a plan's own second task starts beside its first on the same lane.
+        order = new ArrayList<>(List.of("S1", "S3", "S2"));
+        planOfStory.put("S2", "plan-2");
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O3", "S3", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+
+        pass(offer("o1", "S1"), offer("o2", "S2"), offer("o3", "S3"));
+
+        assertThat(started())
+                .as("each plan's first task starts in the same pass on the same repository")
+                .containsExactlyInAnyOrder("o1", "o2");
+        // Its plan places it behind its first story, which holds the plan's one lane.
+        assertThat(placed().held())
+                .as("the first plan's second task waits behind its own plan's first story")
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("o3", "STORY_ORDER"));
     }
 
     @Test

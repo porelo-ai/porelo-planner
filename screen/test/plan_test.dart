@@ -1,12 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/client.dart';
 import 'package:porelo_planning/src/plan/plan_gantt.dart';
+import 'package:porelo_planning/src/plan/plan_pick.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
+
+import 'support/plan_support.dart';
 
 /// The planner's mock plan, over the mock board's own made-up stories and issues, as the planner serves it.
 Map<String, dynamic> mockPlanJson() =>
@@ -41,7 +47,7 @@ void main() {
       final seen = (await source.readPlan('any')).revision;
       Future<String> refused(String name, int at) async {
         try {
-          await source.renamePlan('any', name, at);
+          await source.renamePlan('any', 'mock-plan', name, at);
         } on PlanningRefusal catch (refusal) {
           return refusal.name;
         }
@@ -49,6 +55,12 @@ void main() {
       }
 
       expect(await refused('A', seen + 1), 'PlanChanged');
+      try {
+        await source.renamePlan('any', 'another-plan', 'A', seen);
+        fail('a plan the mock does not serve was renamed');
+      } on PlanningRefusal catch (refusal) {
+        expect(refusal.name, 'NoPlan', reason: 'a plan the mock does not serve');
+      }
       expect(await refused('  ', seen), 'InvalidInput');
       expect(await refused('a' * 121, seen), 'InvalidInput');
       expect(await refused('two\nlines', seen), 'InvalidInput');
@@ -57,11 +69,96 @@ void main() {
       expect(await refused('a\u0085b', seen), 'InvalidInput', reason: 'a NEL');
       expect(await refused('a${String.fromCharCode(0xD800)}b', seen), 'InvalidInput', reason: 'a lone surrogate');
       expect(await refused('\u{1F600}' * 121, seen), 'InvalidInput', reason: '121 code points');
-      final renamed = await source.renamePlan('any', ' Named ', seen);
+      final renamed = await source.renamePlan('any', 'mock-plan', ' Named ', seen);
       expect((renamed.name, renamed.revision), ('Named', seen + 1));
-      final emoji = await source.renamePlan('any', '\u{1F600}' * 120, seen + 1);
+      final emoji = await source.renamePlan('any', 'mock-plan', '\u{1F600}' * 120, seen + 1);
       expect(emoji.name!.runes.length, 120, reason: '120 code points, 240 UTF-16 units, taken');
       expect(renamed.placements, isEmpty, reason: 'answered without its placements');
+    });
+  });
+
+  group('the mock source\'s changes', () {
+    Future<String> refusal(Future<void> change) async {
+      try {
+        await change;
+      } on PlanningRefusal catch (refusal) {
+        return refusal.name;
+      }
+      return 'taken';
+    }
+
+    test('takes an order of issues, leaves out what it leaves out and refuses one it does not hold', () async {
+      // Harm: the window's tests of a move or a removal meet another answer than the planner gives.
+      final source = MockPlanningSource()..plans['any'] = smallPlanJson();
+      expect(await refusal(source.orderPlan('any', 'small', ['ST9:A1', 'B900'], 2)), 'PlanChanged');
+      expect(await refusal(source.orderPlan('any', 'small', ['ST9:A2'], 3)), 'InvalidInput');
+      expect(await refusal(source.orderPlan('any', 'small', ['B900', 'B900'], 3)), 'InvalidInput');
+      await source.orderPlan('any', 'small', ['ST9:A1', 'B900'], 3);
+      var plan = await source.readPlan('any');
+      expect(plan.revision, 4);
+      final byGroup = {for (final placed in plan.placements) placed.group: placed};
+      expect(byGroup['ST9:A1']!.start!.isBefore(byGroup['B900']!.start!), isTrue, reason: 'placed in the new order');
+      await source.orderPlan('any', 'small', ['B900'], 4);
+      plan = await source.readPlan('any');
+      expect(plan.placements.map((placed) => placed.group), ['B900']);
+      expect(plan.stories.map((end) => end.story), ['B900'], reason: 'a story without an issue left goes');
+    });
+
+    test('takes sub-agents, the WIP limit, the end and the usage, and refuses what the planner refuses', () async {
+      // Harm: the counter or the inputs work against the mock and fail against the planner, or the other way round.
+      final source = MockPlanningSource()..plans['any'] = smallPlanJson();
+      Future<String> set(PlanInputsSet inputs, int seen) => refusal(source.setPlanInputs('any', 'small', inputs, seen));
+      expect(await set(const PlanInputsSet(subAgents: {'Core': 5}), 3), 'InvalidInput', reason: 'above 4');
+      expect(await set(const PlanInputsSet(subAgents: {'Gorge': 1}), 3), 'InvalidInput', reason: 'no such lane');
+      expect(await set(const PlanInputsSet(wip: 0), 3), 'InvalidInput');
+      expect(await set(const PlanInputsSet(wip: 2), 2), 'PlanChanged');
+      final end = DateTime.utc(2026, 1, 3, 12);
+      await source.setPlanInputs(
+        'any',
+        'small',
+        PlanInputsSet(subAgents: const {'Core': 1}, wip: 2, end: end, tokens: 5),
+        3,
+      );
+      final plan = await source.readPlan('any');
+      expect((plan.revision, plan.endBound, plan.tokens), (4, end, 5));
+      expect(plan.placements.map((placed) => placed.subLane).toSet(), {null, 'sub-agent 1'});
+      expect(source.planInputs.single.wip, 2);
+    });
+
+    test('keeps a draft of the issues picked and releases it into a plan of its own', () async {
+      // Harm: the picker's issues reach no draft, or a release changes the running plan.
+      final source = MockPlanningSource()
+        ..boards['any'] = mockPlanningBoard()
+        ..plans['any'] = smallPlanJson();
+      expect(await source.readDraft('any'), isNull);
+      expect(await refusal(source.putDraft('any', ['NOPE1'])), 'InvalidInput');
+      final draft = await source.putDraft('any', ['SL35', 'B900']);
+      expect(draft.state, 'DRAFT');
+      expect(draft.placements.map((placed) => placed.group), ['ST2:SL35', 'B900']);
+      expect(draft.placements.every((placed) => placed.reasonCode == 'NOT_ANALYZED'), isTrue);
+      expect(draft.stories.singleWhere((end) => end.story == 'B900').alone, isTrue, reason: 'no story is its own');
+      expect(await refusal(source.releaseDraft('any', draft.revision + 1)), 'PlanChanged');
+      final released = await source.releaseDraft('any', draft.revision);
+      expect((released.state, released.placements.length), ('RUNNING', 2));
+      expect(await source.readDraft('any'), isNull);
+      expect((await source.readPlan('any')).revision, 3, reason: 'the running plan is left as it is');
+    });
+  });
+
+  group('a story to pick', () {
+    test('matches a search when every word is found in it or its issues', () {
+      // Harm: a person who types two words finds stories that hold only one of them.
+      const story = PlanCandidateStory(
+        id: 'ST9',
+        title: 'Plan the stories',
+        link: null,
+        issues: [PlanCandidateIssue(id: 'B1', title: 'A window', repository: 'porelo')],
+      );
+      expect(story.matches('plan window'), isTrue);
+      expect(story.matches('plan door'), isFalse);
+      expect(story.matches(''), isTrue);
+      const alone = PlanCandidateStory.noStory([PlanCandidateIssue(id: 'B900', title: 'Alone', repository: 'porelo')]);
+      expect((alone.noStory, alone.words, alone.matches('b900')), (true, 'No story', true));
     });
   });
 
@@ -99,7 +196,7 @@ void main() {
       // Harm: the person's name never reaches the planner, or lands on a plan revision they never saw.
       final source = MockPlanningSource()..plans['any'] = mockPlanJson();
       final plan = await source.readPlan('any');
-      await pump(tester, plan, onRename: (name) => source.renamePlan('any', name, plan.revision));
+      await pump(tester, plan, onRename: (name) => source.renamePlan('any', plan.id, name, plan.revision));
       await tester.tap(find.byKey(const Key('plan-name-edit')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('plan-name-field')), 'The host round');
@@ -114,7 +211,7 @@ void main() {
       // Harm: after a rename the picture keeps the person's old name over a newer one read from the planner.
       final source = MockPlanningSource()..plans['any'] = mockPlanJson();
       final plan = await source.readPlan('any');
-      await pump(tester, plan, onRename: (name) => source.renamePlan('any', name, plan.revision));
+      await pump(tester, plan, onRename: (name) => source.renamePlan('any', plan.id, name, plan.revision));
       await tester.tap(find.byKey(const Key('plan-name-edit')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('plan-name-field')), 'The host round');
@@ -140,6 +237,239 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(find.byKey(const Key('plan-name-field'))).controller!.text, 'The host round');
       expect(find.text('The plan changed since the revision seen.'), findsOneWidget);
+    });
+  });
+
+  group('the chart\'s changes', () {
+    /// Pumps the chart of [plan] at 1600 wide, half an hour into it, with what the person may change.
+    Future<void> pump(
+      WidgetTester tester,
+      PlanRead plan, {
+      Future<void> Function(List<String> issues)? onOrder,
+      Future<void> Function(PlanInputsSet inputs)? onInputs,
+      List<PlanCandidateStory> candidates = const [],
+      Future<void> Function(Set<String> issues)? onAdd,
+      Future<void> Function(List<String> lanes)? onAnalyze,
+    }) async {
+      tester.view.physicalSize = const Size(1600, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlanGantt(
+              plan: plan,
+              now: plan.placements.first.start!.add(const Duration(minutes: 30)),
+              onOrder: onOrder,
+              onInputs: onInputs,
+              candidates: candidates,
+              onAdd: onAdd,
+              onAnalyze: onAnalyze,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Where the first bar of the first row stands, and where the row's right end is.
+    (Offset, Offset) firstBarAndEnd(WidgetTester tester) {
+      final chart = tester.getTopLeft(find.byKey(const Key('plan-gantt')));
+      final width = tester.getSize(find.byKey(const Key('plan-gantt'))).width;
+      const y = PlanGantt.axisHeight + PlanGantt.rowHeight / 2;
+      return (chart + const Offset(30, y), chart + Offset(width - 6, y));
+    }
+
+    Future<void> drag(WidgetTester tester, Offset from, Offset to) async {
+      // A mouse drags a bar; the chart's scrolling takes touch and trackpad alone.
+      await tester.dragFrom(from, to - from, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an issue of no story dragged past the story\'s issue is sent as the new order', (tester) async {
+      // Harm: an issue of no story cannot be moved in the plan, or its move never reaches the planner.
+      final orders = <List<String>>[];
+      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      final (bar, end) = firstBarAndEnd(tester);
+      await drag(tester, bar, end);
+      expect(orders, [
+        ['ST9:A1', 'B900'],
+      ]);
+    });
+
+    testWidgets('a story\'s issue dragged before the issue of no story is sent as the new order', (tester) async {
+      // Harm: a story's issue cannot be moved ahead of an issue of no story.
+      final orders = <List<String>>[];
+      final plan = PlanRead.from(smallPlanJson());
+      await pump(tester, plan, onOrder: (issues) async => orders.add(issues));
+      final (bar, end) = firstBarAndEnd(tester);
+      // The story's bar is the second hour of three; dropped on the first bar's left half it goes before it.
+      final story = Offset(bar.dx + (end.dx - bar.dx) / 2, bar.dy);
+      await drag(tester, story, bar - const Offset(20, 0));
+      expect(orders, [
+        ['ST9:A1', 'B900'],
+      ]);
+    });
+
+    testWidgets('undo sends the order that stood before the last move', (tester) async {
+      // Harm: a move cannot be taken back, or its undo leaves the plan in the moved order.
+      final orders = <List<String>>[];
+      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      final (bar, end) = firstBarAndEnd(tester);
+      await drag(tester, bar, end);
+      await tester.tap(find.byKey(const Key('plan-undo-moves')));
+      await tester.pumpAndSettle();
+      expect(orders.last, ['B900', 'ST9:A1']);
+      expect(find.byKey(const Key('plan-undo-moves')), findsNothing, reason: 'nothing is left to undo');
+    });
+
+    testWidgets('a refused move names the move and why', (tester) async {
+      // Harm: a stale revision loses the person's move without a word.
+      await pump(
+        tester,
+        PlanRead.from(smallPlanJson()),
+        onOrder: (issues) async => throw const PlanningRefusal('PlanChanged', {}, 'The plan changed.'),
+      );
+      final (bar, end) = firstBarAndEnd(tester);
+      await drag(tester, bar, end);
+      final words = tester.widget<Text>(find.byKey(const Key('plan-order-refused'))).data!;
+      expect(words, allOf(contains('Moving B900'), contains('the plan changed since it was read')));
+      expect(find.byKey(const Key('plan-undo-moves')), findsNothing, reason: 'a refused move is nothing to undo');
+    });
+
+    testWidgets('+ sets a lane\'s sub-agents and stops at the most its agent allows', (tester) async {
+      // Harm: the person sets more sub-agents than the lane's agent can use, or the count never reaches the planner.
+      final inputs = <PlanInputsSet>[];
+      await pump(tester, PlanRead.from(smallPlanJson(mostSubAgents: 1)), onInputs: (set) async => inputs.add(set));
+      expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '0/1');
+      await tester.tap(find.byKey(const Key('plan-sub-more Core')));
+      await tester.pumpAndSettle();
+      expect(inputs.single.subAgents, {'Core': 1});
+      expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '1/1');
+      expect(tester.widget<OutlinedButton>(find.byKey(const Key('plan-sub-more Core'))).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(find.byKey(const Key('plan-sub-less Core'))).onPressed, isNotNull);
+    });
+
+    testWidgets('the WIP limit, the end and the usage are sent as the person sets them', (tester) async {
+      // Harm: the plan's bounds cannot be changed in its picture, or a field left alone is sent as changed.
+      final inputs = <PlanInputsSet>[];
+      await pump(tester, PlanRead.from(smallPlanJson()), onInputs: (set) async => inputs.add(set));
+      await tester.tap(find.byKey(const Key('plan-inputs')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('plan-inputs-wip')), '0');
+      await tester.tap(find.byKey(const Key('plan-inputs-set')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-inputs-wrong')), findsOneWidget, reason: 'a WIP limit of 0 is said wrong');
+      await tester.enterText(find.byKey(const Key('plan-inputs-wip')), '3');
+      await tester.enterText(find.byKey(const Key('plan-inputs-tokens')), '2000000');
+      await tester.tap(find.byKey(const Key('plan-inputs-set')));
+      await tester.pumpAndSettle();
+      expect((inputs.single.wip, inputs.single.tokens, inputs.single.end), (3, 2000000, null));
+    });
+
+    testWidgets('Analyze Plan stands beside the name with new issues, is off while it runs and goes after the answer', (
+      tester,
+    ) async {
+      // Harm: issues placed by rough minutes look estimated, or a second analysis starts over a running one.
+      final answer = Completer<void>();
+      final lanes = <List<String>>[];
+      await pump(
+        tester,
+        PlanRead.from(smallPlanJson(notAnalyzed: true)),
+        onAnalyze: (asked) {
+          lanes.add(asked);
+          return answer.future;
+        },
+      );
+      expect(find.text('Analyze Plan · 1 new issue'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-analyze')));
+      await tester.pump();
+      expect(lanes.single, ['Core']);
+      expect(find.byKey(const Key('plan-lane-analyzing Core')), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('plan-analyze'))).onPressed, isNull);
+      answer.complete();
+      await pump(tester, PlanRead.from(smallPlanJson()), onAnalyze: (_) async {});
+      expect(find.byKey(const Key('plan-analyze')), findsNothing);
+    });
+
+    testWidgets('takes an issue out with its step after asking, as the bar\'s menu offers', (tester) async {
+      // Harm: a step is taken out alone, or an issue others wait for goes without the person knowing.
+      final orders = <List<String>>[];
+      final plan = mockPlan();
+      await pump(tester, plan, onOrder: (issues) async => orders.add(issues));
+      final (bar, _) = firstBarAndEnd(tester);
+      // The first bar of the first row is the step B540.1 of B540, which B542 and F444 wait for.
+      await tester.tapAt(bar, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Remove issue B540 from plan, with this sub-issue'), findsOneWidget);
+      expect(find.textContaining('Remove whole story ST291 from plan'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-bar-remove-issue')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-remove-ask')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-remove-sure')));
+      await tester.pumpAndSettle();
+      expect(orders.single, isNot(contains('ST291:B540')));
+      expect(orders.single, containsAll(['ST291:B541', 'ST291:B542', 'B900']));
+      expect(orders.single.where((group) => group.startsWith('ST291:B540')), isEmpty, reason: 'the step goes too');
+    });
+
+    testWidgets('an issue of no story\'s menu offers no whole story', (tester) async {
+      // Harm: the menu offers to remove a story the issue does not belong to.
+      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async {});
+      final (bar, _) = firstBarAndEnd(tester);
+      await tester.tapAt(bar, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-bar-remove-issue')), findsOneWidget);
+      expect(find.byKey(const Key('plan-bar-remove-story')), findsNothing);
+    });
+
+    testWidgets('keeps picks over a new search, groups issues of no story and clears them all', (tester) async {
+      // Harm: a person's picks vanish when the search changes, an issue of no story cannot be picked, or picks cannot
+      // be undone in one step.
+      const candidates = [
+        PlanCandidateStory(
+          id: 'ST1',
+          title: 'Builds on the host',
+          link: null,
+          issues: [PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host')],
+        ),
+        PlanCandidateStory(
+          id: 'ST2',
+          title: 'Release tools',
+          link: null,
+          issues: [PlanCandidateIssue(id: 'BT1', title: 'Tool work', repository: 'porelo-buildtools')],
+        ),
+        PlanCandidateStory.noStory([PlanCandidateIssue(id: 'B901', title: 'Loose work', repository: 'porelo')]),
+      ];
+      final added = <Set<String>>[];
+      await pump(tester, mockPlan(), candidates: candidates, onAdd: (issues) async => added.add({...issues}));
+      await tester.tap(find.byKey(const Key('plan-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'host');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan-pick-story ST1')));
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'release');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan-pick-story ST2')));
+      await tester.pumpAndSettle();
+      String count() => tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data!;
+      expect(count(), startsWith('2 issues of 2 stories picked'));
+      await tester.tap(find.byKey(const Key('plan-pick-clear')));
+      await tester.pumpAndSettle();
+      expect(count(), startsWith('0 issues'));
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'loose');
+      await tester.pumpAndSettle();
+      expect(find.text('No story'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-pick-open no story')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan-pick-issue B901')));
+      await tester.pumpAndSettle();
+      expect(count(), startsWith('1 issue of 0 stories picked'), reason: 'no story is no story counted');
+      await tester.tap(find.byKey(const Key('plan-pick-add')));
+      await tester.pumpAndSettle();
+      expect(added, [
+        {'B901'},
+      ]);
     });
   });
 }

@@ -189,7 +189,7 @@ final class RunnerQueues implements ProjectQueues {
                             new OutboxPlanSaves(
                                     () -> {
                                         final @Nullable WorkRun now = work;
-                                        return now == null ? null : now.plans();
+                                        return now == null ? List.of() : now.allPlans();
                                     }));
             this.saved = saved;
             // Its windows see a queued save start, as they see it end.

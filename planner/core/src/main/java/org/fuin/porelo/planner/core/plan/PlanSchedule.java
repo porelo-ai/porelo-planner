@@ -73,7 +73,7 @@ public final class PlanSchedule implements PlanPlacements {
      * @param blockers the issues of the plan it waits on
      * @param state where its work stands
      * @param since when its task started, for a running one
-     * @param held whether a fixed wait or an issue outside the plan holds it
+     * @param held whether a wait the person named or an issue outside the plan holds it
      * @param parent for a sub-issue of an issue of the plan, that issue's id; it is placed as a
      *     step of that issue, before the issue's remaining work; null for any other issue
      */
@@ -681,7 +681,7 @@ public final class PlanSchedule implements PlanPlacements {
             } else if (group.state == State.AT_GATE) {
                 out.reasons.put(group.id, PlanReasons.WAITS_AT_GATE);
             } else if (group.held) {
-                // A fixed wait or an issue outside the plan has no time: no start, no lane.
+                // A wait the person named or an outside issue has no time: no start, no lane.
                 out.reasons.put(group.id, PlanReasons.BLOCKED_BY);
             } else {
                 pending.add(group);

@@ -45,7 +45,7 @@ class PlanEventsHttpTest {
     /** A task Porelo certified for the project, whose offer the test reports started. */
     private static final Caller TASK = new Caller("task:project:walk357");
 
-    private static final String EVENTS = "/projects/project/plan/events";
+    private static final String PLANS = "/projects/project/plans";
     private static final String START =
             """
             {"project":"project","story":"ST1","to":"Building","mode":"AGENT","seen":"SEEN"}
@@ -202,13 +202,12 @@ class PlanEventsHttpTest {
     void aMoveInTheWindowIsReadSinceTheRevisionBeforeItWithThePersonAsItsMaker() throws Exception {
         // Harm: a move of an issue of the plan leaves no event, so a reader of the plan's events
         // never learns that the plan's work moved, nor who moved it.
-        json(call(start()), 200);
-        final long before =
-                json(call(get("/projects/project/plan")), 200).path("revision").asLong();
+        released("ST1");
+        final long before = json(call(get(plan())), 200).path("revision").asLong();
 
         saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")));
 
-        final JsonNode page = json(call(get(EVENTS + "?since=" + (before + 1))), 200);
+        final JsonNode page = json(call(get(plan() + "/events?since=" + (before + 1))), 200);
         final List<JsonNode> moved = new ArrayList<>();
         page.path("events")
                 .forEach(
@@ -241,7 +240,7 @@ class PlanEventsHttpTest {
         projects = new Projects((project, repository, branch) -> store(), first);
         projects.put("project", "https://example.org/p/project.git", null);
         serve();
-        json(call(start()), 200);
+        released("ST1");
         diesAfterSave = new StackOverflowError();
 
         // The window's move is queued and answered at once; the project's worker writes it, and
@@ -265,13 +264,13 @@ class PlanEventsHttpTest {
             List<JsonNode> moved = List.of();
             for (int look = 0; look < 100 && moved.isEmpty(); look++) {
                 // The start's resume writes what was due on a thread of its own.
-                moved = moved(json(call(get(EVENTS + "?since=1")), 200));
+                moved = moved(json(call(get(plan() + "/events?since=1")), 200));
                 if (moved.isEmpty()) {
                     Thread.sleep(50);
                 }
             }
             changes.refresh("project");
-            moved = moved(json(call(get(EVENTS + "?since=1")), 200));
+            moved = moved(json(call(get(plan() + "/events?since=1")), 200));
 
             assertThat(moved).as("the window's move, once").hasSize(1);
             assertThat(moved.getFirst().path("subject").asString()).isEqualTo("AA2");
@@ -290,9 +289,10 @@ class PlanEventsHttpTest {
     void aMoveByATaskAndOneOnTheTrackerByHandEachNameTheirMakerAndReason() throws Exception {
         // Harm: a task's move reads as the person's, a change on the tracker by hand reads as a
         // save of the planner, or a run's own save is told again as the next caller's move, so
-        // nobody can tell who moved the plan's work.
-        json(call(start("ST1")), 200);
-        json(call(start("ST2")), 200);
+        // nobody can tell who moved the plan's work. Each story is released into a plan of its
+        // own, so each move is told in the plan whose scope holds its item, and in no other.
+        released("ST1");
+        released("ST2");
         final String offer = startedAs(TASK, "ST1");
 
         saved(call(moves("{\"moves\":[{\"issue\":\"AA3\",\"to\":\"Review\"}]}"), TASK));
@@ -300,48 +300,74 @@ class PlanEventsHttpTest {
         board = board();
         changes.refresh("project");
 
-        final List<JsonNode> all = moved(json(call(get(EVENTS + "?since=1")), 200));
-        assertThat(all).as("the run's save, the task's move and the hand's").hasSize(3);
-        // The task's start saved its run's issues: told once by the run, never again as a move.
-        assertThat(all.getFirst().path("maker").path("kind").asString())
-                .as("the run's save's maker")
-                .isEqualTo("PLANNER");
-        assertThat(all.getFirst().path("reason").path("code").asString())
-                .as("its reason")
-                .isEqualTo("SAVED");
-        final List<JsonNode> moved = all.subList(1, 3);
-        assertThat(moved.get(0).path("subject").asString()).as("the task's").isEqualTo("AA3");
-        assertThat(moved.get(0).path("maker").toString())
+        final List<JsonNode> second =
+                moved(json(call(get(PLANS + "/" + planOf("ST2").id() + "/events?since=1")), 200));
+        assertThat(second).as("the second story's plan: the task's move alone").hasSize(1);
+        assertThat(second.getFirst().path("subject").asString()).as("the task's").isEqualTo("AA3");
+        assertThat(second.getFirst().path("maker").toString())
                 .as("its maker, the task by its role and offer")
                 .isEqualTo("{\"kind\":\"TASK\",\"role\":\"author\",\"task\":\"" + offer + "\"}");
-        assertThat(moved.get(0).path("reason").path("code").asString())
+        assertThat(second.getFirst().path("reason").path("code").asString())
                 .as("its reason")
                 .isEqualTo("MOVED");
-        assertThat(moved.get(1).path("subject").asString()).as("the hand's").isEqualTo("AA1");
-        assertThat(moved.get(1).path("maker").path("kind").asString())
-                .as("its maker")
-                .isEqualTo("OUTSIDE");
-        assertThat(moved.get(1).path("reason").path("code").asString())
-                .as("its reason")
-                .isEqualTo("MOVED_OUTSIDE");
+
+        final List<org.fuin.porelo.planner.core.plan.PlanEvent> first =
+                planOf("ST1").kept().stream()
+                        .filter(
+                                event ->
+                                        event.kind()
+                                                == org.fuin.porelo.planner.core.plan.EventKind
+                                                        .ISSUE_MOVED)
+                        .toList();
+        assertThat(first).as("the first story's plan: the run's save and the hand's").hasSize(2);
+        // The task's start saved its run's issues: told once by the run, never again as a move.
+        assertThat(first.getFirst().maker().kind())
+                .as("the run's save's maker")
+                .isEqualTo(Maker.Kind.PLANNER);
+        assertThat(first.getFirst().reason().code()).as("its reason").isEqualTo("SAVED");
+        assertThat(first.get(1).subject()).as("the hand's").isEqualTo("AA1");
+        assertThat(first.get(1).maker().kind()).as("its maker").isEqualTo(Maker.Kind.OUTSIDE);
+        assertThat(first.get(1).reason().code()).as("its reason").isEqualTo("MOVED_OUTSIDE");
+    }
+
+    /**
+     * The path of the project's newest plan as its list names it, or of a plan it does not hold
+     * while it has none.
+     */
+    private String plan() throws Exception {
+        final JsonNode listed = json(call(get(PLANS)), 200).path("plans");
+        return listed.isEmpty()
+                ? PLANS + "/no-such-plan"
+                : PLANS + "/" + listed.get(listed.size() - 1).path("id").asString();
+    }
+
+    /** The plan whose scope holds a story. */
+    private org.fuin.porelo.planner.core.Plans planOf(final String story) {
+        for (final org.fuin.porelo.planner.core.Plans plans : projects.work("project").allPlans()) {
+            final var plan = plans.plan();
+            if (plan != null && plan.scope().runs().contains(story)) {
+                return plans;
+            }
+        }
+        throw new AssertionError("no plan holds " + story);
     }
 
     @Test
     void manyEventsArePagedUnder60000CharactersWithoutSkippingOne() throws Exception {
         // Harm: a reader that follows next misses an event, or gets a page larger than an agent's
         // tool takes.
-        json(call(start("ST1")), 200);
+        released("ST1");
         for (int at = 0; at < 300; at++) {
             final String to = at % 2 == 0 ? "Review" : "Backlog";
             saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"" + to + "\"}]}")));
         }
-        final long last = json(call(get("/projects/project/plan")), 200).path("revision").asLong();
+        final long last = json(call(get(plan())), 200).path("revision").asLong();
 
         final List<Long> read = new ArrayList<>();
         long since = 1;
         int pages = 0;
         while (true) {
-            final MockHttpServletResponse answer = call(get(EVENTS + "?since=" + since));
+            final MockHttpServletResponse answer = call(get(plan() + "/events?since=" + since));
             assertThat(answer.getContentAsString().length())
                     .as("a page's JSON characters")
                     .isLessThan(60_000);
@@ -364,16 +390,19 @@ class PlanEventsHttpTest {
     void aSinceThatNamesNoRevisionIsRefusedAndAProjectWithoutAPlanHasNoEvents() throws Exception {
         // Harm: a typo reads as an empty page, or a project that never planned reads as one that
         // planned nothing.
-        assertThat(json(call(get(EVENTS + "?since=1")), 404).path("title").asString())
+        assertThat(json(call(get(plan() + "/events?since=1")), 404).path("title").asString())
                 .as("no plan")
                 .isEqualTo("NoPlan");
-        json(call(start("ST1")), 200);
+        released("ST1");
         for (final String since : List.of("0", "-1", "x", "99999999999999999999")) {
-            assertThat(json(call(get(EVENTS + "?since=" + since)), 400).path("title").asString())
+            assertThat(
+                            json(call(get(plan() + "/events?since=" + since)), 400)
+                                    .path("title")
+                                    .asString())
                     .as("since %s", since)
                     .isEqualTo("InvalidName");
         }
-        assertThat(json(call(get(EVENTS)), 400).path("title").asString())
+        assertThat(json(call(get(plan() + "/events")), 400).path("title").asString())
                 .as("no since")
                 .isEqualTo("InvalidName");
     }
@@ -382,10 +411,10 @@ class PlanEventsHttpTest {
     void theViewsAnswerTheSameFiguresAsGetPlanToTheWindowAndToATask() throws Exception {
         // Harm: an agent's question over the plan answers other figures than the plan it reads,
         // or a task sees less or more of the plan than the views over running work allow.
-        json(call(start("ST1")), 200);
+        released("ST1");
         saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")));
-        final JsonNode plan = json(call(get("/projects/project/plan?placements=true")), 200);
-        final JsonNode events = json(call(get(EVENTS + "?since=1")), 200).path("events");
+        final JsonNode plan = json(call(get(plan() + "?placements=true")), 200);
+        final JsonNode events = json(call(get(plan() + "/events?since=1")), 200).path("events");
 
         for (final Caller caller : List.of(Caller.WINDOW, TASK)) {
             final JsonNode head =
@@ -450,13 +479,13 @@ class PlanEventsHttpTest {
     void aReadThatTakesTheBoardACallJustSavedLeavesTheMoveToTheCallsMaker() throws Exception {
         // Harm: a background read of the tracker that ends between a call's save and its note
         // tells the person's move as made outside the planner.
-        json(call(start("ST1")), 200);
+        released("ST1");
         pollInSave = true;
 
         saved(call(moves("{\"moves\":[{\"issue\":\"AA2\",\"to\":\"Review\"}]}")));
         changes.refresh("project");
 
-        final List<JsonNode> all = moved(json(call(get(EVENTS + "?since=1")), 200));
+        final List<JsonNode> all = moved(json(call(get(plan() + "/events?since=1")), 200));
         assertThat(pollInSave).as("the read ran within the save").isFalse();
         assertThat(
                         all.stream()
@@ -479,8 +508,8 @@ class PlanEventsHttpTest {
     @Test
     void aTaskWithOffersInTwoRunsIsTheTaskOfTheWrittenStorysOffer() throws Exception {
         // Harm: a task whose offers sit in two runs is given to no maker for a write of one story.
-        json(call(start("ST1")), 200);
-        json(call(start("ST2")), 200);
+        released("ST1");
+        released("ST2");
         final String offer = startedAs(TASK, "ST1");
         final org.fuin.porelo.planner.core.work.Snapshot now = projects.work("project").snapshot();
         final org.fuin.porelo.planner.core.work.Run other =
@@ -504,7 +533,7 @@ class PlanEventsHttpTest {
     @Test
     void aTaskThatTwoOffersOfOneRunNameIsTheTaskOfTheOfferNotEnded() throws Exception {
         // Harm: a task whose ended offer and running offer sit in one run is given to no maker.
-        json(call(start("ST1")), 200);
+        released("ST1");
         final String offer = startedAs(TASK, "ST1");
         final org.fuin.porelo.planner.core.work.Snapshot now = projects.work("project").snapshot();
         final org.fuin.porelo.planner.core.work.Run run =
@@ -539,7 +568,7 @@ class PlanEventsHttpTest {
     @Test
     void aPersonsCallIsMadeByThePerson() throws Exception {
         // Harm: the person's change is told as a task's or the planner's.
-        json(call(start("ST1")), 200);
+        released("ST1");
 
         assertThat(makerOf(Caller.WINDOW, null)).as("the maker").isEqualTo(Maker.PERSON);
     }
@@ -547,7 +576,7 @@ class PlanEventsHttpTest {
     @Test
     void aSignedTaskWhoseOfferTheRecordHoldsIsThatTaskByItsRoleAndOffer() throws Exception {
         // Harm: a task's change is told as someone else's, or as no task the plan knows.
-        json(call(start("ST1")), 200);
+        released("ST1");
         final String offer = startedAs(TASK, "ST1");
 
         assertThat(makerOf(TASK, null)).as("the maker").isEqualTo(Maker.task("author", offer));
@@ -560,8 +589,8 @@ class PlanEventsHttpTest {
     void aSignedTaskWhoseOfferTheRecordDoesNotHoldIsGivenToNoMaker() throws Exception {
         // Harm: a task's change is told as one no save of the planner made, or given to an offer
         // the task does not hold.
-        json(call(start("ST1")), 200);
-        json(call(start("ST2")), 200);
+        released("ST1");
+        released("ST2");
         startedAs(TASK, "ST1");
 
         assertThatThrownBy(() -> makerOf(new Caller("task:project:stranger1"), null))
@@ -624,6 +653,7 @@ class PlanEventsHttpTest {
             final List<org.fuin.porelo.planner.core.work.Offer> offers) {
         return new org.fuin.porelo.planner.core.work.Run(
                 run.id(),
+                run.plan(),
                 run.story(),
                 run.to(),
                 run.mode(),
@@ -637,7 +667,10 @@ class PlanEventsHttpTest {
                 run.issues(),
                 run.stopped(),
                 run.halted(),
-                run.pending());
+                run.pending(),
+                java.util.Map.of(),
+                java.util.List.of(),
+                java.util.List.of());
     }
 
     /** Reports the story's first offer started by a caller's task, as Porelo's follow does. */
@@ -686,8 +719,27 @@ class PlanEventsHttpTest {
         }
     }
 
-    private MockHttpServletRequestBuilder start() {
-        return start("ST1");
+    /**
+     * Starts a story's work through the window's Start, then orders it into a plan of its own, as
+     * the release of the plan's draft does.
+     */
+    private void released(final String story) throws Exception {
+        json(call(start(story)), 200);
+        final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
+        final org.fuin.porelo.planner.core.work.Run run =
+                java.util.Objects.requireNonNull(work.work(story), "the story's run");
+        work.order(
+                story,
+                run.to(),
+                new org.fuin.porelo.planner.core.WorkOrder.Decision(
+                        run.mode(),
+                        org.fuin.porelo.planner.store.Basis.of(board),
+                        null,
+                        "",
+                        run.readingRounds(),
+                        null),
+                new org.fuin.porelo.planner.core.work.Start(
+                        run.id(), null, "plan-" + story.toLowerCase(java.util.Locale.ROOT)));
     }
 
     private MockHttpServletRequestBuilder start(final String story) {

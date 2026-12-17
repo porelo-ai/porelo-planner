@@ -224,7 +224,8 @@ final class WritePathRig implements AutoCloseable {
                                 new HeldSavesController(projects, changes, projects::held),
                                 new EventsController(changes, Duration.ofHours(1), new TaskHelds()),
                                 new AgentReadsController(projects),
-                                new QueryController(projects, new TaskHelds(), QueryRecords.none()))
+                                new QueryController(projects, new TaskHelds(), QueryRecords.none()),
+                                new PlanController(new PlanService(projects, changes)))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                         .build();
@@ -490,6 +491,7 @@ final class WritePathRig implements AutoCloseable {
                                     story,
                                     new org.fuin.porelo.planner.core.work.Run(
                                             run.id(),
+                                            run.plan(),
                                             run.story(),
                                             run.to(),
                                             run.mode(),

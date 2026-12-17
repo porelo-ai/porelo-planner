@@ -883,6 +883,7 @@ class ProjectsQueueTest {
             final String story, final String id, final @Nullable PendingSave pending) {
         return new Run(
                 "00000000-0000-0000-0000-00000000000" + id,
+                "plan-1",
                 story,
                 "Building",
                 "AGENT",
@@ -896,7 +897,10 @@ class ProjectsQueueTest {
                 Map.of(),
                 false,
                 false,
-                pending);
+                pending,
+                java.util.Map.of(),
+                java.util.List.of(),
+                java.util.List.of());
     }
 
     private static CommandOutbox.Group group(final String id, final CommandOutbox.State state) {

@@ -46,6 +46,13 @@ public final class PlanFold {
     /** The most code points of a plan's name. */
     public static final int MOST_NAME = 120;
 
+    /**
+     * The member of a draft's change, and of the start that releases it, that names the plan's
+     * issues in order: each {@code <issue>;<story>;<wait>}, its story or wait empty where it has
+     * none, joined by commas.
+     */
+    public static final String SCOPE = "scope";
+
     private PlanFold() {}
 
     /**
@@ -79,15 +86,20 @@ public final class PlanFold {
     }
 
     /**
-     * The plan after an event; an event before the first plan started changes nothing.
+     * The plan after an event; an event before the first plan started or was drafted changes
+     * nothing, and a draft's change folds into a draft alone.
      *
      * @param plan the plan, or null for none
      * @param event the event
-     * @return the plan after it, or null while none started
+     * @return the plan after it, or null while none started and none was drafted
      */
     public static @Nullable Plan apply(final @Nullable Plan plan, final PlanEvent event) {
         if (event.kind() == EventKind.PLAN_STARTED) {
-            return started(event);
+            return started(plan, event);
+        }
+        if (event.kind() == EventKind.DRAFT_CHANGED
+                && (plan == null || plan.state() == PlanState.DRAFT)) {
+            return drafted(plan, event);
         }
         if (plan == null) {
             return null;
@@ -195,15 +207,39 @@ public final class PlanFold {
         return codec.file(new PlanFile(taken, oldest, revised(after, taken)));
     }
 
-    private static Plan started(final PlanEvent event) {
+    /**
+     * A plan started: by a run's story, or by the release of its own draft, whose scope the start
+     * names whole and whose name it keeps.
+     */
+    private static Plan started(final @Nullable Plan plan, final PlanEvent event) {
         final Map<String, String> change = event.change();
         final Instant end = Instant.parse(required(change, "end"));
         final long tokens = Long.parseLong(required(change, "tokens"));
-        final String story = required(change, "story");
-        final Scope scope =
-                "true".equals(change.get(ALONE))
-                        ? withNoStory(Scope.EMPTY, story)
-                        : Scope.EMPTY.withStory(story, issues(change));
+        final @Nullable String released = change.get(SCOPE);
+        final Scope scope;
+        final List<String> runs;
+        if (released != null) {
+            scope = scope(released);
+            runs = scope.runs();
+        } else {
+            final String story = required(change, "story");
+            scope =
+                    "true".equals(change.get(ALONE))
+                            ? withNoStory(Scope.EMPTY, story)
+                            : Scope.EMPTY.withStory(story, issues(change));
+            runs = List.of(story);
+        }
+        // Each run of the scope, a story or an issue of no story, has its baseline from the start.
+        final Map<String, Baseline> baselines = new LinkedHashMap<>();
+        final Map<String, Forecast> forecasts = new LinkedHashMap<>();
+        for (final String run : runs) {
+            baselines.put(run, new Baseline(event.at(), end));
+            forecasts.put(run, new Forecast(end, null, List.of(Forecast.JOINED)));
+        }
+        final @Nullable String name =
+                plan != null && plan.state() == PlanState.DRAFT && plan.id().equals(event.subject())
+                        ? plan.name()
+                        : null;
         return new Plan(
                 event.subject(),
                 PlanState.RUNNING,
@@ -213,10 +249,75 @@ public final class PlanFold {
                 new Bounds(end, tokens, Map.of(), Map.of(), owners(change.get(OWNERS))),
                 Inputs.EMPTY,
                 List.of(),
-                Map.of(story, new Baseline(event.at(), end)),
-                Map.of(story, new Forecast(end, null, List.of(Forecast.JOINED))),
+                baselines,
+                forecasts,
                 List.of(),
-                null);
+                null,
+                name);
+    }
+
+    /**
+     * A draft: the first change makes it, each later one sets its scope and bounds anew; its name
+     * stays.
+     */
+    private static Plan drafted(final @Nullable Plan plan, final PlanEvent event) {
+        final Map<String, String> change = event.change();
+        return new Plan(
+                event.subject(),
+                PlanState.DRAFT,
+                event.revision(),
+                plan == null ? event.at() : plan.started(),
+                scope(required(change, SCOPE)),
+                new Bounds(
+                        Instant.parse(required(change, "end")),
+                        Long.parseLong(required(change, "tokens")),
+                        Map.of(),
+                        Map.of(),
+                        owners(change.get(OWNERS))),
+                Inputs.EMPTY,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                null,
+                plan == null ? null : plan.name());
+    }
+
+    /**
+     * A scope as a draft's change or a release carries it.
+     *
+     * @param scope the scope
+     * @return the text of {@link #SCOPE}
+     */
+    public static String scope(final Scope scope) {
+        final List<String> entries = new ArrayList<>();
+        for (final Scope.Entry entry : scope.issues()) {
+            final @Nullable String story = entry.story();
+            entries.add(entry.issue() + ";" + (story == null ? "" : story));
+        }
+        return String.join(",", entries);
+    }
+
+    /**
+     * The scope a draft's change or a release carries.
+     *
+     * @param text the text of {@link #SCOPE}
+     * @return the scope
+     * @throws IllegalArgumentException when an entry is not {@code <issue>;<story>}
+     */
+    public static Scope scope(final String text) {
+        final List<Scope.Entry> entries = new ArrayList<>();
+        if (text.isEmpty()) {
+            return Scope.EMPTY;
+        }
+        for (final String each : text.split(",", -1)) {
+            final String[] parts = each.split(";", -1);
+            if (parts.length != 2 || parts[0].isEmpty()) {
+                throw new IllegalArgumentException("A scope's entry is <issue>;<story>");
+            }
+            entries.add(new Scope.Entry(parts[0], parts[1].isEmpty() ? null : parts[1]));
+        }
+        return new Scope(entries);
     }
 
     private static Plan scope(final Plan plan, final PlanEvent event) {

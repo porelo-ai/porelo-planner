@@ -65,6 +65,7 @@ class PlanTest {
         final PlannedRecord record = new PlannedRecord(f.record, codec, clock);
         final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         final WorkRun run;
+        private int drawn;
 
         Planned() {
             this(Map::of);
@@ -90,31 +91,43 @@ class PlanTest {
                                     work -> maker.get(),
                                     rules::get,
                                     new Supplier<>() {
-                                        private int drawn;
 
                                         @Override
                                         public String get() {
-                                            return "plan-" + ++drawn;
+                                            return "plan-" + (drawn + 1);
                                         }
                                     },
                                     told::add));
         }
 
         Plans plans() {
-            return Objects.requireNonNull(run.plans(), "plans");
+            return Objects.requireNonNull(run.plans("plan-" + drawn), "plans");
         }
 
         Plan plan() {
             return Objects.requireNonNull(plans().plan(), "plan");
         }
 
+        /**
+         * Orders the story's work as a draft's release does: its run enters a new plan of its own,
+         * unless the run it replaces belongs to a plan that runs on.
+         */
         List<Offered> order(final String story) {
+            final String next = "plan-" + (drawn + 1);
+            final List<Offered> tasks = order(story, Start.into(next));
+            if (next.equals(Objects.requireNonNull(run.work(story), "run").plan())) {
+                drawn++;
+            }
+            return tasks;
+        }
+
+        List<Offered> order(final String story, final Start start) {
             return run.order(
                             story,
                             "Building",
                             new org.fuin.porelo.planner.core.WorkOrder.Decision(
                                     "AGENT", Basis.of(f.store.board()), null, "", 1, null),
-                            Start.NONE)
+                            start)
                     .tasks();
         }
 
@@ -140,7 +153,7 @@ class PlanTest {
         }
 
         List<PlanEvent> events() {
-            return record.plan().read(1, Integer.MAX_VALUE).lines().stream()
+            return record.plan(plan().id()).read(1, Integer.MAX_VALUE).lines().stream()
                     .map(line -> codec.event(line.line()))
                     .toList();
         }
@@ -302,8 +315,104 @@ class PlanTest {
     }
 
     @Test
-    void aSecondStoryJoinsTheRunningPlanWithItsBaselineFrozenAndNoSecondPlanStarts() {
-        // Harm: a second Start makes a second running plan, or the baseline moves after joining.
+    void aStartOnAStoryMakesNoPlanAndJoinsNoneUnderTheFullInstallation() {
+        // Harm: a Start on a story makes a plan or joins the one running, so its tasks wait on
+        // a plan's lanes and limits the person never released.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final String running = p.plan().id();
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+
+        final List<Offered> offered = p.order("ST2", Start.NONE);
+
+        assertThat(offered).as("the Start's tasks").isNotEmpty();
+        assertThat(Objects.requireNonNull(p.run.work("ST2")).plan())
+                .as("the Start's run belongs to no plan")
+                .isNull();
+        assertThat(p.record.planIds()).as("no plan made").containsExactly(running);
+        assertThat(Objects.requireNonNull(p.plan().scope()).stories())
+                .as("the running plan joined by none")
+                .containsExactly("ST1");
+    }
+
+    @Test
+    void twoStoriesReleasedMakeTwoPlansWithTheirOwnIdsJournalsAndScopesAndNoStoryJoins() {
+        // Harm: a release while a plan runs adds its story to that plan, so two pieces of work
+        // share one plan's bounds, events and end.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final Plans first = p.plans();
+        final Plan before = p.plan();
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.clock.now = T0.plus(Duration.ofHours(1));
+
+        p.order("ST2");
+
+        final Plans other = p.plans();
+        final Plan second = p.plan();
+        assertThat(second.id()).as("the second plan's id").isNotEqualTo(before.id());
+        assertThat(Objects.requireNonNull(p.run.work("ST1")).plan())
+                .as("the first run's plan")
+                .isEqualTo(before.id());
+        assertThat(Objects.requireNonNull(p.run.work("ST2")).plan())
+                .as("the second run's plan")
+                .isEqualTo(second.id());
+        assertThat(p.record.planIds())
+                .as("a journal of each plan")
+                .containsExactlyInAnyOrder(before.id(), second.id());
+        assertThat(Objects.requireNonNull(first.plan()).scope().stories())
+                .as("the first plan's scope")
+                .containsExactly("ST1");
+        assertThat(second.scope().stories()).as("the second plan's scope").containsExactly("ST2");
+        assertThat(Objects.requireNonNull(first.plan()).state())
+                .as("the first plan runs on")
+                .isEqualTo(PlanState.RUNNING);
+        assertThat(first.kept())
+                .as("the first journal's events")
+                .extracting(PlanEvent::kind)
+                .contains(EventKind.PLAN_STARTED)
+                .doesNotContain(EventKind.SCOPE_CHANGED);
+        assertThat(other.kept())
+                .as("the second journal's events")
+                .extracting(PlanEvent::kind)
+                .contains(EventKind.PLAN_STARTED)
+                .doesNotContain(EventKind.SCOPE_CHANGED);
+        assertThat(first.kept())
+                .as("the first journal names no event of the second story")
+                .noneMatch(event -> "ST2".equals(event.change().get("story")));
+    }
+
+    @Test
+    void aDamagedPlanMissesItsOwnEventsAloneAndIsPassedOverWhereAnotherPlanCanBeRead() {
+        // Harm: one plan whose files are damaged takes every other plan of the project with it:
+        // their events of a write are lost, and the project's plan cannot be read at all.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final String damaged = p.plan().id();
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.clock.now = T0.plus(Duration.ofHours(1));
+        final Offered second = p.order("ST2").getFirst();
+        final String sound = p.plan().id();
+        p.record.damage(damaged);
+
+        p.report(second, Event.STARTED);
+
+        assertThat(p.events(EventKind.TASK_STARTED))
+                .as("the sound plan's event of the write")
+                .extracting(PlanEvent::subject)
+                .containsExactly(second.offer());
+        assertThat(p.events(EventKind.PLAN_STARTED)).as("the sound plan started once").hasSize(1);
+        assertThat(Objects.requireNonNull(p.run.plans(), "the project's plan").id())
+                .as("the plan the project's reads answer")
+                .isEqualTo(sound);
+        assertThat(p.told)
+                .as("the damaged plan is told")
+                .anySatisfy(line -> assertThat(line).contains(damaged));
+    }
+
+    @Test
+    void aSecondStoryKeepsItsOwnBaselineFrozenWhileTheFirstPlansRunChanges() {
+        // Harm: a second story changes the first plan, or another run moves its frozen baseline.
         final Planned p = new Planned();
         final Offered first = p.order("ST1").getFirst();
         WorkRunSupport.withSecondIssueAndOtherStory(p.f);
@@ -313,24 +422,14 @@ class PlanTest {
         p.order("ST2");
 
         final Plan plan = p.plan();
-        assertThat(plan.id()).as("the plan's id").isEqualTo(id);
-        assertThat(plan.scope().stories()).as("the scope").containsExactly("ST1", "ST2");
+        assertThat(plan.id()).as("the second plan's id").isNotEqualTo(id);
+        assertThat(plan.scope().stories()).as("the scope").containsExactly("ST2");
         assertThat(p.events(EventKind.PLAN_STARTED)).as("plans started").hasSize(1);
-        assertThat(p.events(EventKind.SCOPE_CHANGED))
-                .as("the join")
-                .singleElement()
-                .satisfies(
-                        event -> {
-                            assertThat(event.subject()).as("its story").isEqualTo("ST2");
-                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON);
-                            assertThat(event.reason())
-                                    .as("its reason")
-                                    .isEqualTo(PlanReasons.STORY_JOINED);
-                        });
+        assertThat(p.events(EventKind.SCOPE_CHANGED)).as("no automatic join").isEmpty();
         final var baseline = plan.baselines().get("ST2");
-        assertThat(baseline).as("the joined story's baseline").isNotNull();
+        assertThat(baseline).as("the second plan's baseline").isNotNull();
         assertThat(Objects.requireNonNull(baseline).at())
-                .as("frozen when it joined")
+                .as("frozen when it started")
                 .isEqualTo(T0.plus(Duration.ofHours(1)));
 
         p.clock.now = T0.plus(Duration.ofHours(2));
@@ -502,6 +601,38 @@ class PlanTest {
     }
 
     @Test
+    void anEndTheRecordCarriesAndThePlansLogHasNotTakenIsWhenThePlanEnded() {
+        // Harm: the plan list names the plan's bound end as when it ended, hours away from its
+        // real end, while the end is not yet in the plan's log.
+        final Planned p = new Planned();
+        p.order("ST1");
+        final String id = p.plan().id();
+        final Instant end = T0.plus(Duration.ofMinutes(30));
+        p.record.logsFail = true;
+        p.record.carry(
+                Map.of(
+                        id,
+                        List.of(
+                                new org.fuin.porelo.planner.store.PlanStore.Line(
+                                        0,
+                                        p.codec.line(
+                                                new PlanEvent(
+                                                        0,
+                                                        end,
+                                                        EventKind.PLAN_ENDED,
+                                                        Maker.PLANNER,
+                                                        PlanReasons.ENDED_BUILT,
+                                                        null,
+                                                        id,
+                                                        Map.of()))))));
+
+        final Plans.Listed listed = Objects.requireNonNull(p.plans().listed(), "listed");
+
+        assertThat(listed.plan().state()).as("ended").isEqualTo(PlanState.ENDED);
+        assertThat(listed.ended()).as("when, from the carried end").isEqualTo(end);
+    }
+
+    @Test
     void aPlanEndsOnceEveryGroupOfItsScopeIsBuilt() {
         // Harm: a plan whose work is done runs on until its end time, holding its keys.
         final Planned p = new Planned();
@@ -556,8 +687,10 @@ class PlanTest {
         // Harm: the person's order is lost or ignored, or setting it writes the board.
         final Planned p = new Planned();
         p.order("ST1");
+        final Plans first = p.plans();
         WorkRunSupport.withSecondIssueAndOtherStory(p.f);
         p.order("ST2");
+        final Plan firstSeen = Objects.requireNonNull(first.plan(), "the first plan");
         final Plan seen = p.plan();
         final int saves = p.f.store.saves;
 
@@ -566,7 +699,7 @@ class PlanTest {
                         .setInputs(
                                 seen.revision(),
                                 new org.fuin.porelo.planner.core.plan.InputsChange(
-                                        List.of("AA3", "AA1"),
+                                        List.of("AA3"),
                                         java.util.Map.of("alpha", 1),
                                         1,
                                         null,
@@ -585,18 +718,19 @@ class PlanTest {
                                     .as("its reason")
                                     .isEqualTo(PlanReasons.INPUTS_SET);
                         });
-        assertThat(set.inputs().order()).as("the order kept").containsExactly("AA3", "AA1");
+        assertThat(set.inputs().order()).as("the order kept").containsExactly("AA3");
         assertThat(set.inputs().wip()).as("the WIP limit kept").isEqualTo(1);
         assertThat(set.placements().getFirst())
                 .as("the issue now first starts now")
                 .extracting(Placement::group, Placement::startsNow)
                 .containsExactly("ST2:AA3", true);
         assertThat(set.placements())
-                .as("the other story's issue waits")
+                .as("the other plan's story is absent")
                 .filteredOn(placement -> placement.group().startsWith("ST1:"))
                 .extracting(Placement::group, Placement::startsNow)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("ST1:AA1", false));
+                .isEmpty();
         assertThat(p.plan()).as("the plan read").isEqualTo(set);
+        assertThat(first.plan()).as("the other plan, untouched").isEqualTo(firstSeen);
         assertThat(p.f.store.saves).as("no save of the board").isEqualTo(saves);
     }
 
@@ -634,14 +768,16 @@ class PlanTest {
         // placements that setting the same inputs would not give.
         final Planned p = new Planned();
         p.order("ST1");
+        final Plans first = p.plans();
         WorkRunSupport.withSecondIssueAndOtherStory(p.f);
         p.order("ST2");
+        final Plan firstSeen = Objects.requireNonNull(first.plan(), "the first plan");
         final Plan seen = p.plan();
         final List<PlanEvent> events = p.events();
         final int saves = p.f.store.saves;
         final org.fuin.porelo.planner.core.plan.InputsChange change =
                 new org.fuin.porelo.planner.core.plan.InputsChange(
-                        List.of("AA3", "AA1"), null, 1, null, null, null, null);
+                        List.of("AA3"), null, 1, null, null, null, null);
 
         p.record.latestReads.set(0);
 
@@ -659,9 +795,10 @@ class PlanTest {
                 .as("the revision the preview was computed at")
                 .isEqualTo(seen.revision());
         assertThat(preview.moved())
-                .as("what the order moved")
+                .as("what the order moved, of this plan's work alone")
                 .extracting(org.fuin.porelo.planner.core.plan.PlanPreview.Moved::group)
-                .contains("ST1:AA1");
+                .noneMatch(group -> group.startsWith("ST1:"));
+        assertThat(first.plan()).as("the other plan, untouched").isEqualTo(firstSeen);
 
         final Plan set = p.plans().setInputs(seen.revision(), change, "project");
 

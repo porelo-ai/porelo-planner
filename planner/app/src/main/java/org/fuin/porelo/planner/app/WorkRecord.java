@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -226,7 +227,10 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, HandedResults.Handed> results,
             Map<String, ReportTaking.Followed> followed,
             Map<String, ReportTaking.Mark> reports,
-            List<PlanStore.Line> planEvents) {}
+            Map<String, List<PlanStore.Line>> planEvents) {}
+
+    /** The folder of the plans, one folder each, beside the work record. */
+    private static final String PLANS = "plans";
 
     /**
      * Opens a project's one writer, clearing a record from a different repository or branch; a
@@ -461,10 +465,11 @@ public final class WorkRecord implements AutoCloseable {
         private final RecordCodec codec;
 
         /**
-         * The journal of the project's plan, opened with a durable record; its events are numbered
-         * and committed under the mutex. Null for a record in memory that keeps no plan.
+         * The journal of each plan by its id, each in its own folder {@code plans/<id>} of a
+         * durable record, in memory for a record in memory; its events are numbered and committed
+         * under the mutex.
          */
-        private volatile @Nullable PlanJournal journal;
+        private final Map<String, PlanJournal> journals = new java.util.LinkedHashMap<>();
 
         /** Whether the record's last write failed, so that it may or may not stand; mutex. */
         private boolean unsure;
@@ -495,17 +500,6 @@ public final class WorkRecord implements AutoCloseable {
             this.branch = branch;
             this.file = new RecordFile(WorkRecord.this, project, environment, files, replace);
             this.codec = new RecordCodec(WorkRecord.this, project, repository, branch);
-            if (memory) {
-                // A record in memory keeps its plan in memory too, numbered and committed alike.
-                final PlanJournal kept =
-                        new PlanJournal(
-                                new org.fuin.porelo.planner.core.plan.MemoryPlanStore(),
-                                new PlanFileCodec(),
-                                PlanStore.Retention.DEFAULT,
-                                java.time.Clock.systemUTC());
-                kept.open(List.of());
-                journal = kept;
-            }
         }
 
         /**
@@ -862,30 +856,34 @@ public final class WorkRecord implements AutoCloseable {
          */
         private void load() {
             try {
+                dropSinglePlan();
                 final Document doc = readDocument();
-                List<PlanStore.Line> pending = doc == null ? List.of() : doc.planEvents();
-                final PlanJournal opened =
-                        new PlanJournal(
-                                new FilePlanStore(file.opened(), files),
-                                new PlanFileCodec(),
-                                PlanStore.Retention.DEFAULT,
-                                java.time.Clock.systemUTC());
+                final Map<String, List<PlanStore.Line>> pending =
+                        doc == null ? Map.of() : doc.planEvents();
+                // Each plan's journal is opened once, with the events the record holds pending
+                // for it; pending events of a record about to be cleared for another source are
+                // appended first, so a change of the source loses none.
+                final java.util.Set<String> ids = new java.util.TreeSet<>(listedPlans());
+                ids.addAll(pending.keySet());
+                final Map<String, List<PlanStore.Line>> left = new java.util.LinkedHashMap<>();
+                mutex.lock();
                 try {
-                    // Pending events of a record about to be cleared for another source are
-                    // appended first, so a change of the source loses none.
-                    pending = opened.open(pending);
-                } catch (final PlanStore.Unavailable damaged) {
-                    LOG.warn(
-                            "The plan of project {} is unavailable: {}",
-                            LogText.of(project),
-                            LogText.of(String.valueOf(damaged.getMessage())));
+                    for (final String id : ids) {
+                        final List<PlanStore.Line> lines = pending.getOrDefault(id, List.of());
+                        final PlanJournal opened = journal(id, lines);
+                        final List<PlanStore.Line> waiting = opened.stillPending(lines);
+                        if (!waiting.isEmpty()) {
+                            left.put(id, waiting);
+                        }
+                    }
+                } finally {
+                    mutex.unlock();
                 }
-                journal = opened;
                 final Snapshot read =
                         doc == null || !matches(doc)
                                 ? new Snapshot(0, Map.of())
                                 : RecordCodec.snapshot(doc);
-                stored = read.withPlanEvents(opened.stillPending(pending));
+                stored = read.withPlanEvents(left);
                 settle(stored);
             } catch (final RuntimeException | Error failed) {
                 try {
@@ -895,6 +893,38 @@ public final class WorkRecord implements AutoCloseable {
                 }
                 throw failed;
             }
+        }
+
+        /**
+         * The ids of the plans kept in the folder {@code plans}; an entry that names no plan is
+         * refused as the record being unavailable, never passed over.
+         */
+        private List<String> listedPlans() {
+            // A project that never had a plan has no folder of them, and costs no check of one.
+            if (!Files.exists(
+                    file.opened().resolve(PLANS), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                return List.of();
+            }
+            final Path directory = planDirectory(List.of(PLANS));
+            final List<String> ids = new java.util.ArrayList<>();
+            try (var listed = Files.newDirectoryStream(directory)) {
+                for (final Path path : listed) {
+                    final String name = path.getFileName().toString();
+                    if (!PlanIds.valid(name)
+                            || !Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        throw unavailable(
+                                project,
+                                "The plans folder of "
+                                        + project
+                                        + " holds an entry that is no plan's folder: "
+                                        + LogText.of(name));
+                    }
+                    ids.add(name);
+                }
+            } catch (final IOException failed) {
+                throw unavailable(project, "The plans cannot be listed", failed);
+            }
+            return ids;
         }
 
         /** Holds a whole record in memory, taking both locks in their order. */
@@ -940,9 +970,67 @@ public final class WorkRecord implements AutoCloseable {
             return snapshot;
         }
 
+        /**
+         * The stored record, or null for none. A run of no plan is kept under either installation:
+         * a Start on a story enters no plan.
+         */
         private @Nullable Document readDocument() {
             final byte[] bytes = file.recorded();
-            return bytes == null ? null : codec.document(codec.tree(bytes));
+            if (bytes == null) {
+                return null;
+            }
+            return codec.document(codec.tree(bytes));
+        }
+
+        /**
+         * Deletes the one plan a project kept before each plan had a folder of its own, its file
+         * and its log's segments beside the work record: nothing is kept compatible with it, and
+         * none of its runs names a plan to give it to.
+         */
+        private void dropSinglePlan() {
+            boolean dropped = false;
+            try (var listed = Files.newDirectoryStream(file.opened())) {
+                for (final Path path : listed) {
+                    final String name = path.getFileName().toString();
+                    if (name.equals("plan.json") || name.matches("events-[0-9]+\\.jsonl")) {
+                        files.requireOwnFile(path, true);
+                        Files.delete(path);
+                        dropped = true;
+                    }
+                }
+                if (dropped) {
+                    forceDirectory(file.opened());
+                    LOG.info(
+                            "The single plan of project {} was dropped for plans kept one folder"
+                                    + " each",
+                            LogText.of(project));
+                }
+            } catch (final IOException | IllegalStateException failed) {
+                throw unavailable(project, "The single plan cannot be dropped", failed);
+            }
+        }
+
+        /**
+         * A folder below the record's, {@code plans} or a plan's own in it, made or checked as the
+         * account's alone in one walk.
+         */
+        private Path planDirectory(final List<String> steps) {
+            try {
+                return files.directories(file.opened(), true, PrivateFiles.Kind.STATE, steps);
+            } catch (final IllegalStateException refused) {
+                throw unavailable(project, "The plans folder is not the planner's own", refused);
+            }
+        }
+
+        /** Forces a directory's entries to the disk. */
+        private void forceDirectory(final Path directory) throws IOException {
+            try (var channel =
+                    java.nio.channels.FileChannel.open(
+                            directory,
+                            java.nio.file.StandardOpenOption.READ,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                channel.force(true);
+            }
         }
 
         private boolean matches(final Document doc) {
@@ -1078,7 +1166,7 @@ public final class WorkRecord implements AutoCloseable {
 
         /** The snapshot itself when its events stay, so a writer still knows its own write. */
         private static Snapshot withEvents(
-                final Snapshot snapshot, final List<PlanStore.Line> events) {
+                final Snapshot snapshot, final Map<String, List<PlanStore.Line>> events) {
             return snapshot.planEvents().equals(events)
                     ? snapshot
                     : snapshot.withPlanEvents(events);
@@ -1088,21 +1176,30 @@ public final class WorkRecord implements AutoCloseable {
          * The plan's events a write carries: those pending in the record as it now stands, and the
          * caller's new ones; a new one the caller already carried in its last write is not new.
          */
-        private List<PlanStore.Line> events(
+        private Map<String, List<PlanStore.Line>> events(
                 final @Nullable Snapshot seen,
                 final Snapshot now,
-                final List<PlanStore.Line> carried) {
-            final List<PlanStore.Line> events = new java.util.ArrayList<>(now.planEvents());
-            final List<PlanStore.Line> before =
-                    seen == null
-                            ? new java.util.ArrayList<>()
-                            : new java.util.ArrayList<>(seen.planEvents());
-            for (final PlanStore.Line line : carried) {
-                if (line.unnumbered() && before.remove(line)) {
-                    continue;
-                }
-                events.add(line);
-            }
+                final Map<String, List<PlanStore.Line>> carried) {
+            final Map<String, List<PlanStore.Line>> events =
+                    new java.util.LinkedHashMap<>(now.planEvents());
+            carried.forEach(
+                    (id, lines) -> {
+                        final List<PlanStore.Line> merged =
+                                new java.util.ArrayList<>(events.getOrDefault(id, List.of()));
+                        final List<PlanStore.Line> before =
+                                new java.util.ArrayList<>(
+                                        seen == null
+                                                ? List.of()
+                                                : seen.planEvents().getOrDefault(id, List.of()));
+                        for (final PlanStore.Line line : lines) {
+                            if (!line.unnumbered() || !before.remove(line)) {
+                                merged.add(line);
+                            }
+                        }
+                        if (!merged.isEmpty()) {
+                            events.put(id, merged);
+                        }
+                    });
             return events;
         }
 
@@ -1151,9 +1248,10 @@ public final class WorkRecord implements AutoCloseable {
 
         /** Writes the record and holds it; under the mutex. */
         private void store(final Snapshot given) {
-            final PlanJournal plan = journal;
-            final Snapshot snapshot =
-                    plan == null ? given : withEvents(given, plan.number(given.planEvents()));
+            final Map<String, List<PlanStore.Line>> numbered = new java.util.LinkedHashMap<>();
+            given.planEvents()
+                    .forEach((id, lines) -> numbered.put(id, journalOf(id).number(lines)));
+            final Snapshot snapshot = withEvents(given, numbered);
             final byte[] bytes = codec.bytes(snapshot);
             if (!memory) {
                 try {
@@ -1169,38 +1267,129 @@ public final class WorkRecord implements AutoCloseable {
             // Only a generation in place and synced is held, so a failed write leaves memory at
             // the last one on the disk.
             stored = snapshot;
-            if (plan != null && !snapshot.planEvents().isEmpty()) {
-                try {
-                    plan.committed(snapshot.planEvents());
-                } catch (final PlanStore.Unavailable held) {
-                    // The record carries them, so the next write or open appends them.
-                    LOG.warn(
-                            "The plan's events of project {} wait in the work record: {}",
-                            LogText.of(project),
-                            LogText.of(String.valueOf(held.getMessage())));
-                }
-                // The record on the disk still names them; its next write drops them.
-                stored = withEvents(snapshot, plan.stillPending(snapshot.planEvents()));
-            }
+            final Map<String, List<PlanStore.Line>> pending = new java.util.LinkedHashMap<>();
+            snapshot.planEvents()
+                    .forEach(
+                            (id, lines) -> {
+                                final PlanJournal plan = journalOf(id);
+                                try {
+                                    plan.committed(lines);
+                                } catch (final PlanStore.Unavailable held) {
+                                    LOG.warn(
+                                            "The events of plan {} of project {} wait in the work record: {}",
+                                            LogText.of(id),
+                                            LogText.of(project),
+                                            LogText.of(String.valueOf(held.getMessage())));
+                                }
+                                final List<PlanStore.Line> left = plan.stillPending(lines);
+                                if (!left.isEmpty()) {
+                                    pending.put(id, left);
+                                }
+                            });
+            stored = withEvents(snapshot, pending);
             if (!memory) {
                 settle(stored);
             }
         }
 
-        /** The journal of the project's plan. */
+        /**
+         * The journal of one plan; refused only once the record is closed, so a save that closing
+         * waits for still writes its plan's events. A plan the record keeps no journal of reads as
+         * an empty one that is neither kept nor given a folder: only a write that stands, or a
+         * change of the plan alone the record takes, makes a plan's folder.
+         */
         @Override
-        public PlanJournal plan() {
-            final PlanJournal plan = journal;
-            if (plan == null) {
-                throw new UnsupportedOperationException("This work record keeps no plan");
+        public PlanJournal plan(final String id) {
+            if (!PlanIds.valid(id)) {
+                throw new IllegalArgumentException("A plan's id is 1 to 64 of a-z, 0-9 and -.");
             }
-            return plan;
+            mutex.lock();
+            try {
+                if (closed) {
+                    throw closedRefusal();
+                }
+                final PlanJournal kept = journals.get(id);
+                if (kept != null) {
+                    return kept;
+                }
+            } finally {
+                mutex.unlock();
+            }
+            final PlanJournal none =
+                    new PlanJournal(
+                            new org.fuin.porelo.planner.core.plan.MemoryPlanStore(),
+                            new PlanFileCodec(),
+                            PlanStore.Retention.DEFAULT,
+                            java.time.Clock.systemUTC());
+            none.open(List.of());
+            return none;
+        }
+
+        /** The journal of one plan, opened and kept on its first use; under the mutex. */
+        private PlanJournal journalOf(final String id) {
+            final PlanJournal kept = journals.get(id);
+            return kept != null ? kept : journal(id, List.of());
+        }
+
+        /**
+         * Opens a plan's journal with the events the record holds pending for it and keeps it;
+         * under the mutex. A journal whose files are damaged is kept all the same, refusing until
+         * it is opened again, which is told.
+         */
+        private PlanJournal journal(final String id, final List<PlanStore.Line> pending) {
+            final PlanStore store;
+            if (memory) {
+                store = new org.fuin.porelo.planner.core.plan.MemoryPlanStore();
+            } else {
+                // One check of the folders, once per plan and start, never per operation.
+                final Path directory = planDirectory(List.of(PLANS, id));
+                final Path parent = file.opened().resolve(PLANS);
+                try {
+                    // The new folder's entries stand before any event of it can leave the record.
+                    forceDirectory(directory);
+                    forceDirectory(parent);
+                    forceDirectory(file.opened());
+                } catch (final IOException failed) {
+                    throw unavailable(project, "The plan's folder cannot be synced", failed);
+                }
+                store = new FilePlanStore(directory, files);
+            }
+            final PlanJournal opened =
+                    new PlanJournal(
+                            store,
+                            new PlanFileCodec(),
+                            PlanStore.Retention.DEFAULT,
+                            java.time.Clock.systemUTC());
+            try {
+                opened.open(pending);
+            } catch (final PlanStore.Unavailable damaged) {
+                LOG.warn(
+                        "The plan {} of project {} is unavailable: {}",
+                        LogText.of(id),
+                        LogText.of(project),
+                        LogText.of(String.valueOf(damaged.getMessage())));
+            }
+            journals.put(id, opened);
+            return opened;
+        }
+
+        @Override
+        public java.util.Set<String> planIds() {
+            mutex.lock();
+            try {
+                return java.util.Set.copyOf(journals.keySet());
+            } finally {
+                mutex.unlock();
+            }
         }
 
         /** Commits a change of the plan alone under the mutex, so no write shares its revision. */
         @Override
-        public PlanStore.Line commitPlan(final java.util.function.LongFunction<String> line) {
-            final PlanJournal plan = plan();
+        public PlanStore.Line commitPlan(
+                final String id, final java.util.function.LongFunction<String> line) {
+            if (!PlanIds.valid(id)) {
+                throw new IllegalArgumentException("A plan's id is 1 to 64 of a-z, 0-9 and -.");
+            }
             mutex.lock();
             try {
                 if (closing || closed) {
@@ -1211,9 +1400,19 @@ public final class WorkRecord implements AutoCloseable {
                             "The work record's last write is not known to stand; the plan waits"
                                     + " for its next write");
                 }
-                final List<PlanStore.Line> pending = stored.planEvents();
+                final PlanJournal plan = journalOf(id);
+                final List<PlanStore.Line> pending =
+                        stored.planEvents().getOrDefault(id, List.of());
                 final PlanStore.Line committed = plan.commit(line, pending);
-                stored = withEvents(stored, plan.stillPending(pending));
+                final Map<String, List<PlanStore.Line>> left =
+                        new java.util.LinkedHashMap<>(stored.planEvents());
+                final List<PlanStore.Line> waiting = plan.stillPending(pending);
+                if (waiting.isEmpty()) {
+                    left.remove(id);
+                } else {
+                    left.put(id, waiting);
+                }
+                stored = withEvents(stored, left);
                 if (!memory) {
                     settle(stored);
                 }

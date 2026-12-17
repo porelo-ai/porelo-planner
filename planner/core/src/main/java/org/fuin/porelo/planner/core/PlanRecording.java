@@ -2,7 +2,9 @@ package org.fuin.porelo.planner.core;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -18,6 +20,8 @@ import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -36,7 +40,8 @@ final class PlanRecording implements WorkRun.Record {
     private final WorkRun.Record record;
     private final PlanSetup setup;
     private final PlanWrites writes;
-    private final Plans plans;
+    private final Map<String, Plans> plans = new LinkedHashMap<>();
+    private final List<Map<Plans, Runnable>> writing = new ArrayList<>();
     private final Clock clock;
     private final Supplier<Board> board;
 
@@ -49,13 +54,192 @@ final class PlanRecording implements WorkRun.Record {
         this.board = board;
         this.setup = setup;
         this.writes = new PlanWrites(setup);
-        this.plans = new Plans(record, setup, clock, board);
         this.clock = clock;
     }
 
-    /** The plan of this record. */
-    Plans plans() {
-        return plans;
+    /**
+     * The project's newest running plan, else its newest ended plan, of those that can be read: a
+     * damaged plan is told and passed over, and refuses only when no other plan can be read.
+     *
+     * @return the plan's operations, or null while the project has no plan
+     */
+    @Nullable Plans plans() {
+        @Nullable Plans selected = null;
+        @Nullable Plan newest = null;
+        @Nullable RuntimeException unread = null;
+        for (final Plans each : allPlans()) {
+            final @Nullable Plan plan;
+            try {
+                plan = each.plan();
+            } catch (final RuntimeException failed) {
+                told(each.id(), "was passed over", failed);
+                if (unread == null) {
+                    unread = failed;
+                }
+                continue;
+            }
+            if (plan != null && (newest == null || newer(plan, newest))) {
+                selected = each;
+                newest = plan;
+            }
+        }
+        if (selected == null && unread != null) {
+            throw unread;
+        }
+        return selected;
+    }
+
+    /** Tells that one plan could not be read, the others going on. */
+    private void told(final String id, final String what, final RuntimeException failed) {
+        setup.told()
+                .accept(
+                        "The plan "
+                                + id
+                                + " "
+                                + what
+                                + ": "
+                                + failed.getClass().getSimpleName()
+                                + ": "
+                                + failed.getMessage());
+    }
+
+    /** Whether a plan comes before another for the plan paths: running first, then started last. */
+    private static boolean newer(final Plan plan, final Plan than) {
+        if (plan.running() != than.running()) {
+            return plan.running();
+        }
+        return !plan.started().isBefore(than.started());
+    }
+
+    /**
+     * The operations of one plan, made on first use; a plan whose first write has not stood yet
+     * reads as none.
+     *
+     * @param id the plan's id
+     * @return its operations
+     */
+    Plans plans(final String id) {
+        if (!PlanIds.valid(id)) {
+            throw new IllegalArgumentException("A plan's id is 1 to 64 of a-z, 0-9 and -.");
+        }
+        synchronized (plans) {
+            return plans.computeIfAbsent(
+                    id,
+                    key -> {
+                        final Plans made = new Plans(key, record, setup, clock, board);
+                        // A write open across the project's plans holds a plan made meanwhile too.
+                        writing.forEach(open -> open.put(made, made.writing()));
+                        return made;
+                    });
+        }
+    }
+
+    /**
+     * A new plan's id, as each plan's id is made.
+     *
+     * @return the id
+     */
+    String newId() {
+        return setup.ids().get();
+    }
+
+    /**
+     * Every plan of the project: each the record keeps a journal of, and each a run names.
+     *
+     * @return their operations
+     */
+    List<Plans> allPlans() {
+        final Set<String> ids = new TreeSet<>(record.planIds());
+        ids.addAll(named(record.latest()));
+        ids.forEach(this::plans);
+        synchronized (plans) {
+            return List.copyOf(plans.values());
+        }
+    }
+
+    /** The ids of the plans the runs of a record name. */
+    private static Set<String> named(final Snapshot work) {
+        final Set<String> ids = new TreeSet<>();
+        work.runs()
+                .values()
+                .forEach(
+                        run -> {
+                            final @Nullable String id = run.plan();
+                            if (id != null) {
+                                ids.add(id);
+                            }
+                        });
+        return ids;
+    }
+
+    /**
+     * The plan of a run an order makes: the plan of the run it replaces while that plan runs, else
+     * the plan the Start names, which only a draft's release names; none for a Start on a story,
+     * which makes no plan and joins none, and none under the minimal installation. A run never
+     * moves to another plan.
+     */
+    @Override
+    public @Nullable String planFor(final @Nullable Run old, final @Nullable String into) {
+        final @Nullable String kept = old == null ? null : old.plan();
+        if (kept == null && into == null) {
+            return null;
+        }
+        final Installation.Fact installation = setup.installation().read();
+        if (installation.kind() == Installation.Kind.UNREADABLE) {
+            throw WorkRefusal.installationUnreadable(Objects.requireNonNull(installation.reason()));
+        }
+        if (installation.kind() == Installation.Kind.MINIMAL) {
+            return null;
+        }
+        if (kept != null && runs(kept)) {
+            return kept;
+        }
+        if (into != null && !PlanIds.valid(into)) {
+            throw new IllegalArgumentException("A plan's id is 1 to 64 of a-z, 0-9 and -.");
+        }
+        return into;
+    }
+
+    /**
+     * Whether a plan runs; one that cannot be read is taken as running, so its story never starts a
+     * second plan on a guess.
+     */
+    private boolean runs(final String id) {
+        try {
+            final @Nullable Plan plan = plans(id).plan();
+            return plan != null && plan.running();
+        } catch (final RuntimeException unreadable) {
+            told(id, "was not read for a new run", unreadable);
+            return true;
+        }
+    }
+
+    /**
+     * Opens a write of a call that may save in every plan of the project, a plan made while it is
+     * open included.
+     *
+     * @return closes the write; called once
+     */
+    Runnable writing() {
+        // The record's lock is never asked while the plans' is held: a write of the record asks
+        // the plans' lock under its own.
+        allPlans();
+        final Map<Plans, Runnable> open = new LinkedHashMap<>();
+        synchronized (plans) {
+            plans.values().forEach(each -> open.put(each, each.writing()));
+            writing.add(open);
+        }
+        return () -> {
+            final List<Runnable> close;
+            synchronized (plans) {
+                // By identity: two writes open on no plan hold equal maps.
+                if (!writing.removeIf(each -> each == open)) {
+                    return;
+                }
+                close = List.copyOf(open.values());
+            }
+            close.forEach(Runnable::run);
+        };
     }
 
     @Override
@@ -118,13 +302,18 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     @Override
-    public PlanJournal plan() {
-        return record.plan();
+    public PlanJournal plan(final String id) {
+        return record.plan(id);
     }
 
     @Override
-    public PlanStore.Line commitPlan(final LongFunction<String> line) {
-        return record.commitPlan(line);
+    public PlanStore.Line commitPlan(final String id, final LongFunction<String> line) {
+        return record.commitPlan(id, line);
+    }
+
+    @Override
+    public Set<String> planIds() {
+        return record.planIds();
     }
 
     /** The record a write puts in place, with the events of what it changes added. */
@@ -141,14 +330,23 @@ final class PlanRecording implements WorkRun.Record {
         if (after == before) {
             return after;
         }
-        // The run tells the save the store wrote; the board it left is the planner's own.
-        done.saved = saved;
-        // Read once a write: under the minimal installation no run makes or joins a plan, and an
+        // Only a plan a run names, before or after, can change by a write of the runs; a write of
+        // runs of no plan writes as under the minimal installation.
+        final Set<String> ids = named(before);
+        ids.addAll(named(after));
+        if (ids.isEmpty()) {
+            return after;
+        }
+        // The run tells the save the store wrote; the board it left is its plan's own.
+        if (saved) {
+            done.settled.addAll(settled(before, after));
+        }
+        // Read once a write: under the minimal installation no run makes a plan, and an
         // unreadable fact refuses a new run, which might need one, rather than guess its kind.
         final Installation.Fact installation = setup.installation().read();
         if (installation.kind() == Installation.Kind.UNREADABLE) {
             final String reason = Objects.requireNonNull(installation.reason());
-            if (starts(before, after)) {
+            if (startsInAPlan(before, after)) {
                 throw WorkRefusal.installationUnreadable(reason);
             }
             setup.told().accept("No plan events were written: " + reason);
@@ -157,17 +355,44 @@ final class PlanRecording implements WorkRun.Record {
         if (installation.kind() == Installation.Kind.MINIMAL) {
             return after;
         }
-        final List<PlanStore.Line> lines = new ArrayList<>(after.planEvents());
+        final Map<String, List<PlanStore.Line>> lines = new LinkedHashMap<>(after.planEvents());
         try {
             final Maker maker = setup.makers().maker(before, written(before, after));
             // Refused before it stands: a deputy's or an assistant's write says why.
             PlanReasons.given(maker, setup.makers().reason(before), PlanReasons.SAVED);
-            final @Nullable Plan plan = plans.current(before);
-            for (final PlanEvent event :
-                    writes.events(plan, before, after, maker, clock.instant(), saved)) {
-                lines.add(new PlanStore.Line(0, setup.codec().line(event)));
-                done.took(event);
+            final Map<String, Plan> current = new LinkedHashMap<>();
+            final Set<String> unread = new TreeSet<>();
+            for (final String id : ids) {
+                // One damaged plan misses this write's events; the other plans keep theirs.
+                final @Nullable Plan plan;
+                try {
+                    plan = plans(id).current(before);
+                } catch (final UnsupportedOperationException | WorkRefusal whole) {
+                    throw whole;
+                } catch (final RuntimeException failed) {
+                    told(id, "misses the events of a write", failed);
+                    unread.add(id);
+                    continue;
+                }
+                if (plan != null) {
+                    current.put(id, plan);
+                }
             }
+            final Map<String, List<PlanEvent>> made =
+                    new LinkedHashMap<>(
+                            writes.events(current, before, after, maker, clock.instant(), saved));
+            // A plan not read would be taken as one not started yet and started again.
+            made.keySet().removeAll(unread);
+            made.forEach(
+                    (id, events) -> {
+                        final List<PlanStore.Line> pending =
+                                new ArrayList<>(lines.getOrDefault(id, List.of()));
+                        for (final PlanEvent event : events) {
+                            pending.add(new PlanStore.Line(0, setup.codec().line(event)));
+                            done.took(id, event);
+                        }
+                        lines.put(id, pending);
+                    });
         } catch (final UnsupportedOperationException noPlan) {
             // A record that keeps no plan writes as it did before plans were kept.
             return after;
@@ -183,17 +408,44 @@ final class PlanRecording implements WorkRun.Record {
                                     + failed.getMessage());
             return after;
         }
-        return lines.size() == after.planEvents().size() ? after : after.withPlanEvents(lines);
+        return lines.equals(after.planEvents()) ? after : after.withPlanEvents(lines);
     }
 
-    /** Whether a write starts a run, of a story that had none or in place of an ended one. */
-    private static boolean starts(final Snapshot before, final Snapshot after) {
+    /**
+     * Whether a write starts a run that belongs to a plan, of a story that had none or in place of
+     * an ended one.
+     */
+    private static boolean startsInAPlan(final Snapshot before, final Snapshot after) {
         return after.runs().values().stream()
                 .anyMatch(
                         run -> {
                             final @Nullable Run was = before.runs().get(run.story());
-                            return was == null || !was.id().equals(run.id());
+                            return run.plan() != null
+                                    && (was == null || !was.id().equals(run.id()));
                         });
+    }
+
+    /**
+     * The plans of the runs whose save a write settles: a run that held a pending save before and
+     * holds none, or another, after.
+     */
+    private static Set<String> settled(final Snapshot before, final Snapshot after) {
+        final Set<String> ids = new TreeSet<>();
+        before.runs()
+                .forEach(
+                        (story, run) -> {
+                            final @Nullable PendingSave was = run.pending();
+                            final @Nullable String plan = run.plan();
+                            if (was == null || plan == null) {
+                                return;
+                            }
+                            final @Nullable Run now = after.runs().get(story);
+                            final @Nullable PendingSave left = now == null ? null : now.pending();
+                            if (left == null || !left.id().equals(was.id())) {
+                                ids.add(plan);
+                            }
+                        });
+        return ids;
     }
 
     /** The one story whose run a write changes, or null when it changes none or several. */
@@ -206,36 +458,39 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     /**
-     * What a write tells the plan's notes once it stands: whether it started or ended a plan, and
-     * whether it ends a run's save the store wrote. Kept by the writing thread alone.
+     * What a write tells the plans' notes once it stands: which plans it started or ended, and the
+     * plans of the runs whose save the store wrote it settles. Kept by the writing thread alone.
      */
     private final class Written {
-        private boolean started;
-        private @Nullable Boolean runs;
-        private boolean saved;
+        private final Set<String> started = new TreeSet<>();
+        private final Map<String, Boolean> runs = new LinkedHashMap<>();
+        private final Set<String> settled = new TreeSet<>();
 
-        void took(final PlanEvent event) {
+        void took(final String id, final PlanEvent event) {
             if (event.kind() == EventKind.PLAN_STARTED) {
-                started = true;
-                runs = Boolean.TRUE;
+                started.add(id);
+                runs.put(id, Boolean.TRUE);
             } else if (event.kind() == EventKind.PLAN_ENDED) {
-                runs = Boolean.FALSE;
+                runs.put(id, Boolean.FALSE);
             }
         }
 
-        /** Tells the notes, after the write stood; a write that failed threw before this. */
+        /** Tells the notes after the write stood; a failed write threw before this. */
         void apply() {
-            if (started && Boolean.TRUE.equals(runs)) {
-                plans.started();
-            } else if (runs != null) {
-                plans.running(runs);
-            }
-            if (saved) {
-                plans.ownSave();
-            }
-            started = false;
-            runs = null;
-            saved = false;
+            runs.forEach(
+                    (id, running) -> {
+                        if (started.contains(id) && running) {
+                            plans(id).started();
+                        } else {
+                            plans(id).running(running);
+                        }
+                    });
+            // Only the plan whose run's save settled notes the board as its own; another plan's
+            // move the board shows is still its to tell.
+            settled.forEach(id -> plans(id).ownSave());
+            started.clear();
+            runs.clear();
+            settled.clear();
         }
     }
 

@@ -1154,6 +1154,31 @@ final class WritePaths {
                         "It writes one event to the plan's log alone, under the record's lock, reads"
                                 + " no board and asks no store or tracker."));
         all.add(
+                undriven(
+                        "createDraft",
+                        "It writes one event to a new plan's log alone, under the record's lock,"
+                                + " reads the board as last read for the draft's checks and asks"
+                                + " no store or tracker."));
+        all.add(
+                undriven(
+                        "putDraft",
+                        "It writes one event to the plan's log alone, under the record's lock, reads"
+                                + " the board as last read for the draft's checks and asks no"
+                                + " store or tracker."));
+        all.add(
+                undriven(
+                        "deleteDraft",
+                        "It writes one event to the plan's log alone, under the record's lock, reads"
+                                + " no board and asks no store or tracker."));
+        all.add(
+                undriven(
+                        "releasePlan",
+                        "Its own write is one event to the plan's log, under the record's lock,"
+                                + " over the board as last read; it then orders each story of the"
+                                + " plan by itself through StartOrders.order, as orderStoryWork"
+                                + " does, so its cost is that row's once per story, and the"
+                                + " rows for one story and for four are orderStoryWork's own."));
+        all.add(
                 new Entry(
                         "the start's plan events of saves kept due",
                         Set.of(),

@@ -198,6 +198,7 @@ final class Draft {
     Run freeze() {
         return new Run(
                 original.id(),
+                original.plan(),
                 story,
                 original.to(),
                 original.mode(),

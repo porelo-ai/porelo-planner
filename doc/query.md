@@ -40,7 +40,7 @@ SHOW COLUMNS FROM issues
 | `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `durations` | repository and size, and the project per size: samples, median and 80th percentile of the minutes finished issues took, and their source |
 | `openWork` | repository and state of the issues left to build, with their minutes |
-| `plan` | the project's plan: its id, state, revision, end and token bound, as `getPlan` answers it |
+| `plan` | the project's newest running plan, else its newest ended one: its id, state, revision, end and token bound, as `getPlan` answers it |
 | `placements` | placement of an issue of the plan, `<story>:<issue>` as `groupId`, with its agent's lane, sub-lane, repository, kind, position and reason, in order |
 | `planEvents` | event the plan's log keeps, with its maker and reason; a task's offer only on a run you own |
 

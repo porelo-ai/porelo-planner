@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -381,10 +382,10 @@ class ProjectWorkHttpTest {
         assertThat(row.path("needsYou").asInt()).as("nothing raised in the record").isZero();
     }
 
-    // Harm: two tasks work one repository at once, or a held order reads as a failure and the
-    // window shows no reason why nothing started.
+    // Harm: a story's Start waits for a plan's lane or limit, so the second Start starts nothing
+    // though no plan was ever released for it. A Start on a story makes no plan and joins none.
     @Test
-    void aSecondStoryOfOneRepositoryOrderedWhileTheFirstRunsAnswersNoTaskAndTheBoardSaysWhy()
+    void aSecondStoryOfOneRepositoryOrderedWhileTheFirstRunsStartsAtOnceFreeOfEveryPlan()
             throws Exception {
         final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         try (OfferStarter starter =
@@ -402,39 +403,30 @@ class ProjectWorkHttpTest {
 
             final JsonNode second = post("ST2");
 
-            assertThat(second.path("tasks")).as("no task is placed to start now").isEmpty();
-            assertThat(second.path("starts")).as("so no start is told").isEmpty();
-            assertThat(second.path("held")).as("its group is held back").hasSize(1);
-            final JsonNode group = second.path("held").get(0);
-            assertThat(group.path("group").asString()).as("the plan's group").isEqualTo("ST2:BB1");
-            assertThat(group.path("lane").asString()).as("its lane").isEqualTo("alpha");
-            assertThat(group.path("reason").asString())
-                    .as("waiting for the lane")
-                    .isEqualTo("LANE_BUSY");
-            assertThat(group.path("task").path("issues").get(0).asString())
-                    .as("its offer as ordered")
-                    .isEqualTo("BB1");
+            assertThat(second.path("tasks")).as("the second story's task, to start now").hasSize(1);
+            assertThat(second.path("held")).as("nothing held back").isEmpty();
+            final String waiting =
+                    projects.work("project").snapshot().runs().get("ST2").offers().getFirst().id();
+            eventually("the second story's start", () -> asked.contains(waiting));
             assertThat(asked)
-                    .as("only the first story's offer was started")
-                    .containsExactly(running);
-
-            final JsonNode held = run(read(), "ST2").path("held");
-            assertThat(held).as("the board shows the held group").hasSize(1);
-            assertThat(held.get(0).path("reason").asString())
-                    .as("with its reason")
-                    .isEqualTo("LANE_BUSY");
-
-            // No change is told to the starter: the held group is looked at again by itself.
-            service.taskEvent("project", "build-1", finished(running));
-            eventually("the second story's start", () -> asked.size() == 2);
+                    .as("each story's offer started once, the first one's still running")
+                    .containsExactly(running, waiting);
+            assertThat(run(read(), "ST2").path("held"))
+                    .as("the board shows nothing held")
+                    .isEmpty();
+            assertThat(projects.work("project").snapshot().runs().values())
+                    .as("each Start's run belongs to no plan")
+                    .allSatisfy(run -> assertThat(run.plan()).as("its plan").isNull());
+            assertThat(projects.work("project").allPlans()).as("no plan made").isEmpty();
         }
     }
 
     // Harm: the window shows a story's work without the plan's groups, so the person cannot see
-    // which lane a group runs in, who works in it, or why it waits.
+    // which lane a group runs in or who works in it. Each story is released into a plan of its
+    // own, so the second story's group waits for no lane of the first story's plan; why a group
+    // waits within its own plan is checked by the core's PlanStartsTest and PlanScheduleTest.
     @Test
-    void aStorysWorkNamesEachGroupThePlanPlacesWithItsLaneSubAgentsAndWhyItWaits()
-            throws Exception {
+    void aStorysWorkNamesEachGroupItsPlanPlacesWithItsLaneAndSubAgents() throws Exception {
         final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         try (OfferStarter starter =
                 starter(
@@ -443,11 +435,23 @@ class ProjectWorkHttpTest {
                             return new PoreloStarts.Outcome.Started("box-" + asked.size());
                         },
                         StartsHolds.Held.None::new)) {
-            post("ST1");
+            release(starter, "ST1");
             final String running =
                     projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
+            // The starter's pass starts it and saves that apart from the release; the report
+            // comes once that save has settled, as Porelo's report follows its start.
+            eventually(
+                    "the first story's start saved",
+                    () ->
+                            asked.contains(running)
+                                    && projects.work("project")
+                                                    .snapshot()
+                                                    .runs()
+                                                    .get("ST1")
+                                                    .pending()
+                                            == null);
             service.taskEvent("project", "build-1", started(running));
-            post("ST2");
+            release(starter, "ST2");
 
             final List<String> chosen =
                     projects.work("project").snapshot().runs().get("ST2").repositories().stream()
@@ -474,9 +478,8 @@ class ProjectWorkHttpTest {
                         .as("the sub-agents the order chose for it, in its order")
                         .isEqualTo(chosen);
                 assertThat(group.path("reason").asString())
-                        .as("why it waits")
-                        .isEqualTo("LANE_BUSY");
-                assertThat(group.path("reasonText").asString()).as("in words").isNotBlank();
+                        .as("no wait for the lane of another plan")
+                        .isNotEqualTo("LANE_BUSY");
             }
             final JsonNode first = got("/projects/project/stories/ST1/work").path("work");
             assertThat(first.path("groups").get(0).path("group").asString())
@@ -501,18 +504,17 @@ class ProjectWorkHttpTest {
     // as held for good.
     @Test
     void aPlannerStartedAnewEndsTheHoldItsPlanStillNamesOnceTheHoldIsGone() throws Exception {
-        final Plans plans = Objects.requireNonNull(projects.work("project").plans(), "plans");
         try (OfferStarter first = starter(offer -> new PoreloStarts.Outcome.NoAnswer(), held())) {
-            post("ST1");
-            eventually("the plan held", () -> !plan(plans).held().isEmpty());
+            release(first, "ST1");
+            eventually("the plan held", () -> held(plan()));
         }
         try (OfferStarter again =
                 starter(offer -> new PoreloStarts.Outcome.NoAnswer(), StartsHolds.Held.None::new)) {
             again.changed("project");
-            eventually("the plan no longer held", () -> plan(plans).held().isEmpty());
+            eventually("the plan no longer held", () -> !held(plan()));
         }
         assertThat(
-                        plans.kept().stream()
+                        plans().kept().stream()
                                 .map(org.fuin.porelo.planner.core.plan.PlanEvent::kind)
                                 .filter(
                                         kind ->
@@ -527,29 +529,44 @@ class ProjectWorkHttpTest {
     // Harm: a plan that starts after another ended under a hold never names that hold.
     @Test
     void aNewPlanAfterOneThatEndedNamesTheHoldThatStillStands() throws Exception {
-        final Plans plans = Objects.requireNonNull(projects.work("project").plans(), "plans");
         try (OfferStarter starter = starter(offer -> new PoreloStarts.Outcome.NoAnswer(), held())) {
-            post("ST1");
-            eventually("the first plan held", () -> !plan(plans).held().isEmpty());
-            final String first = plan(plans).id();
-            plans.end(plan(plans).revision(), "project");
+            release(starter, "ST1");
+            eventually("the first plan held", () -> held(plan()));
+            final org.fuin.porelo.planner.core.plan.Plan first =
+                    Objects.requireNonNull(plan(), "the first plan");
+            plans().end(first.revision(), "project");
 
-            post("ST2");
+            release(starter, "ST2");
 
             eventually(
                     "a new plan, held",
-                    () -> !plan(plans).id().equals(first) && !plan(plans).held().isEmpty());
+                    () -> {
+                        final org.fuin.porelo.planner.core.plan.@Nullable Plan now = plan();
+                        return now != null && !now.id().equals(first.id()) && held(now);
+                    });
         }
+    }
+
+    /** The plan the plan paths answer, the newest running one; read anew at each call. */
+    private Plans plans() {
+        return Objects.requireNonNull(projects.work("project").plans(), "plans");
+    }
+
+    /** The plan the plan paths answer, or null while the project has none yet. */
+    private org.fuin.porelo.planner.core.plan.@Nullable Plan plan() {
+        final @Nullable Plans plans = projects.work("project").plans();
+        return plans == null ? null : plans.plan();
+    }
+
+    /** Whether a plan is read and held. */
+    private static boolean held(final org.fuin.porelo.planner.core.plan.@Nullable Plan plan) {
+        return plan != null && !plan.held().isEmpty();
     }
 
     private static StartsHolds held() {
         return () ->
                 new StartsHolds.Held.Standing(
                         List.of(new StartsHolds.Hold("emergency", "e1", null, "person:cli")));
-    }
-
-    private static org.fuin.porelo.planner.core.plan.Plan plan(final Plans plans) {
-        return Objects.requireNonNull(plans.plan(), "plan");
     }
 
     private static void eventually(final String what, final java.util.function.BooleanSupplier held)
@@ -585,10 +602,8 @@ class ProjectWorkHttpTest {
                                                         "e1",
                                                         Instant.parse("2026-01-01T09:00:00Z"),
                                                         "person:cli"))))) {
-            final JsonNode order = post("ST1");
-            assertThat(order.path("starts").get(0).path("waitsOn").asString())
-                    .as("the order's task waits for the hold")
-                    .isEqualTo("startsHeld");
+            release(starter, "ST1");
+            eventually("the plan held", this::oneReasonShown);
 
             final JsonNode answer = read();
 
@@ -626,7 +641,8 @@ class ProjectWorkHttpTest {
                         },
                         StartsHolds.Held.None::new,
                         read::get)) {
-            post("ST1");
+            release(starter, "ST1");
+            eventually("the plan held", this::oneReasonShown);
 
             assertThat(asked).as("nothing starts before the records are read").isEmpty();
             final JsonNode reasons = read().path("planHeld");
@@ -670,6 +686,39 @@ class ProjectWorkHttpTest {
                         recordsRead);
         service.handingOver(starter);
         return starter;
+    }
+
+    /**
+     * Orders a story's work, its offers unattended, into a plan of its own, as the release of that
+     * plan's draft does, and tells the starter.
+     */
+    private void release(final OfferStarter starter, final String story)
+            throws InterruptedException {
+        projects.work("project")
+                .order(
+                        story,
+                        "Building",
+                        new org.fuin.porelo.planner.core.WorkOrder.Decision(
+                                "UNATTENDED", Basis.of(store.board()), null, "", 1, null),
+                        org.fuin.porelo.planner.core.work.Start.into(
+                                "plan-" + story.toLowerCase(java.util.Locale.ROOT)));
+        starter.changed("project");
+        // As the window's order does, the test goes on once the run's save has settled.
+        eventually(
+                "the release's save of " + story,
+                () -> {
+                    final var run = projects.work("project").snapshot().runs().get(story);
+                    return run != null && run.pending() == null;
+                });
+    }
+
+    /** Whether the board names one reason why the plan starts nothing. */
+    private boolean oneReasonShown() {
+        try {
+            return read().path("planHeld").size() == 1;
+        } catch (final Exception unread) {
+            throw new IllegalStateException(unread);
+        }
     }
 
     /** Orders a story's work through the controller, its offers unattended. */

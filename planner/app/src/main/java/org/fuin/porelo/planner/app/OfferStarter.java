@@ -541,10 +541,25 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         return new PlanStarts(
                 new PlanGroups(
                         () -> {
-                            final @Nullable Plans plans = projects.work(project).plans();
-                            return plans == null ? null : plans.plan();
+                            final List<org.fuin.porelo.planner.core.plan.Plan> read =
+                                    new ArrayList<>();
+                            for (final Plans plans : projects.work(project).allPlans()) {
+                                // A damaged plan is passed over; the other plans start on.
+                                final org.fuin.porelo.planner.core.plan.@Nullable Plan plan;
+                                try {
+                                    plan = plans.plan();
+                                } catch (final RuntimeException failed) {
+                                    unread(project, plans, "read for its starts", failed);
+                                    continue;
+                                }
+                                if (plan != null) {
+                                    read.add(plan);
+                                }
+                            }
+                            return read;
                         },
-                        run -> PlanGroups.storyOf(projects.work(project).snapshot(), run)),
+                        run -> PlanGroups.storyOf(projects.work(project).snapshot(), run),
+                        run -> PlanGroups.planOf(projects.work(project).snapshot(), run)),
                 () ->
                         new PlanStarts.Conditions(
                                 projects.store(project)
@@ -556,12 +571,29 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                 holds.deputyLive(),
                                 recordsRead.getAsBoolean()),
                 reasons -> {
-                    final @Nullable Plans plans = projects.work(project).plans();
-                    if (plans != null) {
-                        plans.held(reasons);
+                    for (final Plans plans : projects.work(project).allPlans()) {
+                        try {
+                            plans.held(reasons);
+                        } catch (final RuntimeException failed) {
+                            unread(project, plans, "told why it starts nothing", failed);
+                        }
                     }
                 },
                 Clock.systemUTC());
+    }
+
+    /** Tells that one plan of a project failed, the project's other plans going on. */
+    private static void unread(
+            final String project,
+            final Plans plans,
+            final String what,
+            final RuntimeException failed) {
+        LOG.warn(
+                "The plan {} of project {} was not {}: {}",
+                LogText.of(plans.id()),
+                LogText.of(project),
+                what,
+                LogText.of(failed.getClass().getSimpleName() + ": " + failed.getMessage()));
     }
 
     private void refused(final String project, final Report report) {

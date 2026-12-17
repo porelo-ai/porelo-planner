@@ -146,7 +146,7 @@ public class BoardReads {
     /** Answers a model query from one board and run snapshot with its task context. */
     public QueryRead query(final String project, final String text) {
         final org.fuin.porelo.planner.core.WorkRun work = projects.work(project);
-        final PlanReads plan = PlanReads.of(work.plans());
+        final PlanReads plan = PlanReads.of(work::plans);
         return work.view(
                 (board, snapshot) ->
                         new QueryRead(

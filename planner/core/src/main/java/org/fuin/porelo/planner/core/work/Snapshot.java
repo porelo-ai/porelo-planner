@@ -19,8 +19,8 @@ import org.fuin.porelo.planner.store.PlanStore;
  * @param results the stages' results, by offer
  * @param followed the offers whose tasks' reports are read, by offer
  * @param reports the last report taken, by the task's container name
- * @param planEvents the plan's events this generation commits and the plan's log may not hold yet,
- *     in revision order; the replacement of the record is their commit
+ * @param planEvents the events this generation commits by plan id, each list in revision order; the
+ *     replacement of the record is their commit
  */
 public record Snapshot(
         long generation,
@@ -29,7 +29,7 @@ public record Snapshot(
         Map<String, HandedResults.Handed> results,
         Map<String, ReportTaking.Followed> followed,
         Map<String, ReportTaking.Mark> reports,
-        List<PlanStore.Line> planEvents) {
+        Map<String, List<PlanStore.Line>> planEvents) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -40,7 +40,9 @@ public record Snapshot(
         results = Map.copyOf(results);
         followed = Map.copyOf(followed);
         reports = Map.copyOf(reports);
-        planEvents = List.copyOf(planEvents);
+        final Map<String, List<PlanStore.Line>> kept = new java.util.LinkedHashMap<>();
+        planEvents.forEach((id, lines) -> kept.put(id, List.copyOf(lines)));
+        planEvents = Map.copyOf(kept);
     }
 
     /** A snapshot that commits no event of the plan. */
@@ -51,7 +53,7 @@ public record Snapshot(
             final Map<String, HandedResults.Handed> results,
             final Map<String, ReportTaking.Followed> followed,
             final Map<String, ReportTaking.Mark> reports) {
-        this(generation, runs, ideas, results, followed, reports, List.of());
+        this(generation, runs, ideas, results, followed, reports, Map.of());
     }
 
     /**
@@ -61,7 +63,7 @@ public record Snapshot(
      * @param planEvents the plan's events this generation commits
      * @return the record
      */
-    public Snapshot withPlanEvents(final List<PlanStore.Line> planEvents) {
+    public Snapshot withPlanEvents(final Map<String, List<PlanStore.Line>> planEvents) {
         return new Snapshot(generation, runs, ideas, results, followed, reports, planEvents);
     }
 

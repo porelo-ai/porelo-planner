@@ -1013,7 +1013,7 @@ class PlanScheduleTest {
     }
 
     @Test
-    void aGroupAFixedWaitHoldsHasNoTimeAndNeitherHasWhatWaitsOnIt() {
+    void aGroupANamedWaitHoldsHasNoTimeAndNeitherHasWhatWaitsOnIt() {
         // Harm: held work is forecast to start now, so it and what waits on it look on time.
         final PlanSchedule.Item a1 =
                 withState(open("AA1", "ST1", "alpha", 30.0), PlanSchedule.State.ELSEWHERE, null);
@@ -1043,7 +1043,7 @@ class PlanScheduleTest {
                 .extracting(Placement::startsNow, Placement::reason)
                 .containsExactly(false, PlanReasons.ELSEWHERE);
         assertThat(placed(schedule, "ST2:BB1"))
-                .as("the group a fixed wait holds")
+                .as("the group a wait the person named holds")
                 .extracting(
                         Placement::startsNow, Placement::reason, Placement::start, Placement::end)
                 .containsExactly(false, PlanReasons.BLOCKED_BY, null, null);

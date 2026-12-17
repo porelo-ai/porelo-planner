@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 class PlanHttpTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String PLAN = "/projects/project/plan";
+    private static final String PLANS = "/projects/project/plans";
     private static final String START =
             """
             {"project":"project","story":"ST1","to":"Building","mode":"AGENT","seen":"SEEN"}
@@ -41,6 +41,7 @@ class PlanHttpTest {
     private volatile boolean boardHeld = true;
 
     private ChangesRegistry changes;
+    private Projects projects;
     private final List<String> announced = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @BeforeEach
@@ -136,7 +137,7 @@ class PlanHttpTest {
                         return board;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects((project, repository, branch) -> store);
         projects.put("project", "https://example.org/p/project.git", null);
         changes =
                 new ChangesRegistry(
@@ -156,7 +157,7 @@ class PlanHttpTest {
     @Test
     void aProjectThatNeverStartedWorkHasNoPlan() throws Exception {
         // Harm: a plan is shown that nobody started, or the read fails as unexpected.
-        final JsonNode refused = json(read(PLAN), 404);
+        final JsonNode refused = json(read(plan()), 404);
 
         assertThat(refused.path("title").asString()).as("the refusal").isEqualTo("NoPlan");
         assertThat(refused.path("type").asString())
@@ -165,11 +166,143 @@ class PlanHttpTest {
     }
 
     @Test
-    void startWorkMakesARunningPlanWhosePlacementsAreNamedOnlyWhenAskedFor() throws Exception {
-        // Harm: the window's Start leaves no plan, or a reader gets placements it did not ask for.
+    void aStartOnAStoryMakesNoPlanAndJoinsNone() throws Exception {
+        // Harm: the window's Start makes a plan or joins one, so its tasks wait on a plan's lanes
+        // and limits the person never released.
+        json(start("ST1"), 200);
+
+        json(startWork("ST2"), 200);
+
+        final JsonNode listed = json(read(PLANS), 200).path("plans");
+        assertThat(listed).as("the released plan alone").hasSize(1);
+        assertThat(
+                        json(read(PLANS + "/" + listed.get(0).path("id").asString()), 200)
+                                .path("stories"))
+                .as("its stories, joined by no Start")
+                .extracting(story -> story.path("story").asString())
+                .containsExactly("ST1");
+        assertThat(projects.work("project").snapshot().runs().get("ST2").plan())
+                .as("the Start's run belongs to no plan")
+                .isNull();
+    }
+
+    @Test
+    void theProjectsPlansAreListedEachWithItsIdStateAndTimesAndEachIsReadUnderItsOwnPath()
+            throws Exception {
+        // Harm: a project's second plan hides its first, or a plan is read, ended or named under
+        // another plan's path, so the person cannot tell or reach each piece of work.
+        assertThat(json(read(PLANS), 200).path("plans")).as("no plan before a release").isEmpty();
+        json(start("ST1"), 200);
+        json(start("ST2"), 200);
+
+        final JsonNode listed = json(read(PLANS), 200).path("plans");
+        assertThat(listed).as("a plan of each release").hasSize(2);
+        assertThat(java.time.Instant.parse(listed.get(0).path("started").asString()))
+                .as("in the order they started")
+                .isBeforeOrEqualTo(
+                        java.time.Instant.parse(listed.get(1).path("started").asString()));
+        final Map<String, String> storyOf = new java.util.LinkedHashMap<>();
+        for (final JsonNode each : listed) {
+            assertThat(each.path("state").asString()).as("running").isEqualTo("RUNNING");
+            assertThat(each.has("ended")).as("no end while it runs").isFalse();
+            assertThat(each.has("name")).as("no name the person never gave").isFalse();
+            final String id = each.path("id").asString();
+            final JsonNode one = json(read(PLANS + "/" + id), 200);
+            assertThat(one.path("id").asString()).as("the plan its path names").isEqualTo(id);
+            storyOf.put(id, one.path("stories").get(0).path("story").asString());
+        }
+        assertThat(storyOf.values())
+                .as("each released story in a plan of its own")
+                .containsExactlyInAnyOrder("ST1", "ST2");
+        final String first =
+                storyOf.entrySet().stream()
+                        .filter(entry -> entry.getValue().equals("ST1"))
+                        .findFirst()
+                        .orElseThrow()
+                        .getKey();
+
+        final long seen = json(read(PLANS + "/" + first), 200).path("revision").asLong();
+        json(
+                mvc.perform(
+                                post(PLANS + "/" + first + "/end")
+                                        .contentType("application/json")
+                                        .content("{\"seen\":{\"revision\":" + seen + "}}")
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse(),
+                200);
+
+        final JsonNode after = json(read(PLANS), 200).path("plans");
+        assertThat(after).as("both still listed").hasSize(2);
+        for (final JsonNode each : after) {
+            if (each.path("id").asString().equals(first)) {
+                assertThat(each.path("state").asString()).as("the one ended").isEqualTo("ENDED");
+                assertThat(each.path("ended").asString()).as("when it ended").isNotBlank();
+            } else {
+                assertThat(each.path("state").asString())
+                        .as("the other runs on")
+                        .isEqualTo("RUNNING");
+                assertThat(each.has("ended")).as("and has no end").isFalse();
+            }
+        }
+    }
+
+    @Test
+    void aPathOfAPlanTheProjectDoesNotHoldAnswersNoPlanAndAnIdOfNoFormInvalidName()
+            throws Exception {
+        // Harm: a path naming a plan the project never had makes one, or answers another plan.
         json(start(), 200);
 
-        final JsonNode plan = json(read(PLAN), 200);
+        for (final String path :
+                List.of(PLANS + "/no-such-plan", PLANS + "/no-such-plan/events?since=1")) {
+            assertThat(title(read(path), 404)).as("%s", path).isEqualTo("NoPlan");
+        }
+        assertThat(
+                        title(
+                                mvc.perform(
+                                                post(PLANS + "/no-such-plan/end")
+                                                        .contentType("application/json")
+                                                        .content("{\"seen\":{\"revision\":1}}")
+                                                        .with(PersonCalls.mvc()))
+                                        .andReturn()
+                                        .getResponse(),
+                                404))
+                .as("an end of a plan the project does not hold")
+                .isEqualTo("NoPlan");
+        assertThat(title(read(PLANS + "/Not_A_Plan"), 400))
+                .as("an id of no form")
+                .isEqualTo("InvalidName");
+        assertThat(json(read(PLANS), 200).path("plans")).as("no plan made by the reads").hasSize(1);
+    }
+
+    @Test
+    void theOldPathsOfTheProjectsOnePlanAnswerNotFound() throws Exception {
+        // Harm: a caller of the single plan's paths is answered some plan it never named.
+        json(start(), 200);
+
+        assertThat(read("/projects/project/plan").getStatus()).as("the plan").isEqualTo(404);
+        assertThat(read("/projects/project/plan/events?since=1").getStatus())
+                .as("its events")
+                .isEqualTo(404);
+        assertThat(
+                        mvc.perform(
+                                        post("/projects/project/plan/end")
+                                                .contentType("application/json")
+                                                .content("{\"seen\":{\"revision\":1}}")
+                                                .with(PersonCalls.mvc()))
+                                .andReturn()
+                                .getResponse()
+                                .getStatus())
+                .as("its end")
+                .isEqualTo(404);
+    }
+
+    @Test
+    void aReleaseMakesARunningPlanWhosePlacementsAreNamedOnlyWhenAskedFor() throws Exception {
+        // Harm: a release leaves no plan, or a reader gets placements it did not ask for.
+        json(start(), 200);
+
+        final JsonNode plan = json(read(plan()), 200);
         assertThat(plan.path("state").asString()).as("the state").isEqualTo("RUNNING");
         assertThat(plan.path("bounds").path("tokens").asLong())
                 .as("the built-in token bound")
@@ -184,7 +317,7 @@ class PlanHttpTest {
         assertThat(plan.has("ended")).as("no end of a running plan").isFalse();
         assertThat(plan.has("lanes")).as("no lanes before an analysis").isFalse();
 
-        final JsonNode placed = json(read(PLAN + "?placements=true"), 200);
+        final JsonNode placed = json(read(plan() + "?placements=true"), 200);
         assertThat(placed.path("placements").size()).as("the placements").isPositive();
         for (final JsonNode placement : placed.path("placements")) {
             assertThat(placement.path("reason").path("code").asString())
@@ -236,7 +369,7 @@ class PlanHttpTest {
                         board.repositories());
         json(start(), 200);
 
-        final JsonNode placed = json(read(PLAN + "?placements=true"), 200);
+        final JsonNode placed = json(read(plan() + "?placements=true"), 200);
         JsonNode step = null;
         int critical = 0;
         for (final JsonNode placement : placed.path("placements")) {
@@ -293,7 +426,7 @@ class PlanHttpTest {
                         board.repositories());
         json(start(), 200);
 
-        final JsonNode plan = json(read(PLAN + "?placements=true"), 200);
+        final JsonNode plan = json(read(plan() + "?placements=true"), 200);
         assertThat(plan.path("stories").get(0).path("title").asString())
                 .as("the story's title")
                 .isEqualTo("Story");
@@ -330,7 +463,7 @@ class PlanHttpTest {
         json(start(), 200);
         boardHeld = false;
 
-        final JsonNode plan = json(read(PLAN + "?placements=true"), 200);
+        final JsonNode plan = json(read(plan() + "?placements=true"), 200);
         assertThat(plan.path("placements").size()).as("the placements").isPositive();
         assertThat(plan.path("stories").get(0).has("title")).as("no story title").isFalse();
         for (final JsonNode placement : plan.path("placements")) {
@@ -341,7 +474,7 @@ class PlanHttpTest {
     @Test
     void aPlacementsValueOtherThanTrueOrFalseIsRefused() throws Exception {
         // Harm: a typo silently answers without placements.
-        assertThat(json(read(PLAN + "?placements=yes"), 400).path("title").asString())
+        assertThat(json(read(plan() + "?placements=yes"), 400).path("title").asString())
                 .as("the refusal")
                 .isEqualTo("InvalidName");
     }
@@ -368,7 +501,7 @@ class PlanHttpTest {
         // Harm: a plan is ended on a revision the person never saw, or the window's board goes on
         // naming a plan that has ended.
         json(start(), 200);
-        final long revision = json(read(PLAN), 200).path("revision").asLong();
+        final long revision = json(read(plan()), 200).path("revision").asLong();
 
         assertThat(
                         json(end("{\"seen\":{\"revision\":" + (revision - 1) + "}}"), 409)
@@ -376,14 +509,14 @@ class PlanHttpTest {
                                 .asString())
                 .as("an end on a revision not the plan's")
                 .isEqualTo("PlanChanged");
-        assertThat(json(read(PLAN), 200).path("state").asString())
+        assertThat(json(read(plan()), 200).path("state").asString())
                 .as("the plan runs on after the refused end")
                 .isEqualTo("RUNNING");
         announced.clear();
 
         final JsonNode ended = json(end("{\"seen\":{\"revision\":" + revision + "}}"), 200);
         assertThat(ended.path("state").asString()).as("the plan as ended").isEqualTo("ENDED");
-        assertThat(json(read(PLAN), 200).path("state").asString())
+        assertThat(json(read(plan()), 200).path("state").asString())
                 .as("the plan read after its end")
                 .isEqualTo("ENDED");
         assertThat(announced).as("the project's change streams told").contains("project");
@@ -394,7 +527,7 @@ class PlanHttpTest {
             throws Exception {
         // Harm: the person's order is not kept, or the answer names placements of the old inputs.
         json(start(), 200);
-        final long seen = json(read(PLAN), 200).path("revision").asLong();
+        final long seen = json(read(plan()), 200).path("revision").asLong();
         announced.clear();
 
         final JsonNode placed =
@@ -413,7 +546,7 @@ class PlanHttpTest {
         assertThat(placed.path("placements").get(0).path("group").asString())
                 .as("the group placed")
                 .isEqualTo("ST1:AA1");
-        final JsonNode plan = json(read(PLAN + "?placements=true"), 200);
+        final JsonNode plan = json(read(plan() + "?placements=true"), 200);
         assertThat(plan.path("revision").asLong())
                 .as("the plan read at the answer's revision")
                 .isEqualTo(placed.path("revision").asLong());
@@ -442,7 +575,7 @@ class PlanHttpTest {
                 .as("inputs of no plan")
                 .isEqualTo("NoPlan");
         json(start(), 200);
-        final long seen = json(read(PLAN), 200).path("revision").asLong();
+        final long seen = json(read(plan()), 200).path("revision").asLong();
         final String at = ",\"seen\":{\"revision\":" + seen + "}}";
 
         assertThat(title(inputs("{\"wip\":1,\"seen\":{\"revision\":" + (seen + 5) + "}}"), 409))
@@ -467,7 +600,7 @@ class PlanHttpTest {
         assertThat(title(inputs("{\"wip\":0" + at), 400))
                 .as("a WIP limit below 1")
                 .isEqualTo("InvalidSettings");
-        assertThat(json(read(PLAN), 200).path("revision").asLong())
+        assertThat(json(read(plan()), 200).path("revision").asLong())
                 .as("nothing set")
                 .isEqualTo(seen);
     }
@@ -477,9 +610,9 @@ class PlanHttpTest {
         // Harm: a caller weighing inputs or a story changes the plan, its events or the board, or
         // the windows are told of a change that never was.
         json(start(), 200);
-        final JsonNode before = json(read(PLAN + "?placements=true"), 200);
+        final JsonNode before = json(read(plan() + "?placements=true"), 200);
         final long seen = before.path("revision").asLong();
-        final JsonNode events = json(read(PLAN + "/events?since=1"), 200);
+        final JsonNode events = json(read(plan() + "/events?since=1"), 200);
         announced.clear();
 
         final JsonNode preview =
@@ -527,10 +660,10 @@ class PlanHttpTest {
                                 .has("placements"))
                 .as("placements only when asked for")
                 .isFalse();
-        assertThat(json(read(PLAN + "?placements=true"), 200))
+        assertThat(json(read(plan() + "?placements=true"), 200))
                 .as("the plan read after")
                 .isEqualTo(before);
-        assertThat(json(read(PLAN + "/events?since=1"), 200))
+        assertThat(json(read(plan() + "/events?since=1"), 200))
                 .as("the plan's events after")
                 .isEqualTo(events);
         assertThat(board.revision().value()).as("the board's revision").isEqualTo("board@1");
@@ -544,7 +677,7 @@ class PlanHttpTest {
                 .as("a preview of no plan")
                 .isEqualTo("NoPlan");
         json(start(), 200);
-        final long seen = json(read(PLAN), 200).path("revision").asLong();
+        final long seen = json(read(plan()), 200).path("revision").asLong();
         final String at = "\"seen\":{\"revision\":" + seen + "}}";
 
         assertThat(
@@ -581,7 +714,7 @@ class PlanHttpTest {
     private MockHttpServletResponse preview(final String query, final String body)
             throws Exception {
         return mvc.perform(
-                        post(PLAN + "/preview" + query)
+                        post(plan() + "/preview" + query)
                                 .contentType("application/json")
                                 .content(body)
                                 .with(PersonCalls.mvc()))
@@ -596,7 +729,7 @@ class PlanHttpTest {
         // the
         // windows read it.
         json(start(), 200);
-        final JsonNode before = json(read(PLAN), 200);
+        final JsonNode before = json(read(plan()), 200);
         assertThat(before.has("name")).as("a plan never named answers none").isFalse();
         final long seen = before.path("revision").asLong();
         announced.clear();
@@ -614,7 +747,7 @@ class PlanHttpTest {
                 .isEqualTo("The host round");
         assertThat(renamed.path("revision").asLong()).as("one revision on").isEqualTo(seen + 1);
         assertThat(renamed.has("placements")).as("no placements answered").isFalse();
-        assertThat(json(read(PLAN), 200).path("name").asString())
+        assertThat(json(read(plan()), 200).path("name").asString())
                 .as("the name read")
                 .isEqualTo("The host round");
         assertThat(board.revision().value()).as("the board's revision").isEqualTo("board@1");
@@ -630,7 +763,7 @@ class PlanHttpTest {
                 .as("a rename of no plan")
                 .isEqualTo("NoPlan");
         json(start(), 200);
-        final long seen = json(read(PLAN), 200).path("revision").asLong();
+        final long seen = json(read(plan()), 200).path("revision").asLong();
         final String at = ",\"seen\":{\"revision\":" + seen + "}}";
 
         assertThat(
@@ -669,7 +802,7 @@ class PlanHttpTest {
         assertThat(title(rename("{\"seen\":{\"revision\":" + seen + "}}"), 400))
                 .as("no name")
                 .isEqualTo("InvalidSettings");
-        assertThat(json(read(PLAN), 200).path("revision").asLong())
+        assertThat(json(read(plan()), 200).path("revision").asLong())
                 .as("nothing renamed")
                 .isEqualTo(seen);
         assertThat(
@@ -683,7 +816,7 @@ class PlanHttpTest {
 
     private MockHttpServletResponse rename(final String body) throws Exception {
         return mvc.perform(
-                        put(PLAN + "/name")
+                        put(plan() + "/name")
                                 .contentType("application/json")
                                 .content(body)
                                 .with(PersonCalls.mvc()))
@@ -693,7 +826,7 @@ class PlanHttpTest {
 
     private MockHttpServletResponse inputs(final String body) throws Exception {
         return mvc.perform(
-                        patch(PLAN + "/inputs")
+                        patch(plan() + "/inputs")
                                 .contentType("application/json")
                                 .content(body)
                                 .with(PersonCalls.mvc()))
@@ -711,20 +844,64 @@ class PlanHttpTest {
     }
 
     private MockHttpServletResponse start() throws Exception {
+        return start("ST1");
+    }
+
+    /**
+     * Starts a story's work through the window's Start, then orders it into a plan of its own, as
+     * the release of the plan's draft does.
+     */
+    private MockHttpServletResponse start(final String story) throws Exception {
+        final MockHttpServletResponse started = startWork(story);
+        if (started.getStatus() == 200) {
+            final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
+            final org.fuin.porelo.planner.core.work.Run run =
+                    java.util.Objects.requireNonNull(work.work(story), "the story's run");
+            work.order(
+                    story,
+                    run.to(),
+                    new org.fuin.porelo.planner.core.WorkOrder.Decision(
+                            run.mode(),
+                            org.fuin.porelo.planner.store.Basis.of(board),
+                            null,
+                            "",
+                            run.readingRounds(),
+                            null),
+                    new org.fuin.porelo.planner.core.work.Start(
+                            run.id(), null, "plan-" + story.toLowerCase(java.util.Locale.ROOT)));
+        }
+        return started;
+    }
+
+    /** Starts a story's work through the window's Start alone. */
+    private MockHttpServletResponse startWork(final String story) throws Exception {
         return mvc.perform(
-                        post("/projects/project/stories/ST1/work")
+                        post("/projects/project/stories/" + story + "/work")
                                 .contentType("application/json")
                                 .content(
-                                        START.replace(
-                                                "\"seen\":\"SEEN\"", "\"seen\":" + Seens.of(board)))
+                                        START.replace("\"ST1\"", "\"" + story + "\"")
+                                                .replace(
+                                                        "\"seen\":\"SEEN\"",
+                                                        "\"seen\":" + Seens.of(board)))
                                 .with(PersonCalls.mvc()))
                 .andReturn()
                 .getResponse();
     }
 
+    /**
+     * The path of the project's newest plan as its list names it, or of a plan it does not hold
+     * while it has none.
+     */
+    private String plan() throws Exception {
+        final JsonNode listed = json(read(PLANS), 200).path("plans");
+        return listed.isEmpty()
+                ? PLANS + "/no-such-plan"
+                : PLANS + "/" + listed.get(listed.size() - 1).path("id").asString();
+    }
+
     private MockHttpServletResponse end(final String body) throws Exception {
         return mvc.perform(
-                        post(PLAN + "/end")
+                        post(plan() + "/end")
                                 .contentType("application/json")
                                 .content(body)
                                 .with(PersonCalls.mvc()))

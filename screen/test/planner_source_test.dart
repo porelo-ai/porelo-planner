@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/planning.dart';
 
 import 'support/served_story_work.dart';
@@ -357,7 +358,7 @@ void main() {
     () async {
       // Harm: the events section asks the wrong path, loses the page's next revision, or shows nothing on RevisionGone.
       final (planner, source) = await _started();
-      planner.routes['GET /projects/demo/plan/events'] = () => _Reply(200, {
+      planner.routes['GET /projects/demo/plans/p1/events'] = () => _Reply(200, {
         'events': [
           {
             'revision': 4,
@@ -371,16 +372,20 @@ void main() {
         ],
         'next': 5,
       });
-      await source.readPlanEvents('demo', since: 1);
-      expect(planner.targets.last, 'GET /projects/demo/plan/events?since=1', reason: 'the planner requires a revision');
-      final page = await source.readPlanEvents('demo', since: 4);
-      expect(planner.targets.last, 'GET /projects/demo/plan/events?since=4');
+      await source.readPlanEvents('demo', 'p1', since: 1);
+      expect(
+        planner.targets.last,
+        'GET /projects/demo/plans/p1/events?since=1',
+        reason: 'the planner requires a revision',
+      );
+      final page = await source.readPlanEvents('demo', 'p1', since: 4);
+      expect(planner.targets.last, 'GET /projects/demo/plans/p1/events?since=4');
       expect(page.events.single.kind, 'INPUT_CHANGED');
       expect(page.next, 5);
-      planner.routes['GET /projects/demo/plan/events'] = () =>
+      planner.routes['GET /projects/demo/plans/p1/events'] = () =>
           _Reply.problem('RevisionGone', {'oldest': 9}, 'The planner keeps the plan from revision 9.', 410);
       await expectLater(
-        source.readPlanEvents('demo', since: 1),
+        source.readPlanEvents('demo', 'p1', since: 1),
         throwsA(isA<PlanningRefusal>().having((r) => r.parameters['oldest'], 'oldest', 9)),
       );
     },
@@ -413,6 +418,73 @@ void main() {
     expect(read.p80('porelo', 'L'), const Duration(minutes: 300));
     expect(planner.calls.where((c) => c.target.contains('/query')), hasLength(2));
     expect(planner.calls.last.body, contains('"after":"c1"'));
+  });
+
+  test('every plan of the machine is read from the planner\'s root, and an unreadable one is its BadAnswer', () async {
+    // Harm: the Plans page lists what the planner did not answer, or none where the answer misses a member.
+    final (planner, source) = await _started();
+    planner.routes['GET /plans'] = () => _Reply(200, {
+      'plans': [
+        {
+          'id': 'p1',
+          'name': 'Round one',
+          'state': 'RUNNING',
+          'project': 'demo',
+          'revision': 4,
+          'stories': [
+            {'story': 'demo#1', 'title': 'First'},
+          ],
+          'issues': 3,
+          'built': 1,
+          'started': '2026-12-17T06:00:00Z',
+          'bounds': {'end': '2026-12-17T18:00:00Z', 'tokens': 1000},
+          'timeUsed': 0.5,
+          'tokensUsed': 250,
+          'needsYou': 2,
+          'lanes': [
+            {'lane': 'Agent Core', 'subAgentsMost': 2},
+          ],
+        },
+        {
+          'id': 'p2',
+          'state': 'DRAFT',
+          'project': 'demo',
+          'revision': 1,
+          'issues': 0,
+          'built': 0,
+          'checks': [
+            {'code': 'EMPTY', 'text': 'no issue picked'},
+          ],
+        },
+      ],
+    });
+    final read = await source.readPlans();
+    expect(planner.targets, ['GET /plans']);
+    expect(
+      [for (final plan in read.plans) (plan.id, plan.state, plan.title)],
+      [('p1', 'RUNNING', 'Round one'), ('p2', 'DRAFT', 'Plan p2')],
+    );
+    final running = read.plans.first;
+    expect(running.end, DateTime.utc(2026, 12, 17, 18));
+    expect(running.tokensShare, 0.25);
+    expect(running.lanes.single.subAgentsMost, 2);
+    expect(read.plans.last.checks, ['no issue picked']);
+
+    planner.routes['GET /plans'] = () => _Reply(200, {
+      'plans': [
+        {'id': 'p3', 'state': 'RUNNING', 'project': 'demo', 'revision': 1, 'built': 0},
+      ],
+    });
+    final refusal = await _refusal(source.readPlans());
+    expect(refusal.name, 'BadAnswer', reason: 'a plan without its issues is no plan to list');
+  });
+
+  test('a draft is neither released nor made over HTTP yet', () async {
+    // Harm: the page sends a route the planner does not serve, or says nothing of what it cannot do.
+    final (planner, source) = await _started();
+    await expectLater(source.releasePlan('demo', 'p2', 1), throwsA(isA<PlanningUnsupported>()));
+    await expectLater(source.newPlan('demo'), throwsA(isA<PlanningUnsupported>()));
+    expect(planner.targets, isEmpty);
   });
 
   test('a project the planner does not list is its refusal, passed on once without a retry', () async {
@@ -527,42 +599,92 @@ void main() {
     expect((await _refusal(source.refreshProject('../demo'))).name, 'InvalidName', reason: 'checked before it is sent');
   });
 
-  // Harm: a story moved in the plan's table never reaches the planner, reaches it as a story where the planner orders
-  // issues, or reaches it with more than the order, which would set the plan's other inputs anew.
-  test('a plan\'s order patches its inputs with the stories\' issues and the revision seen alone', () async {
+  // Harm: a move in the plan never reaches the planner, reaches it as a story where the planner orders issues, or
+  // reaches it with more than the order, which would set the plan's other inputs anew.
+  test('a plan\'s order patches its inputs with the issues of its groups and the revision seen alone', () async {
     final (planner, source) = await _started();
-    Map<String, dynamic> placed(String group, int order, {String? parent}) => {
-      'group': group,
-      'lane': 'Core',
-      'kind': 'GROUP',
-      'order': order,
-      'reason': {'code': 'LANE_FREE', 'text': 'Free.'},
-      'parent': ?parent,
-      if (parent != null) 'step': group.split(':').last,
-    };
-    planner.routes['GET /projects/demo/plan'] = () => _Reply(200, {
-      'id': 'p1',
-      'state': 'RUNNING',
-      'revision': 7,
-      'stories': <Object>[],
-      'placements': [
-        placed('ST1:AA1', 1),
-        placed('ST2:BB1:BB1.1', 2, parent: 'ST2:BB1'),
-        placed('ST2:BB1', 3),
-        placed('ST1:AA2', 4),
-        placed('CC1', 5),
-      ],
-    });
-    planner.routes['PATCH /projects/demo/plan/inputs'] = () => _Reply(200, {'revision': 8, 'placements': <Object>[]});
-    await source.orderPlan('demo', ['ST2', 'ST1', 'CC1'], 7);
-    expect(planner.targets.last, 'PATCH /projects/demo/plan/inputs', reason: 'the contract names this call');
+    planner.routes['PATCH /projects/demo/plans/p1/inputs'] = () =>
+        _Reply(200, {'revision': 8, 'placements': <Object>[]});
+    await source.orderPlan('demo', 'p1', ['ST2:BB1', 'ST1:AA1', 'porelo#9', 'ST1:AA2'], 7);
+    expect(planner.targets.last, 'PATCH /projects/demo/plans/p1/inputs', reason: 'the contract names this call');
     expect(jsonDecode(planner.calls.last.body), {
-      'issueOrder': ['BB1', 'AA1', 'AA2', 'CC1'],
+      'issueOrder': ['BB1', 'AA1', 'porelo#9', 'AA2'],
       'seen': {'revision': 7},
-    }, reason: 'each story\'s issues in the plan\'s order, no step, an issue of no story by itself');
-    planner.routes['PATCH /projects/demo/plan/inputs'] = () =>
+    }, reason: 'each group\'s issue, an issue of no story as it is');
+    planner.routes['PATCH /projects/demo/plans/p1/inputs'] = () =>
         _Reply.problem('PlanChanged', {}, 'The plan changed since the revision seen.', 409);
-    expect((await _refusal(source.orderPlan('demo', ['ST1'], 7))).name, 'PlanChanged', reason: 'keeps its name');
+    expect(
+      (await _refusal(source.orderPlan('demo', 'p1', ['ST1:AA1'], 7))).name,
+      'PlanChanged',
+      reason: 'keeps its name',
+    );
+  });
+
+  // Harm: the screen shows an ended plan while another runs, or a plan of another project path, or takes a project
+  // without a plan for one whose plan cannot be read.
+  test('the plan shown is the newest running one the planner lists, read under its own path', () async {
+    final (planner, source) = await _started();
+    Map<String, dynamic> listed(String id, String state) => {
+      'id': id,
+      'state': state,
+      'started': '2026-01-01T09:00:00Z',
+    };
+    Map<String, dynamic> plan(String id, String state) => {
+      'id': id,
+      'state': state,
+      'revision': 3,
+      'stories': <Object>[],
+      'placements': <Object>[],
+    };
+    planner.routes['GET /projects/demo/plans'] = () => _Reply(200, {
+      'plans': [listed('p1', 'RUNNING'), listed('p2', 'RUNNING'), listed('p3', 'ENDED')],
+    });
+    planner.routes['GET /projects/demo/plans/p2'] = () => _Reply(200, plan('p2', 'RUNNING'));
+    expect((await source.readPlan('demo')).id, 'p2', reason: 'the newest of the running plans');
+    expect(planner.targets.last, 'GET /projects/demo/plans/p2?placements=true', reason: 'its own path, placed');
+
+    planner.routes['GET /projects/demo/plans'] = () => _Reply(200, {
+      'plans': [listed('p1', 'ENDED'), listed('p3', 'ENDED')],
+    });
+    planner.routes['GET /projects/demo/plans/p3'] = () => _Reply(200, plan('p3', 'ENDED'));
+    expect((await source.readPlan('demo')).id, 'p3', reason: 'while none runs, the newest');
+
+    planner.routes['GET /projects/demo/plans'] = () => _Reply(200, {'plans': <Object>[]});
+    expect((await _refusal(source.readPlan('demo'))).name, 'NoPlan', reason: 'a project without a plan');
+    planner.routes['GET /projects/demo/plans'] = () => _Reply(200, {'plans': 'none'});
+    expect((await _refusal(source.readPlan('demo'))).name, 'BadAnswer', reason: 'a list that cannot be read');
+  });
+
+  // Harm: a lane's sub-agents or the plan's bounds never reach the planner, or reach it with inputs left alone.
+  test('a plan\'s inputs patch only what the person set, with the revision seen', () async {
+    final (planner, source) = await _started();
+    planner.routes['PATCH /projects/demo/plans/p1/inputs'] = () =>
+        _Reply(200, {'revision': 8, 'placements': <Object>[]});
+    await source.setPlanInputs('demo', 'p1', const PlanInputsSet(subAgents: {'Core': 2}), 7);
+    expect(planner.targets.last, 'PATCH /projects/demo/plans/p1/inputs', reason: 'the plan\'s own path');
+    expect(jsonDecode(planner.calls.last.body), {
+      'subAgents': {'Core': 2},
+      'seen': {'revision': 7},
+    });
+    await source.setPlanInputs('demo', 'p1', PlanInputsSet(wip: 3, end: DateTime.utc(2026, 1, 2, 6), tokens: 5), 7);
+    expect(jsonDecode(planner.calls.last.body), {
+      'wip': 3,
+      'end': '2026-01-02T06:00:00.000Z',
+      'usage': {'tokens': 5},
+      'seen': {'revision': 7},
+    });
+  });
+
+  // Harm: the window offers a draft the planner cannot keep, and the person's picks are lost on the first send.
+  test('the planner keeps no draft yet, which every draft call says', () async {
+    final (_, source) = await _started();
+    for (final call in <Future<Object?> Function()>[
+      () => source.readDraft('demo'),
+      () => source.putDraft('demo', ['B1']),
+      () => source.releaseDraft('demo', 1),
+    ]) {
+      await expectLater(call(), throwsA(isA<PlanningUnsupported>()));
+    }
   });
 
   // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.

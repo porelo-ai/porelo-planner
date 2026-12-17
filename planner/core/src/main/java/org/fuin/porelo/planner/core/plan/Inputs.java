@@ -8,14 +8,14 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What a plan's placements are computed from, beside its scope: the order of its issues, each
- * issue's estimate with its source, blockers, sub-agents per lane, the WIP limit and fixed waits.
+ * issue's estimate with its source, blockers, sub-agents per lane, the WIP limit and waits.
  *
  * @param order the plan's issues in the order the person set, empty while none is set
  * @param estimates each issue's estimate, by the issue's id
  * @param blockers each issue's blockers, by the issue's id
  * @param subAgents the sub-agents per lane, by the lane's name
  * @param wip the most tasks at work at once, or null for no limit
- * @param waits each issue's fixed wait, as its words, by the issue's id
+ * @param waits the wait the person named for each issue, as its words, by the issue's id
  */
 public record Inputs(
         List<String> order,

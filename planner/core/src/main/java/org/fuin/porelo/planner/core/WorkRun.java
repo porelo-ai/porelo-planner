@@ -37,8 +37,9 @@ public final class WorkRun implements RefusedEventResave {
     private final StageResults results;
     private final ReadingChoices choices;
     private final GiveBacks giveBacks;
-    private final @Nullable Plans plans;
+    private final @Nullable PlanRecording recording;
     private final StartTakes takes;
+    private final PlanReleases releases;
 
     /** Supplies the store, durable record and time source without depending on Spring. */
     public WorkRun(final PlanningStore store, final Record record, final Clock clock) {
@@ -103,7 +104,7 @@ public final class WorkRun implements RefusedEventResave {
         final PlanRecording recording =
                 plan == null ? null : new PlanRecording(given, plan, clock, store::board);
         final Record record = recording == null ? given : recording;
-        this.plans = recording == null ? null : recording.plans();
+        this.recording = recording;
         // The stories a resent report waits on, at most one waiter each.
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.parts =
@@ -119,6 +120,13 @@ public final class WorkRun implements RefusedEventResave {
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
         this.takes = new StartTakes(store, record, queue);
+        this.releases =
+                new PlanReleases(
+                        store,
+                        recording,
+                        (story, to, decision, start) ->
+                                parts.orders.order(story, to, decision, start),
+                        told);
     }
 
     /**
@@ -132,12 +140,52 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * The project's plan as the runs write it.
+     * The project's newest running plan, else its newest ended plan, which the plan paths answer
+     * until every plan path names its plan.
      *
-     * @return the plan, or null for runs that write none
+     * @return the plan, or null for runs that write none or a project that has none
      */
     public @Nullable Plans plans() {
-        return plans;
+        return recording == null ? null : recording.plans();
+    }
+
+    /**
+     * One plan of the project, by its id.
+     *
+     * @param id the plan's id
+     * @return the plan, or null for runs that write none
+     * @throws IllegalArgumentException for an id outside a plan id's form
+     */
+    public @Nullable Plans plans(final String id) {
+        return recording == null ? null : recording.plans(id);
+    }
+
+    /**
+     * Every plan of the project, ended ones included.
+     *
+     * @return the plans, none for runs that write none
+     */
+    public List<Plans> allPlans() {
+        return recording == null ? List.of() : recording.allPlans();
+    }
+
+    /**
+     * The project's drafts of plans and their release.
+     *
+     * @return them
+     */
+    public PlanReleases releases() {
+        return releases;
+    }
+
+    /**
+     * Opens a write of a call that may save in every plan of the project, a plan started while it
+     * is open included.
+     *
+     * @return closes the write; called once
+     */
+    public Runnable writingPlans() {
+        return recording == null ? () -> {} : recording.writing();
     }
 
     /** The queue the run's commands are written through, for the tests of what wires it. */
@@ -228,8 +276,30 @@ public final class WorkRun implements RefusedEventResave {
          * @return the journal
          * @throws UnsupportedOperationException for a record that keeps no plan
          */
-        default org.fuin.porelo.planner.core.plan.PlanJournal plan() {
+        default org.fuin.porelo.planner.core.plan.PlanJournal plan(final String id) {
             throw new UnsupportedOperationException("This work record keeps no plan");
+        }
+
+        /**
+         * The ids of the plans whose journals the record keeps, ended ones included.
+         *
+         * @return the ids
+         */
+        default java.util.Set<String> planIds() {
+            return java.util.Set.of();
+        }
+
+        /**
+         * The plan a new run an order makes belongs to, asked under the record's lock before the
+         * run is written.
+         *
+         * @param old the run of the story the new run replaces, or null for none
+         * @param into the plan the Start names, or null for none
+         * @return the plan's id, or null for a run of no plan or a record that keeps none
+         * @throws WorkRefusal {@code InstallationUnreadable} when the installation cannot be read
+         */
+        default @Nullable String planFor(final @Nullable Run old, final @Nullable String into) {
+            return null;
         }
 
         /**
@@ -241,7 +311,7 @@ public final class WorkRun implements RefusedEventResave {
          * @throws UnsupportedOperationException for a record that keeps no plan
          */
         default org.fuin.porelo.planner.store.PlanStore.Line commitPlan(
-                final java.util.function.LongFunction<String> line) {
+                final String id, final java.util.function.LongFunction<String> line) {
             throw new UnsupportedOperationException("This work record keeps no plan");
         }
     }

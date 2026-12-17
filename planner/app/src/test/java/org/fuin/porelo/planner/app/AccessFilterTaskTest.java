@@ -207,7 +207,7 @@ class AccessFilterTaskTest {
         // Harm: a task sets the order or the sub-agents of the plan that places its own work.
         final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain();
-        filter.doFilter(request("PATCH", "/projects/walk357/plan/inputs"), response, chain);
+        filter.doFilter(request("PATCH", "/projects/walk357/plans/plan-1/inputs"), response, chain);
         assertThat(response.getStatus()).as("the status").isEqualTo(403);
         assertThat(problem(response).get("type").asString())
                 .as("the refusal")

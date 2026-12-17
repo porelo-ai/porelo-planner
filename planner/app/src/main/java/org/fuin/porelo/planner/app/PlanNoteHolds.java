@@ -7,7 +7,6 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
 
@@ -55,8 +54,7 @@ public final class PlanNoteHolds implements Filter {
             return null;
         }
         try {
-            final @Nullable Plans plans = projects.work(project).plans();
-            return plans == null ? null : plans.writing();
+            return projects.work(project).writingPlans();
         } catch (final RuntimeException retired) {
             // A project retired meanwhile has no plan to hold; the call answers for itself.
             return null;

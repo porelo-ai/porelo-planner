@@ -11,9 +11,9 @@ import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A project's plan in {@code plan.json} and its events in segments {@code events-<first
- * revision>.jsonl} beside the work record, every file owner-only and checked as the account's own.
- * One instance serves one project under the project's lock.
+ * One plan in {@code plan.json} and its events in segments {@code events-<first revision>.jsonl} in
+ * its own directory, every file owner-only and checked as the account's own. One instance serves
+ * one plan under the project's lock.
  */
 public final class FilePlanStore implements PlanStore {
 
@@ -40,9 +40,9 @@ public final class FilePlanStore implements PlanStore {
     private boolean opened;
 
     /**
-     * A store in a project's directory.
+     * A store in a plan's private directory.
      *
-     * @param directory the project's own directory, already checked as the account's own
+     * @param directory the plan's own directory, already checked as the account's own
      * @param files the platform's private files
      */
     public FilePlanStore(final Path directory, final PrivateFiles files) {

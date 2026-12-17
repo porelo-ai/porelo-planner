@@ -93,8 +93,8 @@ final class RecordCodec {
             root.putObject("reports");
         }
         // A record written before the plan's events were committed by it carries none.
-        if (tree instanceof ObjectNode root && !root.has("planEvents")) {
-            root.putArray("planEvents");
+        if (tree instanceof ObjectNode root && !root.path("planEvents").isObject()) {
+            root.putObject("planEvents");
         }
         // A record written before stages handed in their results holds none.
         if (tree instanceof ObjectNode root && !root.has("results")) {
@@ -107,6 +107,9 @@ final class RecordCodec {
             }
         }
         for (final JsonNode run : tree.path("runs")) {
+            if (run instanceof ObjectNode object && !object.has("plan")) {
+                object.putNull("plan");
+            }
             // A run written before saves were named carries a bare mark: none, or one whose
             // save the repair at open halts.
             if (run instanceof ObjectNode marked && marked.path("pending").isBoolean()) {

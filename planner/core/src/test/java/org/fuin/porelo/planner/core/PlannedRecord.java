@@ -19,7 +19,10 @@ import org.jspecify.annotations.Nullable;
 final class PlannedRecord implements WorkRun.Record {
 
     private final WorkRunSupport.Memory record;
-    private final PlanJournal journal;
+    private final java.util.Map<String, PlanJournal> journals = new java.util.LinkedHashMap<>();
+    private final PlanJournal.Applier applier;
+    private final Clock clock;
+    private final PlanStore.Retention retention;
 
     /** How often the plan's journal was asked for, as each read of the plan's file asks. */
     final java.util.concurrent.atomic.AtomicInteger planReads =
@@ -38,8 +41,9 @@ final class PlannedRecord implements WorkRun.Record {
             final Clock clock,
             final PlanStore.Retention retention) {
         this.record = record;
-        this.journal = new PlanJournal(new MemoryPlanStore(), applier, retention, clock);
-        journal.open(List.of());
+        this.applier = applier;
+        this.clock = clock;
+        this.retention = retention;
     }
 
     /** How often the work record's latest snapshot was asked for. */
@@ -67,7 +71,7 @@ final class PlannedRecord implements WorkRun.Record {
                                     public void write(final Snapshot snapshot) {
                                         final Snapshot numbered = numbered(snapshot);
                                         session.write(numbered);
-                                        journal.committed(numbered.planEvents());
+                                        committed(numbered);
                                     }
 
                                     @Override
@@ -82,7 +86,7 @@ final class PlannedRecord implements WorkRun.Record {
         final List<Snapshot> written = new ArrayList<>();
         final WorkRun.Mark mark =
                 record.mark(id, before -> kept(written, numbered(change.apply(before))));
-        journal.committed(written.getLast().planEvents());
+        committed(written.getLast());
         return mark;
     }
 
@@ -92,7 +96,7 @@ final class PlannedRecord implements WorkRun.Record {
         final Snapshot after =
                 record.outcome(mark, before -> kept(written, numbered(change.apply(before))));
         if (!written.isEmpty()) {
-            journal.committed(written.getLast().planEvents());
+            committed(written.getLast());
         }
         return after;
     }
@@ -108,14 +112,65 @@ final class PlannedRecord implements WorkRun.Record {
     }
 
     @Override
-    public PlanJournal plan() {
+    public synchronized PlanJournal plan(final String id) {
         planReads.incrementAndGet();
-        return journal;
+        return journals.computeIfAbsent(
+                id,
+                key -> {
+                    final PlanJournal journal =
+                            new PlanJournal(new MemoryPlanStore(), applier, retention, clock);
+                    journal.open(List.of());
+                    return journal;
+                });
     }
 
     @Override
-    public synchronized PlanStore.Line commitPlan(final LongFunction<String> line) {
-        return journal.commit(line, List.of());
+    public synchronized PlanStore.Line commitPlan(
+            final String id, final LongFunction<String> line) {
+        return plan(id).commit(line, List.of());
+    }
+
+    @Override
+    public synchronized java.util.Set<String> planIds() {
+        return java.util.Set.copyOf(journals.keySet());
+    }
+
+    /** Whether the plans' logs fail to take what the record writes, as a log that cannot append. */
+    volatile boolean logsFail;
+
+    /** Writes plan lines into the record as a write of the planner carries them, under its lock. */
+    void carry(final java.util.Map<String, List<PlanStore.Line>> lines) {
+        locked(
+                session -> {
+                    session.write(session.read().withPlanEvents(lines));
+                    return null;
+                });
+    }
+
+    /** Appends each plan's events; a damaged plan's wait, as the durable record keeps them. */
+    private void committed(final Snapshot snapshot) {
+        if (logsFail) {
+            return;
+        }
+        snapshot.planEvents()
+                .forEach(
+                        (id, lines) -> {
+                            try {
+                                plan(id).committed(lines);
+                            } catch (final PlanStore.Unavailable damaged) {
+                                // The record holds them pending for the plan's next open.
+                            }
+                        });
+    }
+
+    /**
+     * Damages a plan's files: every read of the plan refuses from now on, as a journal whose files
+     * failed their open does.
+     *
+     * @param id the plan's id
+     */
+    synchronized void damage(final String id) {
+        journals.put(id, new PlanJournal(new MemoryPlanStore(), applier, retention, clock));
     }
 
     private static Snapshot kept(final List<Snapshot> written, final Snapshot snapshot) {
@@ -125,6 +180,9 @@ final class PlannedRecord implements WorkRun.Record {
 
     /** The record with each event numbered 0 given the next revision, as the durable one does. */
     private synchronized Snapshot numbered(final Snapshot snapshot) {
-        return snapshot.withPlanEvents(journal.number(snapshot.planEvents()));
+        final java.util.Map<String, List<PlanStore.Line>> numbered =
+                new java.util.LinkedHashMap<>();
+        snapshot.planEvents().forEach((id, lines) -> numbered.put(id, plan(id).number(lines)));
+        return snapshot.withPlanEvents(numbered);
     }
 }

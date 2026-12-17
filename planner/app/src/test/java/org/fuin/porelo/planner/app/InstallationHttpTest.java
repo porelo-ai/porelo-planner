@@ -28,7 +28,9 @@ class InstallationHttpTest {
         for (final Route route : routes()) {
             final var response =
                     mvc.perform(
-                                    request(route.method(), "/projects/project/plan" + route.path())
+                                    request(
+                                                    route.method(),
+                                                    "/projects/project/plans" + route.path())
                                             .contentType("application/json")
                                             .content("{}")
                                             .with(PersonCalls.mvc()))
@@ -60,7 +62,7 @@ class InstallationHttpTest {
         installation.set(Installation.Fact.unreadable("The installation answer is missing."));
         final var response =
                 serve().perform(
-                                request(HttpMethod.GET, "/projects/project/plan")
+                                request(HttpMethod.GET, "/projects/project/plans")
                                         .with(PersonCalls.mvc()))
                         .andReturn()
                         .getResponse();
@@ -100,11 +102,17 @@ class InstallationHttpTest {
     private static List<Route> routes() {
         return List.of(
                 new Route(HttpMethod.GET, ""),
-                new Route(HttpMethod.GET, "/events"),
-                new Route(HttpMethod.POST, "/preview"),
-                new Route(HttpMethod.POST, "/end"),
-                new Route(HttpMethod.PATCH, "/inputs"),
-                new Route(HttpMethod.PUT, "/name"));
+                new Route(HttpMethod.GET, "/plan-1"),
+                new Route(HttpMethod.GET, "/plan-1/events"),
+                new Route(HttpMethod.POST, "/plan-1/preview"),
+                new Route(HttpMethod.POST, "/plan-1/end"),
+                new Route(HttpMethod.PATCH, "/plan-1/inputs"),
+                new Route(HttpMethod.PUT, "/plan-1/name"),
+                new Route(HttpMethod.POST, ""),
+                new Route(HttpMethod.GET, "/plan-1/draft"),
+                new Route(HttpMethod.PUT, "/plan-1/draft"),
+                new Route(HttpMethod.DELETE, "/plan-1/draft"),
+                new Route(HttpMethod.POST, "/plan-1/release"));
     }
 
     private record Route(HttpMethod method, String path) {}

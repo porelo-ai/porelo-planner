@@ -16,6 +16,11 @@ public enum EventKind {
     PLAN_RENAMED,
     /** The draft changed. */
     DRAFT_CHANGED,
+    /**
+     * A story or an issue of no story of a released plan was ordered into the plan, or its order
+     * was refused, which names it.
+     */
+    RUN_ORDERED,
     /** A group was placed, or its placement removed. */
     PLACED,
     /** A task started. */

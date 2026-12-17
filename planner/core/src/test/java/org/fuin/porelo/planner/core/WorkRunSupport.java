@@ -1010,8 +1010,10 @@ abstract class WorkRunSupport {
 
     /** The run with a save's mark set. */
     static Run marked(final Run run, final PendingSave mark) {
+        // The run keeps the plan it belongs to, so a plan's test sees its own run marked.
         return new Run(
                 run.id(),
+                run.plan(),
                 run.story(),
                 run.to(),
                 run.mode(),
@@ -1025,7 +1027,10 @@ abstract class WorkRunSupport {
                 run.issues(),
                 run.stopped(),
                 run.halted(),
-                mark);
+                mark,
+                Map.of(),
+                List.of(),
+                List.of());
     }
 
     /** A run of another story, offering nothing, with the given mark. */

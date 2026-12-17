@@ -2699,28 +2699,103 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
-  /projects/{project}/plan:
+  /projects/{project}/plans:
     parameters:
       - $ref: '#/components/parameters/Project'
     get:
+      operationId: getProjectPlans
+      x-mcp: true
+      summary: List the project's plans
+      description: >-
+        Lists every plan of the project, running or ended, in the order they started, the oldest first: each with its
+        id, its name where the person gave one, its state, when it started and, for an ended plan, when it ended. A plan
+        starts from the release of its draft and a Start on a story enters none, so several plans of one project may run
+        at once; a plan is read, ended, renamed, previewed and given inputs under `/projects/{project}/plans/{plan}`. A
+        project that never had a plan answers an empty list. A read never waits for a writer. The mock mode lists its
+        fixed plan. Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as
+        well, and while the installation cannot be read InstallationUnreadable (503), before its request is read; the
+        mock mode answers as it always did.
+      tags: [plan]
+      responses:
+        '200':
+          description: The project's plans.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanList'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+    post:
+      operationId: createDraft
+      x-mcp: "false a plan is drafted by the person"
+      summary: Draft a new plan from chosen issues
+      description: >-
+        Makes a draft of a new plan from the issues the person chose, sub-issues included, of one story, several or
+        none, and answers it under the id the planner made for it, as a plan's id is always made; the draft is then read,
+        changed, deleted and released under `/projects/{project}/plans/{plan}`. A draft is a plan of its own in state
+        DRAFT, kept in that plan's log across a restart, so a project holds several drafts beside its running plans.
+        Its bounds are the work rules' `plan`, else the planner's defaults, as a plan started by a run takes them. The
+        change is one DRAFT_CHANGED event of the person's; nothing runs, nothing is written on the board, and no store
+        or tracker is asked beside the board as last read, on which the answer names the draft's open checks. An issue
+        named twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Under the minimal installation it answers PlansNeedFullInstallation (403) to the
+        person, and while the installation cannot be read InstallationUnreadable (503), before its request is read. The
+        mock mode keeps no draft and answers NoPlan (404).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDraftCreateRequest'
+      responses:
+        '200':
+          description: The new draft with its open checks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDraft'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/plans/{plan}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
+    get:
       operationId: getPlan
       x-mcp: true
-      summary: Read the project's plan
+      summary: Read one plan of the project
       description: >-
-        Answers the project's plan: the running one, or else the last one ended until the next one starts. It names
-        the plan's id, state and revision, its bounds (an end and a usage in tokens, from the work rules' `plan` or
-        else the planner's defaults of 12 hours and 600,000,000 tokens, cache reads included), the reasons it is held,
-        and for each story of its scope the baseline frozen when the story joined, the end its estimates give, the end
-        with every issue at its 80th percentile where that is measured, and the milestones reached. With
-        `placements=true` it also names each group's placement, its lane, kind, order and reason, whether it starts
-        now, and its forecast start and end where it has a time; a reader ignores a placement kind it does not know. A plan is made by the person's Start work on a story while none runs; a later
-        story joins the running plan. A read never waits for a recompute: it answers the plan as last computed. The
-        plan names no person and no account: a maker is a kind, and a task is named by its role and its offer.
-        Answers NoPlan (404) while the project has never had a plan. The mock mode answers a fixed plan of agent
-        lanes, its times counted from the read.
-        Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
-        mode answers as it always did.
+        Answers the plan the path names, running or ended, as getProjectPlans lists it. It names the plan's id, state
+        and revision, its bounds (an end and a usage in tokens, from the work rules' `plan` or else the planner's
+        defaults of 12 hours and 600,000,000 tokens, cache reads included), the reasons it is held, and for each story
+        of its scope the baseline frozen when the story joined, the end its estimates give, the end with every issue at
+        its 80th percentile where that is measured, and the milestones reached. With `placements=true` it also names
+        each group's placement, its lane, kind, order and reason, whether it starts now, and its forecast start and end
+        where it has a time; a reader ignores a placement kind it does not know. A plan starts from the release of its
+        draft, and a Start on a story enters no plan and joins none. A read never waits for a recompute: it answers the
+        plan as last computed. The plan names no person and no account: a maker is a kind, and a task is named by its role and its
+        offer. A plan id of no form answers InvalidName (400), and one the project does not hold NoPlan (404). The mock
+        mode answers a fixed plan of agent lanes, its times counted from the read, under the id `mock-plan`. Under the
+        minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and while the
+        installation cannot be read InstallationUnreadable (503), before its request is read; the mock mode answers as
+        it always did.
       tags: [plan]
       parameters:
         - name: placements
@@ -2748,21 +2823,22 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
-  /projects/{project}/plan/end:
+  /projects/{project}/plans/{plan}/end:
     parameters:
       - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
     post:
       operationId: endPlan
       x-mcp: "false a plan is ended by the person"
-      summary: End the running plan
+      summary: End a running plan
       description: >-
-        Ends the running plan, as the person decides: the plan's state becomes ENDED with the reason that the person
-        ended it. Tasks that run go on; groups not started stay not started and join a later plan only by the person.
-        `seen` names the plan's revision the person saw; another revision is refused as PlanChanged (409). Answers
-        the plan as it then stands. Answers NoPlan (404) when no plan runs.
-        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
-        mode answers as it always did.
+        Ends the plan the path names while it runs, as the person decides: the plan's state becomes ENDED with the
+        reason that the person ended it. Tasks that run go on; groups not started stay not started and join a later plan
+        only by the person. `seen` names the plan's revision the person saw; another revision is refused as PlanChanged
+        (409). Answers the plan as it then stands. Answers NoPlan (404) for a plan the project does not hold or one that
+        no longer runs; the project's other plans stay as they are. Under the minimal installation it answers
+        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       requestBody:
         required: true
@@ -2790,31 +2866,32 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
-  /projects/{project}/plan/events:
+  /projects/{project}/plans/{plan}/events:
     parameters:
       - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
     get:
       operationId: getPlanEvents
       x-mcp: true
-      summary: Read the plan's events
+      summary: Read one plan's events
       description: >-
-        Answers the plan's events from a revision on, in revision order: each change of the plan with its time,
-        maker, reason with code and text, the rule or right where one applies, its subject and what changed. A page
-        holds whole events, at least one, its JSON under 60,000 characters; `next` is the revision to pass as `since`
-        for the following page, absent on the last page, and pages followed by `next` skip no event. A revision the
-        planner no longer keeps answers RevisionGone (410) with the oldest kept revision in `parameters.oldest`, never
-        an empty page; so does a later page whose `since` was dropped after the page before it. An item of the running
-        plan's scope moved by a save of the planner is an event ISSUE_MOVED with its story, `from` and `to`, made by
-        the person (reason MOVED), by a task named by its role and its offer (MOVED), or, for a run's own save, by
-        the planner as one event of the save (SAVED). A tracker's save by the person or a task names its command in
-        `save` and is written once even when the planner stops right after the save. A move a read of the tracker
-        finds that no save of the planner made is made by OUTSIDE (MOVED_OUTSIDE). A task's call whose offer the planner's record does not hold is given to
-        no maker, and its moves are not told. A deputy's or an assistant's write that names no reason code is refused
-        as ReasonMissing (400). Events name ids of runs, offers and saves only, nothing bound to an account. A `since` that
-        is not one whole number from 1 on answers InvalidName (400).
-        Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
-        mode answers as it always did.
+        Answers the events of the plan the path names from a revision on, in revision order: each change of the plan
+        with its time, maker, reason with code and text, the rule or right where one applies, its subject and what
+        changed. A page holds whole events, at least one, its JSON under 60,000 characters; `next` is the revision to
+        pass as `since` for the following page, absent on the last page, and pages followed by `next` skip no event. A
+        revision the planner no longer keeps answers RevisionGone (410) with the oldest kept revision in
+        `parameters.oldest`, never an empty page; so does a later page whose `since` was dropped after the page before
+        it. An item of the plan's scope moved by a save of the planner while the plan runs is an event ISSUE_MOVED with
+        its story, `from` and `to`, made by the person (reason MOVED), by a task named by its role and its offer
+        (MOVED), or, for a run's own save, by the planner as one event of the save (SAVED). A tracker's save by the
+        person or a task names its command in `save` and is written once even when the planner stops right after the
+        save. A move a read of the tracker finds that no save of the planner made is made by OUTSIDE (MOVED_OUTSIDE). A
+        task's call whose offer the planner's record does not hold is given to no maker, and its moves are not told. A
+        deputy's or an assistant's write that names no reason code is refused as ReasonMissing (400). Events name ids of
+        runs, offers and saves only, nothing bound to an account. A `since` that is not one whole number from 1 on
+        answers InvalidName (400), and a plan the project does not hold NoPlan (404). Under the minimal installation it
+        answers PlansNeedFullInstallation (403), a task's tool call as well, and while the installation cannot be read
+        InstallationUnreadable (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       parameters:
         - name: since
@@ -2845,26 +2922,27 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
-  /projects/{project}/plan/inputs:
+  /projects/{project}/plans/{plan}/inputs:
     parameters:
       - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
     patch:
       operationId: setPlanInputs
       x-mcp: "false a plan's inputs are the person's to set"
-      summary: Set the running plan's inputs
+      summary: Set a running plan's inputs
       description: >-
-        Sets the running plan's inputs the person chooses: the order of its issues, sub-agents per lane, the WIP
-        limit, the end, the usage bound in tokens in total and per model, and per story how many issues and minutes
-        the assistant may add; a member left out stays as it is. `seen` names the plan's revision the person saw;
-        another revision is refused as PlanChanged (409). An issue of the order the plan does not hold or that is
-        named twice, or sub-agents above 4 for a lane, are refused as InvalidInput (400). The change is one INPUT_CHANGED event of
-        the person's; the groups are then placed anew, each change of a placement or of a story's forecast ends one
-        PLACED event of the planner's that names the INPUT_CHANGED event's revision in `movedBy`. Nothing is written
-        on the board: the order is the plan's own, and the board's priorities stay. Answers the placements the
-        inputs give, at the plan's revision after them. Answers NoPlan (404) when no plan runs.
-        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
-        mode answers as it always did.
+        Sets the inputs the person chooses of the plan the path names, while it runs: the order of its issues,
+        sub-agents per lane, the WIP limit, the end, the usage bound in tokens in total and per model, and per story how
+        many issues and minutes the assistant may add; a member left out stays as it is. `seen` names the plan's
+        revision the person saw; another revision is refused as PlanChanged (409). An issue of the order the plan does
+        not hold or that is named twice, or sub-agents above 4 for a lane, are refused as InvalidInput (400). The change
+        is one INPUT_CHANGED event of the person's; the groups are then placed anew, each change of a placement or of a
+        story's forecast ends one PLACED event of the planner's that names the INPUT_CHANGED event's revision in
+        `movedBy`. Nothing is written on the board: the order is the plan's own, and the board's priorities stay.
+        Answers the placements the inputs give, at the plan's revision after them. Answers NoPlan (404) for a plan the
+        project does not hold or one that no longer runs. Under the minimal installation it answers
+        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       requestBody:
         required: true
@@ -2892,30 +2970,31 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
-  /projects/{project}/plan/preview:
+  /projects/{project}/plans/{plan}/preview:
     parameters:
       - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
     post:
       operationId: previewPlan
       x-mcp: true
-      summary: Preview the running plan under given inputs
+      summary: Preview a running plan under given inputs
       description: >-
-        Computes the running plan as given inputs would place it, and with `story` as a further story of the board
-        joined, without saving anything: no event, no revision and no change of the board; the plan reads the same
-        before and after. The inputs are those setPlanInputs takes, without `seen`, a member left out standing as it
-        is; setting them stays the person's, in the window. `seen` names the plan's revision the caller saw. Answers
-        the revision the preview was computed at, each story's ends and milestones, the critical path as the groups
-        whose placement is `critical` in the order they end, and each group placed both in the running plan and in the preview
-        whose lane, start or end differs, with where it stands and where it would stand; with `placements=true` also
-        every placement, as setPlanInputs with the same inputs would answer them. A revision other than `seen` is
-        refused as PlanChanged (409): read the plan again and preview anew, never retry the same call. A story the
-        board does not hold, an issue of the order that neither the plan nor the further story holds, one named twice,
-        or sub-agents above 4 for a lane are refused as InvalidInput (400), a further story's id of no form as
-        InvalidName (400), a body of another shape as InvalidSettings (400). Answers NoPlan (404) when no plan runs.
-        The mock mode answers its fixed plan, nothing moved.
-        Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
-        mode answers as it always did.
+        Computes the plan the path names, while it runs, as given inputs would place it, and with `story` as a further
+        story of the board joined, without saving anything: no event, no revision and no change of the board; the plan
+        reads the same before and after. The inputs are those setPlanInputs takes, without `seen`, a member left out
+        standing as it is; setting them stays the person's, in the window. `seen` names the plan's revision the caller
+        saw. Answers the revision the preview was computed at, each story's ends and milestones, the critical path as
+        the groups whose placement is `critical` in the order they end, and each group placed both in the plan and in
+        the preview whose lane, start or end differs, with where it stands and where it would stand; with
+        `placements=true` also every placement, as setPlanInputs with the same inputs would answer them. A revision
+        other than `seen` is refused as PlanChanged (409): read the plan again and preview anew, never retry the same
+        call. A story the board does not hold, an issue of the order that neither the plan nor the further story holds,
+        one named twice, or sub-agents above 4 for a lane are refused as InvalidInput (400), a further story's id of no
+        form as InvalidName (400), a body of another shape as InvalidSettings (400). Answers NoPlan (404) for a plan the
+        project does not hold or one that no longer runs. The mock mode answers its fixed plan, nothing moved. Under the
+        minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and while the
+        installation cannot be read InstallationUnreadable (503), before its request is read; the mock mode answers as
+        it always did.
       tags: [plan]
       parameters:
         - name: placements
@@ -2950,24 +3029,24 @@ paths:
           $ref: '#/components/responses/PlanConflict'
         '503':
           $ref: '#/components/responses/RecordUnavailable'
-  /projects/{project}/plan/name:
+  /projects/{project}/plans/{plan}/name:
     parameters:
       - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
     put:
       operationId: renamePlan
       x-mcp: "false a plan's name is the person's to set"
-      summary: Rename the running plan
+      summary: Rename a running plan
       description: >-
-        Gives the running plan the name the person chose. `seen` names the plan's revision the person saw; another
-        revision is refused as PlanChanged (409), and the person reads the plan again. A name that is empty, only
-        blanks, longer than 120 code points, or holds a control character, a line or paragraph separator or an unpaired
-        surrogate is refused as InvalidInput (400). The change is one
-        PLAN_RENAMED event of the person's in the plan's log, its change naming the new name in `name`; it places
-        nothing anew, writes nothing on the board and reaches no store or tracker. Answers the plan, without its
-        placements, at its revision after the rename. Answers NoPlan (404) when no plan runs.
-        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read; the mock
-        mode answers as it always did.
+        Gives the plan the path names, while it runs, the name the person chose. `seen` names the plan's revision the
+        person saw; another revision is refused as PlanChanged (409), and the person reads the plan again. A name that
+        is empty, only blanks, longer than 120 code points, or holds a control character, a line or paragraph separator
+        or an unpaired surrogate is refused as InvalidInput (400). The change is one PLAN_RENAMED event of the person's
+        in the plan's log, its change naming the new name in `name`; it places nothing anew, writes nothing on the board
+        and reaches no store or tracker. Answers the plan, without its placements, at its revision after the rename.
+        Answers NoPlan (404) for a plan the project does not hold or one that no longer runs. Under the minimal
+        installation it answers PlansNeedFullInstallation (403) to the person, and while the installation cannot be read
+        InstallationUnreadable (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       requestBody:
         required: true
@@ -2992,6 +3071,174 @@ paths:
           $ref: '#/components/responses/NoPlan'
         '409':
           $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/plans/{plan}/draft:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
+    get:
+      operationId: getDraft
+      x-mcp: true
+      summary: Read a plan's draft with its open checks
+      description: >-
+        Answers the draft the path names: its id, its name where the person gave one, its revision, its issues in the
+        person's order, each with its story or none, and each open check on the board as last read: an issue the board
+        does not hold (NOT_ON_BOARD), one its story does not hold (NOT_IN_STORY), one outside the backlog state
+        (NOT_IN_BACKLOG), one without an estimate (NO_ESTIMATE), one waiting on an issue not done that neither the draft
+        nor a running plan holds (DEPENDENCY_OUTSIDE, settled by taking that issue in or leaving the checked one out),
+        and one a running plan of the project holds (HELD_BY_PLAN), each with what it names and how the person settles
+        it. A draft is the person's choice in the making: nothing of it runs, and it is not to be acted on, by a task
+        least of all, until the person releases it. Answers NoPlan (404) for a plan the project does not hold, one that
+        is no draft, and a deleted draft. Under the minimal installation it answers PlansNeedFullInstallation (403), a
+        task's tool call as well, and while the installation cannot be read InstallationUnreadable (503), before its
+        request is read. The mock mode keeps no draft and answers NoPlan (404).
+      tags: [plan]
+      responses:
+        '200':
+          description: The draft with its open checks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDraft'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+    put:
+      operationId: putDraft
+      x-mcp: "false a plan is drafted by the person"
+      summary: Set a draft's issues
+      description: >-
+        Sets the issues of the draft the path names as the person chose them, each with its story or none, in the
+        person's order. `seen` names the draft's revision the person saw; another revision is refused as PlanChanged
+        (409). The change is one DRAFT_CHANGED event of the person's, which sets the draft's bounds anew from the work
+        rules; nothing runs and nothing is written on the board. Answers the draft with its open checks. An issue named
+        twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Answers NoPlan (404) for
+        a plan the project does not hold, one that is no draft, and a deleted draft; a new draft is made by createDraft.
+        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and while the
+        installation cannot be read InstallationUnreadable (503), before its request is read. The mock mode keeps no
+        draft and answers NoPlan (404).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDraftRequest'
+      responses:
+        '200':
+          description: The draft with its open checks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDraft'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+    delete:
+      operationId: deleteDraft
+      x-mcp: "false a plan is drafted by the person"
+      summary: Delete a draft
+      description: >-
+        Deletes the draft the path names, at the revision `seen` names; another revision is refused as PlanChanged
+        (409). The draft ends as one PLAN_ENDED event of the person's with the reason DRAFT_DELETED before it ever ran;
+        its log is kept, and no plan path answers it after: getProjectPlans leaves it out, and every other path answers
+        NoPlan (404). Nothing is written on the board. Answers NoPlan (404) for a plan the project does not hold, one
+        that is no draft, and a draft already deleted. Under the minimal installation it answers
+        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
+      tags: [plan]
+      parameters:
+        - name: seen
+          in: query
+          required: true
+          description: The draft's revision the person saw.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '204':
+          description: The draft is deleted.
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/PlanConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/plans/{plan}/release:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Plan'
+    post:
+      operationId: releasePlan
+      x-mcp: "false a plan is released by the person"
+      summary: Release a draft as a running plan of its own
+      description: >-
+        Releases the draft the path names, at the revision `seen` names, while none of its checks is open: one
+        PLAN_STARTED event of the person's with the reason RELEASED starts it as a running plan of its own beside the
+        project's other plans, under its own id, with exactly the draft's issues and its name; it never joins another
+        plan, nor does a later run of its stories join one. Then each story of it is ordered into it by itself, toward the
+        state its backlog leads to, in the first mode its work rule offers, with the story's chosen issues alone; each
+        order is one event RUN_ORDERED of the plan written with its run, and its offers start as every offer does, an
+        attended one when the person presses it. A story refused at its order is named in the answer with its refusal,
+        written as one event RUN_ORDERED with the reason ORDER_REFUSED, and the others run. An issue of no story is held
+        by the plan and named as IssueOfNoStory: work is ordered by its story. After a stop of the planner between the
+        release and an order, the planner's next opening of the project orders each story the release left, once. A
+        revision other than `seen` is refused as PlanChanged (409), and a draft with an open check as DraftNotReady
+        (409) naming each check in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes
+        anything. Answers NoPlan (404) for a plan the
+        project does not hold, one that is no draft, and a deleted draft. Under the minimal installation it answers
+        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        (503), before its request is read, changing nothing. The mock mode keeps no draft and answers NoPlan (404).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanReleaseRequest'
+      responses:
+        '200':
+          description: The plan as it started, with what became of each order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanReleased'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '404':
+          $ref: '#/components/responses/NoPlan'
+        '409':
+          $ref: '#/components/responses/DraftConflict'
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
@@ -3080,6 +3327,14 @@ components:
       description: The project's name.
       schema:
         $ref: '#/components/schemas/Name'
+    Plan:
+      name: plan
+      in: path
+      required: true
+      description: The plan's id, as getProjectPlans lists it.
+      schema:
+        type: string
+        pattern: '^[a-z0-9-]{1,64}$'
     Story:
       name: story
       in: path
@@ -3359,8 +3614,8 @@ components:
                 parameters: {}
     InvalidName:
       description: >-
-        A project name, story id, issue id or query parameter was refused (InvalidName); its parameters name the
-        project, unless the project's own name is the one refused.
+        A project name, story id, issue id, plan id or query parameter was refused (InvalidName); its parameters name
+        the project, unless the project's own name is the one refused.
       content:
         application/problem+json:
           schema:
@@ -4118,8 +4373,10 @@ components:
             $ref: '#/components/schemas/Problem'
     NoPlan:
       description: >-
-        The project is not known (NoSuchProject), or it has no plan (NoPlan): getPlan and getPlanEvents while it never
-        had one, endPlan, setPlanInputs, previewPlan and renamePlan while none runs.
+        The project is not known (NoSuchProject), or it holds no plan of the id the path names (NoPlan): getPlan and
+        getPlanEvents for a plan it does not hold, endPlan, setPlanInputs, previewPlan and renamePlan also for one that
+        no longer runs, getDraft, putDraft, deleteDraft and releasePlan also for one that is no draft. A deleted draft is
+        held by no path. The mock mode answers NoPlan to createDraft, as it keeps no draft.
       content:
         application/problem+json:
           schema:
@@ -4130,7 +4387,7 @@ components:
                 type: urn:porelo-planner:NoPlan
                 title: NoPlan
                 status: 404
-                detail: The project has no plan.
+                detail: The project holds no such plan.
                 parameters:
                   project: example
     PlanConflict:
@@ -4147,6 +4404,37 @@ components:
                 title: PlanChanged
                 status: 409
                 detail: The plan changed since the revision seen.
+                parameters:
+                  project: example
+    DraftConflict:
+      description: >-
+        PlanChanged(project) when the draft's revision is not the one `seen` names, DraftEmpty(project) for a draft
+        that holds no issue, or DraftNotReady(project,checks) while a check of the draft is open, each check in
+        `parameters.checks` as getDraft names it; read the draft again, settle its checks and release anew. None of them
+        changes anything.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            DraftNotReady:
+              value:
+                type: urn:porelo-planner:DraftNotReady
+                title: DraftNotReady
+                status: 409
+                detail: The draft has 1 open check; settle it before the release.
+                parameters:
+                  project: example
+                  checks:
+                    - kind: NO_ESTIMATE
+                      issue: 'example#12'
+                      settles: [LEAVE_OUT]
+            DraftEmpty:
+              value:
+                type: urn:porelo-planner:DraftEmpty
+                title: DraftEmpty
+                status: 409
+                detail: The draft holds no issue; put issues in before the release.
                 parameters:
                   project: example
     RevisionGone:
@@ -4169,9 +4457,9 @@ components:
                   oldest: 120
     PlanNameRefused:
       description: >-
-        InvalidName for an invalid project name; InvalidSettings(detail) for a body that is malformed JSON, lacks
-        `name` or `seen`, or holds another member; InvalidInput(project,detail) for a name that is empty, only blanks,
-        longer than 120 code points, or holds a control character, a line or paragraph separator or an unpaired
+        InvalidName for an invalid project name or plan id; InvalidSettings(detail) for a body that is malformed JSON,
+        lacks `name` or `seen`, or holds another member; InvalidInput(project,detail) for a name that is empty, only
+        blanks, longer than 120 code points, or holds a control character, a line or paragraph separator or an unpaired
         surrogate.
       content:
         application/problem+json:
@@ -4189,10 +4477,10 @@ components:
                   detail: A plan's name is 1 to 120 characters on one line.
     PlanInputRefused:
       description: >-
-        InvalidName for an invalid project name or a further story's id of no form; InvalidSettings(detail) for a body
-        that is malformed JSON or holds another member; InvalidInput(project,detail,story) naming in `story` an issue
-        of the order the plan does not hold or one named twice, a story of the story bounds no issue of the plan is in,
-        a further story of previewPlan that the board does not hold, or sub-agents above 4 for a lane.
+        InvalidName for an invalid project name, plan id or a further story's id of no form; InvalidSettings(detail)
+        for a body that is malformed JSON or holds another member; InvalidInput(project,detail,story) naming in `story`
+        an issue of the order the plan does not hold or one named twice, a story of the story bounds no issue of the
+        plan is in, a further story of previewPlan that the board does not hold, or sub-agents above 4 for a lane.
       content:
         application/problem+json:
           schema:
@@ -4945,7 +5233,7 @@ components:
           type: string
           pattern: '^[a-z0-9-]{1,64}$'
           description: >-
-            The id of the project's running plan, as getPlan answers it; absent while no plan runs, and a window
+            The id of the project's newest running plan, as getProjectPlans lists it; absent while no plan runs, and a window
             that reads none shows the board as it always did.
         installation:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
@@ -8722,6 +9010,12 @@ components:
               type: array
               items:
                 type: string
+            checks:
+              type: array
+              description: For DraftNotReady, each open check of the draft, as getDraft names it.
+              maxItems: 3000
+              items:
+                $ref: '#/components/schemas/PlanDraftCheck'
             faults:
               type: array
               description: An idea's or a stage result's faults, each starting with the field it names, in fixed words.
@@ -9553,6 +9847,41 @@ components:
           type: string
           format: date-time
           description: When the forecast ends the group; absent for a group at its gate or one without a time.
+    PlanList:
+      description: A project's plans, in the order they started, the oldest first.
+      type: object
+      required: [plans]
+      properties:
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanListed'
+    PlanListed:
+      description: One plan of a project, as getProjectPlans lists it.
+      type: object
+      required: [id, state, started]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+        name:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The plan's name as the person gave it; absent while it has none.
+        state:
+          type: string
+          enum: [DRAFT, RUNNING, ENDED]
+        started:
+          type: string
+          format: date-time
+          description: When the plan started.
+        ended:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: When the plan ended, for an ended plan alone.
     Plan:
       description: A project's plan as last computed.
       type: object
@@ -9634,7 +9963,7 @@ components:
           format: int64
           minimum: 1
     PlanEndRequest:
-      description: Ends the running plan the person saw.
+      description: Ends the plan the person saw, while it runs.
       type: object
       additionalProperties: false
       required: [seen]
@@ -9642,7 +9971,7 @@ components:
         seen:
           $ref: '#/components/schemas/PlanSeen'
     PlanRenameRequest:
-      description: The running plan's new name and the plan's revision the person saw.
+      description: The plan's new name and the plan's revision the person saw.
       type: object
       additionalProperties: false
       required: [name, seen]
@@ -9656,8 +9985,162 @@ components:
           maxLength: 120
         seen:
           $ref: '#/components/schemas/PlanSeen'
+    PlanDraftIssue:
+      description: One issue of a draft, with its story or none.
+      type: object
+      additionalProperties: false
+      required: [issue]
+      properties:
+        issue:
+          $ref: '#/components/schemas/IssueId'
+        story:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The story it is chosen with, which holds it or its parent; absent for an issue of no story.
+          allOf:
+            - $ref: '#/components/schemas/StoryId'
+    PlanDraftCreateRequest:
+      description: The issues of a new draft, in the person's order.
+      type: object
+      additionalProperties: false
+      required: [issues]
+      properties:
+        issues:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/PlanDraftIssue'
+    PlanDraftRequest:
+      description: A draft's issues, in the person's order, and the draft's revision the person saw.
+      type: object
+      additionalProperties: false
+      required: [issues, seen]
+      properties:
+        issues:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/PlanDraftIssue'
+        seen:
+          $ref: '#/components/schemas/PlanSeen'
+    PlanDraftCheckKind:
+      description: What stands against an issue of a draft.
+      type: string
+      enum: [NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN]
+    PlanDraftSettle:
+      description: >-
+        What the person may do to settle a check: take the issue it names into the draft, or leave the checked issue
+        out.
+      type: string
+      enum: [TAKE_IN, LEAVE_OUT]
+    PlanDraftCheck:
+      description: One open check of a draft.
+      type: object
+      required: [kind, issue, settles]
+      properties:
+        kind:
+          $ref: '#/components/schemas/PlanDraftCheckKind'
+        issue:
+          description: The draft's issue the check stands on.
+          type: string
+        names:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: >-
+            What the check names besides: the state for NOT_IN_BACKLOG, the story for NOT_IN_STORY, the blocker for
+            DEPENDENCY_OUTSIDE, the plan's id for HELD_BY_PLAN; absent for the others.
+          type: string
+        settles:
+          description: How the person may settle it, in this order.
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PlanDraftSettle'
+    PlanDraft:
+      description: >-
+        A plan's draft with its open checks on the board as last read. Nothing of it runs; it is not to be acted on
+        until the person releases it.
+      type: object
+      required: [id, revision, issues, checks]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+        name:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The draft's name as the person gave it; absent while it has none.
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The revision of the draft's last event; putDraft, deleteDraft and releasePlan send it back as `seen`.
+        issues:
+          type: array
+          description: The draft's issues in the person's order.
+          items:
+            $ref: '#/components/schemas/PlanDraftIssue'
+        checks:
+          type: array
+          description: The open checks, in the draft's order and per issue in the order of their kinds; empty when it may be released.
+          items:
+            $ref: '#/components/schemas/PlanDraftCheck'
+    PlanReleaseRequest:
+      description: Releases the draft the person saw.
+      type: object
+      additionalProperties: false
+      required: [seen]
+      properties:
+        seen:
+          $ref: '#/components/schemas/PlanSeen'
+    PlanOrder:
+      description: >-
+        What became of the order of one story, or one issue of no story, of a released plan: the offers it made, or the
+        refusal that left it without a run.
+      type: object
+      required: [run, issues, offers]
+      properties:
+        run:
+          type: string
+          description: The story, or the issue of no story.
+        story:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The story; absent for an issue of no story.
+          allOf:
+            - $ref: '#/components/schemas/StoryId'
+        issues:
+          type: array
+          description: The plan's issues the order named.
+          items:
+            type: string
+        offers:
+          type: array
+          description: The offers the order made, by id; empty where it was refused.
+          items:
+            type: string
+            format: uuid
+        refused:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: The name of the refusal that left it without a run, as a problem names it; absent where it was ordered.
+        detail:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: The planner's words for that refusal; absent where it was ordered.
+    PlanReleased:
+      description: A released plan as it started, with what became of the order of each of its stories and issues of no story.
+      type: object
+      required: [plan, orders]
+      properties:
+        plan:
+          $ref: '#/components/schemas/Plan'
+        orders:
+          type: array
+          description: Each order, in the plan's order.
+          items:
+            $ref: '#/components/schemas/PlanOrder'
     PlanInputsRequest:
-      description: The inputs the person sets on the running plan; a member left out stays as it is.
+      description: The inputs the person sets on a running plan; a member left out stays as it is.
       type: object
       additionalProperties: false
       required: [seen]
@@ -9693,7 +10176,7 @@ components:
         seen:
           $ref: '#/components/schemas/PlanSeen'
     PlanInputs:
-      description: Inputs of the running plan to weigh; a member left out stands as it is.
+      description: Inputs of a running plan to weigh; a member left out stands as it is.
       type: object
       additionalProperties: false
       properties:
@@ -9774,7 +10257,7 @@ components:
         to:
           $ref: '#/components/schemas/PlanSpot'
     PlanPreview:
-      description: The running plan as given inputs would place it; nothing of it is saved.
+      description: A running plan as given inputs would place it; nothing of it is saved.
       type: object
       required: [revision, ends, critical, moved]
       properties:
@@ -9799,7 +10282,7 @@ components:
             type: string
         moved:
           type: array
-          description: Each group placed both in the running plan and in the preview whose lane, start or end differs.
+          description: Each group placed both in the plan and in the preview whose lane, start or end differs.
           items:
             $ref: '#/components/schemas/PlanMove'
         placements:
@@ -9860,6 +10343,7 @@ components:
             - INPUT_CHANGED
             - PLAN_RENAMED
             - DRAFT_CHANGED
+            - RUN_ORDERED
             - PLACED
             - TASK_STARTED
             - TASK_ENDED

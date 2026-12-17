@@ -44,7 +44,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// While set, a watch's first board waits for it, so that the board shows nothing until it is completed.
   Completer<void>? boardGate;
 
-  /// Each story order sent, in the order sent.
+  /// Each order sent, its issues by their groups, in the order sent.
   final List<List<String>> planOrders = [];
 
   /// Gives [project]'s board this computer's [installation], as the planner's `installation` names it, and shows the
@@ -91,23 +91,387 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     };
   }
 
-  /// Takes [stories] as the plan's order as the planner takes their issues: a stale [seen] is refused as
-  /// `PlanChanged`; the plan's stories are kept in that order, one revision on. The mock places nothing anew.
-  @override
-  Future<void> orderPlan(String project, List<String> stories, int seen) async {
-    _plansAllowed(project);
+  /// The plan [plan] of [project] the mock serves; another id is refused as `NoPlan`, as the planner refuses it.
+  Map<String, dynamic> _plan(String project, String plan) {
     final answer = plans[project];
-    if (answer == null) throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.');
+    if (answer == null || answer['id'] != plan) {
+      throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan $plan of $project.');
+    }
+    return answer;
+  }
+
+  /// Takes [issues] as the plan's order as the planner does: a stale [seen] is refused as `PlanChanged`, an issue the
+  /// plan does not hold or one named twice as `InvalidInput`. Each issue is named by its group; a story's id stands
+  /// for all of its issues in their order. An issue the plan holds and [issues] leaves out leaves the plan, with its
+  /// steps, and a story without an issue left goes with it. The plan is placed anew, one revision on.
+  @override
+  Future<void> orderPlan(String project, String plan, List<String> issues, int seen) async {
+    final answer = _runningPlan(project, plan, seen);
+    final placements = (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>();
+    String issueOf(Map<String, dynamic> placed) => (placed['parent'] ?? placed['group']) as String;
+    final held = [
+      for (final placed in placements)
+        if (placed['parent'] == null) placed['group'] as String,
+    ];
+    final wanted = <String>[];
+    for (final name in issues) {
+      final named = held.contains(name)
+          ? [name]
+          : [
+              for (final group in held)
+                if (group.split(':').first == name && group.contains(':')) group,
+            ];
+      if (named.isEmpty) throw PlanningRefusal('InvalidInput', {'issue': name}, 'The plan holds no issue $name.');
+      for (final group in named) {
+        if (wanted.contains(group)) {
+          throw PlanningRefusal('InvalidInput', {'issue': group}, 'The order names $group twice.');
+        }
+        wanted.add(group);
+      }
+    }
+    planOrders.add([...issues]);
+    final ordered = [
+      for (final group in wanted) ...[
+        for (final placed in placements)
+          if (placed['parent'] == group) placed,
+        for (final placed in placements)
+          if (placed['group'] == group) placed,
+      ],
+    ];
+    final owners = <String>[];
+    for (final placed in ordered) {
+      final owner = issueOf(placed).split(':').first;
+      if (!owners.contains(owner)) owners.add(owner);
+    }
+    final byOwner = {
+      for (final story in (answer['stories'] as List).cast<Map<String, dynamic>>())
+        (story['story'] ?? story['issue']) as String: story,
+    };
+    answer
+      ..['placements'] = ordered
+      ..['stories'] = [for (final owner in owners) ?byOwner[owner]]
+      ..['revision'] = seen + 1;
+    _placeAnew(answer);
+  }
+
+  /// Each set of inputs taken, in the order taken.
+  final List<PlanInputsSet> planInputs = [];
+
+  /// Each lane's sub-agents the person set, by project and lane; a lane not named keeps the sub-lanes it has.
+  final Map<String, Map<String, int>> planSubAgents = {};
+
+  /// Takes [inputs] as the planner does: a stale [seen] is refused as `PlanChanged`, a lane the plan does not know or
+  /// sub-agents above [planMostSubAgents] as `InvalidInput`, a WIP limit below 1 or a usage below 1 token as
+  /// `InvalidInput`. The end and the usage stand in the plan's bounds; the plan is placed anew, one revision on.
+  @override
+  Future<void> setPlanInputs(String project, String plan, PlanInputsSet inputs, int seen) async {
+    final answer = _runningPlan(project, plan, seen);
+    final lanes = {
+      for (final placed in (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>()) placed['lane'],
+    };
+    for (final MapEntry(key: lane, value: count) in (inputs.subAgents ?? const <String, int>{}).entries) {
+      if (!lanes.contains(lane)) {
+        throw PlanningRefusal('InvalidInput', {'lane': lane}, 'The plan knows no lane $lane.');
+      }
+      if (count < 0 || count > planMostSubAgents) {
+        throw PlanningRefusal('InvalidInput', {
+          'lane': lane,
+        }, 'A lane has 0 to $planMostSubAgents sub-agents, not $count.');
+      }
+    }
+    if (inputs.wip case final wip? when wip < 1) {
+      throw PlanningRefusal('InvalidInput', const {}, 'The WIP limit is 1 or more, not $wip.');
+    }
+    if (inputs.tokens case final tokens? when tokens < 1) {
+      throw PlanningRefusal('InvalidInput', const {}, 'The usage bound is 1 token or more, not $tokens.');
+    }
+    planInputs.add(inputs);
+    if (inputs.subAgents case final subAgents?) planSubAgents.putIfAbsent(project, () => {}).addAll(subAgents);
+    final bounds = {...?(answer['bounds'] as Map<String, dynamic>?)};
+    if (inputs.end case final end?) bounds['end'] = end.toUtc().toIso8601String();
+    if (inputs.tokens case final tokens?) bounds['tokens'] = tokens;
+    answer
+      ..['bounds'] = bounds
+      ..['revision'] = seen + 1;
+    _placeAnew(answer, subAgents: planSubAgents[project] ?? const {});
+  }
+
+  /// The plan [plan] of [project] at the revision [seen], as a change of it finds it.
+  Map<String, dynamic> _runningPlan(String project, String plan, int seen) {
+    _plansAllowed(project);
+    final answer = _plan(project, plan);
     if (answer['revision'] != seen) {
       throw PlanningRefusal('PlanChanged', const {}, 'The plan changed since the revision seen.');
     }
-    planOrders.add([...stories]);
-    final byId = {
-      for (final story in (answer['stories'] as List).cast<Map<String, dynamic>>()) story['story'] as String: story,
+    return answer;
+  }
+
+  /// Places [answer]'s groups anew as the mock's planner does: each lane from its first start, each issue in the
+  /// plan's order on the lane's row that is free first, its own row before its sub-agents', with its steps before it
+  /// on the same row; each group keeps its length. A lane named in [subAgents] has that many sub-agents, another the
+  /// ones it has. Each story is built when its last group ends.
+  static void _placeAnew(Map<String, dynamic> answer, {Map<String, int> subAgents = const {}}) {
+    final placements = (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>();
+    DateTime? time(Object? at) => at is String ? DateTime.parse(at).toUtc() : null;
+    final byLane = <String, List<Map<String, dynamic>>>{};
+    for (final placed in placements) {
+      byLane.putIfAbsent(placed['lane'] as String, () => []).add(placed);
+    }
+    var order = 0;
+    for (final MapEntry(key: lane, value: groups) in byLane.entries) {
+      final starts = [for (final placed in groups) ?time(placed['start'])];
+      if (starts.isEmpty) continue;
+      final from = starts.reduce((a, b) => a.isBefore(b) ? a : b);
+      final subs = subAgents[lane] ?? {for (final placed in groups) ?placed['subLane']}.length;
+      final rows = <String?, DateTime>{null: from, for (var sub = 1; sub <= subs; sub++) 'sub-agent $sub': from};
+      for (final issue in groups.where((placed) => placed['parent'] == null)) {
+        final row = rows.entries.reduce((a, b) => b.value.isBefore(a.value) ? b : a).key;
+        for (final placed in [
+          for (final step in groups)
+            if (step['parent'] == issue['group']) step,
+          issue,
+        ]) {
+          final start = time(placed['start']);
+          final end = time(placed['end']);
+          if (start == null || end == null) continue;
+          final at = rows[row]!;
+          rows[row] = at.add(end.difference(start));
+          if (row == null) {
+            placed.remove('subLane');
+          } else {
+            placed['subLane'] = row;
+          }
+          placed
+            ..['start'] = at.toIso8601String()
+            ..['end'] = rows[row]!.toIso8601String()
+            ..['order'] = order++;
+        }
+      }
+    }
+    final built = <String, DateTime>{};
+    for (final placed in placements) {
+      final end = time(placed['end']);
+      final owner = (placed['group'] as String).split(':').first;
+      if (end != null && (built[owner] == null || end.isAfter(built[owner]!))) built[owner] = end;
+    }
+    for (final story in (answer['stories'] as List).cast<Map<String, dynamic>>()) {
+      if (built[(story['story'] ?? story['issue']) as String] case final end?) {
+        story['endByEstimates'] = end.toIso8601String();
+      }
+    }
+  }
+
+  /// The draft each project holds, as the planner would answer it; none while the person picked nothing.
+  final Map<String, Map<String, dynamic>> drafts = {};
+
+  /// The plans each project's drafts were released into, oldest first.
+  final Map<String, List<Map<String, dynamic>>> releasedPlans = {};
+
+  /// The minutes an issue of [size] is placed for before an analysis gives its estimate.
+  static int _roughMinutes(Object? size) => switch (size) {
+    'XS' => 20,
+    'S' => 45,
+    'M' => 90,
+    'L' => 150,
+    'XL' => 240,
+    _ => 90,
+  };
+
+  @override
+  Future<PlanRead?> readDraft(String project) async {
+    _plansAllowed(project);
+    return switch (drafts[project]) {
+      final draft? => PlanRead.from(draft),
+      null => null,
     };
-    answer
-      ..['stories'] = [for (final id in stories) ?byId[id]]
-      ..['revision'] = seen + 1;
+  }
+
+  /// Makes [issues] the draft as the planner would: each issue of the board placed on the lane of its repository's
+  /// agent, one after the other from the running plan's start, for its size's rough minutes and marked as not
+  /// analyzed. An issue the board does not hold is refused as `InvalidInput`; no issue leaves no draft.
+  @override
+  Future<PlanRead> putDraft(String project, List<String> issues) async {
+    _plansAllowed(project);
+    final current = board(project);
+    final found = <String, (String?, Map<String, dynamic>)>{};
+    for (final story in (current['stories'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+      for (final issue in (story['issues'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+        found[issue['id'] as String] = (story['id'] as String, issue);
+      }
+    }
+    for (final issue in (current['issues'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+      found.putIfAbsent(issue['id'] as String, () => (null, issue));
+    }
+    for (final id in issues) {
+      if (!found.containsKey(id)) throw PlanningRefusal('InvalidInput', {'issue': id}, 'The board holds no issue $id.');
+    }
+    final previous = drafts[project];
+    if (issues.isEmpty) {
+      drafts.remove(project);
+      return PlanRead.from(
+        {...?previous, 'state': 'DRAFT', 'stories': const <Object?>[], 'placements': const <Object?>[]}
+          ..putIfAbsent('id', () => 'draft')
+          ..putIfAbsent('revision', () => 1),
+      );
+    }
+    final running = (plans[project]?['placements'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final laneOf = {
+      for (final placed in running)
+        if (placed['repository'] case final String repository) repository: placed['lane'] as String,
+    };
+    final begin =
+        [
+          for (final placed in running)
+            if (placed['start'] case final String start) DateTime.parse(start).toUtc(),
+        ].fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a) ??
+        DateTime.utc(2026, 1, 1, 8);
+    final free = <String, DateTime>{};
+    final placements = <Map<String, dynamic>>[];
+    final ends = <String, (DateTime, Map<String, dynamic>)>{};
+    for (final id in issues) {
+      final (story, issue) = found[id]!;
+      final repository = issue['repository'] as String? ?? 'porelo';
+      final lane =
+          laneOf[repository] ??
+          repository.replaceFirst('porelo-', '').replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase());
+      final start = free[lane] ?? begin;
+      final end = start.add(Duration(minutes: _roughMinutes(issue['size'])));
+      free[lane] = end;
+      final group = story == null ? id : '$story:$id';
+      placements.add({
+        'group': group,
+        'lane': lane,
+        'repository': repository,
+        'kind': 'GROUP',
+        'order': placements.length,
+        'reason': {'code': 'NOT_ANALYZED', 'text': 'Not analyzed yet: its length is its size\'s rough minutes. $id.'},
+        'start': start.toIso8601String(),
+        'end': end.toIso8601String(),
+        if (issue['title'] case final String title) 'title': title,
+        if (issue['size'] case final String size) 'size': size,
+        if (issue['priority'] case final String priority) 'priority': priority,
+        if (issue['link'] case final String link) 'link': link,
+      });
+      final owner = story ?? id;
+      final known = ends[owner];
+      final entry =
+          known?.$2 ??
+          {
+            if (story == null) 'issue': id else 'story': story,
+            'baseline': null,
+            'milestones': const <String>[],
+            if (story == null)
+              if (issue['title'] case final String title) 'title': title,
+            if (story != null)
+              for (final each in (current['stories'] as List).cast<Map<String, dynamic>>())
+                if (each['id'] == story)
+                  if (each['title'] case final String title) 'title': title,
+          };
+      ends[owner] = (known == null || end.isAfter(known.$1) ? end : known.$1, entry);
+    }
+    final draft = <String, dynamic>{
+      'id': previous?['id'] ?? 'draft',
+      'state': 'DRAFT',
+      'revision': ((previous?['revision'] as int?) ?? 0) + 1,
+      'stories': [
+        for (final (end, entry) in ends.values) {...entry, 'endByEstimates': end.toIso8601String()},
+      ],
+      'placements': placements,
+    };
+    drafts[project] = draft;
+    return PlanRead.from(draft);
+  }
+
+  /// Releases the draft as the planner would: a stale [seen] is refused as `PlanChanged`, no draft as `InvalidInput`;
+  /// the draft becomes a running plan of its own, kept in [releasedPlans], and the project's running plan is left as
+  /// it is.
+  @override
+  Future<PlanRead> releaseDraft(String project, int seen) async {
+    _plansAllowed(project);
+    final draft = drafts[project];
+    if (draft == null) throw PlanningRefusal('InvalidInput', const {}, 'The mock holds no draft of $project.');
+    if (draft['revision'] != seen) {
+      throw PlanningRefusal('PlanChanged', const {}, 'The draft changed since the revision seen.');
+    }
+    final released = releasedPlans.putIfAbsent(project, () => []);
+    final plan = {...draft, 'id': 'plan-${released.length + 2}', 'state': 'RUNNING', 'revision': 1};
+    released.add(plan);
+    drafts.remove(project);
+    return PlanRead.from(plan);
+  }
+
+  /// Every plan of the machine as `GET /plans` answers them, each in [PlanSummary]'s form; [mockMachinePlans] counted
+  /// from the first read until a test sets its own.
+  List<Map<String, dynamic>>? machinePlans;
+
+  /// How often the machine's plans were read; while [plansRefused] is set, a read throws it.
+  int plansReads = 0;
+  PlanningRefusal? plansRefused;
+
+  /// Each release asked, as `<project>/<plan>@<seen>`, and each project a new plan was asked for.
+  final List<String> releases = [];
+  final List<String> newPlans = [];
+
+  /// Answers every plan of the machine as the planner does: under the minimal installation of a board it holds,
+  /// refused as `PlansNeedFullInstallation`.
+  @override
+  Future<PlansList> readPlans() async {
+    plansReads++;
+    if (plansRefused case final refused?) throw refused;
+    for (final project in boards.keys) {
+      _plansAllowed(project);
+    }
+    final plans = machinePlans ??= mockMachinePlans(DateTime.now().toUtc());
+    return PlansList.from({'plans': plans});
+  }
+
+  /// Releases the draft as the planner would: a plan it does not keep is refused as `NoPlan`, one that is no draft or
+  /// has a check open as `ChecksOpen` or `InvalidInput`, a stale [seen] as `PlanChanged`; the draft then runs from now.
+  @override
+  Future<PlanSummary> releasePlan(String project, String plan, int seen) async {
+    _plansAllowed(project);
+    final kept = (machinePlans ??= mockMachinePlans(
+      DateTime.now().toUtc(),
+    )).where((each) => each['project'] == project && each['id'] == plan).firstOrNull;
+    if (kept == null) throw PlanningRefusal('NoPlan', {'plan': plan}, 'The mock keeps no plan $plan of $project.');
+    if (kept['revision'] != seen) {
+      throw PlanningRefusal('PlanChanged', const {}, 'The plan changed since the revision seen.');
+    }
+    if (kept['state'] != 'DRAFT') throw PlanningRefusal('InvalidInput', {'plan': plan}, 'Only a draft is released.');
+    final checks = [for (final check in (kept['checks'] as List? ?? const [])) (check as Map)['text']];
+    if (checks.isNotEmpty) {
+      throw PlanningRefusal('ChecksOpen', {'plan': plan}, 'Settle its checks first: ${checks.join(', ')}.');
+    }
+    releases.add('$project/$plan@$seen');
+    kept
+      ..['state'] = 'RUNNING'
+      ..['revision'] = seen + 1
+      ..['started'] = DateTime.now().toUtc().toIso8601String()
+      ..['timeUsed'] = 0;
+    return PlanSummary.from(kept);
+  }
+
+  /// Makes an empty draft of [project] as the planner would, its one check that no issue is picked yet.
+  @override
+  Future<PlanSummary> newPlan(String project) async {
+    _plansAllowed(project);
+    final plans = machinePlans ??= mockMachinePlans(DateTime.now().toUtc());
+    newPlans.add(project);
+    final draft = <String, dynamic>{
+      'id': 'draft-${plans.length + 1}',
+      'state': 'DRAFT',
+      'project': project,
+      'revision': 1,
+      'stories': const <Object>[],
+      'issues': 0,
+      'built': 0,
+      'needsYou': 0,
+      'checks': [
+        {'code': 'EMPTY', 'text': 'no issue picked'},
+      ],
+    };
+    plans.add(draft);
+    return PlanSummary.from(draft);
   }
 
   /// The rows of the view `durations` each project answers: repository (null for the project's own), size and the
@@ -138,9 +502,10 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// A refusal each project's durations are answered with instead of its durations.
   final Map<String, PlanningRefusal> durationsRefused = {};
 
-  /// Answers the events of [project] from [since], [planEventsPage] at a time, as the planner pages them.
+  /// Answers the events of [project]'s one plan, whatever [plan] names, from [since], [planEventsPage] at a time, as
+  /// the planner pages them.
   @override
-  Future<PlanEventsPage> readPlanEvents(String project, {required int since}) async {
+  Future<PlanEventsPage> readPlanEvents(String project, String plan, {required int since}) async {
     planExtrasReads++;
     _plansAllowed(project);
     if (planEventsRefused[project] case final refused?) throw refused;
@@ -160,10 +525,9 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// Renames the plan of [project] as the planner does: a stale [seen] is refused as `PlanChanged`, a name outside
   /// its rules as `InvalidInput`; the rename takes the plan one revision on.
   @override
-  Future<PlanRead> renamePlan(String project, String name, int seen) async {
+  Future<PlanRead> renamePlan(String project, String plan, String name, int seen) async {
     _plansAllowed(project);
-    final answer = plans[project];
-    if (answer == null) throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.');
+    final answer = _plan(project, plan);
     if (answer['revision'] != seen) {
       throw PlanningRefusal('PlanChanged', const {}, 'The plan changed since the revision seen.');
     }
@@ -1294,4 +1658,107 @@ bool planNameAllowed(String name) {
     if (point >= 0xD800 && point <= 0xDFFF) return false;
   }
   return points <= 120;
+}
+
+/// The mock's plans of the machine: five plans of two projects, two running, two drafts and one ended, their times
+/// counted from [now].
+List<Map<String, dynamic>> mockMachinePlans(DateTime now) {
+  String at(Duration from) => now.add(from).toIso8601String();
+  return [
+    {
+      'id': 'ccng-8-9',
+      'name': 'CCNG 8 and 9',
+      'state': 'RUNNING',
+      'project': 'porelo',
+      'revision': 12,
+      'stories': [
+        {'story': 'porelo-project#8', 'title': '[CCNG 8] Split app-base and app-model'},
+        {'story': 'porelo-project#9', 'title': '[CCNG 9] Split wire and core'},
+      ],
+      'issues': 17,
+      'built': 6,
+      'started': at(const Duration(hours: -4, minutes: -12)),
+      'bounds': {'end': at(const Duration(hours: 7, minutes: 48)), 'tokens': 600000000},
+      'timeUsed': 0.35,
+      'tokensUsed': 132000000,
+      'needsYou': 1,
+      'lanes': [
+        {'lane': 'Agent Core', 'subAgentsMost': 3},
+      ],
+    },
+    {
+      'id': 'plan-04-06',
+      'name': 'Plan 04 to 06',
+      'state': 'RUNNING',
+      'project': 'porelo-planner',
+      'revision': 4,
+      'stories': [
+        {'story': 'porelo-project#4', 'title': '[Plan 04] Plans side by side'},
+        {'story': 'porelo-project#6', 'title': '[Plan 06] The Plans page'},
+      ],
+      'issues': 9,
+      'built': 1,
+      'started': at(const Duration(minutes: -48)),
+      'bounds': {'end': at(const Duration(hours: 19, minutes: 12)), 'tokens': 400000000},
+      'timeUsed': 0.04,
+      'tokensUsed': 12000000,
+      'needsYou': 0,
+      'lanes': [
+        {'lane': 'Agent Planner', 'subAgentsMost': 2},
+      ],
+    },
+    {
+      'id': 'telemetry-1',
+      'name': 'Telemetry first pass',
+      'state': 'DRAFT',
+      'project': 'porelo',
+      'revision': 3,
+      'stories': [
+        {'story': 'porelo-project#31', 'title': '[TEL 1] Telemetry first pass'},
+      ],
+      'issues': 6,
+      'built': 0,
+      'needsYou': 0,
+      'lanes': [
+        {'lane': 'Agent Core', 'subAgentsMost': 1},
+      ],
+      'checks': <Object>[],
+    },
+    {
+      'id': 'builds-fast',
+      'name': 'Builds stable and fast',
+      'state': 'DRAFT',
+      'project': 'porelo',
+      'revision': 2,
+      'stories': [
+        {'story': 'porelo-project#40', 'title': '[BLD 1] Builds stable and fast'},
+      ],
+      'issues': 8,
+      'built': 0,
+      'needsYou': 0,
+      'checks': [
+        {'code': 'NOT_ESTIMATED', 'text': 'BLD 3 has no estimate'},
+        {'code': 'NOT_ESTIMATED', 'text': 'BLD 5 has no estimate'},
+      ],
+    },
+    {
+      'id': 'ccng-7',
+      'name': 'CCNG 7',
+      'state': 'ENDED',
+      'project': 'porelo',
+      'revision': 30,
+      'stories': [
+        {'story': 'porelo-project#7', 'title': '[CCNG 7] Split the wire module'},
+      ],
+      'issues': 7,
+      'built': 7,
+      'started': at(const Duration(hours: -20)),
+      'ended': at(const Duration(hours: -9, minutes: -50)),
+      'bounds': {'end': at(const Duration(hours: -8)), 'tokens': 300000000},
+      'timeUsed': 1,
+      'tokensUsed': 210000000,
+      'needsYou': 0,
+      'endedReason': {'code': 'BUILT', 'text': 'every issue built'},
+    },
+  ];
 }

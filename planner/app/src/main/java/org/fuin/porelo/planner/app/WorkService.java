@@ -726,27 +726,46 @@ public class WorkService {
     }
 
     /**
-     * The running plan's placements, which name the groups of each story's work; none where no plan
-     * runs. A plan that cannot be read names no groups, and says so in the log.
+     * The placements of the running plan each run names, which name the groups of each story's
+     * work; none of a run whose plan does not run or that belongs to no plan. A plan that cannot be
+     * read names no groups, and says so in the log.
      */
     private List<org.fuin.porelo.planner.core.plan.Placement> placements(final String project) {
-        final org.fuin.porelo.planner.core.@Nullable Plans plans = projects.work(project).plans();
-        if (plans == null) {
-            return List.of();
+        final WorkRun work = projects.work(project);
+        final java.util.Set<String> named = new java.util.TreeSet<>();
+        work.snapshot()
+                .runs()
+                .values()
+                .forEach(
+                        run -> {
+                            final @Nullable String plan = run.plan();
+                            if (plan != null) {
+                                named.add(plan);
+                            }
+                        });
+        final List<org.fuin.porelo.planner.core.plan.Placement> placed = new ArrayList<>();
+        for (final String id : named) {
+            final org.fuin.porelo.planner.core.@Nullable Plans plans = work.plans(id);
+            if (plans == null) {
+                return List.of();
+            }
+            try {
+                final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.plan();
+                if (plan != null && plan.running()) {
+                    placed.addAll(plan.placements());
+                }
+            } catch (final UnsupportedOperationException none) {
+                return List.of();
+            } catch (final RuntimeException unreadable) {
+                // The story's work never fails on its plan; only its groups are missing.
+                LOG.warn(
+                        "The plan {} of project {} was not read for its groups: {}",
+                        LogText.of(id),
+                        LogText.of(project),
+                        LogText.of(String.valueOf(unreadable)));
+            }
         }
-        try {
-            final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.plan();
-            return plan == null || !plan.running() ? List.of() : plan.placements();
-        } catch (final UnsupportedOperationException none) {
-            return List.of();
-        } catch (final RuntimeException unreadable) {
-            // The story's work never fails on its plan; only its groups are missing.
-            LOG.warn(
-                    "The plan of project {} was not read for its groups: {}",
-                    LogText.of(project),
-                    LogText.of(String.valueOf(unreadable)));
-            return List.of();
-        }
+        return placed;
     }
 
     /** Reads the current run, or null when no local record exists. */

@@ -93,7 +93,7 @@ void main() {
         ..planEvents['any'] = [for (var r = 3; r <= 7; r++) _event(r, 'ST1:B$r')]
         ..planEventsOldest['any'] = 3
         ..planEventsPage = 2;
-      final late = await planEventsAll((since) => source.readPlanEvents('any', since: since));
+      final late = await planEventsAll((since) => source.readPlanEvents('any', 'mock-plan', since: since));
       expect(late.events.map((e) => e.revision), [3, 4, 5, 6, 7]);
       expect(late.startsAt, 3);
     });

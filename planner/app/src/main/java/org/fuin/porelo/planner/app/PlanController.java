@@ -3,13 +3,20 @@ package org.fuin.porelo.planner.app;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.fuin.porelo.planner.app.answers.Plan;
+import org.fuin.porelo.planner.app.answers.PlanDraft;
 import org.fuin.porelo.planner.app.answers.PlanEvents;
+import org.fuin.porelo.planner.app.answers.PlanList;
 import org.fuin.porelo.planner.app.answers.PlanPlacements;
 import org.fuin.porelo.planner.app.answers.PlanPreview;
+import org.fuin.porelo.planner.app.answers.PlanReleased;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.InputsChange;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,7 +24,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Serves a project's plan as {@code openapi/planner.yaml} describes it. */
+/** Serves a project's plans, each under its id, as {@code openapi/planner.yaml} describes them. */
 @RestController
 public class PlanController {
 
@@ -33,80 +40,274 @@ public class PlanController {
     }
 
     /**
-     * Answers the project's plan as last computed.
+     * Lists the project's plans.
      *
      * @param project the project's name
-     * @param request the request, whose {@code placements} asks for the placements
-     * @return the plan
+     * @return the plans, in the order they started
      */
-    @GetMapping("/projects/{project}/plan")
-    public Plan getPlan(
-            @PathVariable("project") final String project, final HttpServletRequest request) {
+    @GetMapping("/projects/{project}/plans")
+    public PlanList getProjectPlans(@PathVariable("project") final String project) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
-        return plans.plan(name, placements(request.getParameterValues("placements"), name));
+        return plans.list(name);
     }
 
     /**
-     * Ends the running plan the person saw.
+     * Drafts a new plan from the issues the person chose.
      *
      * @param project the project's name
-     * @param request the request, whose body names the revision seen
-     * @return the plan as ended
+     * @param request the request, whose body names the issues
+     * @return the new draft with its open checks
      */
-    @PostMapping("/projects/{project}/plan/end")
-    public Plan endPlan(
-            @PathVariable("project") final String project, final HttpServletRequest request) {
-        final String name = BoardController.name(project);
-        plans.requireInstallation(name);
-        return plans.end(name, seen(WorkRequests.read(request)));
-    }
-
-    /**
-     * Answers one page of the plan's events from a revision on.
-     *
-     * @param project the project's name
-     * @param request the request, whose {@code since} names the first revision wanted
-     * @return the page
-     */
-    @GetMapping("/projects/{project}/plan/events")
-    public PlanEvents getPlanEvents(
-            @PathVariable("project") final String project, final HttpServletRequest request) {
-        final String name = BoardController.name(project);
-        plans.requireInstallation(name);
-        return plans.events(name, since(request.getParameterValues("since"), name));
-    }
-
-    /**
-     * Sets the running plan's inputs the person saw and answers the placements they give.
-     *
-     * @param project the project's name
-     * @param request the request, whose body names the inputs and the revision seen
-     * @return the placements at the plan's revision after them
-     */
-    @PatchMapping("/projects/{project}/plan/inputs")
-    public PlanPlacements setPlanInputs(
+    @PostMapping("/projects/{project}/plans")
+    public PlanDraft createDraft(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
-        return plans.setInputs(name, revision(body.get("seen")), inputs(body));
+        if (!body.isObject() || body.size() != 1 || body.get("issues") == null) {
+            throw draftRefused();
+        }
+        return plans.createDraft(name, scope(body.get("issues")));
     }
 
     /**
-     * Answers the running plan as given inputs and a further story would place it; nothing is
-     * saved.
+     * Answers a plan's draft with its open checks.
      *
      * @param project the project's name
+     * @param plan the plan's id
+     * @return the draft
+     */
+    @GetMapping("/projects/{project}/plans/{plan}/draft")
+    public PlanDraft getDraft(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        return plans.draft(name, id(plan, name));
+    }
+
+    /**
+     * Sets a draft's issues the person saw.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the issues and the revision seen
+     * @return the draft with its open checks
+     */
+    @PutMapping("/projects/{project}/plans/{plan}/draft")
+    public PlanDraft putDraft(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        if (!body.isObject()
+                || body.size() != 2
+                || body.get("issues") == null
+                || body.get("seen") == null) {
+            throw draftRefused();
+        }
+        return plans.setDraft(name, id, revision(body.get("seen")), scope(body.get("issues")));
+    }
+
+    /**
+     * Deletes a draft the person saw.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose {@code seen} names the revision seen
+     * @return no content
+     */
+    @DeleteMapping("/projects/{project}/plans/{plan}/draft")
+    public ResponseEntity<Void> deleteDraft(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final String @Nullable [] seen = request.getParameterValues("seen");
+        if (seen == null || seen.length != 1 || !seen[0].matches("[1-9][0-9]{0,18}")) {
+            throw WorkRefusal.invalidSettings("The call names the plan's revision seen.");
+        }
+        final long revision;
+        try {
+            revision = Long.parseLong(seen[0]);
+        } catch (final NumberFormatException tooLarge) {
+            throw WorkRefusal.invalidSettings("The call names the plan's revision seen.");
+        }
+        plans.deleteDraft(name, id, revision);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Releases a draft the person saw as a running plan of its own and orders its stories.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the revision seen
+     * @return the plan as it started, with what became of each order
+     */
+    @PostMapping("/projects/{project}/plans/{plan}/release")
+    public PlanReleased releasePlan(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        if (!body.isObject() || body.size() != 1 || body.get("seen") == null) {
+            throw WorkRefusal.invalidSettings("A release names the revision seen alone.");
+        }
+        return plans.release(name, id, revision(body.get("seen")));
+    }
+
+    /** The most issues a draft holds. */
+    static final int MOST_DRAFT = 500;
+
+    /**
+     * The issues a draft's body names, each once, with its story or none; any other shape is
+     * refused.
+     */
+    static Scope scope(final tools.jackson.databind.JsonNode issues) {
+        if (!issues.isArray() || issues.size() > MOST_DRAFT) {
+            throw draftRefused();
+        }
+        final java.util.List<Scope.Entry> entries = new java.util.ArrayList<>();
+        final java.util.Set<String> named = new java.util.HashSet<>();
+        for (final tools.jackson.databind.JsonNode each : issues) {
+            if (!each.isObject() || each.propertyNames().stream().anyMatch(m -> !drafted(m))) {
+                throw draftRefused();
+            }
+            final tools.jackson.databind.@Nullable JsonNode issue = each.get("issue");
+            final tools.jackson.databind.@Nullable JsonNode story = each.get("story");
+            if (issue == null || !issue.isString() || !(story == null || story.isString())) {
+                throw draftRefused();
+            }
+            try {
+                final String id = Ids.issue(issue.stringValue());
+                final @Nullable String of = story == null ? null : Ids.story(story.stringValue());
+                if (!named.add(id)) {
+                    throw draftRefused();
+                }
+                entries.add(new Scope.Entry(id, of));
+            } catch (final IllegalArgumentException invalid) {
+                throw draftRefused();
+            }
+        }
+        return new Scope(entries);
+    }
+
+    /** Whether a member is one a draft's issue names. */
+    private static boolean drafted(final String member) {
+        return "issue".equals(member) || "story".equals(member);
+    }
+
+    private static WorkRefusal draftRefused() {
+        return WorkRefusal.invalidSettings(
+                "A draft names at most "
+                        + MOST_DRAFT
+                        + " issues, each once by its id, with its story by its id or none.");
+    }
+
+    /**
+     * Answers one plan of the project as last computed.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose {@code placements} asks for the placements
+     * @return the plan
+     */
+    @GetMapping("/projects/{project}/plans/{plan}")
+    public Plan getPlan(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        return plans.plan(
+                name, id(plan, name), placements(request.getParameterValues("placements"), name));
+    }
+
+    /**
+     * Ends a running plan the person saw.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the revision seen
+     * @return the plan as ended
+     */
+    @PostMapping("/projects/{project}/plans/{plan}/end")
+    public Plan endPlan(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        return plans.end(name, id, seen(WorkRequests.read(request)));
+    }
+
+    /**
+     * Answers one page of a plan's events from a revision on.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose {@code since} names the first revision wanted
+     * @return the page
+     */
+    @GetMapping("/projects/{project}/plans/{plan}/events")
+    public PlanEvents getPlanEvents(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        return plans.events(name, id, since(request.getParameterValues("since"), name));
+    }
+
+    /**
+     * Sets a running plan's inputs the person saw and answers the placements they give.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the inputs and the revision seen
+     * @return the placements at the plan's revision after them
+     */
+    @PatchMapping("/projects/{project}/plans/{plan}/inputs")
+    public PlanPlacements setPlanInputs(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        return plans.setInputs(name, id, revision(body.get("seen")), inputs(body));
+    }
+
+    /**
+     * Answers a running plan as given inputs and a further story would place it; nothing is saved.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
      * @param request the request, whose body names the inputs, a further story and the revision
      *     seen, and whose {@code placements} asks for every placement
      * @return the preview
      */
-    @PostMapping("/projects/{project}/plan/preview")
+    @PostMapping("/projects/{project}/plans/{plan}/preview")
     public PlanPreview previewPlan(
-            @PathVariable("project") final String project, final HttpServletRequest request) {
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
+        final String id = id(plan, name);
         final boolean placements = placements(request.getParameterValues("placements"), name);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
         if (!body.isObject()
@@ -130,7 +331,8 @@ public class PlanController {
         } else {
             throw previewRefused();
         }
-        return plans.preview(name, revision(body.get("seen")), inputs(inputs), further, placements);
+        return plans.preview(
+                name, id, revision(body.get("seen")), inputs(inputs), further, placements);
     }
 
     private static final java.util.Set<String> PREVIEW_MEMBERS =
@@ -143,17 +345,21 @@ public class PlanController {
     }
 
     /**
-     * Gives the running plan the name the person chose and answers the plan.
+     * Gives a running plan the name the person chose and answers the plan.
      *
      * @param project the project's name
+     * @param plan the plan's id
      * @param request the request, whose body names the new name and the revision seen
      * @return the plan at its revision after the rename
      */
-    @PutMapping("/projects/{project}/plan/name")
+    @PutMapping("/projects/{project}/plans/{plan}/name")
     public Plan renamePlan(
-            @PathVariable("project") final String project, final HttpServletRequest request) {
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
+        final String id = id(plan, name);
         final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
         if (!body.isObject()
                 || body.propertyNames().stream()
@@ -162,7 +368,15 @@ public class PlanController {
                 || !body.get("name").isString()) {
             throw WorkRefusal.invalidSettings("A plan's rename names name and seen alone.");
         }
-        return plans.rename(name, revision(body.get("seen")), body.get("name").asString());
+        return plans.rename(name, id, revision(body.get("seen")), body.get("name").asString());
+    }
+
+    /** A plan's id as the path names it; one of no form is refused. */
+    static String id(final String plan, final String project) {
+        if (!org.fuin.porelo.planner.core.work.PlanIds.valid(plan)) {
+            throw Refusal.invalidName("The plan id is invalid.", Map.of("project", project));
+        }
+        return plan;
     }
 
     /** The inputs a body names; a member it does not know or of the wrong shape is refused. */

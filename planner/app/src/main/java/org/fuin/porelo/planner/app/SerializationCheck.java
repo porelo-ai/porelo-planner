@@ -259,6 +259,7 @@ final class SerializationCheck {
                 "ST1",
                 new Run(
                         "00000000-0000-0000-0000-000000000001",
+                        "plan-1",
                         "ST1",
                         "Building",
                         "AGENT",
@@ -278,7 +279,8 @@ final class SerializationCheck {
                         false,
                         null,
                         Map.of("AA1", place, "AA2", forwarded),
-                        List.of(REWORK, REVIEW)));
+                        List.of(REWORK, REVIEW),
+                        List.of()));
         return new WorkRecord.Document(
                 filled.version(),
                 filled.project(),
@@ -291,9 +293,11 @@ final class SerializationCheck {
                 filled.followed(),
                 filled.reports(),
                 // A sample line of the generic fill is not an event the record could carry.
-                List.of(
-                        new org.fuin.porelo.planner.store.PlanStore.Line(
-                                1, "{\"revision\":1,\"kind\":\"PLAN_STARTED\"}")));
+                Map.of(
+                        "plan-1",
+                        List.of(
+                                new org.fuin.porelo.planner.store.PlanStore.Line(
+                                        1, "{\"revision\":1,\"kind\":\"PLAN_STARTED\"}"))));
     }
 
     /** The id of the author's rework a read of its kept push offered. */
