@@ -1,2 +1,2 @@
-title: The plan's picture picks issues by a word search, grouped by story with a group for issues of no story, into a draft placed as not analyzed, which is released into a plan of its own where the planner keeps drafts.
+title: The planning screen makes a draft from issues picked by a word search, grouped by story with a group for issues of no story, shows it by its id with each open check to settle by taking an issue in or leaving one out, and releases it into a plan of its own, naming each story or issue the planner did not order.
 type: added

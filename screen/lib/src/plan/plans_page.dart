@@ -1,5 +1,6 @@
-/// The Plans page: every plan the planner of a machine keeps, of every project it plans there, from which a running or
-/// ended plan opens into the plan view and a draft is released. The page itself draws no plan.
+/// The Plans page: every plan the planner of a machine keeps, of every project it plans there, from which each plan
+/// opens into the plan view, a draft with its issues and open checks, and a draft is released or deleted. New plan
+/// makes an empty draft and opens it. The page itself draws no plan.
 library;
 
 import 'dart:async';
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../client.dart';
 import '../models.dart';
+import 'plan_draft.dart';
 import 'plan_read.dart';
 import 'plans_need_full.dart';
 import 'plans_read.dart';
@@ -45,8 +47,9 @@ const _narrow = 600.0;
 /// The width the state switch takes as one pill of four; below it the switch stands in two rows.
 const _switchWide = 440.0;
 
-/// Lists every plan of [plans], read anew each time the page is shown.
-class PlansPage extends StatefulWidget {
+/// Lists every plan of [plans], read anew each time the page is shown. The page of another machine's plans starts
+/// anew: nothing chosen on one machine's page, its state, filter, sort, folds or words, stands on another's.
+class PlansPage extends StatelessWidget {
   const PlansPage({
     super.key,
     required this.plans,
@@ -63,7 +66,7 @@ class PlansPage extends StatefulWidget {
   /// The machine's plans, read through its planner.
   final PlanningPlans plans;
 
-  /// Opens a running or ended plan in the plan view.
+  /// Opens a plan in the plan view: a running or ended one as its picture, a draft with its issues and checks.
   final void Function(PlanSummary plan) onOpen;
 
   /// The machine's name, or null for this machine.
@@ -86,14 +89,29 @@ class PlansPage extends StatefulWidget {
   final DateTime Function()? now;
 
   @override
-  State<PlansPage> createState() => _PlansPageState();
+  Widget build(BuildContext context) => _PlansView(key: ObjectKey(plans), page: this);
 }
 
-class _PlansPageState extends State<PlansPage> {
+/// The page over one machine's plans, keyed by them.
+class _PlansView extends StatefulWidget {
+  const _PlansView({super.key, required this.page});
+
+  final PlansPage page;
+
+  @override
+  State<_PlansView> createState() => _PlansPageState();
+}
+
+class _PlansPageState extends State<_PlansView> {
+  PlansPage get _page => widget.page;
+
   PlansShown _shown = PlansShown.all;
-  late PlansSort _sort = PlansSort.values.asNameMap()[widget.sortKept] ?? PlansSort.state;
+  late PlansSort _sort = PlansSort.values.asNameMap()[_page.sortKept] ?? PlansSort.state;
   final _filter = TextEditingController();
   final _unfolded = <String>{};
+
+  /// The checks a refused release named, by the draft, shown in its fold where the list read named none.
+  final _refused = <String, List<String>>{};
 
   /// What the last action of the page answered, or null.
   String? _said;
@@ -101,9 +119,9 @@ class _PlansPageState extends State<PlansPage> {
   /// The plan an action is under way for.
   String? _busy;
 
-  DateTime get _now => (widget.now ?? DateTime.now)();
+  DateTime get _now => (_page.now ?? DateTime.now)();
 
-  String get _where => widget.machine ?? 'this machine';
+  String get _where => _page.machine ?? 'this machine';
 
   @override
   void initState() {
@@ -111,7 +129,7 @@ class _PlansPageState extends State<PlansPage> {
     // Read after the first frame: the page is built within the screen's build, which the answer must not change.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A read the block began as the page opened is the page's own.
-      if (mounted && !widget.plans.reading) unawaited(widget.plans.read());
+      if (mounted && !_page.plans.reading) unawaited(_page.plans.read());
     });
   }
 
@@ -123,9 +141,9 @@ class _PlansPageState extends State<PlansPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.plans, _filter]),
+    listenable: Listenable.merge([_page.plans, _filter]),
     builder: (context, _) {
-      final plans = widget.plans;
+      final plans = _page.plans;
       // The minimal installation keeps no plan: the page names the step to the full one, which scrolls by itself.
       if (plans.failed?.installation case final installation?) {
         return Padding(
@@ -135,7 +153,7 @@ class _PlansPageState extends State<PlansPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _crumb(),
-              ?widget.pageNote,
+              ?_page.pageNote,
               Expanded(child: PlansNeedFullInstallation(installation: installation)),
             ],
           ),
@@ -152,7 +170,7 @@ class _PlansPageState extends State<PlansPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _crumb(),
-                ?widget.pageNote,
+                ?_page.pageNote,
                 const SizedBox(height: 16),
                 Align(
                   alignment: Alignment.topLeft,
@@ -197,7 +215,7 @@ class _PlansPageState extends State<PlansPage> {
         'Plans',
         style: TextStyle(fontSize: 15, color: _Colors.ink, fontWeight: FontWeight.w500),
       ),
-      ?widget.pageButton,
+      ?_page.pageButton,
     ],
   );
 
@@ -353,7 +371,7 @@ class _PlansPageState extends State<PlansPage> {
     tooltip: 'Sort the plans',
     onSelected: (sort) {
       setState(() => _sort = sort);
-      widget.keepSort?.call(sort.name);
+      _page.keepSort?.call(sort.name);
     },
     itemBuilder: (context) => [
       for (final sort in PlansSort.values)
@@ -378,7 +396,7 @@ class _PlansPageState extends State<PlansPage> {
   );
 
   Widget _newButton() {
-    final projects = widget.projects;
+    final projects = _page.projects;
     final style = FilledButton.styleFrom(
       backgroundColor: _Colors.accent,
       foregroundColor: Colors.white,
@@ -444,7 +462,7 @@ class _PlansPageState extends State<PlansPage> {
         if (again)
           TextButton(
             key: const Key('plans-read'),
-            onPressed: widget.plans.reading ? null : () => unawaited(widget.plans.read()),
+            onPressed: _page.plans.reading ? null : () => unawaited(_page.plans.read()),
             child: const Text('Read again'),
           ),
       ],
@@ -472,7 +490,7 @@ class _PlansPageState extends State<PlansPage> {
   static String _haystack(PlanSummary plan) => [
     plan.title,
     plan.project,
-    for (final story in plan.stories) ...[story.story, ?story.title],
+    for (final story in plan.stories) ...[story.id, ?story.title],
   ].join('\n').toLowerCase();
 
   int _compare(PlanSummary a, PlanSummary b) {
@@ -538,7 +556,7 @@ class _PlansPageState extends State<PlansPage> {
   }
 
   Future<void> _act(String plan, Future<void> Function(PlanningPlan source) action) async {
-    final source = widget.plans.sourceOf();
+    final source = _page.plans.sourceOf();
     if (source == null) {
       setState(() => _said = 'The planner of $_where is not reached.');
       return;
@@ -556,22 +574,85 @@ class _PlansPageState extends State<PlansPage> {
     } finally {
       if (mounted) setState(() => _busy = null);
     }
-    await widget.plans.read();
+    await _page.plans.read();
   }
 
   Future<void> _release(PlanSummary plan) async {
-    if (plan.checks.isNotEmpty) {
+    if (plan.checks?.isNotEmpty ?? false) {
       // A draft with a check open is not sent: its checks are shown instead.
       setState(() => _unfolded.add(plan.id));
       return;
     }
-    await _act(plan.id, (source) => source.releasePlan(plan.project, plan.id, plan.revision));
+    setState(() => _refused.remove(plan.id));
+    String? said;
+    await _act(plan.id, (source) async {
+      try {
+        final released = await source.releasePlan(plan.project, plan.id, plan.revision);
+        // Each story or issue of no story the planner did not order is named, beside the plan that now runs.
+        said = [
+          'Released into the plan ${released.plan.name ?? released.plan.id}.',
+          for (final order in released.refused) order.words,
+        ].join(' ');
+      } on PlanningRefusal catch (refusal) {
+        final checks = PlanDraftCheck.ofRefusal(refusal);
+        if (checks.isEmpty) rethrow;
+        said = 'Not released: ${refusal.description}';
+        // The checks the planner named stand in the draft's fold, opened, as a check the list named does.
+        if (mounted) {
+          setState(() {
+            _refused[plan.id] = [for (final check in checks) check.words];
+            _unfolded.add(plan.id);
+          });
+        }
+      }
+    });
+    if (said case final words? when mounted) setState(() => _said = planningShown(words, multiline: false));
   }
 
   Future<void> _new(String project) async {
     PlanSummary? made;
-    await _act('new', (source) async => made = await source.newPlan(project));
-    if (made case final draft? when mounted) widget.onOpen(draft);
+    await _act('new', (source) async => made = (await source.createDraft(project, const [])).summary(project));
+    if (made case final draft? when mounted) _page.onOpen(draft);
+  }
+
+  Future<void> _delete(PlanSummary plan) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete the draft ${plan.title}?'),
+        content: const Text('Its issues stay on the board as they are; nothing of the draft ran.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it')),
+          TextButton(
+            key: const Key('plans-delete-sure'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await _act(plan.id, (source) => source.deleteDraft(plan.project, plan.id, plan.revision));
+  }
+
+  Future<void> _end(PlanSummary plan) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('End the plan ${plan.title}?'),
+        content: const Text('Tasks that run go on; work not started stays so, and joins a later plan only when added.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it running')),
+          TextButton(
+            key: const Key('plans-end-sure'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('End'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await _act(plan.id, (source) => source.endPlan(plan.project, plan.id, plan.revision));
   }
 
   Future<void> _rename(PlanSummary plan) async {
@@ -704,21 +785,30 @@ class _PlanRow extends StatelessWidget {
   );
 
   String _line() {
-    final stories = _count(plan.stories.length, 'story', 'stories');
+    // The plan's stories alone: an issue of no story stands among them in the answer, but is no story.
+    final stories = _count(plan.stories.where((each) => each.story != null).length, 'story', 'stories');
     final issues = _count(plan.issues, 'issue');
     final parts = <String>[planningShown(plan.project, multiline: false), stories];
     if (plan.isDraft) {
       parts.add(issues);
-      final checks = plan.checks;
-      parts.add(
-        checks.isEmpty
-            ? 'ready to release'
-            : '${_count(checks.length, 'check')} open: '
-                  '${checks.map((check) => planningShown(check, multiline: false)).toSet().join(', ')}',
-      );
+      // Checks the planner could not read for want of a board are not said at all, never as none open.
+      if (plan.checks case final checks?) {
+        // A draft of no issue is never ready: the planner refuses to release it.
+        parts.add(switch (checks) {
+          _ when plan.issues == 0 => 'no issue yet',
+          [] => 'ready to release',
+          _ =>
+            '${_count(checks.length, 'check')} open: '
+                '${checks.map((check) => planningShown(check.text, multiline: false)).toSet().join(' ')}',
+        });
+      }
     } else {
-      final built = plan.issues > 0 && plan.built == plan.issues ? 'all built' : '${plan.built} built';
-      parts.add('$issues, $built');
+      // A built count the planner could not read is not said, never as 0.
+      parts.add(switch (plan.built) {
+        null => issues,
+        final built when plan.issues > 0 && built == plan.issues => '$issues, all built',
+        final built => '$issues, $built built',
+      });
       if (plan.isRunning) {
         if (plan.started case final started?) parts.add('since ${page._clock(started)}');
         if (plan.end case final end?) parts.add('ends ${page._clock(end)}');
@@ -735,9 +825,9 @@ class _PlanRow extends StatelessWidget {
     final share = ended ? 1.0 : (plan.timeUsed ?? 0);
     final tokens = plan.tokensShare;
     final words = ended
-        ? planningShown(plan.endedReason ?? 'ended', multiline: false)
+        ? planningShown(plan.endedReason?.text ?? 'ended', multiline: false)
         : '${_percent(share)} of its time, '
-              '${tokens == null ? 'its tokens not recorded' : '${_percent(tokens)} of its tokens'}';
+              '${tokens == null ? 'its tokens not known' : '${_percent(tokens)} of its tokens'}';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Wrap(
@@ -781,24 +871,26 @@ class _PlanRow extends StatelessWidget {
       // From the theme's label style, so the button takes the window's font.
       textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13, fontWeight: FontWeight.w500),
     );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    // A Wrap, so a draft's four buttons take a second line where the row is narrow.
+    return Wrap(
+      spacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (plan.isDraft)
+        // A draft with no issue has nothing to release; the planner would refuse it as DraftEmpty.
+        if (plan.isDraft && plan.issues > 0) ...[
           OutlinedButton(
             key: Key('plans-release ${plan.id}'),
             style: style,
             onPressed: busy ? null : () => unawaited(page._release(plan)),
             child: const Text('Release'),
-          )
-        else
-          OutlinedButton(
-            key: Key('plans-open ${plan.id}'),
-            style: style,
-            onPressed: () => page.widget.onOpen(plan),
-            child: const Text('Open'),
           ),
-        const SizedBox(width: 4),
+        ],
+        OutlinedButton(
+          key: Key('plans-open ${plan.id}'),
+          style: style,
+          onPressed: () => page._page.onOpen(plan),
+          child: const Text('Open'),
+        ),
         IconButton(
           key: Key('plans-fold ${plan.id}'),
           tooltip: unfolded ? 'Fold' : 'Unfold',
@@ -806,37 +898,32 @@ class _PlanRow extends StatelessWidget {
           onPressed: () => page._fold(plan.id),
           icon: Icon(unfolded ? Icons.expand_less : Icons.expand_more),
         ),
-        PopupMenuButton<String>(
-          key: Key('plans-menu ${plan.id}'),
-          tooltip: 'More',
-          icon: const Icon(Icons.more_vert, color: _Colors.muted),
-          enabled: !busy,
-          onSelected: (choice) {
-            if (choice == 'rename') unawaited(page._rename(plan));
-          },
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'rename',
-              key: Key('plans-rename ${plan.id}'),
-              enabled: plan.isRunning,
-              child: const Text('Rename'),
-            ),
-            if (plan.isRunning)
-              PopupMenuItem(
-                value: 'end',
-                key: Key('plans-end ${plan.id}'),
-                enabled: false,
-                child: const Text('End the plan: the planner offers no end yet'),
-              ),
-            if (plan.isDraft)
-              PopupMenuItem(
-                value: 'delete',
-                key: Key('plans-delete ${plan.id}'),
-                enabled: false,
-                child: const Text('Delete the draft: the planner offers no deletion yet'),
-              ),
-          ],
-        ),
+        // An ended plan allows no step, so it has no menu.
+        if (!plan.isEnded)
+          PopupMenuButton<String>(
+            key: Key('plans-menu ${plan.id}'),
+            tooltip: 'More',
+            icon: const Icon(Icons.more_vert, color: _Colors.muted),
+            enabled: !busy,
+            onSelected: (choice) {
+              if (choice == 'rename') unawaited(page._rename(plan));
+              if (choice == 'end') unawaited(page._end(plan));
+              if (choice == 'delete') unawaited(page._delete(plan));
+            },
+            // Only the steps the plan's state allows: a running plan is renamed or ended, a draft deleted.
+            itemBuilder: (context) => [
+              if (plan.isRunning) ...[
+                PopupMenuItem(value: 'rename', key: Key('plans-rename ${plan.id}'), child: const Text('Rename')),
+                PopupMenuItem(value: 'end', key: Key('plans-end ${plan.id}'), child: const Text('End the plan')),
+              ],
+              if (plan.isDraft)
+                PopupMenuItem(
+                  value: 'delete',
+                  key: Key('plans-delete ${plan.id}'),
+                  child: const Text('Delete the draft'),
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -844,7 +931,7 @@ class _PlanRow extends StatelessWidget {
   Widget _fold(bool narrow) {
     final columns = [
       _column('Stories', 'stories', [
-        for (final story in plan.stories) planningShown(story.title ?? story.story, multiline: false),
+        for (final story in plan.stories) planningShown(story.title ?? story.id, multiline: false),
         if (plan.stories.isEmpty) 'no story yet',
       ]),
       _column('Lanes', 'lanes', [
@@ -853,8 +940,10 @@ class _PlanRow extends StatelessWidget {
         if (plan.lanes.isEmpty) 'no lane yet',
       ]),
       _column('Bounds', 'bounds', _bounds()),
-      if (plan.isDraft && plan.checks.isNotEmpty)
-        _column('Checks', 'checks', [for (final check in plan.checks) planningShown(check, multiline: false)]),
+      if (plan.checks case final checks? when plan.isDraft && checks.isNotEmpty)
+        _column('Checks', 'checks', [for (final check in checks) planningShown(check.text, multiline: false)])
+      else if (page._refused[plan.id] case final refused? when plan.isDraft)
+        _column('Checks', 'checks', [for (final words in refused) planningShown(words, multiline: false)]),
     ];
     if (narrow) {
       return Column(

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/client.dart';
+import 'package:porelo_planning/src/plan/plan_draft.dart';
 import 'package:porelo_planning/src/plan/plan_gantt.dart';
 import 'package:porelo_planning/src/plan/plan_pick.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
@@ -125,27 +126,197 @@ void main() {
       expect(source.planInputs.single.wip, 2);
     });
 
-    test('keeps a draft of the issues picked and releases it into a plan of its own', () async {
-      // Harm: the picker's issues reach no draft, or a release changes the running plan.
+    test('keeps a draft by its id with the checks the planner names, and releases it into a plan of its own', () async {
+      // Harm: the window's draft tests meet another answer than the planner's draft routes give: a check left out,
+      // a stale change taken, or a release that changes the running plan.
       final source = MockPlanningSource()
         ..boards['any'] = mockPlanningBoard()
         ..plans['any'] = smallPlanJson();
-      expect(await source.readDraft('any'), isNull);
-      expect(await refusal(source.putDraft('any', ['NOPE1'])), 'InvalidInput');
-      final draft = await source.putDraft('any', ['SL35', 'B900']);
-      expect(draft.state, 'DRAFT');
-      expect(draft.placements.map((placed) => placed.group), ['ST2:SL35', 'B900']);
-      expect(draft.placements.every((placed) => placed.reasonCode == 'NOT_ANALYZED'), isTrue);
-      expect(draft.stories.singleWhere((end) => end.story == 'B900').alone, isTrue, reason: 'no story is its own');
-      expect(await refusal(source.releaseDraft('any', draft.revision + 1)), 'PlanChanged');
-      final released = await source.releaseDraft('any', draft.revision);
-      expect((released.state, released.placements.length), ('RUNNING', 2));
-      expect(await source.readDraft('any'), isNull);
+      final draft = await source.createDraft('any', const [
+        PlanDraftIssue(issue: 'F445', story: 'ST292'),
+        PlanDraftIssue(issue: 'SL35', story: 'ST2'),
+        PlanDraftIssue(issue: 'B900'),
+        PlanDraftIssue(issue: 'NOPE1'),
+      ]);
+      expect(await refusal(source.readDraft('any', 'small')), 'NoPlan', reason: 'a running plan is no draft');
+      expect((await source.readDraft('any', draft.id)).revision, draft.revision);
+      expect(
+        [for (final check in draft.checks) (check.issue, check.kind, check.names)],
+        [
+          ('F445', 'DEPENDENCY_OUTSIDE', 'F444'),
+          ('SL35', 'NOT_IN_BACKLOG', 'Review'),
+          ('B900', 'HELD_BY_PLAN', 'small'),
+          ('NOPE1', 'NOT_ON_BOARD', null),
+        ],
+      );
+      expect(draft.checks.first.settles, [PlanDraftSettle.takeIn, PlanDraftSettle.leaveOut]);
+      expect(await refusal(source.releasePlan('any', draft.id, draft.revision)), 'DraftNotReady');
+      expect(
+        await refusal(source.putDraft('any', draft.id, const [PlanDraftIssue(issue: 'B542')], draft.revision + 1)),
+        'PlanChanged',
+      );
+      expect(
+        await refusal(
+          source.putDraft('any', draft.id, const [
+            PlanDraftIssue(issue: 'B542'),
+            PlanDraftIssue(issue: 'B542'),
+          ], draft.revision),
+        ),
+        'InvalidSettings',
+      );
+      final settled = await source.putDraft('any', draft.id, const [
+        PlanDraftIssue(issue: 'F445', story: 'ST292'),
+        PlanDraftIssue(issue: 'F444', story: 'ST292'),
+        PlanDraftIssue(issue: 'B871', story: 'ST296'),
+      ], draft.revision);
+      expect(settled.checks, isEmpty, reason: 'the blocker taken in settles its check');
+      expect(source.machinePlans!.singleWhere((plan) => plan['id'] == draft.id)['issues'], 3);
+      expect(await refusal(source.releasePlan('any', draft.id, draft.revision)), 'PlanChanged');
+      final released = await source.releasePlan('any', draft.id, settled.revision);
+      expect(released.plan.state, 'RUNNING');
+      expect(released.plan.placements.map((placed) => placed.group), ['ST292:F445', 'ST292:F444', 'ST296:B871']);
+      expect([for (final order in released.orders) (order.run, order.offers.length)], [('ST292', 2), ('ST296', 1)]);
+      expect(await refusal(source.readDraft('any', draft.id)), 'NoPlan', reason: 'a released draft is no draft');
       expect((await source.readPlan('any')).revision, 3, reason: 'the running plan is left as it is');
+    });
+
+    test('names an issue of no story as not ordered, and deletes a draft on the revision seen', () async {
+      // Harm: a release says nothing of an issue no order can take, or a deletion takes a draft changed since.
+      final source = MockPlanningSource()..boards['any'] = mockPlanningBoard();
+      final draft = await source.createDraft('any', const [
+        PlanDraftIssue(issue: 'B871', story: 'ST296'),
+        PlanDraftIssue(issue: 'B900'),
+      ]);
+      final released = await source.releasePlan('any', draft.id, draft.revision);
+      expect([for (final order in released.refused) (order.run, order.refused)], [('B900', 'IssueOfNoStory')]);
+      final other = await source.createDraft('any', const []);
+      expect(other.releasable, isFalse, reason: 'an empty draft is not released');
+      expect(await refusal(source.deleteDraft('any', other.id, other.revision + 1)), 'PlanChanged');
+      await source.deleteDraft('any', other.id, other.revision);
+      expect(source.deletedDrafts, ['any/${other.id}@${other.revision}']);
+      expect(source.machinePlans!.where((plan) => plan['id'] == other.id), isEmpty);
+      expect(await refusal(source.readDraft('any', other.id)), 'NoPlan');
+    });
+
+    test('answers a release, an end and a plan by its id as the contract does', () async {
+      // Harm: the window's tests of a release or an end meet another answer than the planner gives: an empty draft or
+      // a running plan released, a listed draft refused without its checks, checks left on a running plan, or a plan
+      // named by its id answered as the project's.
+      Map<String, dynamic> listed(String id, String state, {int issues = 1, List<Object>? checks}) => {
+        'id': id,
+        'state': state,
+        'project': 'any',
+        'revision': 2,
+        'stories': <Object>[],
+        'issues': issues,
+        'bounds': <String, Object>{},
+        'needsYou': 0,
+        'lanes': <Object>[],
+        'checks': ?checks,
+      };
+      final source = MockPlanningSource()
+        ..boards['any'] = mockPlanningBoard()
+        ..plans['any'] = smallPlanJson()
+        ..machinePlans = [
+          listed('run', 'RUNNING'),
+          listed('empty', 'DRAFT', issues: 0, checks: const []),
+          listed(
+            'open',
+            'DRAFT',
+            checks: const [
+              {'code': 'NO_ESTIMATE', 'text': 'B871 has no estimate.'},
+            ],
+          ),
+          listed('ready', 'DRAFT', checks: const []),
+        ];
+      expect(await refusal(source.releasePlan('any', 'run', 2)), 'NoPlan', reason: 'a running plan is no draft');
+      expect(await refusal(source.releasePlan('any', 'empty', 2)), 'DraftEmpty');
+      try {
+        await source.releasePlan('any', 'open', 2);
+        fail('a draft with a check open is released');
+      } on PlanningRefusal catch (refusal) {
+        expect(refusal.name, 'DraftNotReady');
+        expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) check.words], ['B871 has no estimate.']);
+      }
+      await source.releasePlan('any', 'ready', 2);
+      final running = source.machinePlans!.singleWhere((plan) => plan['id'] == 'ready');
+      expect((running['state'], running.containsKey('checks')), ('RUNNING', false), reason: 'no checks once it runs');
+
+      expect((await source.readPlan('any', plan: 'ready')).id, 'ready', reason: 'the released plan by its id');
+      expect((await source.readPlan('any')).id, 'small', reason: 'the project\'s plan when none is named');
+      expect(await refusal(source.readPlan('any', plan: 'gone')), 'NoPlan');
+
+      expect(await refusal(source.endPlan('any', 'small', 2)), 'PlanChanged');
+      final ended = await source.endPlan('any', 'small', 3);
+      expect((ended.state, ended.revision), ('ENDED', 4));
+      expect(source.ends, ['any/small@3']);
+      expect(await refusal(source.endPlan('any', 'small', 4)), 'NoPlan', reason: 'an ended plan no longer runs');
+      expect(await refusal(source.endPlan('any', 'empty', 2)), 'NoPlan', reason: 'a draft does not run');
     });
   });
 
   group('a story to pick', () {
+    test('picked issues go to a draft in the picker\'s order, each with its story or none', () {
+      // Harm: an issue of no story reaches the draft under a story, or a story's issue without its story.
+      const candidates = [
+        PlanCandidateStory(
+          id: 'ST1',
+          title: 'Builds on the host',
+          link: null,
+          issues: [
+            PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host'),
+            PlanCandidateIssue(id: 'HO2', title: 'More host work', repository: 'porelo-host'),
+          ],
+        ),
+        PlanCandidateStory.noStory([PlanCandidateIssue(id: 'B901', title: 'Loose work', repository: 'porelo')]),
+      ];
+      expect(
+        [
+          for (final issue in planPicked(candidates, {'B901', 'HO2', 'GONE'})) issue.toJson(),
+        ],
+        [
+          {'issue': 'HO2', 'story': 'ST1'},
+          {'issue': 'B901'},
+        ],
+      );
+    });
+
+    test('an issue under two stories goes to the draft once, under the first', () {
+      // Harm: an issue one story holds and another also needs reaches the draft twice, which the planner refuses, so
+      // the issue can never join a draft.
+      const candidates = [
+        PlanCandidateStory(
+          id: 'ST1',
+          title: 'Holds it',
+          link: null,
+          issues: [PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host')],
+        ),
+        PlanCandidateStory(
+          id: 'ST2',
+          title: 'Also needs it',
+          link: null,
+          issues: [PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host')],
+        ),
+      ];
+      expect(
+        [
+          for (final issue in planPicked(candidates, {'HO1'})) issue.toJson(),
+        ],
+        [
+          {'issue': 'HO1', 'story': 'ST1'},
+        ],
+      );
+    });
+
+    test('a check that names nothing ends its words without a blank', () {
+      // Harm: the person reads a check that breaks off before its period, as if a word were missing.
+      for (final kind in ['NOT_IN_STORY', 'HELD_BY_PLAN']) {
+        final check = PlanDraftCheck(kind: kind, issue: 'B1', settles: const [PlanDraftSettle.leaveOut]);
+        expect(check.words, isNot(contains(' .')), reason: kind);
+        expect(check.words, endsWith('.'), reason: kind);
+      }
+    });
+
     test('matches a search when every word is found in it or its issues', () {
       // Harm: a person who types two words finds stories that hold only one of them.
       const story = PlanCandidateStory(

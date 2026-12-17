@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_planning/src/plan/plan_draft.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/planning.dart';
 
@@ -450,10 +451,15 @@ void main() {
           'state': 'DRAFT',
           'project': 'demo',
           'revision': 1,
-          'issues': 0,
-          'built': 0,
+          'stories': [
+            {'issue': 'demo#7'},
+          ],
+          'issues': 1,
+          'bounds': {'end': '2026-12-17T20:00:00Z', 'tokens': 1000},
+          'needsYou': 0,
+          'lanes': <Object>[],
           'checks': [
-            {'code': 'EMPTY', 'text': 'no issue picked'},
+            {'code': 'NO_ESTIMATE', 'text': 'demo#7 has no estimate.'},
           ],
         },
       ],
@@ -468,7 +474,11 @@ void main() {
     expect(running.end, DateTime.utc(2026, 12, 17, 18));
     expect(running.tokensShare, 0.25);
     expect(running.lanes.single.subAgentsMost, 2);
-    expect(read.plans.last.checks, ['no issue picked']);
+    final draft = read.plans.last;
+    expect([for (final check in draft.checks!) (check.code, check.text)], [('NO_ESTIMATE', 'demo#7 has no estimate.')]);
+    expect(draft.built, isNull, reason: 'absent while the planner holds no board, never 0');
+    final alone = draft.stories.single;
+    expect((alone.story, alone.issue, alone.title), (null, 'demo#7', null));
 
     planner.routes['GET /plans'] = () => _Reply(200, {
       'plans': [
@@ -479,12 +489,132 @@ void main() {
     expect(refusal.name, 'BadAnswer', reason: 'a plan without its issues is no plan to list');
   });
 
-  test('a draft is neither released nor made over HTTP yet', () async {
-    // Harm: the page sends a route the planner does not serve, or says nothing of what it cannot do.
+  // Harm: a draft change reaches another route than the planner's draft routes, or loses the revision seen.
+  test('a draft is made, read, changed, released and deleted by its id over the draft routes', () async {
     final (planner, source) = await _started();
-    await expectLater(source.releasePlan('demo', 'p2', 1), throwsA(isA<PlanningUnsupported>()));
-    await expectLater(source.newPlan('demo'), throwsA(isA<PlanningUnsupported>()));
-    expect(planner.targets, isEmpty);
+    final draft = {
+      'id': 'd1',
+      'revision': 1,
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+        {'issue': 'B9'},
+      ],
+      'checks': [
+        {
+          'kind': 'DEPENDENCY_OUTSIDE',
+          'issue': 'B1',
+          'names': 'B2',
+          'settles': ['TAKE_IN', 'LEAVE_OUT'],
+        },
+      ],
+    };
+    planner.routes['POST /projects/demo/plans'] = () => _Reply(200, draft);
+    planner.routes['GET /projects/demo/plans/d1/draft'] = () => _Reply(200, draft);
+    planner.routes['PUT /projects/demo/plans/d1/draft'] = () =>
+        _Reply(200, {...draft, 'revision': 2, 'checks': <Object>[]});
+    planner.routes['DELETE /projects/demo/plans/d1/draft'] = () => _Reply(204);
+    planner.routes['POST /projects/demo/plans/d1/release'] = () => _Reply(200, {
+      'plan': {'id': 'd1', 'state': 'RUNNING', 'revision': 3, 'stories': <Object>[]},
+      'orders': [
+        {
+          'run': 'ST1',
+          'story': 'ST1',
+          'issues': ['B1'],
+          'offers': ['00000000-0000-4000-8000-000000000001'],
+        },
+        {
+          'run': 'B9',
+          'issues': ['B9'],
+          'offers': <Object>[],
+          'refused': 'IssueOfNoStory',
+          'detail': 'Held.',
+        },
+      ],
+    });
+
+    final made = await source.createDraft('demo', const [
+      PlanDraftIssue(issue: 'B1', story: 'ST1'),
+      PlanDraftIssue(issue: 'B9'),
+    ]);
+    expect(planner.targets.last, 'POST /projects/demo/plans');
+    expect(jsonDecode(planner.calls.last.body), {
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+        {'issue': 'B9'},
+      ],
+    });
+    expect((made.id, made.checks.single.names, made.checks.single.settles.length), ('d1', 'B2', 2));
+    expect((await source.readDraft('demo', 'd1')).issues.last.story, isNull, reason: 'an issue of no story');
+    expect(planner.targets.last, 'GET /projects/demo/plans/d1/draft');
+    final changed = await source.putDraft('demo', 'd1', const [
+      PlanDraftIssue(issue: 'B1', story: 'ST1'),
+      PlanDraftIssue(issue: 'B2', story: 'ST1'),
+    ], 1);
+    expect(planner.targets.last, 'PUT /projects/demo/plans/d1/draft');
+    expect(jsonDecode(planner.calls.last.body), {
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+        {'issue': 'B2', 'story': 'ST1'},
+      ],
+      'seen': {'revision': 1},
+    });
+    expect(changed.releasable, isTrue);
+    final released = await source.releasePlan('demo', 'd1', 2);
+    expect(planner.targets.last, 'POST /projects/demo/plans/d1/release');
+    expect(jsonDecode(planner.calls.last.body), {
+      'seen': {'revision': 2},
+    });
+    expect([for (final order in released.refused) order.run], ['B9']);
+    await source.deleteDraft('demo', 'd1', 2);
+    expect(planner.targets.last, 'DELETE /projects/demo/plans/d1/draft?seen=2');
+  });
+
+  // Harm: a release refused for open checks names none of them, so the person cannot tell what to settle.
+  test('a release refused as not ready names each open check', () async {
+    final (planner, source) = await _started();
+    planner.routes['POST /projects/demo/plans/d1/release'] = () => _Reply.problem(
+      'DraftNotReady',
+      {
+        'project': 'demo',
+        'checks': [
+          {
+            'kind': 'NO_ESTIMATE',
+            'issue': 'B1',
+            'settles': ['LEAVE_OUT'],
+          },
+        ],
+      },
+      'The draft has 1 open check; settle it before the release.',
+      409,
+    );
+    final refusal = await _refusal(source.releasePlan('demo', 'd1', 2));
+    expect(refusal.name, 'DraftNotReady');
+    expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) (check.issue, check.kind)], [('B1', 'NO_ESTIMATE')]);
+  });
+
+  // Harm: a check settled outside the planner, or one naming a way this screen does not know, refuses the whole
+  // draft as a bad answer, so the person sees no draft at all.
+  test('a check with no way, or only unknown ways, is read with no way', () {
+    final draft = PlanDraft.from({
+      'id': 'd1',
+      'revision': 2,
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+      ],
+      'checks': [
+        {'kind': 'NO_PLAN_FIELD', 'issue': 'B1', 'names': 'Plan', 'settles': <Object?>[]},
+        {
+          'kind': 'NO_ESTIMATE',
+          'issue': 'B1',
+          'settles': ['SOME_LATER_WAY', 'LEAVE_OUT'],
+        },
+      ],
+    });
+    expect([for (final check in draft.checks) check.kind], ['NO_PLAN_FIELD', 'NO_ESTIMATE']);
+    expect(draft.checks.first.settles, isEmpty, reason: 'settled outside the planner');
+    expect(draft.checks.last.settles, [PlanDraftSettle.leaveOut], reason: 'the unknown way is passed over');
+    expect(draft.checks.first.words, contains('no text field Plan'));
+    expect(draft.releasable, isFalse);
   });
 
   test('a project the planner does not list is its refusal, passed on once without a retry', () async {
@@ -655,6 +785,31 @@ void main() {
     expect((await _refusal(source.readPlan('demo'))).name, 'BadAnswer', reason: 'a list that cannot be read');
   });
 
+  // Harm: Open on an older plan draws the project's newest instead of the plan the person opened.
+  test('a plan named by its id is read under its own path, without the list', () async {
+    final (planner, source) = await _started();
+    planner.routes['GET /projects/demo/plans/p1'] = () =>
+        _Reply(200, {'id': 'p1', 'state': 'ENDED', 'revision': 4, 'stories': <Object>[], 'placements': <Object>[]});
+    expect((await source.readPlan('demo', plan: 'p1')).id, 'p1');
+    expect(planner.targets, ['GET /projects/demo/plans/p1?placements=true'], reason: 'the list is not read');
+  });
+
+  // Harm: a running plan the person ends is never ended, or ended on a revision the person did not see.
+  test('a plan is ended with the revision seen, under its own path', () async {
+    final (planner, source) = await _started();
+    planner.routes['POST /projects/demo/plans/p1/end'] = () =>
+        _Reply(200, {'id': 'p1', 'state': 'ENDED', 'revision': 5, 'stories': <Object>[]});
+    final ended = await source.endPlan('demo', 'p1', 4);
+    expect(planner.targets.last, 'POST /projects/demo/plans/p1/end');
+    expect(jsonDecode(planner.calls.last.body), {
+      'seen': {'revision': 4},
+    });
+    expect((ended.id, ended.state, ended.revision), ('p1', 'ENDED', 5));
+    planner.routes['POST /projects/demo/plans/p1/end'] = () =>
+        _Reply.problem('NoPlan', {'project': 'demo'}, 'The plan no longer runs.', 404);
+    expect((await _refusal(source.endPlan('demo', 'p1', 5))).name, 'NoPlan');
+  });
+
   // Harm: a lane's sub-agents or the plan's bounds never reach the planner, or reach it with inputs left alone.
   test('a plan\'s inputs patch only what the person set, with the revision seen', () async {
     final (planner, source) = await _started();
@@ -673,18 +828,6 @@ void main() {
       'usage': {'tokens': 5},
       'seen': {'revision': 7},
     });
-  });
-
-  // Harm: the window offers a draft the planner cannot keep, and the person's picks are lost on the first send.
-  test('the planner keeps no draft yet, which every draft call says', () async {
-    final (_, source) = await _started();
-    for (final call in <Future<Object?> Function()>[
-      () => source.readDraft('demo'),
-      () => source.putDraft('demo', ['B1']),
-      () => source.releaseDraft('demo', 1),
-    ]) {
-      await expectLater(call(), throwsA(isA<PlanningUnsupported>()));
-    }
   });
 
   // Harm: a Read anew the planner never got is taken as read, or one sent to another path reads nothing anew.

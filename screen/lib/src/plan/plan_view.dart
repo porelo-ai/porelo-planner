@@ -5,8 +5,8 @@
 /// computes no schedule: each change the person makes in the picture - a bar dragged, a story moved in the stories'
 /// table, an issue or a story taken out, a lane's sub-agents, the WIP limit, the end or the usage - is sent to the
 /// planner as the plan's order of its issues or as its inputs, and the planner's plan read anew. Issues the person
-/// picks go into the project's draft, which the planner places as not analyzed and which is shown beside the plan and
-/// released into a plan of its own; a planner that keeps no draft offers no picker. A planner that cannot be reached
+/// picks make a new draft, a plan of its own in the making, which the view then shows by its id with its open checks
+/// until it is released; a place that names a draft opens it the same way. A planner that cannot be reached
 /// leaves the last picture with the time it was read; an ended plan is drawn and marked so; a narrow window shows the
 /// plan as a list, whole. On a computer with the minimal installation, which makes no plan, the view says so and names
 /// the step to the full one instead.
@@ -21,6 +21,7 @@ import '../planning_board.dart';
 import '../planning_detail.dart';
 import '../ui/planning_issue_view.dart';
 import '../ui/planning_story_view.dart';
+import 'plan_draft_view.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_gantt.dart';
@@ -30,9 +31,21 @@ import 'plans_need_full.dart';
 
 /// The plan of [board]'s project, read through its source.
 class PlanningPlanView extends StatefulWidget {
-  const PlanningPlanView({super.key, required this.board, this.now, this.openLink, this.host, this.provider = ''});
+  const PlanningPlanView({
+    super.key,
+    required this.board,
+    this.now,
+    this.openLink,
+    this.host,
+    this.provider = '',
+    this.plan,
+  });
 
   final PlanningBoard board;
+
+  /// The plan the place names, by its id; a draft is shown as a draft, and after it, as any other plan, running or
+  /// ended, read and drawn by that id. None names the project's plan: its newest running one, else its newest.
+  final String? plan;
 
   /// The window; under the minimal installation it offers the machine's Installation entry only when it is a
   /// [PlanningMachinePage].
@@ -91,12 +104,14 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   /// so an answer to a read asked before is dropped too.
   int _dropped = 0;
 
-  // The project's draft as the planner answers it, null while there is none; whether the planner keeps drafts at all;
-  // whether the picture shows the draft rather than the plan; and what became of the person's last draft change.
-  PlanRead? _draft;
-  bool _draftsOffered = false;
-  bool _showDraft = false;
+  // The draft shown in place of the plan, by its id, until the planner says it is no draft or the person leaves it;
+  // and why the last draft the person asked for was not made.
+  late String? _draftShown = widget.plan;
   String? _draftWords;
+
+  // The plan read and drawn, by its id, once no draft is shown; none reads the project's plan, as does a plan named
+  // that the planner no longer holds, such as a draft deleted.
+  late String? _planShown = widget.plan;
 
   // The opened bar's story and issue, shown in the panel over the chart's right side.
   PlanningDetail? _detail;
@@ -135,9 +150,6 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     _story = null;
     _issue = null;
     _panelWhole = false;
-    _draft = null;
-    _draftsOffered = false;
-    _showDraft = false;
     _draftWords = null;
   }
 
@@ -149,8 +161,16 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
       widget.board.addListener(_boardChanged);
       // Nothing of the other board's plan stays: the new one is seen from its own revision and installation.
       _drop();
+      _draftShown = widget.plan;
+      _planShown = widget.plan;
       _boardSeen = widget.board.snapshot?.revision;
       _installationSeen = widget.board.snapshot?.installation;
+      _read();
+    } else if (old.plan != widget.plan) {
+      // Another plan named: nothing of the one drawn stays, and the one named is read.
+      _drop();
+      _draftShown = widget.plan;
+      _planShown = widget.plan;
       _read();
     }
   }
@@ -255,15 +275,24 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     final dropped = _dropped;
     setState(() => _reading = true);
     try {
-      final plan = await source.readPlan(board.project);
-      if (mounted && dropped == _dropped) {
+      // While a draft is shown, the plan beside it is the project's; after it, the one named.
+      final named = _draftShown == null ? _planShown : null;
+      PlanRead? plan;
+      try {
+        plan = await source.readPlan(board.project, plan: named);
+      } on PlanningRefusal catch (refusal) {
+        if (refusal.name != 'NoPlan' || named == null) rethrow;
+        // The plan named is gone, a draft deleted among them: the project's plan stands in its place.
+        if (_planShown == named) _planShown = null;
+        _again = true;
+      }
+      if (plan != null && mounted && dropped == _dropped) {
         setState(() {
           _plan = plan;
           _readAt = DateTime.now();
           _failed = null;
         });
         await _readExtras(source, plan.id);
-        await _readDraft(source);
       }
     } on PlanningRefusal catch (refusal) {
       if (mounted && dropped == _dropped) {
@@ -272,8 +301,6 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           // A plan the planner says is gone is no longer drawn; one it did not answer for stays with its time.
           if (refusal.name == 'NoPlan') _plan = null;
         });
-        // A draft is made while no plan runs too.
-        if (refusal.name == 'NoPlan') await _readDraft(source);
       }
     } on Object catch (error) {
       if (mounted && dropped == _dropped) {
@@ -318,32 +345,6 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     await _read();
   }
 
-  /// Reads the project's draft; a planner that keeps none offers no picker.
-  Future<void> _readDraft(PlanningPlan source) async {
-    if (widget.board.snapshot?.plansNeedFull ?? false) return;
-    final dropped = _dropped;
-    try {
-      final draft = await source.readDraft(widget.board.project);
-      if (mounted && dropped == _dropped) {
-        setState(() {
-          _draftsOffered = true;
-          _draft = draft;
-          if (draft == null) _showDraft = false;
-        });
-      }
-    } on PlanningUnsupported {
-      if (mounted && dropped == _dropped) {
-        setState(() {
-          _draftsOffered = false;
-          _draft = null;
-          _showDraft = false;
-        });
-      }
-    } on PlanningRefusal catch (refusal) {
-      if (mounted && dropped == _dropped) setState(() => _draftWords = 'The draft could not be read: ${_why(refusal)}');
-    }
-  }
-
   static String _why(PlanningRefusal refusal) => refusal.description.isEmpty ? refusal.name : refusal.description;
 
   /// The ids of the issues [plan] holds, its steps' sub-issues included.
@@ -351,63 +352,33 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     for (final placed in plan?.placements ?? const <PlanPlaced>[]) placed.group.split(':').last,
   };
 
-  /// The board's issues that neither the plan nor the draft holds, by story, and those of no story.
+  /// The board's issues that the plan drawn does not hold while it runs, by story, and those of no story; an ended
+  /// plan holds none, so the issues it left can join a new draft.
   List<PlanCandidateStory> get _candidates =>
-      planCandidates(widget.board.snapshot, {..._issuesOf(_plan), ..._issuesOf(_draft)});
+      planCandidates(widget.board.snapshot, _plan?.state == 'RUNNING' ? _issuesOf(_plan) : const <String>{});
 
-  /// Makes [issues] the draft's issues, each by its id, and shows the draft as the planner placed it; a refusal is
-  /// passed on to be shown.
-  Future<void> _putDraft(List<String> issues) async {
+  /// Makes a new draft of the issues [picked] and shows it; a refusal is said.
+  Future<void> _newDraft(Set<String> picked) async {
     final source = _source;
-    if (source == null) return;
-    final draft = await source.putDraft(widget.board.project, issues);
-    if (!mounted) return;
-    setState(() {
-      _draft = draft.placements.isEmpty ? null : draft;
-      _showDraft = _draft != null;
-      _draftWords = null;
-    });
+    if (source == null || picked.isEmpty) return;
+    try {
+      final draft = await source.createDraft(widget.board.project, planPicked(_candidates, picked));
+      if (mounted) {
+        setState(() {
+          _draftShown = draft.id;
+          _draftWords = null;
+        });
+      }
+    } on Object catch (refusal) {
+      if (mounted) setState(() => _draftWords = 'No draft was made of the issues: ${_said(refusal)}');
+    }
   }
 
-  /// Adds the issues [picked] to the draft, after those it holds.
-  Future<void> _addToDraft(Set<String> picked) => _putDraft([
-    for (final placed in _draft?.placements ?? const <PlanPlaced>[])
-      if (placed.parent == null) placed.group.split(':').last,
-    for (final issue in picked)
-      if (!_issuesOf(_draft).contains(issue)) issue,
-  ]);
-
-  /// Sends the draft's issues in the order [issues] names them by group; one left out leaves the draft.
-  Future<void> _orderDraft(List<String> issues) => _putDraft([for (final group in issues) group.split(':').last]);
-
-  /// Opens the picker while no plan is drawn, and adds what is picked to the draft.
+  /// Opens the picker while no plan is drawn, and makes a draft of what is picked.
   Future<void> _pickFirst() async {
     final picked = await planPick(context, _candidates, const {});
     if (picked == null || picked.isEmpty || !mounted) return;
-    try {
-      await _addToDraft(picked);
-    } on Object catch (refusal) {
-      if (mounted) setState(() => _draftWords = 'The issues were not added: ${_said(refusal)}');
-    }
-  }
-
-  /// Releases the draft into a plan of its own; the plan drawn stays as it is.
-  Future<void> _release(PlanRead draft) async {
-    final source = _source;
-    if (source == null) return;
-    try {
-      final plan = await source.releaseDraft(widget.board.project, draft.revision);
-      if (!mounted) return;
-      setState(() {
-        _draft = null;
-        _showDraft = false;
-        _draftWords = 'The draft was released into the plan ${plan.name ?? plan.id}.';
-      });
-    } on Object catch (refusal) {
-      if (!mounted) return;
-      setState(() => _draftWords = 'The draft was not released: ${_said(refusal)}');
-      await _readDraft(source);
-    }
+    await _newDraft(picked);
   }
 
   static String _said(Object refusal) => switch (refusal) {
@@ -419,11 +390,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   /// The refusals that say the planner did not answer, rather than answer with a refusal.
   static const _silent = {'PlannerUnreachable', 'PlannerSilent', 'TimedOut', 'Unreachable'};
 
-  /// Opens a placed group: an issue of a story under its story; an issue of no story, which owns its group, and a step of
-  /// one under no story, as the board opens such an issue.
+  /// Opens a placed group: an issue of a story under its story; an issue of no story, which owns its group, and a step
+  /// of one under no story, as the board opens such an issue.
   void _open(PlanPlaced placed) {
-    final drawn = _showDraft ? _draft : _plan;
-    final alone = drawn?.stories.any((end) => end.alone && end.story == placed.story) ?? false;
+    final alone = _plan?.stories.any((end) => end.alone && end.story == placed.story) ?? false;
     if (alone) {
       _go('', placed.group.split(':').last);
     } else {
@@ -468,17 +438,14 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
 
   String? _storyTitle(String story) =>
       _plan?.stories.where((s) => s.story == story).firstOrNull?.title ??
-      _draft?.stories.where((s) => s.story == story).firstOrNull?.title ??
       widget.board.snapshot?.stories.where((s) => s.id == story).firstOrNull?.title;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final running = _plan;
-    final draft = _showDraft ? _draft : null;
-    // The draft while the person shows it, else the plan.
-    final plan = draft ?? running;
-    if (_source == null) {
+    final plan = _plan;
+    final source = _source;
+    if (source == null) {
       return const Center(child: Text('This planner draws no plan.', key: Key('plan-unsupported')));
     }
     if (_needsFull case final installation?) {
@@ -490,6 +457,29 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         readAgain: board ? null : _readAgain(),
       );
     }
+    if (_draftShown case final shown?) {
+      // The draft takes an issue in with the story the board holds it in, and asks before a removal another issue
+      // waits for; until the board answers, or fails, no draft is drawn.
+      if (widget.board.snapshot == null && widget.board.problem == null) {
+        return const Center(child: CircularProgressIndicator(key: Key('plan-draft-board-wait')));
+      }
+      return PlanDraftView(
+        key: ValueKey(('plan-draft', widget.board.project, shown)),
+        source: source,
+        project: widget.board.project,
+        plan: shown,
+        board: widget.board.snapshot,
+        onGone: () {
+          setState(() => _draftShown = null);
+          // The plan named is no draft, or no longer: it is read as a plan, or the project's plan in its place.
+          _read();
+        },
+        onShowPlan: () {
+          setState(() => _draftShown = null);
+          _read();
+        },
+      );
+    }
     if (plan == null) {
       return switch (_failed) {
         PlanningRefusal(name: 'NoPlan') => Center(
@@ -498,22 +488,13 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('This project has no plan yet.', style: theme.textTheme.titleMedium),
-              if (_draftsOffered) ...[
-                const SizedBox(height: 8),
-                if (_draft case final kept?)
-                  OutlinedButton(
-                    key: const Key('plan-draft-show'),
-                    onPressed: () => setState(() => _showDraft = true),
-                    child: Text('Show the draft of ${_issueCount(kept)}'),
-                  )
-                else
-                  OutlinedButton.icon(
-                    key: const Key('plan-none-pick'),
-                    onPressed: _pickFirst,
-                    icon: const Icon(Icons.playlist_add),
-                    label: const Text('Pick issues for a plan of their own'),
-                  ),
-              ],
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('plan-none-pick'),
+                onPressed: _pickFirst,
+                icon: const Icon(Icons.playlist_add),
+                label: const Text('Pick issues for a plan of their own'),
+              ),
               if (_draftWords case final words?)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -555,32 +536,22 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                   : Stack(
                       children: [
                         Positioned.fill(
-                          child: draft != null
-                              ? PlanGantt(
-                                  key: const ValueKey('plan-gantt draft'),
-                                  plan: draft,
-                                  now: (widget.now ?? () => DateTime.now().toUtc())(),
-                                  onOpen: _open,
-                                  onLink: widget.openLink,
-                                  onOrder: _orderDraft,
-                                  candidates: _candidates,
-                                  onAdd: _addToDraft,
-                                )
-                              : PlanGantt(
-                                  key: const ValueKey('plan-gantt plan'),
-                                  plan: plan,
-                                  now: (widget.now ?? () => DateTime.now().toUtc())(),
-                                  onOpen: _open,
-                                  onLink: widget.openLink,
-                                  onRename: (name) => _rename(plan, name),
-                                  // Only a running plan takes a change; an ended one is read, not changed.
-                                  onOrder: plan.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
-                                  onInputs: plan.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
-                                  candidates: _draftsOffered ? _candidates : const [],
-                                  onAdd: _draftsOffered ? _addToDraft : null,
-                                  events: _events,
-                                  durations: _durations,
-                                ),
+                          child: PlanGantt(
+                            key: const ValueKey('plan-gantt plan'),
+                            plan: plan,
+                            now: (widget.now ?? () => DateTime.now().toUtc())(),
+                            onOpen: _open,
+                            onLink: widget.openLink,
+                            onRename: (name) => _rename(plan, name),
+                            // Only a running plan takes a change; an ended one is read, not changed.
+                            onOrder: plan.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
+                            onInputs: plan.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
+                            // Issues picked over the plan make a draft of their own, not a change of this plan.
+                            candidates: _candidates,
+                            onAdd: _newDraft,
+                            events: _events,
+                            durations: _durations,
+                          ),
                         ),
                         if (_story != null)
                           Positioned(
@@ -656,20 +627,6 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
             ),
           if (plan.state == 'DRAFT')
             const Chip(key: Key('plan-draft'), visualDensity: VisualDensity.compact, label: Text('Draft')),
-          if (_draft case final draft?) ...[
-            if (_plan != null)
-              TextButton(
-                key: const Key('plan-draft-show'),
-                onPressed: () => setState(() => _showDraft = !_showDraft),
-                child: Text(_showDraft ? 'Show the plan' : 'Show the draft of ${_issueCount(draft)}'),
-              ),
-            if (_showDraft)
-              FilledButton(
-                key: const Key('plan-draft-release'),
-                onPressed: draft.placements.isEmpty ? null : () => _release(draft),
-                child: const Text('Release the draft into a plan of its own'),
-              ),
-          ],
           if (_draftWords case final words?) Text(words, key: const Key('plan-draft-words'), style: muted),
           if (failed != null && readAt != null)
             Text(
@@ -696,12 +653,6 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         ],
       ),
     );
-  }
-
-  /// The draft's issues counted in words, its steps not counted.
-  static String _issueCount(PlanRead draft) {
-    final count = draft.placements.where((placed) => placed.parent == null).length;
-    return '$count ${count == 1 ? 'issue' : 'issues'}';
   }
 
   static String _clock(DateTime at) {

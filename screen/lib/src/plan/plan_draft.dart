@@ -1,0 +1,249 @@
+/// A plan's draft as the planner's draft routes answer it, read strictly: a member the screen needs that is missing or
+/// of another type refuses the whole answer with a [FormatException] naming it. A draft is a plan of its own in state
+/// DRAFT, named by its id; nothing of it runs until the person releases it.
+library;
+
+import '../client.dart';
+import 'plan_read.dart';
+
+/// One issue of a draft, with the story it is chosen with or none.
+class PlanDraftIssue {
+  const PlanDraftIssue({required this.issue, this.story});
+
+  factory PlanDraftIssue.from(Map<String, dynamic> json) =>
+      PlanDraftIssue(issue: _string(json, 'issue'), story: _optional(json, 'story'));
+
+  final String issue;
+
+  /// The story it is chosen with; null for an issue of no story.
+  final String? story;
+
+  /// Its members as putDraft and createDraft take them.
+  Map<String, Object> toJson() => {'issue': issue, 'story': ?story};
+}
+
+/// How the person settles a draft's check.
+enum PlanDraftSettle {
+  /// Takes the issue the check names into the draft.
+  takeIn('TAKE_IN'),
+
+  /// Leaves the checked issue out of the draft.
+  leaveOut('LEAVE_OUT');
+
+  const PlanDraftSettle(this.wire);
+
+  /// Its name as the planner writes it.
+  final String wire;
+}
+
+/// One open check of a draft: what stands against one of its issues, and how the person settles it.
+class PlanDraftCheck {
+  const PlanDraftCheck({required this.kind, required this.issue, this.names, required this.settles});
+
+  /// Reads one check; a way to settle it the screen does not know is passed over. A check left with none is shown by
+  /// its words alone: it is settled outside the planner, as NO_PLAN_FIELD is by adding the field to the board.
+  factory PlanDraftCheck.from(Map<String, dynamic> json) {
+    final settles = [
+      for (final settle in _list(json, 'settles'))
+        ?PlanDraftSettle.values.where((each) => each.wire == settle).firstOrNull,
+    ];
+    return PlanDraftCheck(
+      kind: _string(json, 'kind'),
+      issue: _string(json, 'issue'),
+      names: _optional(json, 'names'),
+      settles: settles,
+    );
+  }
+
+  /// The checks a `DraftNotReady` refusal names in its `checks` parameter; none for every other refusal or a
+  /// parameter that cannot be read.
+  static List<PlanDraftCheck> ofRefusal(PlanningRefusal refusal) {
+    if (refusal.name != 'DraftNotReady') return const [];
+    try {
+      return [
+        for (final check in refusal.parameters['checks'] as List) PlanDraftCheck.from(_object(check, 'checks[]')),
+      ];
+    } on Object {
+      return const [];
+    }
+  }
+
+  /// What stands against the issue: NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE,
+  /// DEPENDENCY_OUTSIDE or HELD_BY_PLAN; a kind the screen does not know is shown by its name.
+  final String kind;
+
+  /// The draft's issue the check stands on.
+  final String issue;
+
+  /// What it names besides: the field, the state, the story, the blocker, or the plan's id or the Plan field's text;
+  /// null for the others.
+  final String? names;
+
+  /// How the person may settle it in the draft, in the planner's order; empty for a check settled outside the planner.
+  final List<PlanDraftSettle> settles;
+
+  /// The check in words.
+  String get words => switch (kind) {
+    'NO_PLAN_FIELD' => _noPlanField(names),
+    'NOT_ON_BOARD' => '$issue is not on the board.',
+    'NOT_IN_STORY' => '$issue is not in the story${names == null ? '' : ' $names'}.',
+    'NOT_IN_BACKLOG' => '$issue is not in the backlog${names == null ? '' : ': it is in $names'}.',
+    'NO_ESTIMATE' => '$issue has no estimate.',
+    'DEPENDENCY_OUTSIDE' => '$issue waits for ${names ?? 'an issue'}, which is not done and no plan holds.',
+    'HELD_BY_PLAN' => '$issue is held by the running plan${names == null ? '' : ' $names'}.',
+    _ => '$issue: $kind${names == null ? '' : ' ($names)'}.',
+  };
+}
+
+/// The words of a check NO_PLAN_FIELD, naming the [field] it lacks.
+String _noPlanField(String? field) => [
+  "The project's board has no text field ${field ?? 'Plan'}, which a released plan marks its issues in;",
+  'add it to the board to release a plan. A project kept in a local directory keeps no plans.',
+].join(' ');
+
+/// A plan's draft with its open checks.
+class PlanDraft {
+  const PlanDraft({required this.id, this.name, required this.revision, required this.issues, required this.checks});
+
+  /// Reads getDraft's, putDraft's or createDraft's answer.
+  factory PlanDraft.from(Map<String, dynamic> json) => PlanDraft(
+    id: _string(json, 'id'),
+    name: _optional(json, 'name'),
+    revision: _int(json, 'revision'),
+    issues: [for (final issue in _list(json, 'issues')) PlanDraftIssue.from(_object(issue, 'issues[]'))],
+    checks: [for (final check in _list(json, 'checks')) PlanDraftCheck.from(_object(check, 'checks[]'))],
+  );
+
+  final String id;
+
+  /// The name the person gave it; null while it has none.
+  final String? name;
+
+  /// The revision of its last event, which putDraft, deleteDraft and releasePlan send back as seen.
+  final int revision;
+
+  /// Its issues in the person's order.
+  final List<PlanDraftIssue> issues;
+
+  /// Its open checks; empty when it may be released.
+  final List<PlanDraftCheck> checks;
+
+  /// Its name, or `Draft <id>` while it has none.
+  String get title => name ?? 'Draft $id';
+
+  /// Whether it may be released: it holds an issue and no check is open.
+  bool get releasable => issues.isNotEmpty && checks.isEmpty;
+
+  /// This draft as the plans list shows it before it is read anew.
+  PlanSummary summary(String project) => PlanSummary(
+    id: id,
+    name: name,
+    state: 'DRAFT',
+    project: project,
+    revision: revision,
+    stories: [
+      for (final story in {for (final issue in issues) ?issue.story}) PlanSummaryStory(story: story),
+      for (final issue in issues)
+        if (issue.story == null) PlanSummaryStory(issue: issue.issue),
+    ],
+    issues: issues.length,
+    built: 0,
+    checks: [for (final check in checks) PlanSummaryReason(code: check.kind, text: check.words)],
+  );
+}
+
+/// What became of the order of one story, or one issue of no story, of a released plan.
+class PlanOrder {
+  const PlanOrder({
+    required this.run,
+    this.story,
+    required this.issues,
+    required this.offers,
+    this.refused,
+    this.detail,
+  });
+
+  factory PlanOrder.from(Map<String, dynamic> json) => PlanOrder(
+    run: _string(json, 'run'),
+    story: _optional(json, 'story'),
+    issues: [for (final issue in _list(json, 'issues')) _text(issue, 'issues[]')],
+    offers: [for (final offer in _list(json, 'offers')) _text(offer, 'offers[]')],
+    refused: _optional(json, 'refused'),
+    detail: _optional(json, 'detail'),
+  );
+
+  /// The story, or the issue of no story.
+  final String run;
+
+  /// The story; null for an issue of no story.
+  final String? story;
+
+  /// The plan's issues the order named.
+  final List<String> issues;
+
+  /// The offers the order made; empty where it was refused.
+  final List<String> offers;
+
+  /// The refusal that left it without a run, and the planner's words for it; null where it was ordered.
+  final String? refused;
+  final String? detail;
+
+  /// What became of it, in words.
+  String get words {
+    final what = story == null ? 'The issue $run' : 'The story $run';
+    if (refused case final refused?) {
+      return detail == null || detail!.isEmpty
+          ? '$what was not ordered ($refused).'
+          : '$what was not ordered ($refused): $detail';
+    }
+    final offered = offers.length == 1 ? '1 offer' : '${offers.length} offers';
+    return '$what was ordered with ${issues.join(', ')}: $offered.';
+  }
+}
+
+/// A released plan as it started, with what became of the order of each of its stories and issues of no story.
+class PlanReleased {
+  const PlanReleased({required this.plan, required this.orders});
+
+  /// Reads releasePlan's answer.
+  factory PlanReleased.from(Map<String, dynamic> json) => PlanReleased(
+    plan: PlanRead.from(_object(json['plan'], 'plan')),
+    orders: [for (final order in _list(json, 'orders')) PlanOrder.from(_object(order, 'orders[]'))],
+  );
+
+  final PlanRead plan;
+  final List<PlanOrder> orders;
+
+  /// The orders the planner refused.
+  List<PlanOrder> get refused => [
+    for (final order in orders)
+      if (order.refused != null) order,
+  ];
+}
+
+Map<String, dynamic> _object(Object? value, String name) => switch (value) {
+  final Map<String, dynamic> json => json,
+  _ => throw FormatException('$name is not an object'),
+};
+
+List<Object?> _list(Map<String, dynamic> json, String name) => switch (json[name]) {
+  final List<Object?> list => list,
+  _ => throw FormatException('$name is not a list'),
+};
+
+String _text(Object? value, String name) => switch (value) {
+  final String text => text,
+  _ => throw FormatException('$name is not a string'),
+};
+
+String _string(Map<String, dynamic> json, String name) => switch (json[name]) {
+  final String text when text.isNotEmpty => text,
+  _ => throw FormatException('$name is missing or not a string'),
+};
+
+String? _optional(Map<String, dynamic> json, String name) => json[name] == null ? null : _string(json, name);
+
+int _int(Map<String, dynamic> json, String name) => switch (json[name]) {
+  final num number when number == number.roundToDouble() => number.toInt(),
+  _ => throw FormatException('$name is missing or not a whole number'),
+};

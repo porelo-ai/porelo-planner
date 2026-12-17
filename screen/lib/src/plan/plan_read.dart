@@ -2,15 +2,17 @@
 /// that is missing or of another type refuses the whole answer with a [FormatException] naming it.
 library;
 
+import 'plan_draft.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
 
 /// A source that reads a project's plans offers this beside `PlanningSource`; every plan but the one [readPlan] picks
 /// is named by its id.
 abstract interface class PlanningPlan {
-  /// The plan of [project] the screen shows, as last computed, with its placements: of the plans the planner lists,
-  /// the newest running one, else the newest. A project without a plan is refused as `NoPlan`.
-  Future<PlanRead> readPlan(String project);
+  /// The plan of [project] the screen shows, as last computed, with its placements: the plan [plan] where one is named,
+  /// else of the plans the planner lists the newest running one, else the newest. A project without a plan, and a plan
+  /// named that the project does not hold, are refused as `NoPlan`.
+  Future<PlanRead> readPlan(String project, {String? plan});
 
   /// One page of the events of the plan [plan] of [project] from the revision [since], 1 and on; a revision the
   /// planner no longer keeps is refused as `RevisionGone` with the oldest kept revision in its `oldest` parameter.
@@ -25,6 +27,10 @@ abstract interface class PlanningPlan {
   /// `InvalidInput`, a plan that no longer runs as `NoPlan`.
   Future<PlanRead> renamePlan(String project, String plan, String name, int seen);
 
+  /// Ends the running plan [plan] of [project], seen at its revision [seen], as the person decides, and answers the
+  /// plan as it then stands. A stale [seen] is refused as `PlanChanged`, a plan that no longer runs as `NoPlan`.
+  Future<PlanRead> endPlan(String project, String plan, int seen);
+
   /// Sets the order of the running plan [plan] of [project] to [issues], each named by its group (`<story>:<issue>`,
   /// or `<issue>` for an issue of no story; a sub-issue's step goes with its issue and is not named), on the plan's
   /// revision [seen]; the plan is placed anew, which a read then answers. A stale [seen] is refused as `PlanChanged`.
@@ -37,30 +43,32 @@ abstract interface class PlanningPlan {
   /// refused as `PlanChanged`, sub-agents above [planMostSubAgents] or a lane the plan does not know as `InvalidInput`.
   Future<void> setPlanInputs(String project, String plan, PlanInputsSet inputs, int seen);
 
-  /// The draft of [project]: the issues the person picked for a plan of their own, placed by the planner and marked
-  /// as not analyzed; null while there is none. A planner without drafts refuses it as `PlanningUnsupported`.
-  Future<PlanRead?> readDraft(String project);
+  /// Makes a new draft of [project] of [issues], in the person's order, under an id the planner makes, and answers it
+  /// with its open checks; [issues] may be empty. An issue named twice is refused as `InvalidSettings`.
+  Future<PlanDraft> createDraft(String project, List<PlanDraftIssue> issues);
 
-  /// Makes [issues] the draft's issues of [project], each by its id, and answers the draft as the planner placed it;
-  /// no issue leaves the draft without one.
-  Future<PlanRead> putDraft(String project, List<String> issues);
+  /// The draft [plan] of [project] with its open checks. A plan the project does not hold, one that is no draft and a
+  /// deleted draft are refused as `NoPlan`.
+  Future<PlanDraft> readDraft(String project, String plan);
 
-  /// Releases the draft of [project] the person saw at the revision [seen] into a plan of its own, and answers that
-  /// plan; the draft is gone after it. A stale [seen] is refused as `PlanChanged`, an empty draft as `InvalidInput`.
-  Future<PlanRead> releaseDraft(String project, int seen);
+  /// Makes [issues] the issues of the draft [plan] of [project], in the person's order, on the draft's revision [seen],
+  /// and answers the draft with its open checks. A stale [seen] is refused as `PlanChanged`, an issue named twice as
+  /// `InvalidSettings`, a draft that is gone as `NoPlan`.
+  Future<PlanDraft> putDraft(String project, String plan, List<PlanDraftIssue> issues, int seen);
+
+  /// Deletes the draft [plan] of [project] seen at its revision [seen]; nothing on the board changes. A stale [seen] is
+  /// refused as `PlanChanged`, a draft that is gone as `NoPlan`.
+  Future<void> deleteDraft(String project, String plan, int seen);
 
   /// Every plan the planner of this machine keeps, of every project it plans here: running, drafted and ended, each
   /// once with its figures. Under the minimal installation it is refused as `PlansNeedFullInstallation`.
   Future<PlansList> readPlans();
 
-  /// Releases the draft [plan] of [project], seen at its revision [seen], into a running plan, and answers it. A stale
-  /// [seen] is refused as `PlanChanged`, a draft with a check open as `ChecksOpen` naming its checks. A planner without
-  /// drafts refuses it as `PlanningUnsupported`.
-  Future<PlanSummary> releasePlan(String project, String plan, int seen);
-
-  /// Makes a new draft of [project], holding no issue yet, and answers it. A planner without drafts refuses it as
-  /// `PlanningUnsupported`.
-  Future<PlanSummary> newPlan(String project);
+  /// Releases the draft [plan] of [project], seen at its revision [seen], into a running plan of its own, and answers
+  /// it with what became of the order of each of its stories and issues of no story. A plan that is no draft and a
+  /// draft that is gone are refused as `NoPlan`, a stale [seen] as `PlanChanged`, a draft of no issue as `DraftEmpty`,
+  /// a draft with a check open as `DraftNotReady` naming its checks.
+  Future<PlanReleased> releasePlan(String project, String plan, int seen);
 }
 
 /// The most sub-agents a lane has, as the planner takes them in the plan's inputs.
@@ -108,15 +116,16 @@ class PlansList {
   Set<String> get projects => {for (final plan in plans) plan.project};
 }
 
-/// One plan of the machine with its figures.
+/// One plan of the machine with its figures, as listPlans's `PlanSummary` names them.
 ///
 /// Its form: `id`, `name` (absent while it has none), `state` (`RUNNING`, `DRAFT` or `ENDED`), `project`, `revision`,
-/// `stories` (each `{story, title}`), `issues` and `built` (how many of them are built), `started` (absent for a
-/// draft), `ended` (for an ended plan alone), `bounds` (`{end, tokens}`, absent where none is set), `timeUsed` (the
-/// share of its time from start to end passed, 0 to 1; absent for a draft), `tokensUsed` (absent where a task of it
-/// recorded no totals, never 0 for that), `needsYou` (how many of the project's items that need the person its scope
-/// holds), `lanes` (each `{lane, subAgentsMost}`), `endedReason` (`{code, text}`, for an ended plan alone) and `checks`
-/// (a draft's open checks, each `{code, text}`).
+/// `stories` (each `{story | issue, title?}`: a story, or an issue of no story, its title absent while the planner
+/// holds no board), `issues`, `built` (how many of them are built; absent while the planner holds no board),
+/// `bounds` (`{end, tokens}`; a draft's are those the work rules give now), `started` (absent for a draft), `ended`
+/// and `endedReason` (`{code, text}`, for an ended plan alone), `timeUsed` (the share of its time used, 0 to 1;
+/// absent for a draft), `tokensUsed` (absent for a draft and wherever it is not known whole, never 0 for that),
+/// `needsYou`, `lanes` (each `{lane, subAgentsMost}`) and `checks` (a draft's open checks, each `{code, text}`; absent
+/// for a plan that is no draft and while the planner holds no board).
 class PlanSummary {
   const PlanSummary({
     required this.id,
@@ -126,7 +135,7 @@ class PlanSummary {
     required this.revision,
     this.stories = const [],
     this.issues = 0,
-    this.built = 0,
+    this.built,
     this.started,
     this.ended,
     this.end,
@@ -136,11 +145,11 @@ class PlanSummary {
     this.needsYou = 0,
     this.lanes = const [],
     this.endedReason,
-    this.checks = const [],
+    this.checks,
   });
 
   factory PlanSummary.from(Map<String, dynamic> json) {
-    final bounds = json['bounds'] == null ? null : _object(json['bounds'], 'bounds');
+    final bounds = _object(json['bounds'], 'bounds');
     final reason = json['endedReason'] == null ? null : _object(json['endedReason'], 'endedReason');
     double? share(String name) => switch (json[name]) {
       null => null,
@@ -156,31 +165,27 @@ class PlanSummary {
       },
       project: _string(json, 'project'),
       revision: _int(json, 'revision'),
-      stories: [
-        for (final story in _list(json, 'stories', optional: true))
-          PlanSummaryStory(
-            story: _string(_object(story, 'stories[]'), 'story'),
-            title: _optional(_object(story, 'stories[]'), 'title'),
-          ),
-      ],
+      stories: [for (final story in _list(json, 'stories')) PlanSummaryStory.from(_object(story, 'stories[]'))],
       issues: _int(json, 'issues'),
-      built: _int(json, 'built'),
+      built: json['built'] == null ? null : _int(json, 'built'),
       started: json['started'] == null ? null : _time(json, 'started'),
       ended: json['ended'] == null ? null : _time(json, 'ended'),
-      end: bounds == null ? null : _time(bounds, 'end'),
-      tokens: bounds == null || bounds['tokens'] == null ? null : _int(bounds, 'tokens'),
+      end: _time(bounds, 'end'),
+      tokens: _int(bounds, 'tokens'),
       timeUsed: share('timeUsed'),
       tokensUsed: json['tokensUsed'] == null ? null : _int(json, 'tokensUsed'),
-      needsYou: json['needsYou'] == null ? 0 : _int(json, 'needsYou'),
+      needsYou: _int(json, 'needsYou'),
       lanes: [
-        for (final lane in _list(json, 'lanes', optional: true))
+        for (final lane in _list(json, 'lanes'))
           PlanSummaryLane(
             lane: _string(_object(lane, 'lanes[]'), 'lane'),
             subAgentsMost: _int(_object(lane, 'lanes[]'), 'subAgentsMost'),
           ),
       ],
-      endedReason: reason == null ? null : _string(reason, 'text'),
-      checks: [for (final check in _list(json, 'checks', optional: true)) _string(_object(check, 'checks[]'), 'text')],
+      endedReason: reason == null ? null : PlanSummaryReason.from(reason),
+      checks: json['checks'] == null
+          ? null
+          : [for (final check in _list(json, 'checks')) PlanSummaryReason.from(_object(check, 'checks[]'))],
     );
   }
 
@@ -197,36 +202,41 @@ class PlanSummary {
   /// The revision of its last event, which a release sends back as seen.
   final int revision;
 
+  /// Its stories, then its issues of no story.
   final List<PlanSummaryStory> stories;
 
-  /// How many issues it holds, and how many of them are built.
+  /// How many issues it holds.
   final int issues;
-  final int built;
+
+  /// How many of them are built; null while the planner holds no board, which is never shown as 0.
+  final int? built;
 
   /// When it started, none for a draft; when it ended, for an ended plan alone.
   final DateTime? started;
   final DateTime? ended;
 
-  /// Its bounds: when it ends at the latest and its usage bound in tokens; null where none is set.
+  /// Its bounds: when it ends at the latest and its usage bound in tokens.
   final DateTime? end;
   final int? tokens;
 
-  /// The share of its time from start to end passed, 0 to 1; null for a draft.
+  /// The share of its time used, 0 to 1; null for a draft.
   final double? timeUsed;
 
-  /// The tokens its tasks used; null where a task of it recorded no totals.
+  /// The tokens its tasks used; null where not known whole, which is never shown as 0.
   final int? tokensUsed;
 
   /// How many of its project's items that need the person its scope holds.
   final int needsYou;
 
+  /// Each lane's answer from its last analysis; empty before one.
   final List<PlanSummaryLane> lanes;
 
-  /// Why it ended, in the planner's words; null for a plan that did not end.
-  final String? endedReason;
+  /// Why it ended, by its code and in the planner's words; null for a plan that did not end.
+  final PlanSummaryReason? endedReason;
 
-  /// A draft's open checks, in the planner's words; empty once they are settled.
-  final List<String> checks;
+  /// A draft's open checks, each by its code and in the planner's words: empty once they are settled, null for a plan
+  /// that is no draft and while the planner holds no board.
+  final List<PlanSummaryReason>? checks;
 
   /// Its name, or `Plan <id>` while it has none.
   String get title => name ?? 'Plan $id';
@@ -243,15 +253,58 @@ class PlanSummary {
   }
 }
 
-/// A story of a plan of the machine.
-class PlanSummaryStory {
-  const PlanSummaryStory({required this.story, this.title});
+/// The codes of a draft's checks, as the planner's draft check names them; a reader shows the words of any other.
+const planCheckCodes = {
+  'NO_PLAN_FIELD',
+  'NOT_ON_BOARD',
+  'NOT_IN_STORY',
+  'NOT_IN_BACKLOG',
+  'NO_ESTIMATE',
+  'DEPENDENCY_OUTSIDE',
+  'HELD_BY_PLAN',
+};
 
-  final String story;
+/// A reason of a plan of the machine, a draft's check or why it ended: a fixed code and the planner's words.
+class PlanSummaryReason {
+  const PlanSummaryReason({required this.code, required this.text});
+
+  /// Reads `{code, text}`.
+  factory PlanSummaryReason.from(Map<String, dynamic> json) =>
+      PlanSummaryReason(code: _string(json, 'code'), text: _string(json, 'text'));
+
+  final String code;
+  final String text;
+}
+
+/// A story of a plan of the machine, or an issue of no story it holds: exactly one of [story] and [issue].
+class PlanSummaryStory {
+  const PlanSummaryStory({this.story, this.issue, this.title})
+    : assert((story == null) != (issue == null), 'a story or an issue of no story');
+
+  /// Reads `{story, title}` or `{issue, title}`; one naming both or neither refuses the answer.
+  factory PlanSummaryStory.from(Map<String, dynamic> json) {
+    final story = _optional(json, 'story');
+    final issue = _optional(json, 'issue');
+    if ((story == null) == (issue == null)) {
+      throw const FormatException('stories[] names neither or both of story and issue');
+    }
+    return PlanSummaryStory(story: story, issue: issue, title: _optional(json, 'title'));
+  }
+
+  /// The story, or null for an issue of no story.
+  final String? story;
+
+  /// The issue of no story, or null for a story.
+  final String? issue;
+
+  /// Its title on the board; null while the planner holds no board or no such item.
   final String? title;
 
-  /// Its number, as a story's id ends in it.
-  String get short => story.split('#').last;
+  /// The story's id, else the issue's.
+  String get id => story ?? issue!;
+
+  /// Its number, as its id ends in it.
+  String get short => id.split('#').last;
 }
 
 /// A lane of a plan of the machine, its agent's, with the most sub-agents its last analysis named.

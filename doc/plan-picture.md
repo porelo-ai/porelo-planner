@@ -14,9 +14,10 @@ All, Running, Drafts and Ended show the plans of one state. The filter keeps the
 their name, project, or a story's number or title. The sort, by state, name, project or end, is kept for the machine.
 The fold of a row shows its stories, its lanes with the most sub-agents each, and its bounds.
 
-Open shows a running or ended plan in the plan view. Release releases a draft whose checks are settled, and New plan
-makes a draft, where the planner offers drafts; the planner says when it does not. While a check of a draft is open,
-Release shows the checks instead. On a computer of the minimal installation the page lists no plan and names the step to
+Open shows a running or ended plan in the plan view, and a draft with its issues and open checks. Release releases a
+draft whose checks are settled and names each story or issue of no story the planner did not order; New plan makes an
+empty draft and opens it; Delete the draft, in a draft's menu, deletes it once you confirm it. While a check of a draft
+is open, Release shows the checks instead. On a computer of the minimal installation the page lists no plan and names the step to
 the full installation; a planner that does not answer is said, never shown as a machine without plans.
 
 ## You want to see when all of it is built
@@ -76,10 +77,16 @@ and why, and the plan is drawn as the planner holds it now.
 
 Add stories opens a word search over the board's stories and their issues; every word must occur in a story's number,
 title or issues. Issues of no story stand in a group No story of their own. Pick a story whole or issue by issue; the
-picks stay while the words change, and Clear all drops them. Add puts them into the project's draft, which the planner
-places on the lanes of their repositories' agents, hatched as not analyzed, and the window shows instead of the plan.
-Show the plan and Show the draft switch between both; Release the draft makes it a plan of its own and leaves the
-running plan as it is. A planner that keeps no draft offers no Add stories.
+picks stay while the words change, and Clear all drops them. Add makes a new draft of them, a plan of its own in the
+making, and the window shows it instead of the plan; a project without a plan offers the same picker.
+
+A draft shows its issues by story, the issues of no story in a group No story of their own, and each open check the
+planner names: an issue not on the board or not in its story, one outside the backlog, one without an estimate, one
+waiting for an issue not done that no plan holds, and one a running plan holds. Settle each check the way the planner
+offers: take in the issue it waits for, or leave the checked issue out. Add stories and issues adds to the draft;
+removing a story or an issue takes a sub-issue's issue and its steps with it, asks first where another issue of the
+draft waits for it, and leaves the board as it is. Release into a plan of its own shows once no check is open; it
+leaves the running plan as it is and names what became of each story's order, an issue of no story as not ordered.
 
 ## You want to know whether the run keeps to its plan
 

@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import 'plan_draft.dart';
 
 /// An issue of the board that can join a plan.
 class PlanCandidateIssue {
@@ -83,6 +84,19 @@ List<PlanCandidateStory> planCandidates(PlanningSnapshot? board, Set<String> hel
           case final issues when issues.isNotEmpty)
         PlanCandidateStory(id: story.id, title: story.title, issues: issues, link: Uri.tryParse(story.link)),
     if (noStory.isNotEmpty) PlanCandidateStory.noStory(noStory),
+  ];
+}
+
+/// The issues [picked] as a draft takes them, in the order [candidates] shows them, each with the story it stands
+/// under or none for an issue of no story; an issue under two stories is taken once, with the first, and an issue
+/// [candidates] does not show is passed over.
+List<PlanDraftIssue> planPicked(List<PlanCandidateStory> candidates, Set<String> picked) {
+  final taken = <String>{};
+  return [
+    for (final story in candidates)
+      for (final issue in story.issues)
+        if (picked.contains(issue.id) && taken.add(issue.id))
+          PlanDraftIssue(issue: issue.id, story: story.noStory ? null : story.id),
   ];
 }
 

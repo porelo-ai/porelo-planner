@@ -150,6 +150,21 @@ abstract final class PlanningJson {
         if (entry.key == 'directory') {
           // A directory is kept whole or not at all: a shortened path would name another one.
           if (value is String && planningDirectory(value)) parameters['directory'] = value;
+        } else if (entry.key == 'checks' && value is List<Object?>) {
+          // A draft not ready names each open check, as getDraft names it; only the members a check has are kept.
+          parameters['checks'] = List<Map<String, dynamic>>.unmodifiable([
+            for (final check in value.take(3000))
+              if (check is Map<String, dynamic>)
+                <String, dynamic>{
+                  for (final key in const ['kind', 'issue', 'names'])
+                    if (check[key] case final String text) key: bounded(text),
+                  if (check['settles'] case final List<Object?> settles)
+                    'settles': [
+                      for (final settle in settles.take(3))
+                        if (settle is String) bounded(settle),
+                    ],
+                },
+          ]);
         } else if (value is String) {
           parameters[entry.key] = bounded(value);
         } else if (value is int && value >= 0 && value <= 2147483647) {

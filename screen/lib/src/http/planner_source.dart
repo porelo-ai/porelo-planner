@@ -8,6 +8,7 @@ import '../models.dart';
 import '../planning_limits.dart';
 import '../project_work.dart';
 import '../planning_machines.dart';
+import '../plan/plan_draft.dart';
 import '../plan/plan_durations.dart';
 import '../plan/plan_events.dart';
 import '../plan/plan_read.dart';
@@ -156,11 +157,13 @@ class HttpPlanningSource extends ChangeNotifier
   @override
   Future<PlanningSnapshot> planningWorkflow(String project) => _workflow(project);
 
-  /// Reads `GET /projects/{project}/plans` and then `GET /projects/{project}/plans/{plan}?placements=true` of the
-  /// newest running plan it lists, else of the newest; neither answers a revision. A project that lists no plan is
-  /// refused as `NoPlan`, and an answer that cannot be read is the planner's `BadAnswer`.
+  /// Reads `GET /projects/{project}/plans/{plan}?placements=true` of the plan named, else first `GET
+  /// /projects/{project}/plans` and then that of the newest running plan it lists, else of the newest; neither answers
+  /// a revision. A project that lists no plan is refused as `NoPlan`, and an answer that cannot be read is the
+  /// planner's `BadAnswer`.
   @override
-  Future<PlanRead> readPlan(String project) async {
+  Future<PlanRead> readPlan(String project, {String? plan}) async {
+    if (plan != null) return _readPlan(project, plan);
     final listed = await _calls.read(project, ['plans'], revision: false);
     final String id;
     try {
@@ -298,20 +301,64 @@ class HttpPlanningSource extends ChangeNotifier
     );
   }
 
-  /// The planner offers no draft routes yet.
+  /// Sends `POST /projects/{project}/plans` with the draft's issues, which answers the new draft and no revision.
   @override
-  Future<PlanRead?> readDraft(String project) async =>
-      throw const PlanningUnsupported('the planner keeps no draft of a plan yet');
+  Future<PlanDraft> createDraft(String project, List<PlanDraftIssue> issues) async => _draft(
+    await _calls.write(
+      project,
+      ['plans'],
+      {
+        'issues': [for (final issue in issues) issue.toJson()],
+      },
+      revision: false,
+    ),
+  );
 
-  /// The planner offers no draft routes yet.
+  /// Reads `GET /projects/{project}/plans/{plan}/draft`, which answers no revision.
   @override
-  Future<PlanRead> putDraft(String project, List<String> issues) async =>
-      throw const PlanningUnsupported('the planner keeps no draft of a plan yet');
+  Future<PlanDraft> readDraft(String project, String plan) async =>
+      _draft(await _calls.read(project, ['plans', plan, 'draft'], revision: false));
 
-  /// The planner offers no draft routes yet.
+  /// Sends `PUT /projects/{project}/plans/{plan}/draft` with the draft's issues and the revision seen, which answers
+  /// the draft and no revision.
   @override
-  Future<PlanRead> releaseDraft(String project, int seen) async =>
-      throw const PlanningUnsupported('the planner keeps no draft of a plan yet');
+  Future<PlanDraft> putDraft(String project, String plan, List<PlanDraftIssue> issues, int seen) async => _draft(
+    await _calls.write(
+      project,
+      ['plans', plan, 'draft'],
+      {
+        'issues': [for (final issue in issues) issue.toJson()],
+        'seen': {'revision': seen},
+      },
+      revision: false,
+      method: 'PUT',
+    ),
+  );
+
+  /// Sends `DELETE /projects/{project}/plans/{plan}/draft?seen=<seen>`, which answers 204.
+  @override
+  Future<void> deleteDraft(String project, String plan, int seen) async {
+    await _calls.http.call(
+      'DELETE',
+      _calls.uri(project, ['plans', plan, 'draft']).replace(queryParameters: {'seen': '$seen'}),
+      null,
+      revision: false,
+      wait: _calls.writeTimeout,
+    );
+  }
+
+  /// A draft the planner answered; one that cannot be read is the planner's `BadAnswer`.
+  static PlanDraft _draft(Map<String, dynamic> answer) {
+    try {
+      return PlanDraft.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered a draft that cannot be read: ${error.message}',
+      );
+    }
+  }
 
   /// Reads `GET /plans` at the planner's root, which answers every plan of the machine and no revision; an answer that
   /// cannot be read is the planner's `BadAnswer`.
@@ -325,15 +372,47 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
-  /// The planner offers no release of a draft yet.
+  /// Sends `POST /projects/{project}/plans/{plan}/release` with the revision seen, which answers the plan as it
+  /// started with each order and no revision; an answer that cannot be read is the planner's `BadAnswer`.
   @override
-  Future<PlanSummary> releasePlan(String project, String plan, int seen) async =>
-      throw const PlanningUnsupported('the planner releases no draft yet');
+  Future<PlanReleased> releasePlan(String project, String plan, int seen) async {
+    final answer = await _calls.write(
+      project,
+      ['plans', plan, 'release'],
+      {
+        'seen': {'revision': seen},
+      },
+      revision: false,
+    );
+    try {
+      return PlanReleased.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered a release that cannot be read: ${error.message}',
+      );
+    }
+  }
 
-  /// The planner offers no new draft yet.
+  /// Sends `POST /projects/{project}/plans/{plan}/end` with the revision seen, which answers the plan as it then stands
+  /// and no revision; an answer that cannot be read is the planner's `BadAnswer`.
   @override
-  Future<PlanSummary> newPlan(String project) async =>
-      throw const PlanningUnsupported('the planner makes no draft yet');
+  Future<PlanRead> endPlan(String project, String plan, int seen) async {
+    final answer = await _calls.write(
+      project,
+      ['plans', plan, 'end'],
+      {
+        'seen': {'revision': seen},
+      },
+      revision: false,
+    );
+    try {
+      return PlanRead.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered a plan that cannot be read: ${error.message}');
+    }
+  }
 
   /// Reads `GET /projects/{project}/work`, which answers no revision; an answer that cannot be read is the planner's
   /// `BadAnswer`.

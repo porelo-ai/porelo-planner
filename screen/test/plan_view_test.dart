@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/hooks.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/client.dart';
+import 'package:porelo_planning/src/plan/plan_draft.dart';
 import 'package:porelo_planning/src/plan/plan_gantt.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/plan/plan_view.dart';
@@ -36,7 +38,7 @@ Future<(MockPlanningSource, PlanningBoard)> _board(WidgetTester tester, {Map<Str
 }
 
 /// The plan view of [board] at [width], at [at], or else at 90 minutes into the mock plan.
-Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1600, DateTime? at}) async {
+Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1600, DateTime? at, String? plan}) async {
   tester.view
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
@@ -45,13 +47,34 @@ Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 160
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanningPlanView(board: board, now: () => at ?? start.add(const Duration(minutes: 90))),
+        body: PlanningPlanView(board: board, now: () => at ?? start.add(const Duration(minutes: 90)), plan: plan),
       ),
     ),
   );
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   await settle(tester);
 }
+
+/// Lets the mock source's answers arrive and the view draw them.
+Future<void> _answered(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  await settle(tester);
+}
+
+/// Picks [issue] of [story] in the open picker, found by its id.
+Future<void> _pickIssue(WidgetTester tester, String issue, String story) async {
+  await tester.enterText(find.byKey(const Key('plan-pick-search')), issue);
+  await settle(tester);
+  await tester.tap(find.byKey(Key('plan-pick-open $story')));
+  await settle(tester);
+  await tester.tap(find.byKey(Key('plan-pick-issue $issue')));
+  await settle(tester);
+}
+
+/// The issues of the one draft [source] keeps, by their ids.
+List<String> _draftIssues(MockPlanningSource source) => [
+  for (final issue in source.drafts.values.single['issues'] as List) (issue as Map)['issue'] as String,
+];
 
 void main() {
   // Harm: the window has no way to the plan, or a place naming it opens the board.
@@ -336,9 +359,11 @@ void main() {
       expect(source.planOrders, hasLength(1), reason: 'the move on the plan read again is taken');
     });
 
-    // Harm: the person cannot pick issues of two stories and of no story for a plan of their own, or a release
-    // changes the plan that runs.
-    testWidgets('issues picked of a story and of no story make a draft, which is released into a plan', (tester) async {
+    // Harm: the person cannot pick issues of two stories and of no story for a plan of their own, releases a draft
+    // with a check open, or a release changes the plan that runs.
+    testWidgets('issues of two stories and of no story make a draft, released once its open check is settled', (
+      tester,
+    ) async {
       final plan = smallPlanJson();
       (plan['placements'] as List).removeAt(0);
       (plan['stories'] as List).removeAt(1);
@@ -346,30 +371,250 @@ void main() {
       await _show(tester, board, at: at);
       await tester.tap(find.byKey(const Key('plan-add')));
       await settle(tester);
-      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'SL35');
-      await settle(tester);
-      await tester.tap(find.byKey(const Key('plan-pick-story ST2')));
+      await _pickIssue(tester, 'B542', 'ST291');
+      await _pickIssue(tester, 'F445', 'ST292');
       await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
       await settle(tester);
-      expect(find.text('No story'), findsOneWidget, reason: 'an issue of no story stands in a group of its own');
       await tester.tap(find.byKey(const Key('plan-pick-story no story')));
       await settle(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data, startsWith('3 issues of 2 stories'));
       await tester.tap(find.byKey(const Key('plan-pick-add')));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await settle(tester);
-      expect(source.drafts['demo'], isNotNull);
-      expect(find.byKey(const Key('plan-draft')), findsOneWidget, reason: 'the draft is shown');
+      await _answered(tester);
+      expect(_draftIssues(source), ['B542', 'F445', 'B900']);
+      expect(find.byKey(const Key('plan-draft-view')), findsOneWidget, reason: 'the draft is shown');
+      const check = 'F445 DEPENDENCY_OUTSIDE F444';
+      expect(find.byKey(const Key('plan-draft-check $check')), findsOneWidget);
+      expect(find.byKey(const Key('plan-draft-release')), findsNothing, reason: 'no release while a check is open');
+      expect(find.byKey(const Key('plan-draft-not-ready')), findsOneWidget);
+      for (final way in ['TAKE_IN', 'LEAVE_OUT']) {
+        expect(find.byKey(Key('plan-draft-settle $check $way')), findsOneWidget, reason: way);
+      }
+      expect(find.text('Take in F444'), findsOneWidget, reason: 'the way names the issue it takes in');
+      await tester.tap(find.byKey(const Key('plan-draft-settle $check TAKE_IN')));
+      await _answered(tester);
+      expect(_draftIssues(source), ['B542', 'F445', 'B900', 'F444'], reason: 'the blocker is taken in, last');
+      expect(find.byKey(const Key('plan-draft-check $check')), findsNothing, reason: 'taking it in settles it');
       await tester.tap(find.byKey(const Key('plan-draft-release')));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await settle(tester);
+      await _answered(tester);
       expect(source.releasedPlans['demo'], hasLength(1));
       expect(
-        {for (final placed in source.releasedPlans['demo']!.single['placements'] as List) (placed as Map)['group']},
-        {'ST2:SL35', 'B900'},
+        [for (final placed in source.releasedPlans['demo']!.single['placements'] as List) (placed as Map)['group']],
+        ['ST291:B542', 'ST292:F445', 'B900', 'ST292:F444'],
       );
-      expect(find.byKey(const Key('plan-draft-words')), findsOneWidget);
+      expect(find.byKey(const Key('plan-draft-order ST291')), findsOneWidget);
+      expect(find.byKey(const Key('plan-draft-order ST292')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('plan-draft-order B900'))).data,
+        contains('IssueOfNoStory'),
+        reason: 'the issue of no story no order took is named',
+      );
       expect(source.plans['demo']!['revision'], 3, reason: 'the running plan is left as it is');
-      expect(find.text('The small round'), findsOneWidget, reason: 'the running plan is drawn again');
+      await tester.tap(find.byKey(const Key('plan-draft-show-plan')));
+      await _answered(tester);
+      expect(find.text('The small round'), findsOneWidget, reason: 'the running plan is drawn again, unchanged');
+    });
+
+    // Harm: the issues an ended plan left unstarted cannot be picked into a new draft, since the picker hides every
+    // issue the ended plan held.
+    testWidgets('an ended plan\'s issues can be picked into a new draft', (tester) async {
+      final (source, board) = await _board(tester, plan: smallPlanJson()..['state'] = 'ENDED');
+      await _show(tester, board, at: at);
+      await tester.tap(find.byKey(const Key('plan-add')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
+      await settle(tester);
+      expect(find.byKey(const Key('plan-pick-story no story')), findsOneWidget, reason: 'B900 of the ended plan');
+    });
+
+    // Harm: an issue of no story added to a draft is shown under some story, or lost.
+    testWidgets('Add stories in a draft groups an issue of no story under its own group, last', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const []);
+      await _show(tester, board, at: at, plan: draft.id);
+      expect(find.byKey(const Key('plan-draft-empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-draft-add')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('plan-pick-story no story')));
+      await settle(tester);
+      await _pickIssue(tester, 'B871', 'ST296');
+      await tester.tap(find.byKey(const Key('plan-pick-add')));
+      await _answered(tester);
+      expect(_draftIssues(source), ['B871', 'B900'], reason: 'in the order the picker shows them');
+      final group = find.byKey(const Key('plan-draft-group no story'));
+      expect(find.descendant(of: group, matching: find.byKey(const Key('plan-draft-issue B900'))), findsOneWidget);
+      expect(find.descendant(of: group, matching: find.text('No story')), findsOneWidget);
+      expect(
+        tester.getTopLeft(group).dy,
+        greaterThan(tester.getTopLeft(find.byKey(const Key('plan-draft-group ST296'))).dy),
+        reason: 'the stories first, the issues of no story last',
+      );
+      expect(find.byKey(const Key('plan-draft-release')), findsOneWidget, reason: 'no check is open');
+    });
+
+    // Harm: a draft on a board without the field Plan is refused as a bad answer, offers a way that settles nothing,
+    // or is released.
+    testWidgets('a check settled outside the planner shows its words with no way and no release', (tester) async {
+      final (source, board) = await _board(tester);
+      source.withoutPlanField.add('demo');
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'B871', story: 'ST296')]);
+      await _show(tester, board, at: at, plan: draft.id);
+      const check = 'B871 NO_PLAN_FIELD Plan';
+      expect(find.byKey(const Key('plan-draft-check $check')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('plan-draft-check $check')),
+          matching: find.textContaining("The project's board has no text field Plan"),
+        ),
+        findsOneWidget,
+      );
+      final ways = find.byWidgetPredicate((widget) => '${widget.key}'.contains('plan-draft-settle'));
+      expect(ways, findsNothing, reason: 'no way in the draft settles it');
+      expect(find.byKey(const Key('plan-draft-release')), findsNothing, reason: 'no release while it is open');
+      expect(find.byKey(const Key('plan-draft-not-ready')), findsOneWidget);
+    });
+
+    // Harm: a draft opened before the board answers takes a blocker in without its story, which the release then
+    // refuses as an issue of no story, or removes an issue without asking about the issue that waits for it.
+    testWidgets('a draft opened before the board answers waits for it, then takes a blocker in with its story', (
+      tester,
+    ) async {
+      final source = MockPlanningSource()..boardGate = Completer<void>();
+      source.boards['demo'] = mockPlanningBoard();
+      final board = PlanningBoard(source, 'demo');
+      addTearDown(() async {
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F445', story: 'ST292')]);
+      await _show(tester, board, at: at, plan: draft.id);
+      expect(board.snapshot, isNull, reason: 'the draft opens before the board answers');
+      expect(find.byKey(const Key('plan-draft-view')), findsNothing, reason: 'no draft is drawn without its board');
+      source.boardGate!.complete();
+      await _answered(tester);
+      const check = 'F445 DEPENDENCY_OUTSIDE F444';
+      await tester.tap(find.byKey(const Key('plan-draft-settle $check TAKE_IN')));
+      await _answered(tester);
+      expect(source.drafts.values.single['issues'], [
+        {'issue': 'F445', 'story': 'ST292'},
+        {'issue': 'F444', 'story': 'ST292'},
+      ], reason: 'the blocker is taken in with the story that holds it');
+    });
+
+    // Harm: a check the person settles on the board stays open in the draft shown, so the draft is never released
+    // until the person leaves it and opens it again.
+    testWidgets('a check settled on the board is gone from the open draft once the board moves on', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F445', story: 'ST292')]);
+      await _show(tester, board, at: at, plan: draft.id);
+      const check = 'F445 DEPENDENCY_OUTSIDE F444';
+      expect(find.byKey(const Key('plan-draft-check $check')), findsOneWidget);
+      expect(find.byKey(const Key('plan-draft-release')), findsNothing);
+      final current = source.boards['demo']!;
+      source.push('demo', {
+        ...current,
+        'revision': 'settled',
+        'stories': [
+          for (final story in (current['stories'] as List).cast<Map<String, dynamic>>())
+            {
+              ...story,
+              'issues': [
+                for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>())
+                  issue['id'] == 'F445' ? {...issue, 'blockedBy': const <String>[]} : issue,
+              ],
+            },
+        ],
+      });
+      await _answered(tester);
+      expect(find.byKey(const Key('plan-draft-check $check')), findsNothing, reason: 'the draft is read anew');
+      expect(find.byKey(const Key('plan-draft-release')), findsOneWidget);
+    });
+
+    // Harm: removing an issue another issue of the draft waits for is done without a word, or cannot be kept.
+    testWidgets('a removal another issue waits for is asked first, kept or done', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [
+        PlanDraftIssue(issue: 'F444', story: 'ST292'),
+        PlanDraftIssue(issue: 'F445', story: 'ST292'),
+      ]);
+      await _show(tester, board, at: at, plan: draft.id);
+      await tester.tap(find.byKey(const Key('plan-draft-remove F444')));
+      await settle(tester);
+      expect(find.byKey(const Key('plan-draft-waiting')), findsOneWidget);
+      expect(find.textContaining('F445 waits for F444'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-draft-keep')));
+      await _answered(tester);
+      expect(_draftIssues(source), ['F444', 'F445'], reason: 'kept');
+      await tester.tap(find.byKey(const Key('plan-draft-remove F444')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('plan-draft-remove-anyway')));
+      await _answered(tester);
+      expect(_draftIssues(source), ['F445']);
+      expect(find.byKey(const Key('plan-draft-check F445 DEPENDENCY_OUTSIDE F444')), findsOneWidget);
+      expect(source.board('demo')['stories'], isNotEmpty, reason: 'the board is left as it is');
+    });
+
+    // Harm: a step leaves the draft while its issue stays, so the draft holds half an issue.
+    testWidgets('a step removed takes its issue with it, and the rest stays', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [
+        PlanDraftIssue(issue: 'B889', story: 'ST296'),
+        PlanDraftIssue(issue: 'B889.1', story: 'ST296'),
+        PlanDraftIssue(issue: 'B871', story: 'ST296'),
+      ]);
+      await _show(tester, board, at: at, plan: draft.id);
+      await tester.tap(find.byKey(const Key('plan-draft-remove B889.1')));
+      await _answered(tester);
+      expect(_draftIssues(source), ['B871']);
+    });
+
+    // Harm: a draft the planner deletes stays on the screen, or its deletion is sent unasked.
+    testWidgets('a draft deleted after the person confirms it leaves the view to the plan', (tester) async {
+      final (source, board) = await _board(tester, plan: smallPlanJson());
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'B871', story: 'ST296')]);
+      await _show(tester, board, at: at, plan: draft.id);
+      await tester.tap(find.byKey(const Key('plan-draft-delete')));
+      await settle(tester);
+      expect(source.deletedDrafts, isEmpty, reason: 'asked first');
+      await tester.tap(find.byKey(const Key('plan-draft-delete-sure')));
+      await _answered(tester);
+      expect(source.deletedDrafts, ['demo/${draft.id}@1']);
+      expect(find.byKey(const Key('plan-draft-view')), findsNothing);
+      expect(find.text('The small round'), findsOneWidget);
+    });
+
+    // Harm: a place naming a running plan opens an empty draft page instead of the plan.
+    testWidgets('a place naming a plan that is no draft shows the plan', (tester) async {
+      final (_, board) = await _board(tester, plan: smallPlanJson());
+      await _show(tester, board, at: at, plan: 'small');
+      await _answered(tester);
+      expect(find.byKey(const Key('plan-draft-view')), findsNothing);
+      expect(find.text('The small round'), findsOneWidget);
+    });
+
+    // Harm: Open on an older plan of the Plans page draws the project's newest plan instead of the one opened.
+    testWidgets('a place naming an older plan draws that plan, not the project\'s', (tester) async {
+      final (source, board) = await _board(tester, plan: smallPlanJson());
+      source.releasedPlans['demo'] = [
+        smallPlanJson()
+          ..['id'] = 'older'
+          ..['name'] = 'The older round'
+          ..['state'] = 'ENDED',
+      ];
+      await _show(tester, board, at: at, plan: 'older');
+      await _answered(tester);
+      expect(find.byKey(const Key('plan-draft-view')), findsNothing);
+      expect(find.text('The older round'), findsOneWidget);
+      expect(find.text('The small round'), findsNothing);
+    });
+
+    // Harm: a place naming a plan the planner no longer holds leaves the view empty instead of the project's plan.
+    testWidgets('a place naming a plan that is gone draws the project\'s plan', (tester) async {
+      final (_, board) = await _board(tester, plan: smallPlanJson());
+      await _show(tester, board, at: at, plan: 'gone');
+      await _answered(tester);
+      expect(find.text('The small round'), findsOneWidget);
     });
   });
 
@@ -435,6 +680,64 @@ void main() {
         await tester.tap(find.byKey(const Key('plan-pick-open no story')));
         await settle(tester);
         expect(tester.takeException(), isNull, reason: 'an opened story\'s issues fit too');
+      });
+
+      // Harm: a check or a way to settle it is cut or runs off a narrow window.
+      testWidgets('a draft\'s checks fit at ${width.toInt()}', (tester) async {
+        final (source, board) = await _board(tester, plan: smallPlanJson());
+        final draft = await source.createDraft('demo', const [
+          PlanDraftIssue(issue: 'F445', story: 'ST292'),
+          PlanDraftIssue(issue: 'SL35', story: 'ST2'),
+          PlanDraftIssue(issue: 'B900'),
+        ]);
+        await _show(tester, board, width: width, at: at, plan: draft.id);
+        expect(tester.takeException(), isNull, reason: 'nothing overflows');
+        for (final check in ['F445 DEPENDENCY_OUTSIDE F444', 'SL35 NOT_IN_BACKLOG Review', 'B900 HELD_BY_PLAN small']) {
+          final shown = find.byKey(Key('plan-draft-check $check'));
+          expect(shown, findsOneWidget, reason: check);
+          for (final text in find.descendant(of: shown, matching: find.byType(Text)).evaluate()) {
+            whole(tester, find.byWidget(text.widget), width);
+          }
+        }
+      });
+
+      // Harm: the question before a removal another issue waits for is cut or runs off a narrow window, so the
+      // person cannot read what is asked or reach either answer.
+      testWidgets('a draft\'s wait before a removal fits at ${width.toInt()}', (tester) async {
+        final (source, board) = await _board(tester);
+        final draft = await source.createDraft('demo', const [
+          PlanDraftIssue(issue: 'F444', story: 'ST292'),
+          PlanDraftIssue(issue: 'F445', story: 'ST292'),
+        ]);
+        await _show(tester, board, width: width, at: at, plan: draft.id);
+        await tester.ensureVisible(find.byKey(const Key('plan-draft-remove F444')));
+        await tester.tap(find.byKey(const Key('plan-draft-remove F444')));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'nothing overflows');
+        final asked = find.byKey(const Key('plan-draft-waiting'));
+        expect(asked, findsOneWidget);
+        for (final text in find.descendant(of: asked, matching: find.byType(Text)).evaluate()) {
+          whole(tester, find.byWidget(text.widget), width);
+        }
+        for (final key in ['plan-draft-keep', 'plan-draft-remove-anyway']) {
+          whole(tester, find.byKey(Key(key)), width);
+        }
+      });
+
+      // Harm: what became of each story's order after a release is cut or runs off a narrow window.
+      testWidgets('a released draft\'s orders fit at ${width.toInt()}', (tester) async {
+        final (source, board) = await _board(tester);
+        final draft = await source.createDraft('demo', const [
+          PlanDraftIssue(issue: 'B871', story: 'ST296'),
+          PlanDraftIssue(issue: 'B900'),
+        ]);
+        await _show(tester, board, width: width, at: at, plan: draft.id);
+        await tester.tap(find.byKey(const Key('plan-draft-release')));
+        await _answered(tester);
+        expect(tester.takeException(), isNull, reason: 'nothing overflows');
+        for (final key in ['plan-draft-released-words', 'plan-draft-order ST296', 'plan-draft-order B900']) {
+          whole(tester, find.byKey(Key(key)), width);
+        }
       });
     }
   });

@@ -5,6 +5,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/client.dart';
 import 'package:porelo_planning/src/hooks.dart';
+import 'package:porelo_planning/src/plan/plan_draft.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/plan/plans_page.dart';
 import 'package:porelo_planning/src/plan/plans_read.dart';
@@ -15,7 +16,30 @@ import 'support/story_work_support.dart';
 /// tomorrow alike on every run.
 final _now = DateTime(2026, 12, 17, 10, 52);
 
-/// The ids of the mock's plans in the page's first order, by state and then name.
+/// A running plan as listPlans names it with every member it may leave out left out.
+Map<String, dynamic> _running() => {
+  'id': 'p',
+  'state': 'RUNNING',
+  'project': 'demo',
+  'revision': 1,
+  'stories': [
+    {'story': 'demo#1'},
+  ],
+  'issues': 2,
+  'bounds': {'end': '2026-12-17T20:00:00Z', 'tokens': 100},
+  'needsYou': 0,
+  'lanes': <Object>[],
+};
+
+/// The page's plans with the members [left] names left out of the plan [id].
+void Function(MockPlanningSource) _without(String id, List<String> left) => (source) {
+  final plan = source.machinePlans!.firstWhere((each) => each['id'] == id);
+  for (final member in left) {
+    plan.remove(member);
+  }
+};
+
+/// The ids of the page's plans in its first order, by state and then name.
 const _byState = ['ccng-8-9', 'plan-04-06', 'builds-fast', 'telemetry-1', 'ccng-7'];
 
 class _Shown {
@@ -27,7 +51,7 @@ class _Shown {
   final kept = <String>[];
 }
 
-/// The Plans page at [width] over the mock's five plans, or what [setUp] makes of them.
+/// The Plans page at [width] over the page's five plans, or what [setUp] makes of them.
 Future<_Shown> _show(
   WidgetTester tester, {
   required double width,
@@ -39,7 +63,7 @@ Future<_Shown> _show(
     ..physicalSize = Size(width, 2400)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final source = MockPlanningSource()..machinePlans = mockMachinePlans(_now.toUtc());
+  final source = MockPlanningSource()..machinePlans = _plans(_now.toUtc());
   setUp?.call(source);
   final plans = PlanningPlans(() => source, clock: () => _now);
   final shown = _Shown(source, plans);
@@ -121,22 +145,58 @@ void main() {
 
   // Harm: a plan of the planner's answer read with a figure it does not have, shown as 0.
   test('a plan whose tasks recorded no tokens has no share of its tokens, never 0', () {
-    final plan = PlanSummary.from({
-      'id': 'p',
-      'state': 'RUNNING',
-      'project': 'demo',
-      'revision': 1,
-      'issues': 2,
-      'built': 0,
-      'bounds': {'end': '2026-12-17T20:00:00Z', 'tokens': 100},
-    });
+    final plan = PlanSummary.from(_running());
     expect(plan.tokensUsed, isNull);
     expect(plan.tokensShare, isNull);
     expect(
-      () => PlanSummary.from({'id': 'p', 'state': 'PAUSED', 'project': 'demo', 'revision': 1, 'issues': 0, 'built': 0}),
+      () => PlanSummary.from({..._running(), 'state': 'PAUSED'}),
       throwsFormatException,
       reason: 'a state the screen does not know refuses the answer',
     );
+  });
+
+  // Harm: the list is read with a member the contract does not give, or loses one it does.
+  test('a plan is read as listPlans names it, its absent figures as unknown', () {
+    final plan = PlanSummary.from(_running());
+    expect(plan.built, isNull, reason: 'built absent while the planner holds no board');
+    expect(plan.checks, isNull, reason: 'checks absent for a plan that is no draft');
+    expect(plan.lanes, isEmpty);
+    final ended = PlanSummary.from({
+      ..._running(),
+      'state': 'ENDED',
+      'ended': '2026-12-17T09:00:00Z',
+      'endedReason': {'code': 'ENDED_BUILT', 'text': 'Every group of the plan is built.'},
+    });
+    expect((ended.endedReason?.code, ended.endedReason?.text), ('ENDED_BUILT', 'Every group of the plan is built.'));
+    final draft = PlanSummary.from({
+      ..._running(),
+      'state': 'DRAFT',
+      'checks': [
+        {'code': 'HELD_BY_PLAN', 'text': 'demo#2 is held by plan p.'},
+      ],
+    });
+    expect([for (final check in draft.checks!) check.code], ['HELD_BY_PLAN']);
+    expect(planCheckCodes, contains('HELD_BY_PLAN'));
+    for (final (story, words) in [
+      ({'story': 'demo#1', 'issue': 'demo#2'}, 'both'),
+      ({'title': 'Neither'}, 'neither'),
+    ]) {
+      expect(
+        () => PlanSummary.from({
+          ..._running(),
+          'stories': [story],
+        }),
+        throwsFormatException,
+        reason: 'a story item naming $words of story and issue',
+      );
+    }
+    for (final member in ['stories', 'bounds', 'needsYou', 'lanes']) {
+      expect(
+        () => PlanSummary.from({..._running()}..remove(member)),
+        throwsFormatException,
+        reason: 'a plan without its $member',
+      );
+    }
   });
 
   for (final width in [390.0, 1200.0]) {
@@ -160,7 +220,7 @@ void main() {
         expect(_text(tester, 'plans-line telemetry-1'), 'porelo · 1 story · 6 issues · ready to release');
         expect(
           _text(tester, 'plans-line builds-fast'),
-          'porelo · 1 story · 8 issues · 2 checks open: BLD 3 has no estimate, BLD 5 has no estimate',
+          'porelo · 1 story · 8 issues · 2 checks open: BLD 3 has no estimate. BLD 5 has no estimate.',
         );
         expect(_text(tester, 'plans-line ccng-7'), 'porelo · 1 story · 7 issues, all built · ended today 01:02');
         expect(_text(tester, 'plans-share ccng-8-9'), '35 % of its time, 22 % of its tokens');
@@ -252,7 +312,13 @@ void main() {
 
         await _tap(tester, 'plans-sort');
         await _tap(tester, 'plans-sort end');
-        expect(_rows(tester), ['ccng-7', 'ccng-8-9', 'plan-04-06', 'builds-fast', 'telemetry-1'], reason: 'none last');
+        expect(_rows(tester), [
+          'ccng-7',
+          'ccng-8-9',
+          'plan-04-06',
+          'builds-fast',
+          'telemetry-1',
+        ], reason: 'a draft by the end its bounds would give');
         expect(shown.kept, ['name', 'project', 'end']);
       });
 
@@ -271,6 +337,159 @@ void main() {
         expect(shown.opened.single.project, 'porelo-planner');
       });
 
+      // Harm: Open on an older plan hands on the project's newest, so the person never sees the plan opened.
+      testWidgets('Open hands an ended plan on by its id', (tester) async {
+        final shown = await _show(tester, width: width);
+        await _tap(tester, 'plans-open ccng-7');
+        expect([for (final plan in shown.opened) (plan.id, plan.isEnded)], [('ccng-7', true)]);
+      });
+
+      // Harm: issues of no story are counted as stories, so a plan says more stories than it holds.
+      testWidgets('a plan\'s line counts its stories alone, never its issues of no story', (tester) async {
+        await _show(
+          tester,
+          width: width,
+          setUp: (source) {
+            source.machinePlans!.firstWhere((each) => each['id'] == 'ccng-8-9')['stories'] = [
+              {'story': 'porelo-project#8'},
+              {'issue': 'porelo#77'},
+              {'issue': 'porelo#78'},
+            ];
+          },
+        );
+        expect(_text(tester, 'plans-line ccng-8-9'), startsWith('porelo · 1 story · 17 issues'));
+      });
+
+      // Harm: a draft of no issue is said ready to release, which the planner refuses as DraftEmpty.
+      testWidgets('a draft of no issue is not said ready to release', (tester) async {
+        await _show(
+          tester,
+          width: width,
+          setUp: (source) => source.machinePlans!.firstWhere((each) => each['id'] == 'telemetry-1')
+            ..['stories'] = <Object>[]
+            ..['issues'] = 0,
+        );
+        expect(_text(tester, 'plans-line telemetry-1'), 'porelo · 0 stories · 0 issues · no issue yet');
+        expect(find.byKey(const Key('plans-release telemetry-1')), findsNothing, reason: 'nothing to release');
+        expect(find.byKey(const Key('plans-open telemetry-1')), findsOneWidget, reason: 'it opens to take issues');
+        _wraps(tester);
+      });
+
+      // Harm: the row menu offers a step the plan's state does not allow, or hides one it does.
+      testWidgets('a row\'s menu offers only what its state allows', (tester) async {
+        await _show(tester, width: width);
+        for (final (plan, offered, absent) in [
+          ('ccng-8-9', ['rename', 'end'], ['delete']),
+          ('telemetry-1', ['delete'], ['rename', 'end']),
+        ]) {
+          await _tap(tester, 'plans-menu $plan');
+          for (final step in offered) {
+            expect(find.byKey(Key('plans-$step $plan')), findsOneWidget, reason: '$plan offers $step');
+          }
+          for (final step in absent) {
+            expect(find.byKey(Key('plans-$step $plan')), findsNothing, reason: '$plan offers no $step');
+          }
+          await tester.tapAt(const Offset(1, 1));
+          await settle(tester);
+        }
+        expect(find.byKey(const Key('plans-menu ccng-7')), findsNothing, reason: 'an ended plan allows no step');
+      });
+
+      // Harm: a running plan is ended unasked, or an end the person confirmed never reaches the planner.
+      testWidgets('a running plan is ended once the person confirms it', (tester) async {
+        final shown = await _show(tester, width: width);
+        await _tap(tester, 'plans-menu ccng-8-9');
+        await _tap(tester, 'plans-end ccng-8-9');
+        expect(shown.source.ends, isEmpty, reason: 'asked first');
+        await _tap(tester, 'plans-end-sure');
+        expect(shown.source.ends, ['porelo/ccng-8-9@12']);
+        expect(
+          find.descendant(of: find.byKey(const Key('plans-chip ccng-8-9')), matching: find.text('Ended')),
+          findsOneWidget,
+        );
+      });
+
+      // Harm: a step the planner refused is lost without a word.
+      testWidgets('a refused end is said', (tester) async {
+        final shown = await _show(tester, width: width);
+        shown.source.machinePlans!.firstWhere((each) => each['id'] == 'ccng-8-9')['revision'] = 13;
+        await _tap(tester, 'plans-menu ccng-8-9');
+        await _tap(tester, 'plans-end ccng-8-9');
+        await _tap(tester, 'plans-end-sure');
+        expect(shown.source.ends, isEmpty);
+        expect(_text(tester, 'plans-said'), 'The plan changed since the revision seen.');
+        _wraps(tester);
+      });
+
+      // Harm: a release the planner refused for open checks the list did not name leaves them hidden.
+      testWidgets('a release refused as not ready opens the draft\'s checks', (tester) async {
+        final shown = await _show(tester, width: width);
+        final draft = (await tester.runAsync(
+          () => shown.source.createDraft('porelo', const [PlanDraftIssue(issue: 'NOPE1')]),
+        ))!;
+        shown.source.machinePlans!.firstWhere((each) => each['id'] == draft.id).remove('checks');
+        await tester.runAsync(shown.plans.read);
+        await settle(tester);
+        await _tap(tester, 'plans-release ${draft.id}');
+        expect(shown.source.releases, isEmpty);
+        expect(_text(tester, 'plans-said'), startsWith('Not released: '));
+        final checks = find.byKey(Key('plans-checks ${draft.id}'));
+        expect(checks, findsOneWidget, reason: 'the row is opened on its checks');
+        expect(find.descendant(of: checks, matching: find.text('NOPE1 is not on the board.')), findsOneWidget);
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a read of the plans drops the state, filter or sort the person chose.
+      testWidgets('the switch, filter and sort chosen stay over a read', (tester) async {
+        final shown = await _show(tester, width: width);
+        await tester.enterText(find.byKey(const Key('plans-filter')), 'CCNG');
+        await settle(tester);
+        await _tap(tester, 'plans-sort');
+        await _tap(tester, 'plans-sort name');
+        expect(_rows(tester), ['ccng-7', 'ccng-8-9']);
+        await _tap(tester, 'plans-state running');
+        expect(_rows(tester), ['ccng-8-9']);
+        final before = shown.source.plansReads;
+        await tester.runAsync(shown.plans.read);
+        await settle(tester);
+        expect(shown.source.plansReads, before + 1, reason: 'the list is read again');
+        expect(_rows(tester), ['ccng-8-9'], reason: 'the switch and the filter stay');
+        await _tap(tester, 'plans-state all');
+        expect(_rows(tester), ['ccng-7', 'ccng-8-9'], reason: 'the sort stays');
+      });
+
+      // Harm: the page of another machine shows the state or filter chosen on the first, over its plans.
+      testWidgets('the page of another machine starts anew', (tester) async {
+        final shown = await _show(tester, width: width);
+        await _tap(tester, 'plans-state ended');
+        await tester.enterText(find.byKey(const Key('plans-filter')), 'CCNG');
+        await settle(tester);
+        expect(_rows(tester), ['ccng-7']);
+        final other = MockPlanningSource()..machinePlans = _plans(_now.toUtc());
+        final plans = PlanningPlans(() => other, clock: () => _now);
+        addTearDown(() async {
+          plans.dispose();
+          await tester.runAsync(other.end);
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PlansPage(
+                plans: plans,
+                projects: const ['porelo', 'porelo-planner'],
+                onOpen: shown.opened.add,
+                now: () => _now,
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+        expect(_rows(tester), _byState, reason: 'every plan of the other machine, by state');
+        expect(tester.widget<TextField>(find.byKey(const Key('plans-filter'))).controller!.text, isEmpty);
+        expect(other.plansReads, 1, reason: 'the other machine\'s plans are read');
+      });
+
       // Harm: a draft with a check open is released, or its checks stay hidden.
       testWidgets('a draft with checks open shows its checks instead of releasing', (tester) async {
         final shown = await _show(tester, width: width);
@@ -278,7 +497,7 @@ void main() {
         expect(shown.source.releases, isEmpty, reason: 'nothing is sent');
         final checks = find.byKey(const Key('plans-checks builds-fast'));
         expect(checks, findsOneWidget);
-        for (final check in ['BLD 3 has no estimate', 'BLD 5 has no estimate']) {
+        for (final check in ['BLD 3 has no estimate.', 'BLD 5 has no estimate.']) {
           expect(
             find.descendant(of: checks, matching: find.text(check)),
             findsOneWidget,
@@ -308,6 +527,93 @@ void main() {
         await _tap(tester, 'plans-new porelo-planner');
         expect(shown.source.newPlans, ['porelo-planner']);
         expect([for (final plan in shown.opened) (plan.project, plan.isDraft)], [('porelo-planner', true)]);
+      });
+
+      // Harm: a built count the planner could not read is shown as none built.
+      testWidgets('a plan whose built count is absent says no built count', (tester) async {
+        await _show(tester, width: width, setUp: _without('ccng-8-9', ['built']));
+        expect(_text(tester, 'plans-line ccng-8-9'), 'porelo · 2 stories · 17 issues · since 06:40 · ends 18:40');
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: tokens the planner does not know whole are shown as a share, or as none used.
+      testWidgets('a plan whose tokens are absent says they are not known', (tester) async {
+        await _show(tester, width: width, setUp: _without('ccng-8-9', ['tokensUsed']));
+        expect(_text(tester, 'plans-share ccng-8-9'), '35 % of its time, its tokens not known');
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a draft whose checks the planner could not read is said ready to release.
+      testWidgets('a draft whose checks are absent says nothing of them', (tester) async {
+        await _show(tester, width: width, setUp: _without('telemetry-1', ['checks']));
+        expect(_text(tester, 'plans-line telemetry-1'), 'porelo · 1 story · 6 issues');
+        expect(find.byKey(const Key('plans-release telemetry-1')), findsOneWidget, reason: 'the planner checks it');
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a story or an issue of no story whose title the planner could not read is shown blank, or the issue of
+      // no story is lost.
+      testWidgets('a story without its title and an issue of no story are named by their ids', (tester) async {
+        await _show(
+          tester,
+          width: width,
+          setUp: (source) {
+            final plan = source.machinePlans!.firstWhere((each) => each['id'] == 'ccng-8-9');
+            plan['stories'] = [
+              {'story': 'porelo-project#8'},
+              {'issue': 'porelo#77', 'title': 'A fix of no story'},
+              {'issue': 'porelo#78'},
+            ];
+          },
+        );
+        await _tap(tester, 'plans-fold ccng-8-9');
+        for (final words in ['porelo-project#8', 'A fix of no story', 'porelo#78']) {
+          expect(
+            find.descendant(of: find.byKey(const Key('plans-row ccng-8-9')), matching: find.text(words)),
+            findsOneWidget,
+            reason: words,
+          );
+        }
+        await tester.enterText(find.byKey(const Key('plans-filter')), '#78');
+        await settle(tester);
+        expect(_rows(tester), ['ccng-8-9'], reason: 'by the number of an issue of no story');
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a release says nothing of a story or an issue of no story the planner did not order.
+      testWidgets('a released draft names each issue no order took', (tester) async {
+        final shown = await _show(tester, width: width);
+        final draft = (await tester.runAsync(
+          () => shown.source.createDraft('porelo', const [
+            PlanDraftIssue(issue: 'B871', story: 'ST296'),
+            PlanDraftIssue(issue: 'B900'),
+          ]),
+        ))!;
+        await tester.runAsync(shown.plans.read);
+        await settle(tester);
+        await _tap(tester, 'plans-release ${draft.id}');
+        expect(shown.source.releases, ['porelo/${draft.id}@1']);
+        expect(_text(tester, 'plans-said'), contains('B900 was not ordered (IssueOfNoStory): '));
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a draft is deleted unasked, or a deletion the person confirmed never reaches the planner.
+      testWidgets('a draft is deleted once the person confirms it', (tester) async {
+        final shown = await _show(tester, width: width);
+        final draft = (await tester.runAsync(() => shown.source.createDraft('porelo', const [])))!;
+        await tester.runAsync(shown.plans.read);
+        await settle(tester);
+        await _tap(tester, 'plans-menu ${draft.id}');
+        await _tap(tester, 'plans-delete ${draft.id}');
+        expect(shown.source.deletedDrafts, isEmpty, reason: 'asked first');
+        await _tap(tester, 'plans-delete-sure');
+        expect(shown.source.deletedDrafts, ['porelo/${draft.id}@1']);
+        expect(_rows(tester), isNot(contains(draft.id)));
       });
 
       // Harm: a minimal installation lists plans it cannot keep, or says nothing of the step to the full one.
@@ -344,4 +650,111 @@ void main() {
       });
     });
   }
+}
+
+/// The page's plans: five plans of two projects, two running, two drafts and one ended, their times counted from
+/// [now], each as listPlans's PlanSummary names it.
+List<Map<String, dynamic>> _plans(DateTime now) {
+  String at(Duration from) => now.add(from).toIso8601String();
+  return [
+    {
+      'id': 'ccng-8-9',
+      'name': 'CCNG 8 and 9',
+      'state': 'RUNNING',
+      'project': 'porelo',
+      'revision': 12,
+      'stories': [
+        {'story': 'porelo-project#8', 'title': '[CCNG 8] Split app-base and app-model'},
+        {'story': 'porelo-project#9', 'title': '[CCNG 9] Split wire and core'},
+      ],
+      'issues': 17,
+      'built': 6,
+      'started': at(const Duration(hours: -4, minutes: -12)),
+      'bounds': {'end': at(const Duration(hours: 7, minutes: 48)), 'tokens': 600000000},
+      'timeUsed': 0.35,
+      'tokensUsed': 132000000,
+      'needsYou': 1,
+      'lanes': [
+        {'lane': 'Agent Core', 'subAgentsMost': 3},
+      ],
+    },
+    {
+      'id': 'plan-04-06',
+      'name': 'Plan 04 to 06',
+      'state': 'RUNNING',
+      'project': 'porelo-planner',
+      'revision': 4,
+      'stories': [
+        {'story': 'porelo-project#4', 'title': '[Plan 04] Plans side by side'},
+        {'story': 'porelo-project#6', 'title': '[Plan 06] The Plans page'},
+      ],
+      'issues': 9,
+      'built': 1,
+      'started': at(const Duration(minutes: -48)),
+      'bounds': {'end': at(const Duration(hours: 19, minutes: 12)), 'tokens': 400000000},
+      'timeUsed': 0.04,
+      'tokensUsed': 12000000,
+      'needsYou': 0,
+      'lanes': [
+        {'lane': 'Agent Planner', 'subAgentsMost': 2},
+      ],
+    },
+    {
+      'id': 'telemetry-1',
+      'name': 'Telemetry first pass',
+      'state': 'DRAFT',
+      'project': 'porelo',
+      'revision': 3,
+      'stories': [
+        {'story': 'porelo-project#31', 'title': '[TEL 1] Telemetry first pass'},
+      ],
+      'issues': 6,
+      'built': 0,
+      'bounds': {'end': at(const Duration(hours: 20)), 'tokens': 600000000},
+      'needsYou': 0,
+      'lanes': [
+        {'lane': 'Agent Core', 'subAgentsMost': 1},
+      ],
+      'checks': <Object>[],
+    },
+    {
+      'id': 'builds-fast',
+      'name': 'Builds stable and fast',
+      'state': 'DRAFT',
+      'project': 'porelo',
+      'revision': 2,
+      'stories': [
+        {'story': 'porelo-project#40', 'title': '[BLD 1] Builds stable and fast'},
+      ],
+      'issues': 8,
+      'built': 0,
+      'bounds': {'end': at(const Duration(hours: 20)), 'tokens': 600000000},
+      'needsYou': 0,
+      'lanes': <Object>[],
+      'checks': [
+        {'code': 'NO_ESTIMATE', 'text': 'BLD 3 has no estimate.'},
+        {'code': 'NO_ESTIMATE', 'text': 'BLD 5 has no estimate.'},
+      ],
+    },
+    {
+      'id': 'ccng-7',
+      'name': 'CCNG 7',
+      'state': 'ENDED',
+      'project': 'porelo',
+      'revision': 30,
+      'stories': [
+        {'story': 'porelo-project#7', 'title': '[CCNG 7] Split the wire module'},
+      ],
+      'issues': 7,
+      'built': 7,
+      'started': at(const Duration(hours: -20)),
+      'ended': at(const Duration(hours: -9, minutes: -50)),
+      'bounds': {'end': at(const Duration(hours: -8)), 'tokens': 300000000},
+      'timeUsed': 1,
+      'tokensUsed': 210000000,
+      'needsYou': 0,
+      'lanes': <Object>[],
+      'endedReason': {'code': 'ENDED_BUILT', 'text': 'every issue built'},
+    },
+  ];
 }

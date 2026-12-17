@@ -302,6 +302,7 @@ class PlanningScreen extends StatelessWidget {
                   openLink: host.openLink,
                   host: host,
                   provider: boards.machinesOf(board)[board] ?? '',
+                  plan: place.plan,
                 ),
                 PlanningView.plans => const SizedBox.shrink(),
               },

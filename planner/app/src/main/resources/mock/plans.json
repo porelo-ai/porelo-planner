@@ -42,32 +42,7 @@
       "timeUsed": 0.09,
       "tokensUsed": 42000000,
       "needsYou": 1,
-      "lanes": [
-        {
-          "lane": "Core",
-          "subAgentsMost": 2
-        },
-        {
-          "lane": "Machines",
-          "subAgentsMost": 0
-        },
-        {
-          "lane": "Frontend",
-          "subAgentsMost": 1
-        },
-        {
-          "lane": "Matrix",
-          "subAgentsMost": 1
-        },
-        {
-          "lane": "Gorge",
-          "subAgentsMost": 1
-        },
-        {
-          "lane": "Sluice",
-          "subAgentsMost": 1
-        }
-      ]
+      "lanes": []
     },
     {
       "id": "mock-tasks",
@@ -95,12 +70,7 @@
       "timeUsed": 0.04,
       "tokensUsed": 12000000,
       "needsYou": 0,
-      "lanes": [
-        {
-          "lane": "Machines",
-          "subAgentsMost": 2
-        }
-      ]
+      "lanes": []
     },
     {
       "id": "mock-draft",
