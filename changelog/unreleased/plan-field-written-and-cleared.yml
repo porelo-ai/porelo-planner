@@ -1,0 +1,2 @@
+title: A released plan writes its host and plan into the Plan field of each of its issues before it runs, and an ended plan clears that field on its issues not built.
+type: added

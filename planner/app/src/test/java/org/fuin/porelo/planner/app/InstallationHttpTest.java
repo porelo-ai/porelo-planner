@@ -57,6 +57,44 @@ class InstallationHttpTest {
     }
 
     @Test
+    void theListOfEveryProjectsPlansRefusesTheMinimalAndAnUnreadableInstallation()
+            throws Exception {
+        // Harm: the list of every plan, which names no project, bypasses the installation's
+        // refusal, or misreports a missing fact as a kind of installation.
+        final MockMvc mvc = serve();
+        final var minimal =
+                mvc.perform(request(HttpMethod.GET, "/plans").with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(minimal.getStatus())
+                .as("minimal: %s", minimal.getContentAsString())
+                .isEqualTo(403);
+        assertThat(
+                        JsonMapper.builder()
+                                .build()
+                                .readTree(minimal.getContentAsString())
+                                .path("title")
+                                .asString())
+                .as("the minimal installation's refusal")
+                .isEqualTo("PlansNeedFullInstallation");
+
+        installation.set(Installation.Fact.unreadable("The installation answer is missing."));
+        final var unreadable =
+                mvc.perform(request(HttpMethod.GET, "/plans").with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(unreadable.getStatus()).as("unreadable is unavailable").isEqualTo(503);
+        final JsonNode problem =
+                JsonMapper.builder().build().readTree(unreadable.getContentAsString());
+        assertThat(problem.path("title").asString())
+                .as("no guessed kind")
+                .isEqualTo("InstallationUnreadable");
+        assertThat(problem.path("parameters").path("reason").asString())
+                .as("the port's reason")
+                .isEqualTo("The installation answer is missing.");
+    }
+
+    @Test
     void anUnreadableInstallationRefusesWithItsReason() throws Exception {
         // Harm: a missing fact is misreported as a minimal or full installation.
         installation.set(Installation.Fact.unreadable("The installation answer is missing."));
@@ -93,7 +131,14 @@ class InstallationHttpTest {
                         java.time.Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         return MockMvcBuilders.standaloneSetup(
-                        new PlanController(new PlanService(projects, changes)))
+                        new PlanController(new PlanService(projects, changes)),
+                        new PlanListController(
+                                new PlanListService(
+                                        projects,
+                                        (project, since) -> {
+                                            throw new AssertionError(
+                                                    "a refused list asks Porelo of no task");
+                                        })))
                 .setControllerAdvice(new Problems(projects))
                 .addFilters(new AccessFilter(PlannerRun.random()))
                 .build();

@@ -167,13 +167,14 @@ public final class PlanSchedule implements PlanPlacements {
     }
 
     @Override
-    public Schedule place(final Plan plan, final Snapshot work, final Instant now) {
+    public Schedule place(
+            final Plan plan, final Snapshot work, final String host, final Instant now) {
         final @Nullable Map<String, Map<String, List<Double>>> read = samples.get();
         if (read == null) {
-            return schedule(plan, PlanFacts.facts(plan, work, board.get(), Map.of()), now)
+            return schedule(plan, PlanFacts.facts(plan, work, board.get(), host, Map.of()), now)
                     .withVelocityUnread();
         }
-        return schedule(plan, PlanFacts.facts(plan, work, board.get(), read), now);
+        return schedule(plan, PlanFacts.facts(plan, work, board.get(), host, read), now);
     }
 
     /**
@@ -342,7 +343,7 @@ public final class PlanSchedule implements PlanPlacements {
      * for an issue of no story, on the lane of the agent responsible for its repository, and each
      * open sub-issue of one as a step of it, {@code <story>:<issue>:<sub-issue>} or {@code
      * <issue>:<sub-issue>}, in its issue's task on its issue's lane. A sub-issue whose issue the
-     * story does not list is a group of its own.
+     * story does not list, or which the scope holds under another owner, is a group of its own.
      */
     private static List<Group> groups(final Plan plan, final Facts facts) {
         final Map<String, Item> all = new TreeMap<>();
@@ -364,7 +365,8 @@ public final class PlanSchedule implements PlanPlacements {
         }
         // An open sub-issue of an open issue its story lists is a step of that issue, placed
         // before it; the issue keeps what is left of its minutes after its steps, so its whole
-        // time holds.
+        // time holds. A sub-issue of another owner, held on its own in another story or as an
+        // issue of no story, is a group of its own, as its own run works it.
         final Map<String, List<Item>> stepsOf = new TreeMap<>();
         for (final Item item : all.values()) {
             final @Nullable String parent = item.parent();
@@ -372,6 +374,7 @@ public final class PlanSchedule implements PlanPlacements {
             if (parent != null
                     && of != null
                     && listed.contains(parent)
+                    && item.story().equals(of.story())
                     && item.state() != State.DONE
                     && of.state() != State.DONE
                     && of.parent() == null) {

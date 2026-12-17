@@ -335,7 +335,8 @@ final class CommandOutbox implements AutoCloseable {
      * @param priorities a write's story priorities
      * @param issueReasons a write's issue reasons
      * @param storyReasons a write's story reasons
-     * @param values the named values: fields, a text's kind and title, a story's own words
+     * @param values the named values: fields, a text's kind and title, a story's own words; for a
+     *     write, the text each issue's {@code Plan} field is set to, by id, empty to clear it
      * @param parts the parts a text writes
      * @param removed the parts a text removes
      * @param labels the labels a text sets, when {@code labelsSet}

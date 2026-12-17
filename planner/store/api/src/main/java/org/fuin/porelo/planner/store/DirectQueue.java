@@ -167,6 +167,7 @@ public final class DirectQueue implements CommandQueue {
         final Map<String, String> priorities = new LinkedHashMap<>();
         final Map<String, Writes.Reason> issueReasons = new LinkedHashMap<>();
         final Map<String, Writes.Reason> storyReasons = new LinkedHashMap<>();
+        final Map<String, String> plans = new LinkedHashMap<>();
         for (final Command command : run) {
             final Command.Write write = (Command.Write) command;
             basis.putAll(write.basis().items());
@@ -176,10 +177,19 @@ public final class DirectQueue implements CommandQueue {
             priorities.putAll(write.writes().priorities());
             issueReasons.putAll(write.writes().issueReasons());
             storyReasons.putAll(write.writes().storyReasons());
+            plans.putAll(write.writes().plans());
         }
         return store.save(
                 new Basis(basis),
-                new Writes(issues, stories, workers, priorities, issueReasons, storyReasons),
+                new Writes(
+                        issues,
+                        stories,
+                        workers,
+                        priorities,
+                        issueReasons,
+                        storyReasons,
+                        Map.of(),
+                        plans),
                 run.getFirst().recheck());
     }
 

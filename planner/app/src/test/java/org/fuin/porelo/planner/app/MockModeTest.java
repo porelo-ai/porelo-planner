@@ -234,6 +234,42 @@ class MockModeTest {
     }
 
     @Test
+    void theMockListsFivePlansOfItsTwoOpenProjectsTimedFromTheRead() throws Exception {
+        // Harm: the window's tests of the list of every plan meet no plan, one state alone, or
+        // times that lie ever further in the past.
+        final java.time.Instant before = java.time.Instant.now();
+        final JsonNode plans = json(call(runtime, "GET", "/plans", null)).get("plans");
+
+        assertThat(
+                        plans.valueStream()
+                                .map(
+                                        p ->
+                                                p.get("project").asString()
+                                                        + " "
+                                                        + p.get("state").asString())
+                                .toList())
+                .as("the five plans of the two open projects")
+                .containsExactly(
+                        "any RUNNING", "any RUNNING", "any DRAFT", "any DRAFT", "other ENDED");
+        final JsonNode first = plans.get(0);
+        assertThat(first.get("id").asString())
+                .as("the plan getPlan answers")
+                .isEqualTo("mock-plan");
+        final java.time.Instant started = java.time.Instant.parse(first.get("started").asString());
+        assertThat(started)
+                .as("the mock round started 90 minutes before the read")
+                .isBetween(
+                        before.minus(java.time.Duration.ofMinutes(91)),
+                        java.time.Instant.now().minus(java.time.Duration.ofMinutes(89)));
+        assertThat(plans.get(2).has("started")).as("a draft has not started").isFalse();
+        assertThat(plans.get(3).get("checks").size()).as("a draft's open checks").isEqualTo(2);
+        assertThat(plans.get(4).get("endedReason").get("code").asString())
+                .as("why the ended plan ended")
+                .isEqualTo("ENDED_BUILT");
+        assertThat(plans.get(4).has("tokensUsed")).as("its tokens").isTrue();
+    }
+
+    @Test
     void theMockListsTwoOpenProjectsOneElsewhereAndOneUnknown() throws Exception {
         // Harm: the window's tests of the project switcher see no row to show, the same state
         // every time, or no second open project to leave unshown, and never meet the states a

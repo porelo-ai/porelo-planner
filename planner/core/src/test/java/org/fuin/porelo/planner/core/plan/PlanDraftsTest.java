@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -58,13 +57,7 @@ class PlanDraftsTest {
 
         final PlanDrafts.Release release =
                 PlanDrafts.release(
-                        draft,
-                        PlanRules.DEFAULT,
-                        ready(),
-                        Map.of("plan-1", Set.of("CC1")),
-                        Maker.PERSON,
-                        null,
-                        T1);
+                        draft, PlanRules.DEFAULT, ready(), "host-1", Maker.PERSON, null, T1);
 
         assertThat(release).as("the release goes").isInstanceOf(PlanDrafts.Started.class);
         final PlanEvent start = ((PlanDrafts.Started) release).event();
@@ -103,8 +96,12 @@ class PlanDraftsTest {
                 PlanDrafts.release(
                         draft,
                         PlanRules.DEFAULT,
-                        ready(),
-                        Map.of("plan-1", Set.of("BB1")),
+                        board(
+                                issue("AA1", "Backlog", 30.0, null),
+                                issue("BB1", "Backlog", 20.0, null).withPlan("host-1/plan-1"),
+                                issue("NN1", "Backlog", 15.0, null),
+                                issue("CC1", "Backlog", 10.0, null)),
+                        "host-1",
                         Maker.PERSON,
                         null,
                         T1);
@@ -130,7 +127,7 @@ class PlanDraftsTest {
                         drafted(Scope.EMPTY),
                         PlanRules.DEFAULT,
                         ready(),
-                        Map.of(),
+                        "host-1",
                         Maker.PERSON,
                         null,
                         T1);
@@ -150,7 +147,7 @@ class PlanDraftsTest {
                                                 draft,
                                                 PlanRules.DEFAULT,
                                                 ready(),
-                                                Map.of(),
+                                                "host-1",
                                                 Maker.PERSON,
                                                 null,
                                                 T1))
@@ -162,7 +159,7 @@ class PlanDraftsTest {
                                 running,
                                 PlanRules.DEFAULT,
                                 ready(),
-                                Map.of(),
+                                "host-1",
                                 Maker.PERSON,
                                 null,
                                 T1))
@@ -209,7 +206,7 @@ class PlanDraftsTest {
                                                 draft,
                                                 PlanRules.DEFAULT,
                                                 ready(),
-                                                Map.of(),
+                                                "host-1",
                                                 Maker.PERSON,
                                                 null,
                                                 T1))
@@ -231,7 +228,7 @@ class PlanDraftsTest {
                                                 draft,
                                                 PlanRules.DEFAULT,
                                                 ready(),
-                                                Map.of(),
+                                                "host-1",
                                                 Maker.PERSON,
                                                 null,
                                                 T1))

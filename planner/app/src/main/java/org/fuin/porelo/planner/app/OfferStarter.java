@@ -419,6 +419,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                     LogText.of(project),
                                     LogText.of(line)));
         }
+        // A plan that ended, built or by its time, frees its issues not built; nothing is written
+        // while no such field stands.
+        projects.work(project).clearEndedMarks();
         rule.problems()
                 .forEach(
                         line ->

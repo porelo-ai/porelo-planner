@@ -314,7 +314,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw refused("endedAt", "is before " + since + ", the time asked");
             }
             final String end = oneOfOrNull(record, "end", "end", ENDS);
-            totals();
+            final @Nullable Long tokens = totals();
             oneOf(record, "toolCallsAsked", "toolCallsAsked", ASKED);
             final List<TaskRecord.Call> calls = calls();
             final Role.Workspace workspace =
@@ -346,7 +346,8 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 place,
                                 held,
                                 callerKey);
-                final TaskRecord closed = closing == null ? read : read.withClosing(closing);
+                final TaskRecord counted = read.withTokens(tokens);
+                final TaskRecord closed = closing == null ? counted : counted.withClosing(closing);
                 final TaskRecord.AfterRestart restart = afterRestart();
                 return restart == null
                         ? closed
@@ -595,12 +596,19 @@ public final class PoreloTaskRecords implements TaskRecords {
             return landings;
         }
 
-        private void totals() {
+        /**
+         * Checks the totals and answers the tokens the task used, every kind summed; null where a
+         * kind names no count or a request went without its figures, as the sum would then be
+         * short.
+         */
+        private @Nullable Long totals() {
             final JsonNode totals = present(record, "totals", "totals");
             if (!totals.isObject()) {
                 throw refused("totals", "is no object");
             }
             count(totals, "requests", "totals.requests");
+            long sum = 0;
+            boolean whole = true;
             for (final String kind : TOKEN_KINDS) {
                 final String path = "totals." + kind;
                 final JsonNode tokens = present(totals, kind, path);
@@ -609,9 +617,18 @@ public final class PoreloTaskRecords implements TaskRecords {
                 }
                 if (tokens.hasNonNull("tokens")) {
                     count(tokens, "tokens", path + ".tokens");
+                    try {
+                        sum = Math.addExact(sum, tokens.get("tokens").longValue());
+                    } catch (final ArithmeticException tooMany) {
+                        throw refused(path + ".tokens", "sums past a whole number's bound");
+                    }
+                } else {
+                    whole = false;
                 }
                 count(tokens, "missing", path + ".missing");
+                whole &= tokens.get("missing").longValue() == 0;
             }
+            return whole ? sum : null;
         }
 
         private List<TaskRecord.Call> calls() {

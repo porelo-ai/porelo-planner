@@ -116,6 +116,8 @@ final class HeldChanges {
                 data.storyStates().forEach((id, to) -> held(id, "state", to, storyState(id)));
                 data.workers().forEach((id, to) -> held(id, "worker", to, worker(id)));
                 data.priorities().forEach((id, to) -> held(id, "priority", to, priority(id)));
+                // A write keeps each issue's plan in its values; an empty one clears the field.
+                data.values().forEach((id, to) -> held(id, "plan", to, plan(id)));
                 data.issueReasons().forEach((id, reason) -> unheld(id, "reason", reason.text()));
                 data.storyReasons().forEach((id, reason) -> unheld(id, "reason", reason.text()));
             }
@@ -310,6 +312,11 @@ final class HeldChanges {
     private @Nullable Now worker(final String id) {
         final Issue issue = issue(id);
         return issue == null ? null : Now.of(issue.worker().name());
+    }
+
+    private @Nullable Now plan(final String id) {
+        final Issue issue = issue(id);
+        return issue == null ? null : Now.of(issue.plan());
     }
 
     private @Nullable Now priority(final String id) {

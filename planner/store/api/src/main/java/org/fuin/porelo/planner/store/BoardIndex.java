@@ -120,6 +120,21 @@ public final class BoardIndex {
     }
 
     /**
+     * How many stories of a list carry an id, from the list's half of the index, laid from the half
+     * before when it can be.
+     *
+     * @param stories the story list
+     * @param id the story's id
+     * @return how many stories carry it
+     */
+    static int storiesWithId(final ItemList<Story> stories, final String id) {
+        return stories.derived(StorySide.class, StorySide::whole)
+                .index
+                .values(BY_STORY_ID, id)
+                .size();
+    }
+
+    /**
      * Answers the issues of the given id, in the board's order; two when an id stands on two.
      *
      * @param id the issue's id

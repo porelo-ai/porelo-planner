@@ -17,10 +17,11 @@ public interface PlanPlacements {
      *
      * @param plan the plan
      * @param work the work record as it is written
+     * @param host this planner's host id, which with the plan's id names the issues it may start
      * @param now the time the placements are computed for; nothing else reads a clock
      * @return the schedule
      */
-    Schedule place(Plan plan, Snapshot work, Instant now);
+    Schedule place(Plan plan, Snapshot work, String host, Instant now);
 
     /**
      * A story's two forecast ends.

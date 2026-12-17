@@ -34,6 +34,8 @@ import org.jspecify.annotations.Nullable;
  * @param afterRestart what became of it after a restart of the host took it down, or null for a
  *     task no restart took
  * @param afterRestartWhy why it is waiting or cannot come back, in Porelo's words, or null
+ * @param tokens the tokens it used, every kind Porelo counts summed, cache reads included; null
+ *     where Porelo recorded a kind without its count or a request without its figures
  */
 public record TaskRecord(
         String task,
@@ -51,7 +53,8 @@ public record TaskRecord(
         @Nullable String callerKey,
         @Nullable Closing closing,
         @Nullable AfterRestart afterRestart,
-        @Nullable String afterRestartWhy) {
+        @Nullable String afterRestartWhy,
+        @Nullable Long tokens) {
 
     /** What became of a task after a restart of the host took it down, as Porelo names it. */
     public enum AfterRestart {
@@ -82,6 +85,63 @@ public record TaskRecord(
             }
             return UNKNOWN;
         }
+    }
+
+    /**
+     * A record whose tokens are not known.
+     *
+     * @param task Porelo's id of the task, its container's name
+     * @param name the task's own name, the one its branch and its readers' landed work carry
+     * @param project the project the task belongs to
+     * @param repository the repository it ran in, or null
+     * @param issues the issues it was started for
+     * @param startedAt when it started
+     * @param endedAt when it ended, or null while it runs
+     * @param end how it ended, or null while it runs
+     * @param calls its calls
+     * @param workspace the kind of its last run's workspace, or null
+     * @param place where its last run worked, or null
+     * @param held its held items, or null
+     * @param callerKey the key its start was given, or null
+     * @param closing the end's detail and landings, or null
+     * @param afterRestart what became of it after a restart, or null
+     * @param afterRestartWhy why it is waiting or cannot come back, or null
+     */
+    public TaskRecord(
+            final String task,
+            final String name,
+            final String project,
+            final @Nullable String repository,
+            final List<String> issues,
+            final Instant startedAt,
+            final @Nullable Instant endedAt,
+            final @Nullable End end,
+            final List<Call> calls,
+            final Role.@Nullable Workspace workspace,
+            final @Nullable RunPlace place,
+            final @Nullable Integer held,
+            final @Nullable String callerKey,
+            final @Nullable Closing closing,
+            final @Nullable AfterRestart afterRestart,
+            final @Nullable String afterRestartWhy) {
+        this(
+                task,
+                name,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                null);
     }
 
     /**
@@ -132,6 +192,7 @@ public record TaskRecord(
                 held,
                 callerKey,
                 closing,
+                null,
                 null,
                 null);
     }
@@ -263,7 +324,8 @@ public record TaskRecord(
                 callerKey,
                 closing,
                 afterRestart,
-                afterRestartWhy);
+                afterRestartWhy,
+                tokens);
     }
 
     /**
@@ -290,7 +352,35 @@ public record TaskRecord(
                 callerKey,
                 closing,
                 state,
-                why);
+                why,
+                tokens);
+    }
+
+    /**
+     * The same record with the tokens its task used.
+     *
+     * @param used the tokens, or null where Porelo's totals do not give them whole
+     * @return the record carrying them
+     */
+    public TaskRecord withTokens(final @Nullable Long used) {
+        return new TaskRecord(
+                task,
+                name,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                used);
     }
 
     /** How a task ended, as Porelo records it. */
@@ -311,6 +401,9 @@ public record TaskRecord(
      */
     public TaskRecord {
         Objects.requireNonNull(startedAt, "startedAt");
+        if (tokens != null && tokens < 0) {
+            throw new IllegalArgumentException("Task " + task + " names tokens below 0");
+        }
         if (task.isBlank()) {
             throw new IllegalArgumentException("A task record names no task");
         }

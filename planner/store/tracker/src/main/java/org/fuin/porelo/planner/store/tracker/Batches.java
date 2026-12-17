@@ -135,6 +135,10 @@ final class Batches {
             Map<IssueRef, Set<Part>> extra,
             org.fuin.porelo.planner.store.Recheck recheck) {}
 
+    /** Why a plan's mark is refused on a board without the field {@code Plan}. */
+    static final String NO_PLAN_FIELD =
+            "the project's board has no text field Plan, which a released plan marks its issues in";
+
     private final Seen seen;
 
     private final Workflow workflow;
@@ -145,11 +149,40 @@ final class Batches {
 
     private final Ranker ranker;
 
+    /** Whether the project's board holds the field {@code Plan}. */
+    private final boolean planField;
+
     /** The comments read for the plan under way, by issue. */
     private Map<IssueRef, List<Comment>> comments = Map.of();
 
     /**
      * Makes the mapping for what the window saw.
+     *
+     * @param seen the issues the window saw, by the planner's id
+     * @param workflow the project's workflow, whose states are the board's columns
+     * @param scopes the scope of a repository's issues, by the repository's name
+     * @param own the scope of the project's own repository, which a story is made in
+     * @param ranker gives the rank of a new item
+     * @param planField whether the project's board holds the field {@code Plan}; without it a
+     *     plan's mark is refused, never sent
+     */
+    Batches(
+            final Seen seen,
+            final Workflow workflow,
+            final Function<String, ScopeRef> scopes,
+            final ScopeRef own,
+            final Ranker ranker,
+            final boolean planField) {
+        this.seen = seen;
+        this.workflow = workflow;
+        this.scopes = scopes;
+        this.own = own;
+        this.ranker = ranker;
+        this.planField = planField;
+    }
+
+    /**
+     * Makes the mapping for what the window saw, on a board that holds the field {@code Plan}.
      *
      * @param seen the issues the window saw, by the planner's id
      * @param workflow the project's workflow, whose states are the board's columns
@@ -163,11 +196,7 @@ final class Batches {
             final Function<String, ScopeRef> scopes,
             final ScopeRef own,
             final Ranker ranker) {
-        this.seen = seen;
-        this.workflow = workflow;
-        this.scopes = scopes;
-        this.own = own;
-        this.ranker = ranker;
+        this(seen, workflow, scopes, own, ranker, true);
     }
 
     /**
@@ -353,7 +382,8 @@ final class Batches {
                 && write.writes().stories().isEmpty()
                 && write.writes().workers().isEmpty()
                 && write.writes().issueReasons().isEmpty()
-                && write.writes().storyReasons().isEmpty()) {
+                && write.writes().storyReasons().isEmpty()
+                && write.writes().plans().isEmpty()) {
             return write.target();
         }
         return null;
@@ -699,6 +729,20 @@ final class Batches {
                     held,
                     FieldNames.PRIORITY,
                     new FieldValue.Option(IssuePriority.option(id, priority)));
+        }
+        final String plan = writes.plans().get(id);
+        if (plan != null) {
+            if (!planField) {
+                // Fail closed: no plan holds an issue its board cannot mark.
+                throw new StoreException.NotSavable(id, NO_PLAN_FIELD, FieldNames.PLAN);
+            }
+            // An empty text clears the field: the issue is free.
+            field(
+                    out,
+                    command.id(),
+                    held,
+                    FieldNames.PLAN,
+                    plan.isEmpty() ? null : new FieldValue.Text(plan));
         }
         final Writes.Reason reason =
                 issueState != null ? writes.issueReasons().get(id) : writes.storyReasons().get(id);

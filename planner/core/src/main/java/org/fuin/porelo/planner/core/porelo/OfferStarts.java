@@ -156,8 +156,8 @@ public final class OfferStarts {
     /**
      * Whether a run that goes on has nothing left to draw a key for: no offer of it waits, works or
      * waits for its landing, no work waits at a kept place or is held back, and no issue of its
-     * story stands in a state its rule starts from. What the board does not show is no proof, so a
-     * story, an issue or a rule it lacks keeps the stock.
+     * story, or the run's own issue of no story, stands in a state its rule starts from. What the
+     * board does not show is no proof, so a story, an issue or a rule it lacks keeps the stock.
      */
     private static boolean spent(
             final org.fuin.porelo.planner.core.work.Run run, final Board board) {
@@ -181,11 +181,20 @@ public final class OfferStarts {
                 org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), board.work())
                         .rules()
                         .get(run.to());
-        final org.fuin.porelo.planner.store.Story story = board.story(run.story()).orElse(null);
-        if (rule == null || story == null || !story.issuesWhole()) {
+        if (rule == null) {
             return false;
         }
-        for (final String id : story.issues()) {
+        final List<String> issues;
+        if (run.ofNoStory()) {
+            issues = List.of(run.story());
+        } else {
+            final org.fuin.porelo.planner.store.Story story = board.story(run.story()).orElse(null);
+            if (story == null || !story.issuesWhole()) {
+                return false;
+            }
+            issues = story.issues();
+        }
+        for (final String id : issues) {
             final org.fuin.porelo.planner.store.Issue issue = board.issue(id).orElse(null);
             if (issue == null || rule.from().contains(issue.state())) {
                 return false;

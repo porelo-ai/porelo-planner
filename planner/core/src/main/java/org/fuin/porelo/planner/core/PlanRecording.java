@@ -135,6 +135,16 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     /**
+     * This planner's host id, which with a plan's id names the plan's mark in an issue's {@code
+     * Plan} field.
+     *
+     * @return the host id
+     */
+    String host() {
+        return setup.host();
+    }
+
+    /**
      * A new plan's id, as each plan's id is made.
      *
      * @return the id

@@ -233,6 +233,17 @@ public interface PlanningStore {
     }
 
     /**
+     * Whether the store keeps an issue's field {@code Plan}, which a released plan marks its issues
+     * in; a store that keeps none refuses {@link Writes#plans()} before anything is written, and a
+     * draft on it is not ready.
+     *
+     * @return true when {@link Writes#plans()} are written and read back as {@link Issue#plan()}
+     */
+    default boolean keepsPlanMarks() {
+        return false;
+    }
+
+    /**
      * Whether the store keeps items' labels and sets their topic labels, on a text edit and a new
      * issue; a store that keeps none refuses either carrying labels before anything is written.
      *

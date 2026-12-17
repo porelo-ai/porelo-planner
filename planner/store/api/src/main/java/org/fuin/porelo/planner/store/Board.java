@@ -116,6 +116,36 @@ public record Board(
     }
 
     /**
+     * The same board with the stories given after its own, as a run of an issue of no story reads
+     * it: nothing else changes, and no item is walked to make it. The stories are put in to the
+     * board's own list, so the board checks only them, each id against its index, and lays the
+     * index from the one before.
+     *
+     * @param added the stories to add, each under an id the board holds no story of
+     * @return the board, or this board when none is given
+     */
+    public Board withStories(final List<Story> added) {
+        if (added.isEmpty()) {
+            return this;
+        }
+        ItemList<Story> all = ItemList.of(stories);
+        for (final Story story : added) {
+            all = all.inserted(all.size(), story);
+        }
+        return new Board(
+                revision,
+                workflow,
+                all,
+                issues,
+                work,
+                repositories,
+                faults,
+                owner,
+                unlisted,
+                repositoryWarnings);
+    }
+
+    /**
      * A board that knows no open issue outside the project.
      *
      * @param revision the commits it was read from
@@ -230,11 +260,13 @@ public record Board(
             // only their elements changed since checked.
             if (!(check.holds(heldStories.check())
                     && check.holds(heldIssues.check())
-                    && changedFit(workflow, names, heldStories, heldIssues))) {
+                    && changedFit(workflow, names, heldStories, heldIssues, unlisted))) {
                 checkAll(workflow, heldStories, heldIssues, names, unlisted);
             }
-            stories = heldStories.checked(check);
-            issues = heldIssues.checked(check);
+            // A list with nothing put in or taken out, checked as this board checks, is kept as it
+            // is, so a board that changes only its stories shares its issues' list.
+            stories = unchanged(heldStories, check) ? heldStories : heldStories.checked(check);
+            issues = unchanged(heldIssues, check) ? heldIssues : heldIssues.checked(check);
         } else {
             final List<Story> givenStories = List.copyOf(stories);
             final List<Issue> givenIssues = List.copyOf(issues);
@@ -252,6 +284,11 @@ public record Board(
                         "A repository's warning names one outside the project, or twice");
             }
         }
+    }
+
+    /** Whether a list holds nothing put in or taken out since it was checked as given. */
+    private static boolean unchanged(final ItemList<?> list, final Checked check) {
+        return list.added().isEmpty() && list.removed().isEmpty() && check.holds(list.check());
     }
 
     /**
@@ -272,13 +309,15 @@ public record Board(
     /**
      * Whether the stories and issues set, put in or taken out since checked keep the board as
      * checked: each id put in was taken out as often, none of them on two items, and every state
-     * and repository put in is one the board knows.
+     * and repository put in is one the board knows; a story put in under an id taken out of none
+     * fits when its list's index holds that id once and no offered issue takes it.
      */
     private static boolean changedFit(
             final Workflow workflow,
             final List<String> names,
             final ItemList<Story> stories,
-            final ItemList<Issue> issues) {
+            final ItemList<Issue> issues,
+            final List<UnlistedIssue> unlisted) {
         final List<String> storiesIn = new java.util.ArrayList<>();
         final List<String> storiesOut = new java.util.ArrayList<>();
         for (final Story story : stories.added()) {
@@ -309,11 +348,22 @@ public record Board(
             }
             issuesOut.add(issue.id());
         }
-        java.util.Collections.sort(storiesIn);
-        java.util.Collections.sort(storiesOut);
+        // A story put in under a new id, as a run of an issue of no story reads the board, is
+        // checked by its list's index, which is laid from the index before.
+        for (final String out : storiesOut) {
+            if (!storiesIn.remove(out)) {
+                return false;
+            }
+        }
+        for (final String fresh : storiesIn) {
+            if (BoardIndex.storiesWithId(stories, fresh) != 1
+                    || unlisted.stream().anyMatch(made -> made.id().equals(fresh))) {
+                return false;
+            }
+        }
         java.util.Collections.sort(issuesIn);
         java.util.Collections.sort(issuesOut);
-        return storiesIn.equals(storiesOut) && issuesIn.equals(issuesOut);
+        return issuesIn.equals(issuesOut);
     }
 
     /** Refuses an id twice, a state the workflow does not know or a repository not the board's. */

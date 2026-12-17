@@ -58,4 +58,76 @@ class BasisTest {
                 .as("incompleteness names a target")
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    /** A board of one issue of no story and the given story under the issue's own id. */
+    private static Board standingFor(final Version storyVersion) {
+        final Issue issue =
+                new Issue(
+                                "porelo-planner#7",
+                                "porelo-planner",
+                                "Alone",
+                                "Idea",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                "Text")
+                        .withVersion(new Version("v1"));
+        return new Board(
+                new Revision("r1"),
+                new Workflow(
+                        List.of("Idea", "Finished"),
+                        List.of(new Workflow.Phase("Open", List.of("Idea"))),
+                        List.of("Finished")),
+                List.of(
+                        new Story(
+                                        issue.id(),
+                                        "Alone",
+                                        "Idea",
+                                        "",
+                                        null,
+                                        List.of(issue.id()),
+                                        "",
+                                        null)
+                                .withVersion(storyVersion)),
+                List.of(issue),
+                new Work(Map.of(), List.of()),
+                ProjectRepository.named(List.of("porelo-planner")));
+    }
+
+    @Test
+    void aStoryStandingForItsOneIssueOfNoStoryIsThatIssue() {
+        // Harm: the story a run of an issue of no story is worked under makes its id read as held
+        // twice, so every order and save of the run is refused as changed, or the issue's version
+        // drops out of the basis and a change by someone else is overwritten unchecked.
+        final Board board = standingFor(new Version("v1"));
+
+        final Basis basis = Basis.of(board);
+
+        assertThat(basis.of("porelo-planner#7"))
+                .as("the issue's version")
+                .isEqualTo(new Version("v1"));
+        basis.unchanged(board, java.util.Set.of("porelo-planner#7"));
+        assertThatThrownBy(
+                        () ->
+                                new Basis(Map.of("porelo-planner#7", new Version("v0")))
+                                        .unchanged(board, java.util.Set.of("porelo-planner#7")))
+                .as("a change of the issue is still seen")
+                .isInstanceOf(StoreException.Changed.class);
+    }
+
+    @Test
+    void aStoryAtAnotherVersionThanTheIssueOfItsIdIsASecondItem() {
+        // Harm: two items under one id read as one, so a write to either checks the other's
+        // version.
+        final Board board = standingFor(new Version("v2"));
+
+        assertThat(Basis.of(board).of("porelo-planner#7")).as("held twice, left out").isNull();
+        assertThatThrownBy(
+                        () ->
+                                new Basis(Map.of("porelo-planner#7", new Version("v1")))
+                                        .unchanged(board, java.util.Set.of("porelo-planner#7")))
+                .as("refused as held twice")
+                .isInstanceOf(StoreException.Changed.class);
+    }
 }

@@ -191,6 +191,9 @@ public final class PlanWrites {
         change.put("story", run.story());
         change.put("issues", String.join(",", issues(run)));
         change.put("run", run.id());
+        if (run.ofNoStory()) {
+            change.put(PlanFold.ALONE, "true");
+        }
         out.add(
                 EventKind.PLAN_STARTED,
                 maker,
@@ -338,7 +341,10 @@ public final class PlanWrites {
         final Plan plan = out.plan();
         for (final PlanEvent event :
                 placements(
-                        plan, setup.placements().place(plan, after, out.now), movedBy, out.now)) {
+                        plan,
+                        setup.placements().place(plan, after, setup.host(), out.now),
+                        movedBy,
+                        out.now)) {
             out.add(event);
         }
     }

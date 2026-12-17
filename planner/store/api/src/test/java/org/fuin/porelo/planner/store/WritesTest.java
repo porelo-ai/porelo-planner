@@ -117,4 +117,22 @@ class WritesTest {
                 .isEqualTo(new Writes.Landing(true, false));
         assertThat(landed.only("AA1").landings()).as("kept with its item").containsKey("AA1");
     }
+
+    @Test
+    void anIssuesPlanIsSomethingToSaveKeptWithItsItemAndChecked() {
+        // Harm: a write of a plan's claim alone taken as nothing to save, or split off its item, so
+        // the release runs with its issues unclaimed.
+        final Writes writes = Writes.plans(Map.of("AA1", "host-1/plan-2", "AA2", ""));
+
+        assertThat(writes.none()).as("a plan alone is written").isFalse();
+        assertThat(writes.targets()).containsExactly("AA1", "AA2");
+        assertThat(writes.only("AA2").plans())
+                .as("an empty text clears")
+                .isEqualTo(Map.of("AA2", ""));
+        assertThat(writes.only("AA2").only("AA1").none()).isTrue();
+        assertThatThrownBy(() -> Writes.plans(Map.of("AA1", " host-1/plan-2")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Writes.plans(Map.of("AA1", "host-1/plan-2\nmore")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

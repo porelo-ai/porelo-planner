@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,11 +37,6 @@ class PlanDraftHttpTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PLANS = "/projects/project/plans";
-    private static final String START =
-            """
-            {"project":"project","story":"STORY","to":"Building","mode":"AGENT","seen":"SEEN"}
-            """;
-
     private static final String ONE = "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"}]}";
 
     private MockMvc mvc;
@@ -88,6 +84,12 @@ class PlanDraftHttpTest {
                                 List.of("project", "alpha")));
         final PlanningStore store =
                 new PlanningStore() {
+                    /** The board keeps the field Plan, which a release marks. */
+                    @Override
+                    public boolean keepsPlanMarks() {
+                        return true;
+                    }
+
                     @Override
                     public Board board() {
                         return board;
@@ -100,6 +102,13 @@ class PlanDraftHttpTest {
 
                     @Override
                     public Board refresh() {
+                        return board;
+                    }
+
+                    /** Writes the states and the field Plan, as the tracker does. */
+                    @Override
+                    public Board save(final Revision revision, final Writes writes) {
+                        board = written(board, writes);
                         return board;
                     }
                 };
@@ -124,8 +133,7 @@ class PlanDraftHttpTest {
             throws Exception {
         // Harm: a draft overwrites or joins the running plan, loses the person's choices, or is
         // not found again under its id.
-        json(start("ST3"), 200);
-        final String running = only(listed("RUNNING"));
+        final String running = released("{\"issues\":[{\"issue\":\"AA5\",\"story\":\"ST3\"}]}");
 
         final JsonNode made =
                 json(
@@ -157,8 +165,7 @@ class PlanDraftHttpTest {
     @Test
     void aDraftNamesAnIssueARunningPlanHoldsAndHowItIsSettled() throws Exception {
         // Harm: a released plan takes an issue another plan works, so two tasks build it.
-        json(start("ST1"), 200);
-        final String running = only(listed("RUNNING"));
+        final String running = released(ONE);
 
         final JsonNode made = json(create(ONE), 200);
 
@@ -218,8 +225,7 @@ class PlanDraftHttpTest {
             throws Exception {
         // Harm: a release joins the running plan, changes its scope, orders a story's other
         // issues, or one refused order stops the rest.
-        json(start("ST3"), 200);
-        final String running = only(listed("RUNNING"));
+        final String running = released("{\"issues\":[{\"issue\":\"AA5\",\"story\":\"ST3\"}]}");
         final List<String> before = kinds(running);
         final JsonNode made =
                 json(
@@ -265,9 +271,11 @@ class PlanDraftHttpTest {
                 .isEqualTo(running);
         assertThat(listed("RUNNING")).as("both run").containsExactlyInAnyOrder(running, id);
         assertThat(kinds(running))
-                .as("the running plan's log takes no scope of the release")
-                .doesNotContain("SCOPE_CHANGED", "RUN_ORDERED")
+                .as("the running plan's log as it was")
                 .startsWith(before.toArray(String[]::new));
+        assertThat(since(running, before))
+                .as("the running plan's log takes no scope of the release")
+                .doesNotContain("SCOPE_CHANGED", "RUN_ORDERED");
         assertThat(kinds(id))
                 .as("started once, then each order told")
                 .startsWith("DRAFT_CHANGED", "PLAN_STARTED")
@@ -277,8 +285,8 @@ class PlanDraftHttpTest {
     @Test
     void aReleaseNeverJoinsTheRunningPlanOfTheSameStory() throws Exception {
         // Harm: a story's further issue released on its own lands in the plan its run is in.
-        json(start("ST1", "AA1"), 200);
-        final String running = only(listed("RUNNING"));
+        final String running = released(ONE);
+        final List<String> before = kinds(running);
         final JsonNode made =
                 json(create("{\"issues\":[{\"issue\":\"AA3\",\"story\":\"ST1\"}]}"), 200);
         assertThat(made.path("checks")).as("the further issue is held by no plan").isEmpty();
@@ -286,7 +294,7 @@ class PlanDraftHttpTest {
 
         json(release(id, made.path("revision").asLong()), 200);
 
-        assertThat(kinds(running))
+        assertThat(since(running, before))
                 .as("the running plan takes nothing of it")
                 .doesNotContain("SCOPE_CHANGED", "RUN_ORDERED");
         assertThat(listed("RUNNING"))
@@ -367,13 +375,15 @@ class PlanDraftHttpTest {
                                         + "{\"issue\":\"NS1\"}]}"),
                         200);
         final String id = made.path("id").asString();
-        // The release's own write stands, and the planner stopped before any order.
+        // The release's marks and its own write stand, and the planner stopped before any order.
         final Plans draft =
                 projects.work("project").allPlans().stream()
                         .filter(each -> each.id().equals(id))
                         .findFirst()
                         .orElseThrow();
-        draft.release(made.path("revision").asLong(), board, Map::of, "project");
+        final String mark = projects.host() + "/" + id;
+        board = written(board, Writes.plans(Map.of("AA1", mark, "AA2", mark, "NS1", mark)));
+        draft.release(made.path("revision").asLong(), board, "project");
         assertThat(projects.work("project").work("ST1")).as("nothing ordered yet").isNull();
 
         final List<PlanReleases.Ordered> resumed =
@@ -420,6 +430,55 @@ class PlanDraftHttpTest {
                 null);
     }
 
+    /**
+     * Drafts the issues given and releases the draft, as the person makes a running plan; the
+     * release writes the plan's mark on each of its issues.
+     *
+     * @return the running plan's id
+     */
+    private String released(final String body) throws Exception {
+        final JsonNode made = json(create(body), 200);
+        assertThat(made.path("checks")).as("the draft %s may be released", body).isEmpty();
+        final String id = made.path("id").asString();
+        json(release(id, made.path("revision").asLong()), 200);
+        assertThat(listed("RUNNING")).as("it runs").contains(id);
+        for (final JsonNode each : JSON.readTree(body).path("issues")) {
+            assertThat(board.issue(each.path("issue").asString()).orElseThrow().plan())
+                    .as("the release marked %s", each.path("issue").asString())
+                    .isEqualTo(projects.host() + "/" + id);
+        }
+        return id;
+    }
+
+    /** The board after the writes: their states, and their field Plan, an empty one cleared. */
+    private static Board written(final Board board, final Writes writes) {
+        return new Board(
+                new Revision(board.revision().value() + "+"),
+                board.workflow(),
+                board.stories(),
+                board.issues().stream()
+                        .map(
+                                i -> {
+                                    final String state =
+                                            writes.issues().getOrDefault(i.id(), i.state());
+                                    final @Nullable String text = writes.plans().get(i.id());
+                                    final Issue moved =
+                                            state.equals(i.state()) ? i : i.withState(state);
+                                    return text == null
+                                            ? moved
+                                            : moved.withPlan(text.isEmpty() ? null : text);
+                                })
+                        .toList(),
+                board.work(),
+                board.repositories());
+    }
+
+    /** The kinds of a plan's events written after those given. */
+    private List<String> since(final String id, final List<String> before) throws Exception {
+        final List<String> kinds = kinds(id);
+        return kinds.subList(before.size(), kinds.size());
+    }
+
     /** The ids of the project's plans in a state, in the order they are listed. */
     private List<String> listed(final String state) throws Exception {
         final List<String> ids = new ArrayList<>();
@@ -432,11 +491,6 @@ class PlanDraftHttpTest {
                             }
                         });
         return ids;
-    }
-
-    private static String only(final List<String> ids) {
-        assertThat(ids).as("one plan").hasSize(1);
-        return ids.getFirst();
     }
 
     /** The kinds of a plan's events, in revision order. */
@@ -483,30 +537,6 @@ class PlanDraftHttpTest {
                         post(PLANS + "/" + id + "/release")
                                 .contentType("application/json")
                                 .content("{\"seen\":{\"revision\":" + seen + "}}")
-                                .with(PersonCalls.mvc()))
-                .andReturn()
-                .getResponse();
-    }
-
-    private MockHttpServletResponse start(final String story) throws Exception {
-        return start(story, null);
-    }
-
-    /** The person's Start of a story, of the issue named alone, or of the story's own. */
-    private MockHttpServletResponse start(final String story, final @Nullable String issue)
-            throws Exception {
-        final String body =
-                START.replace("STORY", story)
-                        .replace("\"SEEN\"", Seens.of(board))
-                        .replace(
-                                "\"mode\"",
-                                issue == null
-                                        ? "\"mode\""
-                                        : "\"issues\":[\"" + issue + "\"],\"mode\"");
-        return mvc.perform(
-                        post("/projects/project/stories/" + story + "/work")
-                                .contentType("application/json")
-                                .content(body)
                                 .with(PersonCalls.mvc()))
                 .andReturn()
                 .getResponse();

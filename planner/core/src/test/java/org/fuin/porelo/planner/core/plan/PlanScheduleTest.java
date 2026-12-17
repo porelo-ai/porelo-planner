@@ -583,6 +583,45 @@ class PlanScheduleTest {
     }
 
     @Test
+    void aSubIssueOfAnotherOwnerIsAGroupOfItsOwnAndNeverAStepOfItsIssue() {
+        // Harm: a sub-issue the scope holds on its own beside its issue of no story is placed as
+        // a step of that issue while its group's story is its own, so the issue's end leaves out
+        // its own step and the sub-issue's run is ranked inside another's task.
+        final PlanSchedule.Item b1 = open("BB1", "BB1", "alpha", 30.0);
+        final PlanSchedule.Item b2 = subIssue("BB2", "BB2", "alpha", 10.0, "BB1");
+        final Plan plan =
+                new Plan(
+                        "plan-1",
+                        PlanState.RUNNING,
+                        1,
+                        T0,
+                        new Scope(
+                                List.of(
+                                        new Scope.Entry("BB1", null),
+                                        new Scope.Entry("BB2", null))),
+                        Bounds.of(at(12 * 60), 1),
+                        order("BB1", "BB2"),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan, facts(Map.of(), b1, b2), T0);
+
+        assertThat(schedule.placements())
+                .as("each issue a group under its own key, no step")
+                .extracting(Placement::group, Placement::step)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("BB1", null),
+                        org.assertj.core.groups.Tuple.tuple("BB2", null));
+        assertThat(schedule.ends().get("BB1").byEstimates())
+                .as("the issue's own end, its whole estimate")
+                .isEqualTo(at(30));
+    }
+
+    @Test
     void thePlansOrderRanksSingleIssuesAcrossStories() {
         // Harm: the person's order of issues is read per story, so an issue of one story cannot be
         // placed between two issues of another.

@@ -40,6 +40,50 @@ class WorkRecordPlanTest {
 
     @TempDir Path directory;
 
+    @Test
+    void aStateDirectoryGivenHoldsThePlansBesideTheHostId() throws Exception {
+        // Harm: the plans kept in the account's state directory while the host id is kept in the
+        // one given, so the id does not move with them, and a lost id is made anew beside plans.
+        final Path account = directory.resolve("account");
+        final Path given = Files.createDirectories(directory.resolve("given"));
+        Files.setPosixFilePermissions(given, PosixFilePermissions.fromString("rwx------"));
+        host(account, given).id();
+        try (WorkRecord records =
+                new WorkRecord(
+                        environment(account),
+                        false,
+                        org.fuin.porelo.planner.store.files.PrivateFiles.ofSystem(),
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                        given.toString())) {
+            write(records.open("project", SOURCE, null), event("one"));
+        }
+        final List<Path> ids;
+        final List<Path> plans;
+        try (Stream<Path> all = Files.walk(given)) {
+            final List<Path> found = all.toList();
+            ids = found.stream().filter(p -> p.endsWith(KeptHost.FILE)).toList();
+            plans = found.stream().filter(p -> p.endsWith(Path.of("project", "plans"))).toList();
+        }
+
+        assertThat(ids).as("the host id in the directory given").hasSize(1);
+        assertThat(plans).as("the plans in the directory given").hasSize(1);
+        assertThat(plans.getFirst().getParent().getParent())
+                .as("one folder holds both")
+                .isEqualTo(ids.getFirst().getParent());
+        assertThat(account).as("nothing in the account's").doesNotExist();
+        Files.delete(ids.getFirst());
+        assertThatThrownBy(() -> host(account, given).id())
+                .as("a lost id is not made anew beside the plans")
+                .hasMessageContaining("plans are kept");
+    }
+
+    private static KeptHost host(final Path account, final Path given) {
+        return new KeptHost(
+                org.fuin.porelo.planner.store.files.PrivateFiles.ofSystem(),
+                environment(account),
+                given.toString());
+    }
+
     // Prevents a run's event from being lost or doubled once the record that carries it is written.
     @Test
     void appendsARunsEventOnceAndDropsItFromTheRecordAfterwards() {

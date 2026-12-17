@@ -144,16 +144,26 @@ public class StoreConfiguration {
     }
 
     /**
-     * Opens projects over the person's cache directory with the planner's own environment.
+     * Opens projects over the person's cache directory with the planner's own environment, a local
+     * project's kept choices in the state directory given instead of the account's where one is.
      *
+     * @param limits the planner's factors
+     * @param tokens the hold of the person's tokens
+     * @param base a state directory given instead of the account's, or blank
      * @return the opener
      */
     @Bean
     @Lazy
     public GitProjects gitProjects(
-            final ObjectProvider<LimitFactors> limits, final TokenHold tokens) {
+            final ObjectProvider<LimitFactors> limits,
+            final TokenHold tokens,
+            @Value("${planner.state.base:}") final String base) {
         return gitProjects(
-                System.getenv(), limits.getIfAvailable(() -> LimitFactors.DEFAULT), null, tokens);
+                System.getenv(),
+                limits.getIfAvailable(() -> LimitFactors.DEFAULT),
+                null,
+                tokens,
+                base);
     }
 
     /**
@@ -215,7 +225,7 @@ public class StoreConfiguration {
      */
     static GitProjects gitProjects(
             final Map<String, String> environment, final LimitFactors limits) {
-        return gitProjects(environment, limits, null, commandTokens(environment, limits, null));
+        return gitProjects(environment, limits, null, commandTokens(environment, limits, null), "");
     }
 
     /**
@@ -232,7 +242,7 @@ public class StoreConfiguration {
             final String variable,
             final LimitFactors limits) {
         return gitProjects(
-                environment, limits, variable, commandTokens(environment, limits, variable));
+                environment, limits, variable, commandTokens(environment, limits, variable), "");
     }
 
     /** The tokens of a planner without the bean's hold, under the interval's default. */
@@ -251,7 +261,8 @@ public class StoreConfiguration {
             final Map<String, String> environment,
             final LimitFactors limits,
             final @Nullable String tokenVariable,
-            final TokenHold tokens) {
+            final TokenHold tokens,
+            final String base) {
         return new GitProjects(
                 environment,
                 new GitProjects.Settings(
@@ -260,7 +271,7 @@ public class StoreConfiguration {
                         16 << 20,
                         1 << 20,
                         64),
-                tracked(environment, limits, tokens),
+                tracked(environment, limits, tokens, base),
                 limits,
                 tokenVariable);
     }
@@ -289,7 +300,8 @@ public class StoreConfiguration {
     private static TrackedStores tracked(
             final Map<String, String> environment,
             final LimitFactors limits,
-            final TokenHold tokens) {
+            final TokenHold tokens,
+            final String base) {
         return TrackedStores.byKind(
                 Map.of(
                         IssuesStoreOpener.KIND,
@@ -299,7 +311,7 @@ public class StoreConfiguration {
                                 PrivateFiles.ofSystem(),
                                 environment,
                                 Clock.systemUTC(),
-                                itemsDirectories(environment))));
+                                new ItemsDirectories(PrivateFiles.ofSystem(), environment, base))));
     }
 
     /** Where Porelo keeps the account's own adapters, below the account's data directory. */
@@ -578,6 +590,27 @@ public class StoreConfiguration {
     }
 
     /**
+     * Porelo's records of a project's tasks, which the list of every plan sums each plan's tokens
+     * from; in the mock mode none, as its plans are fixed.
+     *
+     * @param mode present only in the mock mode
+     * @param calls the calls to porelod
+     * @param limits the factors from the command line
+     * @return the records source
+     */
+    @Bean
+    PlanListService.Records planListRecords(
+            final ObjectProvider<MockMode> mode,
+            final PoreloCalls calls,
+            final ObjectProvider<LimitFactors> limits) {
+        if (mode.getIfAvailable() != null) {
+            return (project, since) -> List.of();
+        }
+        return new PoreloTaskRecords(calls, limits.getIfAvailable(() -> LimitFactors.DEFAULT))
+                ::since;
+    }
+
+    /**
      * The held items of each task Porelo's records gave, which the place watch reads and the
      * answers show: one for the application.
      *
@@ -660,23 +693,15 @@ public class StoreConfiguration {
 
     /**
      * The directories the person chose for local projects' items, kept in the planner's state
-     * directory; nothing is made or read until a project asks.
+     * directory, the one given instead of the account's where one is; nothing is made or read until
+     * a project asks.
      *
+     * @param base a state directory given instead of the account's, or blank
      * @return the choices
      */
     @Bean
-    public ItemsDirectories itemsDirectories() {
-        return itemsDirectories(System.getenv());
-    }
-
-    /**
-     * The directories the person chose, kept under the environment's state directory.
-     *
-     * @param environment the planner's environment
-     * @return the choices
-     */
-    static ItemsDirectories itemsDirectories(final Map<String, String> environment) {
-        return new ItemsDirectories(PrivateFiles.ofSystem(), environment);
+    public ItemsDirectories itemsDirectories(@Value("${planner.state.base:}") final String base) {
+        return new ItemsDirectories(PrivateFiles.ofSystem(), System.getenv(), base);
     }
 
     /**
@@ -702,14 +727,25 @@ public class StoreConfiguration {
         return MockStore.fromClassPath();
     }
 
-    /** Creates private disk records outside mock mode and memory records within it. */
+    /**
+     * Creates private disk records outside mock mode and memory records within it, in the state
+     * directory given instead of the account's where one is.
+     *
+     * @param mode present only in the mock mode
+     * @param limits the planner's factors
+     * @param base a state directory given instead of the account's, or blank
+     * @return the records
+     */
     @Bean(destroyMethod = "close")
     public WorkRecord workRecord(
-            final ObjectProvider<MockMode> mode, final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<MockMode> mode,
+            final ObjectProvider<LimitFactors> limits,
+            @Value("${planner.state.base:}") final String base) {
         final Map<String, String> environment = System.getenv();
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        // The same state directory as the host id's, so the id moves with the plans it marks.
         return new WorkRecord(
-                environment, mode.getIfAvailable() != null, PrivateFiles.ofSystem(), factors);
+                environment, mode.getIfAvailable() != null, PrivateFiles.ofSystem(), factors, base);
     }
 
     /**
@@ -723,7 +759,12 @@ public class StoreConfiguration {
      * @param limits the factors every time limit follows, a save's wait for the tracker among them;
      *     the velocity samples' age follows {@code polling}
      * @param taskRecords Porelo's records of the projects' tasks, which the plans' velocity reads
+     * @param installation the Porelo installation the plans start tasks with
+     * @param files the planner's private files
+     * @param base a state directory given instead of the account's, or blank
      * @return the registry
+     * @throws IllegalStateException outside the mock mode, when the planner's kept host id cannot
+     *     be read or made, so the planner does not start
      */
     @Bean(destroyMethod = "forgetAll")
     public Projects projects(
@@ -733,7 +774,9 @@ public class StoreConfiguration {
             final WorkRecord records,
             final ObjectProvider<LimitFactors> limits,
             final QueryRecords taskRecords,
-            final Installation installation) {
+            final Installation installation,
+            final PrivateFiles files,
+            @Value("${planner.state.base:}") final String base) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
@@ -756,7 +799,9 @@ public class StoreConfiguration {
                 records,
                 factors,
                 taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
-                installation);
+                installation,
+                // The kept id alone: a plan's issues name it, so it never changes between starts.
+                new KeptHost(files, System.getenv(), base).id());
     }
 
     /**
@@ -771,7 +816,9 @@ public class StoreConfiguration {
                 new WorkRecord(Map.of(), true),
                 LimitFactors.DEFAULT,
                 Projects.Velocities.NONE,
-                Installation.FULL);
+                Installation.FULL,
+                // Only tests open projects so, each registry naming a host of its own.
+                java.util.UUID.randomUUID().toString());
     }
 
     private static Projects fromGit(
@@ -779,7 +826,8 @@ public class StoreConfiguration {
             final WorkRecord records,
             final LimitFactors limits,
             final Projects.Velocities velocities,
-            final Installation installation) {
+            final Installation installation,
+            final String host) {
         return new Projects(
                 (project, repository, branch) -> {
                     final CloneUrl url = checkedSource(project, repository, branch);
@@ -792,7 +840,8 @@ public class StoreConfiguration {
                 records,
                 new RunnerQueues(java.time.Clock.systemUTC(), limits),
                 velocities,
-                installation);
+                installation,
+                host);
     }
 
     private static CloneUrl checkedSource(

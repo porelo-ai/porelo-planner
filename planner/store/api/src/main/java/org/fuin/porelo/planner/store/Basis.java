@@ -27,7 +27,8 @@ public record Basis(Map<String, Version> items) {
 
     /**
      * Answers a basis that saw every item the board holds once, each at the version it stands at;
-     * an id the board holds twice is left out.
+     * an id the board holds twice is left out. A story that stands for one issue of no story, under
+     * its id and at its version, is that issue, never a second item.
      *
      * @param board the board seen
      * @return the versions of its items
@@ -42,10 +43,22 @@ public record Basis(Map<String, Version> items) {
                     }
                 };
         board.issues().forEach(item -> add.accept(item.id(), item.version()));
-        board.stories().forEach(item -> add.accept(item.id(), item.version()));
+        board.stories().stream()
+                .filter(item -> !standsForIssue(board, item))
+                .forEach(item -> add.accept(item.id(), item.version()));
         board.unlisted().forEach(item -> add.accept(item.id(), item.version()));
         twice.forEach(seen::remove);
         return new Basis(seen);
+    }
+
+    /**
+     * Whether a story is the one a run of an issue of no story is worked under: of that one issue,
+     * under its id and at its version, which no story the store reads ever is.
+     */
+    private static boolean standsForIssue(final Board board, final Story story) {
+        return story.issues().equals(List.of(story.id()))
+                && BoardIndex.of(board).issues(story.id()).stream()
+                        .anyMatch(issue -> issue.version().equals(story.version()));
     }
 
     /** Answers a new basis with the version seen for the named item. */
@@ -82,7 +95,8 @@ public record Basis(Map<String, Version> items) {
                         item ->
                                 held.computeIfAbsent(item.id(), id -> new ArrayList<>())
                                         .add(item.version()));
-        board.stories()
+        board.stories().stream()
+                .filter(item -> !standsForIssue(board, item))
                 .forEach(
                         item ->
                                 held.computeIfAbsent(item.id(), id -> new ArrayList<>())

@@ -113,6 +113,19 @@ public interface Installation {
             }
         }
 
+        /**
+         * Refuses a plan read over every project unless this read permits it; the refusal names no
+         * project.
+         *
+         * @throws WorkRefusal when plans are unavailable, naming the step or failure reason
+         */
+        public void requirePlans() {
+            if (!plansAllowed()) {
+                throw WorkRefusal.plansNeedFullInstallation(
+                        Objects.requireNonNull(step), Objects.requireNonNull(command));
+            }
+        }
+
         private static void checked(final @Nullable String words) {
             if (words == null || words.isBlank()) {
                 throw new IllegalArgumentException(

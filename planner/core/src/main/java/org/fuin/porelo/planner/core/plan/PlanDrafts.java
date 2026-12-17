@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 
@@ -89,12 +88,12 @@ public final class PlanDrafts {
     /**
      * Releases a draft: refused while a check over the board is open, else one start under the
      * draft's own id that names its issues and their stories, with the bounds the work rules give
-     * now. The running plans are only read; none of them changes.
+     * now. Which plan holds an issue is read from its Plan field on the board.
      *
      * @param draft the draft
      * @param rules the work rules' bounds
      * @param board the board read now
-     * @param running the issues each running plan of the project holds, by the plan's id
+     * @param host this planner's host id, which with the draft's id names the draft's own mark
      * @param maker who releases
      * @param reason the reason the maker gave, or null for none
      * @param now the time
@@ -104,7 +103,7 @@ public final class PlanDrafts {
             final Plan draft,
             final PlanRules rules,
             final Board board,
-            final Map<String, Set<String>> running,
+            final String host,
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
@@ -114,7 +113,8 @@ public final class PlanDrafts {
         if (draft.scope().issues().isEmpty()) {
             return new EmptyDraft();
         }
-        final List<DraftCheck.Check> checks = DraftCheck.check(draft, board, running);
+        // The release runs only once its marks stand on every issue, so the board keeps the field.
+        final List<DraftCheck.Check> checks = DraftCheck.check(draft, board, host, true);
         if (!checks.isEmpty()) {
             return new DraftNotReady(checks);
         }

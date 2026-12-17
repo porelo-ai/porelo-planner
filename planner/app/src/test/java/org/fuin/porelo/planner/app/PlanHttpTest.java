@@ -117,6 +117,12 @@ class PlanHttpTest {
                                 List.of("project", "alpha")));
         final PlanningStore store =
                 new PlanningStore() {
+                    /** The board keeps the field Plan, which a release marks. */
+                    @Override
+                    public boolean keepsPlanMarks() {
+                        return true;
+                    }
+
                     @Override
                     public Board board() {
                         if (!boardHeld) {
@@ -854,6 +860,20 @@ class PlanHttpTest {
     private MockHttpServletResponse start(final String story) throws Exception {
         final MockHttpServletResponse started = startWork(story);
         if (started.getStatus() == 200) {
+            final String plan = "plan-" + story.toLowerCase(java.util.Locale.ROOT);
+            // The release writes the plan's mark on its issues before the plan runs.
+            final List<String> marked = board.story(story).orElseThrow().issues();
+            final String mark = projects.host() + "/" + plan;
+            board =
+                    new Board(
+                            board.revision(),
+                            board.workflow(),
+                            board.stories(),
+                            board.issues().stream()
+                                    .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
+                                    .toList(),
+                            board.work(),
+                            board.repositories());
             final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
             final org.fuin.porelo.planner.core.work.Run run =
                     java.util.Objects.requireNonNull(work.work(story), "the story's run");
@@ -867,8 +887,7 @@ class PlanHttpTest {
                             "",
                             run.readingRounds(),
                             null),
-                    new org.fuin.porelo.planner.core.work.Start(
-                            run.id(), null, "plan-" + story.toLowerCase(java.util.Locale.ROOT)));
+                    new org.fuin.porelo.planner.core.work.Start(run.id(), null, plan));
         }
         return started;
     }

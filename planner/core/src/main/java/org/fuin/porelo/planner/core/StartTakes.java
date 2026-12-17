@@ -4,8 +4,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
+import org.fuin.porelo.planner.core.plan.PlanMark;
 import org.fuin.porelo.planner.core.porelo.OfferTakes.Take;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -31,7 +33,8 @@ import org.jspecify.annotations.Nullable;
  * from move to its working state by one write checked against the versions read just before, marked
  * on the record as a run's save is and written holding no lock, and the take is kept on the offer.
  * An issue already in the working state that no take of the run holds is another planner's, so the
- * offer is voided quietly and never started.
+ * offer is voided quietly and never started. A plan's offer starts only issues whose field {@code
+ * Plan} names this planner's host and the plan, whatever state they stand in.
  */
 final class StartTakes {
 
@@ -41,11 +44,26 @@ final class StartTakes {
     private final PlanningStore store;
     private final Record record;
     private final CommandQueue queue;
+    private final @Nullable Supplier<String> host;
 
-    StartTakes(final PlanningStore store, final Record record, final CommandQueue queue) {
+    /**
+     * The takes of one planner.
+     *
+     * @param store the planning store
+     * @param record the work record
+     * @param queue the project's command queue
+     * @param host gives this planner's host id, which fails when the id cannot be read; null for a
+     *     planner that keeps no plans, whose plan's offers then start nothing
+     */
+    StartTakes(
+            final PlanningStore store,
+            final Record record,
+            final CommandQueue queue,
+            final @Nullable Supplier<String> host) {
         this.store = store;
         this.record = record;
         this.queue = queue;
+        this.host = host;
     }
 
     /** The judgment of a take on the board as read. */
@@ -64,6 +82,22 @@ final class StartTakes {
 
         /** The issues to move, each with the state it stands in, and the writes that move them. */
         record Move(Map<String, String> from, Writes writes) implements Judged {}
+
+        /**
+         * An issue of a plan's offer stands in a state its rule neither takes from nor works in,
+         * moved there by hand: the plan never starts it.
+         */
+        record Moved(String issue, String state) implements Judged {}
+
+        /**
+         * An issue of a plan's offer whose field {@code Plan} does not name this host and the plan:
+         * cleared or written over by hand, or another planner's plan holds it. The plan never
+         * starts it.
+         *
+         * @param issue the issue
+         * @param field the field's text, null when it is empty
+         */
+        record Unmarked(String issue, @Nullable String field) implements Judged {}
     }
 
     /** An offer as the record holds it, with its run. */
@@ -107,8 +141,14 @@ final class StartTakes {
             if (run.pending() != null) {
                 return new Take.Later("a save of its run is in flight");
             }
+            final @Nullable String own;
+            try {
+                own = run.plan() == null || host == null ? null : host.get();
+            } catch (final RuntimeException unread) {
+                return new Take.Later("this planner's host id is not read: " + unread.getMessage());
+            }
             final Board board = store.board();
-            final Judged judged = judge(board, run, found.offer());
+            final Judged judged = judge(board, run, found.offer(), own);
             switch (judged) {
                 case Judged.Free free -> {
                     return new Take.Free();
@@ -123,6 +163,20 @@ final class StartTakes {
                 case Judged.Anothers anothers -> {
                     lose(offer, null);
                     return new Take.Lost(lost(anothers.issues()));
+                }
+                case Judged.Moved moved -> {
+                    lose(offer, null);
+                    return new Take.Lost(
+                            moved.issue() + " was moved to " + moved.state() + " outside the plan");
+                }
+                case Judged.Unmarked unmarked -> {
+                    lose(offer, null);
+                    final @Nullable String field = unmarked.field();
+                    return new Take.Lost(
+                            unmarked.issue()
+                                    + "'s Plan field "
+                                    + (field == null ? "is empty" : "names " + field)
+                                    + ", not this plan");
                 }
                 case Judged.Move move -> {
                     final Take take = write(run.story(), offer, board, move);
@@ -140,10 +194,16 @@ final class StartTakes {
     /**
      * Judges which of the offer's issues the take moves: each in a state its rule takes from; one
      * in its working state that a take of the run holds stays as it is, one a take owed back holds
-     * waits for its give-back, one no take holds is another planner's. An issue in any other state,
-     * or a binding of no issue, is left to the judgment of the start's report, as before any take.
+     * waits for its give-back, one no take holds is another planner's. An issue in any other state
+     * is lost to a plan's offer, as moved by hand out of the plan's reach; outside a plan it is
+     * left, with a binding of no issue, to the judgment of the start's report, as before any take.
+     * A plan's offer is lost first for any issue whose field {@code Plan} does not name this host
+     * and the plan, whatever its state.
+     *
+     * @param host this planner's host id; null outside a plan, or for a planner that keeps no plans
      */
-    private static Judged judge(final Board board, final Run run, final Offer offer) {
+    private static Judged judge(
+            final Board board, final Run run, final Offer offer, final @Nullable String host) {
         final NextStep.Binding binding = offer.binding();
         if (binding.issues().isEmpty()) {
             return new Judged.Free();
@@ -155,6 +215,10 @@ final class StartTakes {
             if (issue == null) {
                 return board.faults().isEmpty() ? new Judged.Free() : new Judged.Unread(id);
             }
+            final @Nullable String plan = run.plan();
+            if (plan != null && (host == null || !marked(board, issue, host, plan))) {
+                return new Judged.Unmarked(id, issue.plan());
+            }
             if (binding.rule().from().contains(issue.state())) {
                 from.put(id, issue.state());
             } else if (issue.state().equals(binding.state())) {
@@ -164,6 +228,10 @@ final class StartTakes {
                 if (!Takes.held(board, run.offers(), id)) {
                     anothers.add(id);
                 }
+            } else if (run.plan() != null) {
+                // A plan starts only what its rule takes from; an issue moved by hand elsewhere
+                // is someone else's now.
+                return new Judged.Moved(id, issue.state());
             } else {
                 return new Judged.Free();
             }
@@ -180,6 +248,22 @@ final class StartTakes {
             // The start's report judges such an offer as it did before any take.
             return new Judged.Free();
         }
+    }
+
+    /**
+     * Whether an issue's field {@code Plan} names this host and the plan; a step's empty field
+     * counts as its parent's, as the step is a part of that issue.
+     */
+    private static boolean marked(
+            final Board board, final Issue issue, final String host, final String plan) {
+        final @Nullable PlanMark own = PlanMark.of(issue.plan());
+        if (own != null || issue.plan() != null) {
+            return own != null && own.names(host, plan);
+        }
+        final @Nullable String parent = issue.parent();
+        final @Nullable Issue of = parent == null ? null : board.issue(parent).orElse(null);
+        final @Nullable PlanMark its = of == null ? null : PlanMark.of(of.plan());
+        return its != null && its.names(host, plan);
     }
 
     /**

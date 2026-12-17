@@ -316,6 +316,9 @@ public class PlanService {
             final Plan ended = answer(plans(project, id).end(seen, project), false, Facts.NONE);
             // The board names its running plan, so its windows learn of the end at once.
             changes.saved(project);
+            // Its issues not built are free again; a field left is told and cleared at the next
+            // pass over the project's offers.
+            projects.work(project).clearEndedMarks();
             return ended;
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
@@ -398,7 +401,7 @@ public class PlanService {
         // A preview names no facts: it reads no board, as the inputs it weighs are not saved.
         return new PlanPreview(
                 plan.revision(),
-                plan.scope().byRun().keySet().stream()
+                plan.scope().storiesThenAlone().stream()
                         .map(each -> story(plan, each, Facts.NONE))
                         .toList(),
                 preview.critical(),
@@ -609,17 +612,25 @@ public class PlanService {
     public PlanReleased release(final String project, final String id, final long seen) {
         refuseMockDraft(project);
         final PlanReleases.Released released;
+        boolean asked = false;
         try {
             final WorkRun work = projects.work(project);
-            released = work.releases().release(plans(project, id), seen, project);
+            final Plans draft = plans(project, id);
+            asked = true;
+            released = work.releases().release(draft, seen, project);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
             throw noSuchPlan(project);
+        } finally {
+            // The board names its running plans and the runs ordered, so its windows learn of both
+            // at once; a release refused after its marks were written and cleared again changed
+            // the board all the same.
+            if (asked) {
+                changes.saved(project);
+            }
         }
-        // The board names its running plans and the runs ordered, so its windows learn of both at
-        // once; the runs go on with no window, so the project stays read and polled.
-        changes.saved(project);
+        // The runs go on with no window, so the project stays read and polled.
         if (released.orders().stream().anyMatch(order -> order.order() != null)) {
             changes.keepRunning(project);
         }
@@ -754,7 +765,7 @@ public class PlanService {
                                         story,
                                         new PlanStoryBound(bound.issues(), bound.minutes())));
         final List<PlanStory> stories =
-                plan.scope().byRun().keySet().stream()
+                plan.scope().storiesThenAlone().stream()
                         .map(owner -> story(plan, owner, facts))
                         .toList();
         final @Nullable Reason ended = plan.ended();
@@ -888,7 +899,7 @@ public class PlanService {
      * @param node the tree
      * @param shift how far
      */
-    private static void moved(final JsonNode node, final java.time.Duration shift) {
+    static void moved(final JsonNode node, final java.time.Duration shift) {
         if (node instanceof ObjectNode object) {
             for (final String name : List.copyOf(object.propertyNames())) {
                 final JsonNode value = object.get(name);

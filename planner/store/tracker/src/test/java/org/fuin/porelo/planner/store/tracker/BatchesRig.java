@@ -119,12 +119,18 @@ final class BatchesRig {
     }
 
     Batches batches(final Seen seen) {
+        return batches(seen, true);
+    }
+
+    /** The mapping on a board that holds the field Plan or not. */
+    Batches batches(final Seen seen, final boolean planField) {
         return new Batches(
                 seen,
                 WORKFLOW,
                 repository -> tracker.scope(),
                 tracker.scope(),
-                (story, priority) -> RANK);
+                (story, priority) -> RANK,
+                planField);
     }
 
     /** The one batch a plan holds. */

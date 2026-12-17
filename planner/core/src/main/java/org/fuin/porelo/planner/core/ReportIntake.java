@@ -163,7 +163,7 @@ final class ReportIntake {
                 // resend, answered as one.
                 return new Answered(parts.saves.answer(run, known.following()));
             }
-            final Board board = store.board();
+            final Board board = NoStoryRuns.with(store.board(), run);
             if (!NextStep.owns(board, known.binding()) || asksAlready(run, known)) {
                 // An offer whose issues were moved away by hand, or whose issues all ask the
                 // person already, keeps nothing of the refusal: the report is answered as a
@@ -247,7 +247,7 @@ final class ReportIntake {
                     "A task that reads another's work starts under a task of its own, never the"
                             + " one whose work it reads.");
         }
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), run);
         final Judged judged = judge(snapshot, run, known, task, report, board);
         return step(parts.saves.saved(session, snapshot, judged, board), judged.following(), true);
     }
@@ -272,7 +272,7 @@ final class ReportIntake {
         if (issues.isEmpty()) {
             return null;
         }
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), run);
         return issues.stream()
                 .filter(i -> ReadingPlaces.stillWaits(board, run, i))
                 .findFirst()
@@ -613,7 +613,7 @@ final class ReportIntake {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
         runs.put(run.story(), reverted);
         final Snapshot base = snapshot.withRuns(snapshot.generation(), runs);
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), run);
         final Judged judged = judge(base, reverted, before, task, report, board);
         return step(parts.saves.saved(session, snapshot, judged, board), judged.following(), false);
     }

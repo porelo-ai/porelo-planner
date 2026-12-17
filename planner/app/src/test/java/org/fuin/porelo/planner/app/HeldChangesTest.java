@@ -194,6 +194,32 @@ class HeldChangesTest {
     }
 
     @Test
+    void aHeldPlanMarkIsToldBesideThePlanRead() {
+        // Harm: a release's claim or an ended plan's clear held for the owner account shows as a
+        // save that changes nothing, so the person drops it and the issue stays unclaimed or held.
+        final String mark = "host-1/plan-2";
+        final Board marked =
+                new Board(
+                        BOARD.revision(),
+                        BOARD.workflow(),
+                        BOARD.stories(),
+                        List.of(issue("AA1", null).withPlan(mark), issue("AB2", "S")),
+                        BOARD.work());
+
+        assertThat(HeldChanges.of(told(move("AA1", Writes.plans(Map.of("AA1", mark)))), BOARD, AT))
+                .as("a mark beside a field read empty")
+                .containsExactly(change("AA1", "plan", null, true, READ.toString(), mark));
+        assertThat(HeldChanges.of(told(move("AA1", Writes.plans(Map.of("AA1", "")))), marked, AT))
+                .as("a clear beside the mark read")
+                .containsExactly(change("AA1", "plan", mark, null, READ.toString(), null));
+        assertThat(
+                        HeldChanges.settled(
+                                told(move("AA1", Writes.plans(Map.of("AA1", mark)))), marked, AT))
+                .as("a mark the board shows already leaves nothing to write")
+                .isTrue();
+    }
+
+    @Test
     void anEstimateIsToldWithTheValueRead() {
         // Harm: a size and estimate the tracker holds already left in Needs you as unknown.
         final Command.SetFields fields =

@@ -21,10 +21,20 @@ import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.StoreException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A planner takes an offer's issues on the board before it hands the offer to Porelo's Start. */
 class ClaimBeforeStartTest extends WorkRunSupport {
+
+    /** This planner's host id. */
+    private static final String HOST = "host-1";
+
+    /** The Plan field of an issue the plan of this test's records holds. */
+    private static final String MARK = "host-1/plan-1";
 
     /** A planner over a work record: its run, its starter and what Porelo was asked. */
     private static final class Planner {
@@ -174,6 +184,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         // Harm: the plan of the planner that lost the take shows the group as its own work to
         // start, so the person waits for a start that never comes.
         final Fixture f = new Fixture();
+        f.store.current = changed(f.store.current, "AA1", i -> i.withPlan(MARK));
         final Planner first = new Planner(f, f.record, f.run);
         final Planner second = new Planner(f, new Memory());
         final Offered mine = first.order(f);
@@ -202,14 +213,16 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                         org.fuin.porelo.planner.core.plan.Scope.of(Map.of("ST1", List.of("AA1"))),
                         org.fuin.porelo.planner.core.plan.Bounds.of(now.plusSeconds(43_200), 1),
                         new org.fuin.porelo.planner.core.plan.Inputs(
-                                List.of("ST1"), Map.of(), Map.of(), Map.of(), null, Map.of()),
+                                List.of("AA1"), Map.of(), Map.of(), Map.of(), null, Map.of()),
                         List.of(),
                         Map.of(),
                         Map.of(),
                         List.of(),
                         null);
         return new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board, Map::of)
-                .place(plan, inPlan(planner.record.latest(), plan.id()), now).placements().stream()
+                        .place(plan, inPlan(planner.record.latest(), plan.id()), HOST, now)
+                        .placements()
+                        .stream()
                         .findFirst()
                         .orElseThrow()
                         .reason()
@@ -249,6 +262,95 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                                 run.placeOffers(),
                                                 run.heldBack())));
         return work.withRuns(work.generation(), runs);
+    }
+
+    /**
+     * A planner that keeps plans, with the host id {@link #HOST}, over the fixture's record: its
+     * run keeps the plans' events beside the record, as the work service wires it.
+     */
+    private static Planner hosted(final Fixture f) {
+        final FakePlanCodec codec = new FakePlanCodec();
+        return new Planner(
+                f,
+                f.record,
+                new WorkRun(
+                        f.store,
+                        new PlannedRecord(f.record, codec, f.clock),
+                        f.clock,
+                        f.told::add,
+                        f.queue,
+                        new org.fuin.porelo.planner.core.plan.PlanSetup(
+                                codec,
+                                new org.fuin.porelo.planner.core.plan.PlanSchedule(
+                                        f.store::board, Map::of),
+                                work -> org.fuin.porelo.planner.core.plan.Maker.PERSON,
+                                () -> org.fuin.porelo.planner.core.plan.PlanRules.DEFAULT,
+                                () -> "plan-1",
+                                f.told::add,
+                                HOST)));
+    }
+
+    @Test
+    void aPlansOfferWhoseIssueNamesItsOwnHostAndPlanIsTakenAndStarted() {
+        // Harm: a plan never starts the issues its release marked, so the person waits forever.
+        final Fixture f = new Fixture();
+        f.store.current = changed(f.store.current, "AA1", i -> i.withPlan(MARK));
+        final Planner planner = hosted(f);
+        final Offered offered = planner.order(f);
+        f.record.value = inPlan(f.record.value, "plan-1");
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("the offer is started once").hasSize(1);
+        assertThat(state(f)).as("the issue stands in the working state").isEqualTo("Building");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"host-1/plan-2", "host-2/plan-1", "marker"})
+    void aPlansOfferWhoseIssueNamesNotItsOwnHostAndPlanStartsNothingWhateverItsState(
+            final @Nullable String field) {
+        // Harm: a plan takes and starts an issue whose Plan field a person cleared or wrote over
+        // by hand, or which another plan or another computer's planner holds, though the issue
+        // still waits in the state the plan's rule takes from.
+        final Fixture f = new Fixture();
+        f.store.current = changed(f.store.current, "AA1", i -> i.withPlan(MARK));
+        final Planner planner = hosted(f);
+        final Offered offered = planner.order(f);
+        f.record.value = inPlan(f.record.value, "plan-1");
+        f.store.current = changed(f.store.current, "AA1", i -> i.withPlan(field));
+        final int saves = f.store.saves;
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("nothing is started").isEmpty();
+        assertThat(f.store.saves).as("nothing is written").isEqualTo(saves);
+        assertThat(state(f)).as("the issue stays where it waits").isEqualTo("Backlog");
+        assertThat(planner.offer(offered).status())
+                .as("the plan's offer is lost")
+                .isEqualTo("VOID");
+    }
+
+    @Test
+    void aPlansOfferWhoseIssueAPersonMovedByHandToAnotherWorkingStateStartsNothing() {
+        // Harm: a plan starts a task on a waiting issue a person moved by hand out of the backlog
+        // to another working state, or still shows it as the plan's to start.
+        final Fixture f = new Fixture();
+        f.store.current = changed(f.store.current, "AA1", i -> i.withPlan(MARK));
+        final Planner planner = hosted(f);
+        final Offered offered = planner.order(f);
+        f.record.value = inPlan(f.record.value, "plan-1");
+        f.store.current = changed(f.store.current, "AA1", i -> i.withState("Reading"));
+        final int saves = f.store.saves;
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("nothing is started").isEmpty();
+        assertThat(f.store.saves).as("nothing is written").isEqualTo(saves);
+        assertThat(planner.offer(offered).status())
+                .as("the plan's offer is lost")
+                .isEqualTo("VOID");
+        assertThat(reason(f, planner)).as("worked elsewhere").isEqualTo("ELSEWHERE");
     }
 
     @Test

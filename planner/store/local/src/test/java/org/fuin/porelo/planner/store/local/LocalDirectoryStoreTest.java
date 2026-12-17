@@ -362,6 +362,27 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aPlansMarkIsRefusedAndNothingIsWritten() throws Exception {
+        // Harm: a release on a local project writes a field this store never reads back, so the
+        // plan runs on issues no planner sees as held.
+        final LocalDirectoryStore store = store();
+        final NewIssue.Added added = issue(store);
+
+        assertThatThrownBy(
+                        () ->
+                                store.save(
+                                        added.board().revision(),
+                                        Writes.plans(Map.of(added.id(), "host-1/plan-2"))))
+                .isInstanceOfSatisfying(
+                        StoreException.NotSavable.class,
+                        refused -> assertThat(refused.field()).isEqualTo("Plan"));
+
+        assertThat(store().board().issue(added.id()).orElseThrow().plan())
+                .as("no plan holds the issue")
+                .isNull();
+    }
+
+    @Test
     void aBoardAndAMoveReadBackFromTheDirectory() throws Exception {
         // Harm: planning without a forge loses a new issue or its move, or sends a local id to one.
         final LocalDirectoryStore store = store();

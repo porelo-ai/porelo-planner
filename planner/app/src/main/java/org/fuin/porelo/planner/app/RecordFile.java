@@ -29,6 +29,7 @@ final class RecordFile {
     private final WorkRecord owner;
     private final String project;
     private final Map<String, String> environment;
+    private final String base;
     private final PrivateFiles files;
     private final WorkRecord.Replace replace;
 
@@ -42,6 +43,7 @@ final class RecordFile {
      * @param owner the work record, which words a refusal
      * @param project the project
      * @param environment the planner's environment
+     * @param base a state directory given instead of the account's; empty for none
      * @param files the platform's private files
      * @param replace how a written record is put in place
      */
@@ -49,11 +51,13 @@ final class RecordFile {
             final WorkRecord owner,
             final String project,
             final Map<String, String> environment,
+            final String base,
             final PrivateFiles files,
             final WorkRecord.Replace replace) {
         this.owner = owner;
         this.project = project;
         this.environment = environment;
+        this.base = base;
         this.files = files;
         this.replace = replace;
     }
@@ -63,7 +67,9 @@ final class RecordFile {
             final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.STATE));
             steps.add(project);
             return files.directories(
-                    files.base(PrivateFiles.Kind.STATE, environment),
+                    base.isBlank()
+                            ? files.base(PrivateFiles.Kind.STATE, environment)
+                            : Path.of(base),
                     true,
                     PrivateFiles.Kind.STATE,
                     steps);

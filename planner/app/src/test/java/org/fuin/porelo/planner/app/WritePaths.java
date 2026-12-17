@@ -1135,8 +1135,28 @@ final class WritePaths {
         all.add(
                 undriven(
                         "endPlan",
-                        "It writes the plan's log alone, under the record's lock, and asks no"
-                                + " store or tracker."));
+                        "It writes the plan's log alone, under the record's lock; then, holding"
+                                + " no lock, it clears the Plan field this planner wrote on each"
+                                + " issue not built of every plan that ended: one group checked"
+                                + " against the board as last read, one write per issue, as"
+                                + " setIssueFields writes a field, and nothing while no such field"
+                                + " stands. The rig keeps no plan of its own: its installation and"
+                                + " host id are not set up and a plan starts only from a release,"
+                                + " so no end is driven."));
+        all.add(
+                new Entry(
+                        "the Plan field cleared of ended plans, at each pass over the offers",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No call makes it: each pass over a project's offers reads the project's"
+                                + " plans as last computed, looks up each ended plan's own issues"
+                                + " on the board as last read and, holding no lock, clears the"
+                                + " Plan field this planner wrote on each one not built: one group"
+                                + " checked against that board, one write per issue, as"
+                                + " setIssueFields writes a field. While no such field stands it"
+                                + " writes nothing and asks no tracker, so the driven paths, whose"
+                                + " rig keeps no plan, cost what they did."));
         all.add(
                 undriven(
                         "previewPlan",
@@ -1173,11 +1193,15 @@ final class WritePaths {
         all.add(
                 undriven(
                         "releasePlan",
-                        "Its own write is one event to the plan's log, under the record's lock,"
-                                + " over the board as last read; it then orders each story of the"
-                                + " plan by itself through StartOrders.order, as orderStoryWork"
-                                + " does, so its cost is that row's once per story, and the"
-                                + " rows for one story and for four are orderStoryWork's own."));
+                        "Before its own write it writes the plan's mark in the Plan field of each"
+                                + " of the plan's issues that lacks it: one group holding no lock,"
+                                + " checked against the board as last read, one write per issue,"
+                                + " as setIssueFields writes a field. Its own write is then one"
+                                + " event to the plan's log, under the record's lock; it then"
+                                + " orders each story of the plan by itself through"
+                                + " StartOrders.order, as orderStoryWork does, so that part costs"
+                                + " that row's once per story, and the rows for one story and for"
+                                + " four are orderStoryWork's own."));
         all.add(
                 new Entry(
                         "the start's plan events of saves kept due",

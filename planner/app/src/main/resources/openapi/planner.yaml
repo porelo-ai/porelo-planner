@@ -9,8 +9,9 @@ info:
     folder of mode 0700 and each socket of mode 0600, so only the account reaches them; the caller is fixed by the
     socket a call came through, never by a header. planner.sock is the person's: every operation is served there,
     with no token and no signature, and every call over it is the person's. tasks.sock is the tasks': it serves GET
-    /run without a signature and, with a task's signature, the operations marked `x-mcp: true` and GET /openapi;
-    every other call there answers 401 with an empty body, as does a call over either socket whose body is larger
+    /run without a signature and, with a task's signature, the operations marked `x-mcp: true` whose path names a
+    project and GET /openapi; every other call there answers 401 with an empty body, as does a call over either
+    socket whose body is larger
     than 267264 bytes, the longest title and body GitHub takes with their JSON, 1048576 bytes for POST
     /projects/{project}/stories and /projects/{project}/issues. Every call sends `Host: localhost`, the one value taken.
     A Porelo task calls in the task form:
@@ -34,8 +35,10 @@ info:
     planner): the certificate issued by a person the organization lists for the project
     and valid now. A signature Porelo refuses answers 401 NotCertified with Porelo's reason, and so does one
     Porelo cannot judge, because porelod does not answer, saying so; the window's calls go on
-    either way. A task may call only the operations marked `x-mcp: true`, and GET /openapi; any other operation
-    answers 403 NotForAgents before its body is read. While Porelo verifies four task calls, a further one answers
+    either way. A task may call only the operations marked `x-mcp: true` whose path names a project, and GET
+    /openapi; any other operation answers 403 NotForAgents before its body is read, GET /plans among them, which
+    names no project to hold a task's certificate to and would read every project's plans. While Porelo verifies
+    four task calls, a further one answers
     503 VerifierBusy at once, with `Retry-After: 1`, and asks no porelod. A task never puts an issue or a story into a closed state of the workflow: such an item answers 403
     PersonOnly before it is judged - in moveIssues and applyBoardChange as that item's refusal alone, the batch's
     other items going on, in createIssue as the call's answer. What a task's call writes names its caller
@@ -646,7 +649,8 @@ paths:
       summary: Read one story
       description: >-
         Answers one story with its issues and its description. An id two stories share answers NoSuchStory, since
-        no one story is meant.
+        no one story is meant. The id of an issue of no story whose run a released plan works answers the story of
+        that one issue the run is worked under, with the issue's title.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [board]
@@ -681,7 +685,8 @@ paths:
       x-mcp: true
       summary: List a story's issues
       description: >-
-        Answers exactly the issues of one story.
+        Answers exactly the issues of one story; for the id of an issue of no story whose run a released plan works,
+        that one issue.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [board]
@@ -988,7 +993,8 @@ paths:
       x-mcp: true
       summary: Read the current run
       description: >-
-        Returns null when no run is recorded; working states never recreate a lost record.
+        Returns null when no run is recorded; working states never recreate a lost record. The id of an issue of no
+        story whose run a released plan works answers that run.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [work]
@@ -2699,6 +2705,46 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /plans:
+    get:
+      operationId: listPlans
+      x-mcp: true
+      summary: List every plan of every project
+      description: >-
+        Answers every plan of every project the planner plans on this computer, running, drafted or ended, each as a
+        summary: its project, id, name, state and revision, its stories with their titles, how many issues its scope
+        holds and how many of them are built (in review or later), its bounds, when it started and, for an ended plan,
+        when it ended and why. For a plan that is not a draft it names the share of its time used, from its start to
+        now or to when it ended, and the tokens its tasks used, cache reads included: the sum of Porelo's task records
+        of every offer of the plan's runs, matched by the plan each run belongs to; absent, never 0, where a record
+        holds no whole totals, where a task of the plan ran and no record names it, where Porelo does not answer,
+        where a story of the plan was run again in another plan, or where the work record no longer holds a run of
+        the plan. `needsYou` counts the items of getProjectWork's needsYou whose issue the plan's scope holds. A draft
+        names the checks that stand before its release, each as a code and its words. Titles, the built count and a
+        draft's checks come from the board the project's store holds and are absent while it holds none; the read
+        never waits for a board or a writer. The plans are ordered by project name, then in the order they started
+        or were drafted, the oldest first; several plans of one project, two running among them, stand side by side.
+        A project whose plans' files cannot be read answers WorkRecordUnavailable (503) for the whole list. The mock
+        mode answers five plans of its two open projects, its times counted from the read. Under the minimal
+        installation it answers PlansNeedFullInstallation (403), naming no project, and while the installation cannot
+        be read InstallationUnreadable (503), before anything is read; the mock mode answers as it always did. It is
+        offered to the person's MCP and never to a task: a task's call answers NotForAgents (403) before its signature
+        is judged, as its path names no project to hold the task's certificate to.
+      tags: [plan]
+      responses:
+        '200':
+          description: Every plan of every project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlansList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedFullInstallation'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
   /projects/{project}/plans:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -3084,16 +3130,20 @@ paths:
       summary: Read a plan's draft with its open checks
       description: >-
         Answers the draft the path names: its id, its name where the person gave one, its revision, its issues in the
-        person's order, each with its story or none, and each open check on the board as last read: an issue the board
-        does not hold (NOT_ON_BOARD), one its story does not hold (NOT_IN_STORY), one outside the backlog state
-        (NOT_IN_BACKLOG), one without an estimate (NO_ESTIMATE), one waiting on an issue not done that neither the draft
-        nor a running plan holds (DEPENDENCY_OUTSIDE, settled by taking that issue in or leaving the checked one out),
-        and one a running plan of the project holds (HELD_BY_PLAN), each with what it names and how the person settles
-        it. A draft is the person's choice in the making: nothing of it runs, and it is not to be acted on, by a task
-        least of all, until the person releases it. Answers NoPlan (404) for a plan the project does not hold, one that
-        is no draft, and a deleted draft. Under the minimal installation it answers PlansNeedFullInstallation (403), a
-        task's tool call as well, and while the installation cannot be read InstallationUnreadable (503), before its
-        request is read. The mock mode keeps no draft and answers NoPlan (404).
+        person's order, each with its story or none, and each open check on the board as last read: a project whose
+        board has no text field Plan, which a released plan marks its issues in (NO_PLAN_FIELD, once, on the draft's
+        first issue, with no way to settle it in the draft: the person adds the text field Plan to the project's board,
+        and a project kept in a local directory keeps no plans), an issue the board does not hold (NOT_ON_BOARD), one
+        its story does not hold (NOT_IN_STORY), one
+        outside the backlog state (NOT_IN_BACKLOG), one without an estimate (NO_ESTIMATE), one waiting on an issue not
+        done that neither the draft nor a running plan holds (DEPENDENCY_OUTSIDE, settled by taking that issue in or
+        leaving the checked one out), and one whose field Plan, its parent's or an open sub-issue's names another plan
+        of any computer, or holds a text that is no plan's mark (HELD_BY_PLAN), each with what it names and how the
+        person settles it. A draft is the person's choice in the making: nothing of it runs, and it is not to be acted
+        on, by a task least of all, until the person releases it. Answers NoPlan (404) for a plan the project does not
+        hold, one that is no draft, and a deleted draft. Under the minimal installation it answers
+        PlansNeedFullInstallation (403), a task's tool call as well, and while the installation cannot be read
+        InstallationUnreadable (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       responses:
         '200':
@@ -3206,15 +3256,27 @@ paths:
         state its backlog leads to, in the first mode its work rule offers, with the story's chosen issues alone; each
         order is one event RUN_ORDERED of the plan written with its run, and its offers start as every offer does, an
         attended one when the person presses it. A story refused at its order is named in the answer with its refusal,
-        written as one event RUN_ORDERED with the reason ORDER_REFUSED, and the others run. An issue of no story is held
-        by the plan and named as IssueOfNoStory: work is ordered by its story. After a stop of the planner between the
+        written as one event RUN_ORDERED with the reason ORDER_REFUSED, and the others run. An issue of no story is
+        ordered the same way, as a story of that one issue under the issue's own id, so its order's `run` is the
+        issue; one whose id cannot stand as a story's, as a local directory's issue id cannot, is held by the plan and
+        named as IssueOfNoStory. After a stop of the planner between the
         release and an order, the planner's next opening of the project orders each story the release left, once. A
         revision other than `seen` is refused as PlanChanged (409), and a draft with an open check as DraftNotReady
         (409) naming each check in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes
-        anything. Answers NoPlan (404) for a plan the
-        project does not hold, one that is no draft, and a deleted draft. Under the minimal installation it answers
-        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
-        (503), before its request is read, changing nothing. The mock mode keeps no draft and answers NoPlan (404).
+        anything. Before the PLAN_STARTED event, the draft's mark `<host id>/<plan id>` is written in the text field
+        Plan of each of its issues that lacks it, checked against the board the draft was judged on; the plan starts
+        only once every one of its issues holds it, so no other planner drafts or starts them, and the plan starts only
+        an issue whose field still names it. A mark that cannot be written leaves the draft a draft, and any mark it
+        wrote is cleared again: ItemChanged (409) when an issue changed on the tracker since that read; MoveNotAllowed
+        (422) naming the issue when its field names another plan or holds another text, or naming the field Plan when
+        the project's board has none, or the project is kept in a local directory, which keeps no such field;
+        PartlySaved (502) when a part of the marks stands and the rest may stand or is held for the owner account;
+        Busy (503) when the project stayed busy; Unreachable (504) when the tracker did not answer. Read the draft
+        again and release anew. A release refused after its marks were written still tells the project's windows of
+        the board it changed. Answers NoPlan (404) for a plan the project does not hold, one that is no draft, and a
+        deleted draft. Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read, changing
+        nothing. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       requestBody:
         required: true
@@ -3239,8 +3301,14 @@ paths:
           $ref: '#/components/responses/NoPlan'
         '409':
           $ref: '#/components/responses/DraftConflict'
+        '422':
+          $ref: '#/components/responses/PlanMarkRefused'
+        '502':
+          $ref: '#/components/responses/SaveRefused'
         '503':
           $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
 
 components:
   securitySchemes:
@@ -3541,8 +3609,8 @@ components:
             parameters: {}
     NotForAgents:
       description: >-
-        A task's call of an operation not marked `x-mcp: true` (NotForAgents), answered before its body is read or its
-        signature judged; only the person calls it.
+        A task's call of an operation not marked `x-mcp: true`, or marked so with a path that names no project
+        (NotForAgents), answered before its body is read or its signature judged; only the person calls it.
       content:
         application/problem+json:
           schema:
@@ -4363,10 +4431,10 @@ components:
     PlansNeedFullInstallation:
       description: >-
         PlansNeedFullInstallation(project,step,command): this computer has the minimal installation, which makes no
-        plan. `step` names the step to the full installation and `command` its console command, both as Porelo's
-        answer about the installation gives them, and the detail says both; the planner writes neither and runs
-        neither. A task's call of an operation only the person calls answers NotForAgents instead, as that response
-        says.
+        plan; listPlans, which reads every project, names no project. `step` names the step to the full installation and
+        `command` its console command, both as Porelo's answer about the installation gives them, and the detail says
+        both; the planner writes neither and runs neither. A task's call of an operation only the person calls answers
+        NotForAgents instead, as that response says.
       content:
         application/problem+json:
           schema:
@@ -4411,7 +4479,8 @@ components:
         PlanChanged(project) when the draft's revision is not the one `seen` names, DraftEmpty(project) for a draft
         that holds no issue, or DraftNotReady(project,checks) while a check of the draft is open, each check in
         `parameters.checks` as getDraft names it; read the draft again, settle its checks and release anew. None of them
-        changes anything.
+        changes anything. ItemChanged(changed,items) when an issue of the draft changed on the tracker since the board
+        was read, so its field Plan was not written; the draft stays a draft.
       content:
         application/problem+json:
           schema:
@@ -4437,6 +4506,31 @@ components:
                 detail: The draft holds no issue; put issues in before the release.
                 parameters:
                   project: example
+    PlanMarkRefused:
+      description: >-
+        MoveNotAllowed(item,from,to,reason) when the release cannot write the draft's mark in the text field Plan of
+        an issue: `item` names the issue, and `reason` says that its field names another plan or holds a text that is
+        no plan's mark, or that the project's board has no text field Plan, or that the project is kept in a local
+        directory, which keeps no such field. The draft stays a draft and every mark the release wrote is cleared
+        again; with no field Plan, no plan of the project can be released until the field is added to its board.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            MoveNotAllowed:
+              value:
+                type: urn:porelo-planner:MoveNotAllowed
+                title: MoveNotAllowed
+                status: 422
+                detail: >-
+                  the project's board has no text field Plan, which a released plan marks its issues in
+                parameters:
+                  item: 'example#12'
+                  from: ''
+                  to: ''
+                  reason: >-
+                    the project's board has no text field Plan, which a released plan marks its issues in
     RevisionGone:
       description: >-
         RevisionGone(project,oldest) when the revision asked for is no longer kept; `parameters.oldest` names the
@@ -5509,11 +5603,11 @@ components:
         field:
           description: >-
             The field by the name its item carries it under on the board (state, worker, priority, size, title,
-            labels, blockedBy, issues), or for a value the board does not hold by its own name (reason,
-            estimateMinutes, rank, and a text part such as whatMustBeTrue). An issue's or a story's own section is
-            told as `section:` and its heading. A rename also gives `heading:` and its original heading, with the
-            new heading in saved. A loose paragraph gives `paragraph:` and its exact original text, with its
-            replacement in saved or no saved value for a removal.
+            labels, blockedBy, issues, and plan, an issue's field Plan, which a save clears with no saved value), or
+            for a value the board does not hold by its own name (reason, estimateMinutes, rank, and a text part such as
+            whatMustBeTrue). An issue's or a story's own section is told as `section:` and its heading. A rename
+            also gives `heading:` and its original heading, with the new heading in saved. A loose paragraph gives
+            `paragraph:` and its exact original text, with its replacement in saved or no saved value for a removal.
           type: string
           pattern: '^([a-z][A-Za-z]{0,63}|(section|heading):[^\x00-\x1f\x7f-\x9f\u2028\u2029#]{1,120}|paragraph:[\s\S]{1,65536})$'
         now:
@@ -9882,6 +9976,148 @@ components:
           type: string
           format: date-time
           description: When the plan ended, for an ended plan alone.
+    PlansList:
+      description: Every plan of every project, as listPlans answers it.
+      type: object
+      required: [plans]
+      properties:
+        plans:
+          type: array
+          description: The plans, by project name, then in the order they started or were drafted.
+          items:
+            $ref: '#/components/schemas/PlanSummary'
+    PlanSummary:
+      description: One plan of a project, summed up for the list of every plan.
+      type: object
+      required: [id, state, project, revision, stories, issues, bounds, needsYou, lanes]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+        name:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The plan's name as the person gave it; absent while it has none.
+        state:
+          type: string
+          enum: [DRAFT, RUNNING, ENDED]
+        project:
+          $ref: '#/components/schemas/Name'
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The revision of the plan's last event.
+        stories:
+          type: array
+          description: Each story of the plan's scope, then each issue of no story it holds, in the order they joined.
+          items:
+            $ref: '#/components/schemas/PlanSummaryStory'
+        issues:
+          type: integer
+          format: int32
+          minimum: 0
+          description: How many issues the plan's scope holds.
+        built:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: integer
+          format: int32
+          minimum: 0
+          description: >-
+            How many of the scope's issues stand in review or later on the board the store holds; absent while it holds
+            none.
+        bounds:
+          $ref: '#/components/schemas/PlanSummaryBounds'
+        started:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: When the plan started; absent for a draft.
+        ended:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: >-
+            When the plan ended, for an ended plan alone: the time of the event that ended it, else its end, which
+            passed.
+        endedReason:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: Why the plan ended, for an ended plan alone.
+          allOf:
+            - $ref: '#/components/schemas/PlanReason'
+        timeUsed:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: number
+          minimum: 0
+          maximum: 1
+          description: >-
+            The share of the plan's time used, from its start to now or to when it ended, over its start to its end;
+            absent for a draft.
+        tokensUsed:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            The tokens the plan's tasks used, cache reads included, from Porelo's task records; absent for a draft and
+            wherever the figure is not known whole, never 0 in its place.
+        needsYou:
+          type: integer
+          format: int32
+          minimum: 0
+          description: How many items of getProjectWork's needsYou name an issue the plan's scope holds.
+        lanes:
+          type: array
+          maxItems: 100
+          description: >-
+            Each lane's answer from the plan's last analysis, as getPlan names it; empty before a first analysis.
+          items:
+            $ref: '#/components/schemas/PlanLane'
+        checks:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: array
+          description: >-
+            For a draft, the checks that stand before its release over the board the store holds, empty when it may be
+            released; absent for a plan that is no draft and while the store holds no board. The code is one of
+            NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE and
+            HELD_BY_PLAN; a reader shows the words of a code it does not know.
+          items:
+            $ref: '#/components/schemas/PlanReason'
+    PlanSummaryStory:
+      description: >-
+        A story of a plan's scope, or an issue of no story it holds. It names exactly one of `story` and `issue`.
+      type: object
+      properties:
+        story:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The story; absent for an issue of no story.
+          allOf:
+            - $ref: '#/components/schemas/StoryId'
+        issue:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The issue of no story the scope holds; absent for a story.
+          allOf:
+            - $ref: '#/components/schemas/IssueId'
+        title:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: Its title on the board the store holds; absent while it holds none or holds no such item.
+    PlanSummaryBounds:
+      description: A plan's end and its usage bound in tokens; a draft's are those the work rules give now.
+      type: object
+      required: [end, tokens]
+      properties:
+        end:
+          type: string
+          format: date-time
+          description: When the plan ends at the latest.
+        tokens:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The usage bound in tokens in total, cache reads included.
     Plan:
       description: A project's plan as last computed.
       type: object
@@ -10025,7 +10261,7 @@ components:
     PlanDraftCheckKind:
       description: What stands against an issue of a draft.
       type: string
-      enum: [NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN]
+      enum: [NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN]
     PlanDraftSettle:
       description: >-
         What the person may do to settle a check: take the issue it names into the draft, or leave the checked issue
@@ -10045,13 +10281,15 @@ components:
         names:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           description: >-
-            What the check names besides: the state for NOT_IN_BACKLOG, the story for NOT_IN_STORY, the blocker for
-            DEPENDENCY_OUTSIDE, the plan's id for HELD_BY_PLAN; absent for the others.
+            What the check names besides: the field for NO_PLAN_FIELD, the state for NOT_IN_BACKLOG, the story for
+            NOT_IN_STORY, the blocker for DEPENDENCY_OUTSIDE, the plan's id for HELD_BY_PLAN, or the field's text where
+            it is no plan's mark; absent for the others.
           type: string
         settles:
-          description: How the person may settle it, in this order.
+          description: >-
+            How the person may settle it in the draft, in this order; empty for a check settled outside the planner,
+            NO_PLAN_FIELD, which the person settles by adding the text field Plan to the project's board.
           type: array
-          minItems: 1
           items:
             $ref: '#/components/schemas/PlanDraftSettle'
     PlanDraft:

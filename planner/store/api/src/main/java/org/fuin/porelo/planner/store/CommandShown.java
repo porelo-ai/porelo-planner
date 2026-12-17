@@ -39,6 +39,11 @@ public final class CommandShown {
         };
     }
 
+    /** Whether an issue's {@code Plan} field holds the text written, none for an empty one. */
+    private static boolean planShown(final Issue issue, final String text) {
+        return Objects.equals(issue.plan(), text.isEmpty() ? null : text);
+    }
+
     /**
      * Tells whether the board shows every part the command writes, as it writes it. An issue whose
      * tracker's open or closed state disagrees with the state it shows does not show a move into
@@ -88,6 +93,12 @@ public final class CommandShown {
                                         e ->
                                                 board.story(e.getKey())
                                                         .map(s -> s.priority().equals(e.getValue()))
+                                                        .orElse(false))
+                        && writes.plans().entrySet().stream()
+                                .allMatch(
+                                        e ->
+                                                board.issue(e.getKey())
+                                                        .map(i -> planShown(i, e.getValue()))
                                                         .orElse(false));
             }
             case Command.SetFields set -> {

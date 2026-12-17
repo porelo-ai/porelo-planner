@@ -87,7 +87,8 @@ class PlanEventsTest {
                             },
                             () -> PlanRules.DEFAULT,
                             () -> "plan-1",
-                            told::add);
+                            told::add,
+                            "host-1");
             // Wired as the work service wires it, the recording kept so a test writes through it.
             recording = new PlanRecording(record, setup, f.clock, f.store::board);
             run = new WorkRun(f.store, recording, f.clock, told::add, f.queue, null);
@@ -133,6 +134,7 @@ class PlanEventsTest {
 
         /** Orders ST1's work into plan-1, as the release of plan-1's draft does. */
         void order() {
+            f.store.mark("ST1", "host-1/plan-1");
             run.order(
                     "ST1",
                     "Building",
@@ -142,6 +144,7 @@ class PlanEventsTest {
 
         /** Orders a story's work into a plan, as the release of that plan's draft does. */
         void order(final String story, final String plan) {
+            f.store.mark(story, "host-1/" + plan);
             run.order(
                     story,
                     "Building",

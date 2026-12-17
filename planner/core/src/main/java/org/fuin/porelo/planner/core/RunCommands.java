@@ -43,6 +43,7 @@ final class RunCommands {
         order.addAll(writes.issues().keySet());
         order.addAll(writes.workers().keySet());
         order.addAll(writes.issueReasons().keySet());
+        order.addAll(writes.plans().keySet());
         order.addAll(writes.stories().keySet());
         order.addAll(writes.priorities().keySet());
         order.addAll(writes.storyReasons().keySet());

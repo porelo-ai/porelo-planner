@@ -15,13 +15,16 @@ import java.util.regex.Pattern;
 
 /**
  * The operations a task may call: those the description the planner was built with marks {@code
- * x-mcp: true}, and reading the description itself, matched by method and raw path before a
- * request's body is read.
+ * x-mcp: true} whose path names a project, and reading the description itself, matched by method
+ * and raw path before a request's body is read.
  */
 final class AgentOperations {
 
     /** The description itself, which a task reads to make its tools. */
     private static final String DESCRIPTION = "GET /openapi";
+
+    /** The path parameter that names the project a task's certificate is held to. */
+    private static final String PROJECT = "{project}";
 
     /** A path parameter of a template. */
     private static final Pattern PARAMETER = Pattern.compile("\\{[^/{}]+\\}");
@@ -75,7 +78,13 @@ final class AgentOperations {
                 final Map.Entry<String, JsonNode> item = items.next();
                 final JsonNode marker = item.getValue().get(Description.MARKER);
                 // Only the boolean true opens an operation; a reason or anything else closes it.
-                if (marker != null && marker.isBoolean() && marker.booleanValue()) {
+                // An operation whose path names no project stays closed to tasks: a task's
+                // certificate is held to its project, which such a path never names, so it would
+                // read every project's items. The person's own MCP still offers it.
+                if (marker != null
+                        && marker.isBoolean()
+                        && marker.booleanValue()
+                        && path.getKey().contains(PROJECT)) {
                     open.add(
                             Pattern.compile(
                                     Pattern.quote(item.getKey().toUpperCase(Locale.ROOT) + " ")

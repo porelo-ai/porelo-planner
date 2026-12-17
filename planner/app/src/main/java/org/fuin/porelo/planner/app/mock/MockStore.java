@@ -321,7 +321,8 @@ public final class MockStore implements PlanningStore {
                         issue.warnings(),
                         issue.waitsOn(),
                         labels)
-                .withStateSince(issue.stateSince());
+                .withStateSince(issue.stateSince())
+                .withPlan(issue.plan());
     }
 
     /** Each warning about the state alone with the correction given, the others with none. */
@@ -596,7 +597,8 @@ public final class MockStore implements PlanningStore {
                                             issue.warnings(),
                                             issue.waitsOn())
                                     .withLabels(issue.labels())
-                                    .withStateSince(issue.stateSince()));
+                                    .withStateSince(issue.stateSince())
+                                    .withPlan(issue.plan()));
         }
         final Board sized =
                 new Board(
@@ -679,6 +681,7 @@ public final class MockStore implements PlanningStore {
                                             known.waitsOn())
                                     .withLabels(known.labels())
                                     .withStateSince(known.stateSince())
+                                    .withPlan(known.plan())
                             : known);
         }
         current = saved(withItems(board, board.stories(), issues), NOTHING);
@@ -783,6 +786,7 @@ public final class MockStore implements PlanningStore {
                                             known.waitsOn())
                                     .withLabels(known.labels())
                                     .withStateSince(known.stateSince())
+                                    .withPlan(known.plan())
                             : known);
         }
         current = saved(withItems(board, board.stories(), issues), NOTHING);
@@ -880,6 +884,7 @@ public final class MockStore implements PlanningStore {
                                             known.waitsOn())
                                     .withLabels(newLabels)
                                     .withStateSince(known.stateSince())
+                                    .withPlan(known.plan())
                             : known);
         }
         current = saved(withItems(board, stories, issues), NOTHING);
@@ -1295,8 +1300,8 @@ public final class MockStore implements PlanningStore {
                                     issue.waitsOn(),
                                     issue.labels())
                             // A moved issue has not stood in its new state before.
-                            .withStateSince(
-                                    state.equals(issue.state()) ? issue.stateSince() : null));
+                            .withStateSince(state.equals(issue.state()) ? issue.stateSince() : null)
+                            .withPlan(issue.plan()));
         }
         final List<Story> stories = new ArrayList<>();
         for (final Story story : board.stories()) {

@@ -27,4 +27,16 @@ class BoardHintsTest {
                 .as("Issue.read can be invoked")
                 .isTrue();
     }
+
+    @Test
+    void theNativeImageHoldsTheMockPlansTheListOfEveryPlanReads() {
+        // Harm: the native executable started with --mock fails the list of every plan, as the
+        // image holds no resource it is not told of.
+        final RuntimeHints hints = new RuntimeHints();
+        new MockController.BoardHints().registerHints(hints, getClass().getClassLoader());
+
+        assertThat(RuntimeHintsPredicates.resource().forResource("mock/plans.json").test(hints))
+                .as("mock/plans.json is in the image")
+                .isTrue();
+    }
 }

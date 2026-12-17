@@ -1,8 +1,6 @@
 package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +14,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,16 +37,19 @@ public final class PlanReleases {
 
     private final PlanningStore store;
     private final @Nullable PlanRecording recording;
+    private final @Nullable PlanMarks marks;
     private final Orders orders;
     private final Consumer<String> told;
 
     PlanReleases(
             final PlanningStore store,
             final @Nullable PlanRecording recording,
+            final @Nullable PlanMarks marks,
             final Orders orders,
             final Consumer<String> told) {
         this.store = store;
         this.recording = recording;
+        this.marks = marks;
         this.orders = orders;
         this.told = told;
     }
@@ -113,7 +115,7 @@ public final class PlanReleases {
     public Draft create(final Scope scope, final String project) {
         final PlanRecording plans = plans(project);
         final Plans made = plans.plans(plans.newId());
-        return checked(made.setDraft(null, scope, project));
+        return checked(made.setDraft(null, scope, project), project);
     }
 
     /**
@@ -125,7 +127,7 @@ public final class PlanReleases {
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft
      */
     public Draft read(final Plans draft, final String project) {
-        return checked(draft.draft(project));
+        return checked(draft.draft(project), project);
     }
 
     /**
@@ -140,28 +142,53 @@ public final class PlanReleases {
      *     revision is not the one seen
      */
     public Draft set(final Plans draft, final long seen, final Scope scope, final String project) {
-        return checked(draft.setDraft(seen, scope, project));
+        return checked(draft.setDraft(seen, scope, project), project);
     }
 
     /** The draft with the checks that stand against it on the board as the store holds it. */
-    private Draft checked(final Plan draft) {
-        return new Draft(draft, DraftCheck.check(draft, store.board(), running(draft.id())));
+    private Draft checked(final Plan draft, final String project) {
+        return new Draft(
+                draft,
+                DraftCheck.check(
+                        draft, store.board(), plans(project).host(), store.keepsPlanMarks()));
     }
 
     /**
      * Releases a draft the person saw, then orders each of its stories and issues of no story into
-     * it, one by one.
+     * it, one by one. Before it runs, its mark is written in the {@code Plan} field of each of its
+     * issues, checked against the board it was judged on; a mark that cannot be written leaves it a
+     * draft.
      *
      * @param draft the plan's operations
      * @param seen the draft's revision the person saw
      * @param project the project's name, for a refusal
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
-     *     revision is not the one seen, {@code DraftNotReady} with the open checks
+     *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
+     *     DraftEmpty} when it holds no issue
+     * @throws StoreException when a mark was refused: the draft is not released
      */
     public Released release(final Plans draft, final long seen, final String project) {
+        final @Nullable PlanMarks own = marks;
+        if (own == null) {
+            throw WorkRefusal.noPlan(project, "The project keeps no plan.");
+        }
+        final String host = plans(project).host();
         final Board board = store.board();
-        final Plan plan = draft.release(seen, board, () -> running(draft.id()), project);
+        // Judged before any mark is written, so a draft that is not released marks nothing.
+        final Plan judged = draft.draft(project);
+        if (judged.revision() != seen) {
+            throw WorkRefusal.planChanged(project);
+        }
+        if (judged.scope().issues().isEmpty()) {
+            throw WorkRefusal.draftEmpty(project);
+        }
+        final List<DraftCheck.Check> open =
+                DraftCheck.check(judged, board, host, store.keepsPlanMarks());
+        if (!open.isEmpty()) {
+            throw WorkRefusal.draftNotReady(project, open);
+        }
+        final Plan plan = own.released(judged, board, () -> draft.release(seen, board, project));
         return new Released(plan, order(draft, plan, plan.scope().runs(), project));
     }
 
@@ -247,49 +274,33 @@ public final class PlanReleases {
 
     /**
      * Orders one story's chosen issues into the released plan, toward the state its backlog leads
-     * to, in the first mode its work rule offers.
+     * to, in the first mode its work rule offers; an issue of no story is ordered as a story of
+     * that one issue, under the issue's id, unless its id cannot stand as a story's.
      */
     private Order orderOne(
             final String plan,
             final @Nullable String story,
             final String run,
             final List<String> issues) {
-        if (story == null) {
+        if (story == null && !NoStoryRuns.workable(run)) {
             throw WorkRefusal.issueOfNoStory(run);
         }
-        final Board board = store.board();
+        final String key = story == null ? run : story;
+        final Board board = NoStoryRuns.with(store.board(), key);
         final String to =
                 StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()))
                         .map(StoryState::building)
                         .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
-        final List<String> modes = WorkProposal.propose(board, story, to).modes();
+        final List<String> modes = WorkProposal.propose(board, key, to).modes();
         if (modes.isEmpty()) {
             throw WorkRefusal.invalidSettings("The story's work rule offers no mode.");
         }
         return orders.order(
-                story,
+                key,
                 to,
                 new WorkOrder.Decision(
                         modes.getFirst(), Basis.of(board), null, "", null, null, issues, null),
                 Start.into(plan));
-    }
-
-    /** The issues each running plan of the project holds, by its id, the one named passed over. */
-    private Map<String, Set<String>> running(final String except) {
-        final Map<String, Set<String>> running = new LinkedHashMap<>();
-        if (recording == null) {
-            return running;
-        }
-        for (final Plans plans : recording.allPlans()) {
-            if (plans.id().equals(except)) {
-                continue;
-            }
-            final @Nullable Plan plan = plans.plan();
-            if (plan != null && plan.running()) {
-                running.put(plan.id(), new LinkedHashSet<>(plan.scope().ids()));
-            }
-        }
-        return running;
     }
 
     private PlanRecording plans(final String project) {

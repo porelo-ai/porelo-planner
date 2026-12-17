@@ -74,7 +74,7 @@ final class ReadingPlaces {
                                         r ->
                                                 r.places().values().stream()
                                                         .anyMatch(p -> p.again() != null))
-                        ? store.board()
+                        ? NoStoryRuns.with(store.board(), runs.values())
                         : null;
         for (final Run run : runs.values()) {
             for (final Offer offer : run.offers()) {
@@ -149,7 +149,7 @@ final class ReadingPlaces {
         if (runs.values().stream().allMatch(r -> r.places().isEmpty())) {
             return waiting;
         }
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), runs.values());
         for (final Run run : runs.values()) {
             run.places()
                     .forEach(
@@ -221,7 +221,7 @@ final class ReadingPlaces {
                     if (noUnreadStop(snapshot)) {
                         return Boolean.FALSE;
                     }
-                    final Board board = store.board();
+                    final Board board = NoStoryRuns.with(store.board(), snapshot.runs().values());
                     Snapshot next = snapshot;
                     final Set<String> stories = new LinkedHashSet<>();
                     for (final Run run : snapshot.runs().values()) {
@@ -425,7 +425,7 @@ final class ReadingPlaces {
         if (run == null) {
             return new Asked(Set.of(), Map.of());
         }
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), run);
         final List<String> free = free(snapshot, board, run);
         return new Asked(Set.copyOf(free), free.isEmpty() ? Map.of() : store.waitsNow(free));
     }
@@ -456,7 +456,7 @@ final class ReadingPlaces {
                 || run.pending() != null) {
             return false;
         }
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), run);
         final Draft draft = new Draft(run);
         boolean changed = false;
         for (final Offer waiting : freedWaiting(run)) {
@@ -719,7 +719,7 @@ final class ReadingPlaces {
         if (left == null || bound == null) {
             throw WorkRefusal.runChanged(story, "The issue keeps no place in the run.");
         }
-        final Board board = store.board();
+        final Board board = NoStoryRuns.with(store.board(), run);
         if (!standsWhereLeft(board, bound, issue) || bindsIssueAtWork(run, issue)) {
             // Moved on by hand, or bound by a run of its own: its work no longer waits there.
             return new PlaceStep(PlaceOutcome.UNCHANGED, null);
@@ -1649,7 +1649,7 @@ final class ReadingPlaces {
                                 task, Event.LANDED, "The run no longer offers work.");
                     }
                     final Draft draft = new Draft(run);
-                    final Board board = store.board();
+                    final Board board = NoStoryRuns.with(store.board(), run);
                     // A reader is offered only for an issue the run took; one it holds no take of
                     // is another planner's.
                     final List<String> anothers =

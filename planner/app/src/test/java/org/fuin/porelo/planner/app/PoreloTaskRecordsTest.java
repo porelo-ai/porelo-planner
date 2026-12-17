@@ -117,6 +117,34 @@ class PoreloTaskRecordsTest {
                 .hasSize(200);
     }
 
+    // Harm: a plan's usage is shown short, as the sum of the kinds Porelo counted in part.
+    @Test
+    void aRecordsTokensAreEveryKindSummedAndUnknownWhereAKindIsNotCountedWhole() throws Exception {
+        final ObjectNode whole = record();
+        final ObjectNode totals = (ObjectNode) whole.get("totals");
+        totals.putObject("cacheRead").put("tokens", 4000).put("missing", 0);
+        totals.putObject("output").put("tokens", 300).put("missing", 0);
+        totals.putObject("reasoning").put("tokens", 20).put("missing", 0);
+        final ObjectNode short1 = record();
+        short1.put("task", "t-2");
+        short1.put("name", "t-2");
+        final ObjectNode short2 = whole.deepCopy();
+        short2.put("task", "t-3");
+        short2.put("name", "t-3");
+        ((ObjectNode) short2.get("totals").get("output")).put("missing", 1);
+        answer(JSON.createArrayNode().add(whole).add(short1).add(short2));
+
+        final List<TaskRecord> records = records().since("porelo-planner", SINCE);
+
+        assertThat(records)
+                .extracting(TaskRecord::task, TaskRecord::tokens)
+                .as("every kind summed, cache reads included; none where one is not whole")
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("t-1", 5320L),
+                        org.assertj.core.groups.Tuple.tuple("t-2", null),
+                        org.assertj.core.groups.Tuple.tuple("t-3", null));
+    }
+
     // Prevents the velocity from reading a task's times, end or issues other than Porelo recorded.
     @Test
     void aWholeRecordInPorelosFormIsReadWithEveryValue() throws Exception {

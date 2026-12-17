@@ -69,6 +69,9 @@ public final class ItemsDirectories {
 
     private final Map<String, String> environment;
 
+    /** A state directory given instead of the account's; empty for none. */
+    private final String base;
+
     /**
      * Keeps the choices in the planner's state directory.
      *
@@ -76,8 +79,22 @@ public final class ItemsDirectories {
      * @param environment the planner's environment, which names the state directory
      */
     public ItemsDirectories(final PrivateFiles files, final Map<String, String> environment) {
+        this(files, environment, "");
+    }
+
+    /**
+     * Keeps the choices in the state directory given instead of the account's, beside the work
+     * records, as all the planner's state.
+     *
+     * @param files the account's checks of directories and files
+     * @param environment the planner's environment, which names the state directory
+     * @param base a state directory given instead of the account's; empty for none
+     */
+    public ItemsDirectories(
+            final PrivateFiles files, final Map<String, String> environment, final String base) {
         this.files = files;
         this.environment = Map.copyOf(environment);
+        this.base = base;
     }
 
     /** A project's kept choice. */
@@ -313,7 +330,7 @@ public final class ItemsDirectories {
         final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.STATE));
         steps.add(Ids.name(project));
         return files.directories(
-                files.base(PrivateFiles.Kind.STATE, environment),
+                base.isBlank() ? files.base(PrivateFiles.Kind.STATE, environment) : Path.of(base),
                 true,
                 PrivateFiles.Kind.STATE,
                 steps);

@@ -2054,8 +2054,36 @@ abstract class WorkRunSupport {
     }
 
     static final class FakeStore implements PlanningStore {
+        /** The board keeps the field Plan, which a released plan marks its issues in. */
+        @Override
+        public boolean keepsPlanMarks() {
+            return true;
+        }
+
         Board current;
         int saves;
+
+        /**
+         * Writes a plan's mark in the field Plan of each issue of a story on the board held, as the
+         * release of the plan's draft does before the plan runs.
+         *
+         * @param story the story
+         * @param mark the mark, this planner's host id and the plan's id
+         */
+        void mark(final String story, final String mark) {
+            final List<String> marked = current.story(story).map(Story::issues).orElseThrow();
+            current =
+                    new Board(
+                            current.revision(),
+                            current.workflow(),
+                            current.stories(),
+                            current.issues().stream()
+                                    .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
+                                    .toList(),
+                            current.work(),
+                            current.repositories());
+        }
+
         @Nullable StoreException failure;
 
         /** What the tracker answers now of the issues' waits, or null for the board's. */
@@ -2275,17 +2303,20 @@ abstract class WorkRunSupport {
                                                 writes.issues().getOrDefault(i.id(), i.state());
                                         final Issue written =
                                                 new Issue(
-                                                        i.id(),
-                                                        i.repository(),
-                                                        i.title(),
-                                                        state,
-                                                        i.size(),
-                                                        i.blockedBy(),
-                                                        i.parent(),
-                                                        i.link(),
-                                                        i.text(),
-                                                        i.worker(),
-                                                        i.risk());
+                                                                i.id(),
+                                                                i.repository(),
+                                                                i.title(),
+                                                                state,
+                                                                i.size(),
+                                                                i.blockedBy(),
+                                                                i.parent(),
+                                                                i.link(),
+                                                                i.text(),
+                                                                i.worker(),
+                                                                i.risk())
+                                                        // The field Plan stays, or takes the
+                                                        // text written; an empty one frees it.
+                                                        .withPlan(planOf(writes, i));
                                         final java.time.Instant stamp = stamps;
                                         if (stamp == null) {
                                             return written;
@@ -2338,6 +2369,15 @@ abstract class WorkRunSupport {
                             current.work(),
                             current.repositories());
             return current;
+        }
+
+        /** An issue's field Plan after the writes: the text written, else the field it holds. */
+        private static @Nullable String planOf(final Writes writes, final Issue issue) {
+            final @Nullable String text = writes.plans().get(issue.id());
+            if (text == null) {
+                return issue.plan();
+            }
+            return text.isEmpty() ? null : text;
         }
 
         /** The stage results saved. */

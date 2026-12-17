@@ -66,6 +66,10 @@ public final class WorkRecord implements AutoCloseable {
                     .build();
 
     private final Map<String, String> environment;
+
+    /** A state directory given instead of the account's, as all the planner's state; or empty. */
+    private final String base;
+
     private final PrivateFiles files;
     private final boolean memory;
     private final Replace replace;
@@ -129,6 +133,32 @@ public final class WorkRecord implements AutoCloseable {
         this(environment, memory, files, WorkRecord::moved, limits);
     }
 
+    /**
+     * Keeps records in the state directory given instead of the account's, as the planner's host id
+     * and its other state are kept, with the given private files and factors.
+     *
+     * @param environment the planner's environment
+     * @param memory whether records are kept in memory alone
+     * @param files the platform's private files
+     * @param limits the planner's factors
+     * @param base a state directory given instead of the account's; empty for none
+     */
+    WorkRecord(
+            final Map<String, String> environment,
+            final boolean memory,
+            final PrivateFiles files,
+            final LimitFactors limits,
+            final String base) {
+        this(
+                environment,
+                memory,
+                files,
+                WorkRecord::moved,
+                limits.services(DRAIN),
+                System::nanoTime,
+                base);
+    }
+
     /** Keeps records with the platform's private files, a close waiting at most {@code drain}. */
     WorkRecord(final Map<String, String> environment, final boolean memory, final Duration drain) {
         this(environment, memory, PrivateFiles.ofSystem(), WorkRecord::moved, drain);
@@ -168,12 +198,12 @@ public final class WorkRecord implements AutoCloseable {
             final PrivateFiles files,
             final Replace replace,
             final Duration drain) {
-        this(environment, memory, files, replace, drain, System::nanoTime);
+        this(environment, memory, files, replace, drain, System::nanoTime, "");
     }
 
     /** Keeps records with the platform's private files, their calls timed by the clock given. */
     WorkRecord(final Map<String, String> environment, final LongSupplier nanos) {
-        this(environment, false, PrivateFiles.ofSystem(), WorkRecord::moved, DRAIN, nanos);
+        this(environment, false, PrivateFiles.ofSystem(), WorkRecord::moved, DRAIN, nanos, "");
     }
 
     private WorkRecord(
@@ -182,8 +212,10 @@ public final class WorkRecord implements AutoCloseable {
             final PrivateFiles files,
             final Replace replace,
             final Duration drain,
-            final LongSupplier nanos) {
+            final LongSupplier nanos,
+            final String base) {
         this.nanos = nanos;
+        this.base = base;
         this.drain = drain;
         this.environment = Map.copyOf(environment);
         this.memory = memory;
@@ -498,7 +530,7 @@ public final class WorkRecord implements AutoCloseable {
             this.project = project;
             this.repository = repository;
             this.branch = branch;
-            this.file = new RecordFile(WorkRecord.this, project, environment, files, replace);
+            this.file = new RecordFile(WorkRecord.this, project, environment, base, files, replace);
             this.codec = new RecordCodec(WorkRecord.this, project, repository, branch);
         }
 

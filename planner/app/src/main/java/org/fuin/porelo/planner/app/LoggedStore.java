@@ -142,6 +142,11 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
+    public boolean keepsPlanMarks() {
+        return store.keepsPlanMarks();
+    }
+
+    @Override
     public boolean keepsRepositoryLabels() {
         return store.keepsRepositoryLabels();
     }

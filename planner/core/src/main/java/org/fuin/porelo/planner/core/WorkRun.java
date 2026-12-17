@@ -38,6 +38,7 @@ public final class WorkRun implements RefusedEventResave {
     private final ReadingChoices choices;
     private final GiveBacks giveBacks;
     private final @Nullable PlanRecording recording;
+    private final @Nullable PlanMarks marks;
     private final StartTakes takes;
     private final PlanReleases releases;
 
@@ -105,6 +106,7 @@ public final class WorkRun implements RefusedEventResave {
                 plan == null ? null : new PlanRecording(given, plan, clock, store::board);
         final Record record = recording == null ? given : recording;
         this.recording = recording;
+        this.marks = plan == null ? null : new PlanMarks(store, queue, plan::host, told);
         // The stories a resent report waits on, at most one waiter each.
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.parts =
@@ -119,11 +121,17 @@ public final class WorkRun implements RefusedEventResave {
         this.gate = new WorkRecordGate(parts.saves, moveSaves, store, record);
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
-        this.takes = new StartTakes(store, record, queue);
+        this.takes =
+                new StartTakes(
+                        store,
+                        record,
+                        queue,
+                        record instanceof PlanRecording kept ? kept::host : null);
         this.releases =
                 new PlanReleases(
                         store,
                         recording,
+                        marks,
                         (story, to, decision, start) ->
                                 parts.orders.order(story, to, decision, start),
                         told);
@@ -191,6 +199,22 @@ public final class WorkRun implements RefusedEventResave {
     /** The queue the run's commands are written through, for the tests of what wires it. */
     CommandQueue queue() {
         return parts.saves.queue();
+    }
+
+    /**
+     * Clears the {@code Plan} field this planner wrote on each issue not built of every plan of the
+     * project that ended, by the person, by its time or built; nothing is written while no such
+     * field stands. A clear that fails is told and tried again at the next call.
+     *
+     * @return the issues whose field was cleared, none for runs that write no plan
+     */
+    public List<String> clearEndedMarks() {
+        final @Nullable PlanMarks own = marks;
+        final @Nullable PlanRecording plans = recording;
+        if (own == null || plans == null) {
+            return List.of();
+        }
+        return own.clearEnded(plans.allPlans());
     }
 
     /**
@@ -747,6 +771,21 @@ public final class WorkRun implements RefusedEventResave {
      */
     public <T> T view(final java.util.function.BiFunction<Board, Snapshot, T> answer) {
         return parts.saves.view(answer);
+    }
+
+    /**
+     * Reads one story's or one run's view as {@link #view} does: when the key names a run of an
+     * issue of no story, the board carries the story of that one issue the run is worked under, so
+     * the run's work and detail name its issue and title; every other board is the store's own.
+     *
+     * @param key the story, or the issue of no story a run is keyed by
+     * @param answer what is read of the board and the work
+     * @param <T> the answer
+     * @return the answer
+     */
+    public <T> T view(
+            final String key, final java.util.function.BiFunction<Board, Snapshot, T> answer) {
+        return parts.saves.view(key, answer);
     }
 
     /** Reads the last complete written generation for board decoration, without waiting. */

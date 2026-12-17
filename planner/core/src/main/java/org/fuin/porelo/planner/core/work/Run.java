@@ -46,6 +46,16 @@ public record Run(
         heldBack = List.copyOf(heldBack);
     }
 
+    /**
+     * Whether the run works an issue of no story: such a run is keyed by its issue, and a story is
+     * never one of its own issues, so this needs no board.
+     *
+     * @return true for a run of an issue of no story
+     */
+    public boolean ofNoStory() {
+        return issues.containsKey(story);
+    }
+
     /** A run of no plan, as the minimal installation makes it. */
     public Run(
             final String id,

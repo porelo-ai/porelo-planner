@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
@@ -109,6 +110,9 @@ public final class Projects {
     private final Velocities velocities;
     private final Installation installation;
 
+    /** The planner's own host id, which its plans' issues carry in their field Plan. */
+    private final String host;
+
     private volatile @Nullable Source opensUnknown;
 
     /**
@@ -153,18 +157,53 @@ public final class Projects {
         this(opener, records, queues, velocities, Installation.FULL);
     }
 
-    /** Creates projects whose work reads the installation before writing plan events. */
+    /**
+     * Creates projects whose work reads the installation before writing plan events, under a host
+     * id drawn for this registry alone, as for a planner that keeps no state folder.
+     */
     Projects(
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
             final Velocities velocities,
             final Installation installation) {
+        this(opener, records, queues, velocities, installation, UUID.randomUUID().toString());
+    }
+
+    /**
+     * Creates projects whose work reads the installation before writing plan events and marks its
+     * plans' issues with the host id given.
+     *
+     * @param opener opens a project's store
+     * @param records the durable or mock work records
+     * @param queues makes the queue of a project whose saves are kept in an outbox
+     * @param velocities makes the velocity samples each project's plan reads
+     * @param installation reads the installation
+     * @param host the planner's own host id, as its state folder keeps it
+     */
+    Projects(
+            final Opener opener,
+            final WorkRecord records,
+            final ProjectQueues queues,
+            final Velocities velocities,
+            final Installation installation,
+            final String host) {
         this.opener = opener;
         this.records = records;
         this.queues = queues;
         this.velocities = velocities;
         this.installation = installation;
+        this.host = host;
+    }
+
+    /**
+     * The planner's own host id, which with a plan's id names the plan's mark in an issue's field
+     * Plan.
+     *
+     * @return the host id
+     */
+    String host() {
+        return host;
     }
 
     /**
@@ -258,6 +297,15 @@ public final class Projects {
      */
     public boolean known(final String project) {
         return projects.containsKey(project);
+    }
+
+    /**
+     * The names of every project the planner was given, sorted.
+     *
+     * @return the names
+     */
+    public java.util.List<String> names() {
+        return projects.keySet().stream().sorted().toList();
     }
 
     /**
@@ -432,7 +480,8 @@ public final class Projects {
                                 "The plan of project {} is not written: {}",
                                 LogText.of(project),
                                 LogText.of(why)),
-                installation);
+                installation,
+                host);
     }
 
     /**

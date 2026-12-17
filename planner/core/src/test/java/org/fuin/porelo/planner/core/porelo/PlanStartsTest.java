@@ -146,7 +146,7 @@ class PlanStartsTest {
                         running ? PlanState.RUNNING : PlanState.ENDED,
                         1,
                         T0,
-                        Scope.of(stories),
+                        scope(stories),
                         new Bounds(T0.plus(Duration.ofHours(12)), 1, Map.of(), Map.of(), owners),
                         new Inputs(
                                 issuesInOrder(stories),
@@ -175,6 +175,23 @@ class PlanStartsTest {
                 Map.of(),
                 List.of(),
                 null);
+    }
+
+    /**
+     * The scope of the stories, an issue whose story is its own id held as an issue of no story, as
+     * the run of such an issue is named by the issue.
+     */
+    private static Scope scope(final Map<String, List<String>> stories) {
+        final List<Scope.Entry> entries = new ArrayList<>();
+        stories.forEach(
+                (story, its) ->
+                        its.forEach(
+                                issue ->
+                                        entries.add(
+                                                new Scope.Entry(
+                                                        issue,
+                                                        issue.equals(story) ? null : story))));
+        return new Scope(entries);
     }
 
     private void issue(final String issue, final String story, final PlanSchedule.State state) {
@@ -269,6 +286,22 @@ class PlanStartsTest {
 
         assertThat(started()).as("offered by itself once the first ended").containsExactly("o2");
         assertThat(placed().held()).as("nothing waits any more").isEmpty();
+    }
+
+    @Test
+    void an_issue_of_no_story_in_the_plan_waits_for_its_lane_as_a_story_does() {
+        // Harm: the run of an issue of no story the plan places is taken for work outside every
+        // plan and started at once, past the plan's lane, its WIP limit and its holds.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        issue("N1", "N1", PlanSchedule.State.OPEN);
+
+        pass(offer("n1", "N1"));
+
+        assertThat(started()).as("no Start while the lane's task works").isEmpty();
+        assertThat(placed().held())
+                .as("the issue's group waits with its placement's reason")
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("n1", "LANE_BUSY"));
     }
 
     @Test

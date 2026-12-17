@@ -39,6 +39,9 @@ import org.jspecify.annotations.Nullable;
  *     read time, a file time or a guess
  * @param created when the issue was made on its tracker, or null when its store cannot tell: never
  *     a read time or a guess
+ * @param plan the text of its tracker's field {@code Plan}, which names the plan that holds it as
+ *     {@code <host id>/<plan id>}, as read and never checked here; null when the field is empty, is
+ *     missing from the project, or its store keeps no such field
  */
 public record Issue(
         String id,
@@ -60,9 +63,13 @@ public record Issue(
         Version version,
         List<String> labels,
         @Nullable Instant stateSince,
-        @Nullable Instant created) {
+        @Nullable Instant created,
+        @Nullable String plan) {
 
-    /** Checks the ids, the repository's name, the priority and the labels and copies the lists. */
+    /**
+     * Checks the ids, the repository's name, the priority and the labels, copies the lists and
+     * takes a blank plan for none.
+     */
     public Issue {
         Ids.issue(id);
         labels = TopicLabels.checked(id, labels);
@@ -96,6 +103,78 @@ public record Issue(
                     "The priority of " + id + " is none of " + Story.PRIORITIES);
         }
         warnings = Warning.offerable(warnings);
+        if (plan != null && plan.isBlank()) {
+            plan = null;
+        }
+    }
+
+    /**
+     * An issue whose store keeps no field {@code Plan}, or holds it empty.
+     *
+     * @param id the id
+     * @param repository the repository
+     * @param title the title
+     * @param state the state
+     * @param size the size, or null
+     * @param blockedBy the blockers
+     * @param parent the parent, or null
+     * @param link the link, or null
+     * @param text the text
+     * @param worker the worker
+     * @param risk the risk
+     * @param estimate the estimate, or null
+     * @param minutes the minutes taken, or null
+     * @param priority the priority, or null
+     * @param warnings the warnings
+     * @param waitsOn the waits outside the board
+     * @param version the version
+     * @param labels the labels
+     * @param stateSince when it entered its state, or null
+     * @param created when it was made on its tracker, or null
+     */
+    public Issue(
+            final String id,
+            final String repository,
+            final String title,
+            final String state,
+            final @Nullable String size,
+            final List<String> blockedBy,
+            final @Nullable String parent,
+            final @Nullable URI link,
+            final String text,
+            final Worker worker,
+            final Risk risk,
+            final @Nullable Double estimate,
+            final @Nullable Double minutes,
+            final @Nullable String priority,
+            final List<Warning> warnings,
+            final List<Wait> waitsOn,
+            final Version version,
+            final List<String> labels,
+            final @Nullable Instant stateSince,
+            final @Nullable Instant created) {
+        this(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                created,
+                null);
     }
 
     /**
@@ -471,7 +550,8 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -501,7 +581,8 @@ public record Issue(
                 version,
                 labels,
                 null,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -531,7 +612,8 @@ public record Issue(
                 version,
                 labels,
                 since,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -561,7 +643,40 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                made);
+                made,
+                plan);
+    }
+
+    /**
+     * This issue with the text of its field {@code Plan}, as its store reads it; every other part
+     * stays, its version among them.
+     *
+     * @param plan the field's text, or null when it is empty
+     * @return the issue
+     */
+    public Issue withPlan(final @Nullable String plan) {
+        return new Issue(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                created,
+                plan);
     }
 
     /**
@@ -652,7 +767,8 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -682,7 +798,8 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -714,7 +831,8 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -744,7 +862,8 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                created);
+                created,
+                plan);
     }
 
     /**
@@ -774,7 +893,8 @@ public record Issue(
                 version,
                 labels,
                 stateSince,
-                created);
+                created,
+                plan);
     }
 
     /**

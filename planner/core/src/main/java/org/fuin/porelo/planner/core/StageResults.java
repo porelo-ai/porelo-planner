@@ -154,7 +154,7 @@ final class StageResults {
                             // The texts are judged against the board as it stands under the lock,
                             // so no write between a read and this one makes a line count as
                             // unchanged, and only once the offer is known to take this result.
-                            final Board board = store.board();
+                            final Board board = NoStoryRuns.with(store.board(), run);
                             judge.accept(board);
                             final List<String> faults =
                                     HandedResults.check(kind, binding.issues(), handIn);

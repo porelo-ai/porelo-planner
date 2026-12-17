@@ -30,10 +30,11 @@ class PlanAnswerTest {
                         PlanState.RUNNING,
                         2,
                         AT,
+                        // The issue of no story joined first, so the answer's order guards.
                         new Scope(
                                 List.of(
-                                        new Scope.Entry("AA1", "ST1"),
-                                        new Scope.Entry("BB1", null))),
+                                        new Scope.Entry("BB1", null),
+                                        new Scope.Entry("AA1", "ST1"))),
                         Bounds.of(end, 1),
                         Inputs.EMPTY,
                         List.of(),

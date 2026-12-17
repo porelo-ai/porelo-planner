@@ -54,6 +54,9 @@ class PlanEventsHttpTest {
     /** Each issue's state, as the tracker holds it. */
     private final Map<String, String> states = new LinkedHashMap<>();
 
+    /** Each issue's field Plan that holds a text, as the tracker holds it. */
+    private final Map<String, String> marks = new LinkedHashMap<>();
+
     private int revision;
 
     /** Whether the store's next save is read by a background poll before its call notes it. */
@@ -86,6 +89,12 @@ class PlanEventsHttpTest {
     /** The store over the test's states, as each start of the planner opens it. */
     private PlanningStore store() {
         return new PlanningStore() {
+            /** The board keeps the field Plan, which a released plan marks its issues in. */
+            @Override
+            public boolean keepsPlanMarks() {
+                return true;
+            }
+
             @Override
             public Board board() {
                 return board;
@@ -99,6 +108,15 @@ class PlanEventsHttpTest {
             @Override
             public Board save(final Revision seen, final Writes writes) {
                 states.putAll(writes.issues());
+                writes.plans()
+                        .forEach(
+                                (id, text) -> {
+                                    if (text.isEmpty()) {
+                                        marks.remove(id);
+                                    } else {
+                                        marks.put(id, text);
+                                    }
+                                });
                 board = PlanEventsHttpTest.this.board();
                 final Error dies = diesAfterSave;
                 if (dies != null) {
@@ -149,15 +167,16 @@ class PlanEventsHttpTest {
                 (id, state) ->
                         issues.add(
                                 new Issue(
-                                        id,
-                                        "alpha",
-                                        "Issue " + id,
-                                        state,
-                                        null,
-                                        List.of(),
-                                        null,
-                                        null,
-                                        "")));
+                                                id,
+                                                "alpha",
+                                                "Issue " + id,
+                                                state,
+                                                null,
+                                                List.of(),
+                                                null,
+                                                null,
+                                                "")
+                                        .withPlan(marks.get(id))));
         return new Board(
                 new Revision("board@" + ++revision),
                 new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of()),
@@ -725,6 +744,12 @@ class PlanEventsHttpTest {
      */
     private void released(final String story) throws Exception {
         json(call(start(story)), 200);
+        final String plan = "plan-" + story.toLowerCase(java.util.Locale.ROOT);
+        // The release writes the plan's mark on its issues before the plan runs.
+        for (final String issue : board.story(story).orElseThrow().issues()) {
+            marks.put(issue, projects.host() + "/" + plan);
+        }
+        board = board();
         final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
         final org.fuin.porelo.planner.core.work.Run run =
                 java.util.Objects.requireNonNull(work.work(story), "the story's run");
@@ -738,8 +763,7 @@ class PlanEventsHttpTest {
                         "",
                         run.readingRounds(),
                         null),
-                new org.fuin.porelo.planner.core.work.Start(
-                        run.id(), null, "plan-" + story.toLowerCase(java.util.Locale.ROOT)));
+                new org.fuin.porelo.planner.core.work.Start(run.id(), null, plan));
     }
 
     private MockHttpServletRequestBuilder start(final String story) {

@@ -52,6 +52,7 @@ final class CommandGroups {
         targets.addAll(writes.stories().keySet());
         targets.addAll(writes.priorities().keySet());
         targets.addAll(writes.storyReasons().keySet());
+        targets.addAll(writes.plans().keySet());
         final String group = UUID.randomUUID().toString();
         final List<Command> commands = new ArrayList<>();
         for (final String target : targets) {
@@ -62,7 +63,9 @@ final class CommandGroups {
                             only(writes.workers(), target),
                             only(writes.priorities(), target),
                             only(writes.issueReasons(), target),
-                            only(writes.storyReasons(), target));
+                            only(writes.storyReasons(), target),
+                            Map.of(),
+                            only(writes.plans(), target));
             final Version version = seen.of(target);
             commands.add(
                     new Command.Write(

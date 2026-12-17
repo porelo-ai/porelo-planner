@@ -49,6 +49,13 @@ public final class FieldNames {
     /** How many stages it went through. */
     public static final String STAGES = "Stages";
 
+    /**
+     * The plan that holds the issue, a text field reading {@code <host id>/<plan id>}; empty, or
+     * missing from the project, when no plan holds it. It is not among {@link #ALL}: a project
+     * without it is read as one whose issues no plan holds.
+     */
+    public static final String PLAN = "Plan";
+
     /** Every project field the store uses, by name, with its kind. */
     public static final Map<String, Kind> ALL =
             Map.ofEntries(

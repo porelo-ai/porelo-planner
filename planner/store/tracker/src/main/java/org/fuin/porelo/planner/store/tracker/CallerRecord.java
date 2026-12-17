@@ -117,6 +117,15 @@ final class CallerRecord {
                                                 + worker.name().toLowerCase(Locale.ROOT)));
         writes.priorities()
                 .forEach((id, priority) -> add(changes, id, "set its priority to " + priority));
+        writes.plans()
+                .forEach(
+                        (id, plan) ->
+                                add(
+                                        changes,
+                                        id,
+                                        plan.isEmpty()
+                                                ? "cleared its plan"
+                                                : "set its plan to " + plan));
     }
 
     /** Names a move; one into the state the item stood in changed nothing and is not named. */

@@ -223,6 +223,18 @@ final class RunSaves {
         return answer.apply(store.board(), snapshot);
     }
 
+    /**
+     * Reads as {@link #view} does, the board carrying the story a run of an issue of no story is
+     * worked under when the key names such a run; every other board stays the store's own, so the
+     * lists the window shows hold the issue as one of no story.
+     */
+    <T> T view(final String key, final java.util.function.BiFunction<Board, Snapshot, T> answer) {
+        final Snapshot snapshot = record.latest();
+        final @Nullable Run run = snapshot.runs().get(key);
+        final Board board = store.board();
+        return answer.apply(run == null ? board : NoStoryRuns.with(board, run), snapshot);
+    }
+
     /** Reads the last complete written generation for board decoration, without waiting. */
     Snapshot snapshot() {
         return record.latest();
@@ -1328,9 +1340,10 @@ final class RunSaves {
 
     /**
      * Drops every run whose story is no longer on the board and that has no task at work, so a
-     * story saved later under that ID starts without it; a run with a task still at work is refused
-     * instead, since dropping it would leave the task unstoppable. A run whose offers not started
-     * took issues on the board stays, stopped, until they are given back.
+     * story saved later under that ID starts without it; a run of an issue of no story counts as
+     * gone once its issue is; a run with a task still at work is refused instead, since dropping it
+     * would leave the task unstoppable. A run whose offers not started took issues on the board
+     * stays, stopped, until they are given back.
      *
      * @param snapshot the record
      * @param board the board as read now
@@ -1344,8 +1357,11 @@ final class RunSaves {
                         .collect(java.util.stream.Collectors.toSet());
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
         for (final Run run : snapshot.runs().values()) {
-            // A run whose save is in flight is settled by that save alone.
-            if (shown.contains(run.story()) || run.pending() != null) {
+            // A run whose save is in flight is settled by that save alone. A run of an issue of no
+            // story is keyed by its issue, which no story holds: it stays while the issue does.
+            if (shown.contains(run.story())
+                    || run.pending() != null
+                    || run.ofNoStory() && board.issue(run.story()).isPresent()) {
                 continue;
             }
             final List<String> working =
@@ -1472,22 +1488,23 @@ final class RunSaves {
                         .map(
                                 i ->
                                         new Issue(
-                                                i.id(),
-                                                i.repository(),
-                                                i.title(),
-                                                targets.getOrDefault(i.id(), i.state()),
-                                                i.size(),
-                                                i.blockedBy(),
-                                                i.parent(),
-                                                i.link(),
-                                                i.text(),
-                                                i.worker(),
-                                                i.risk(),
-                                                i.estimate(),
-                                                i.minutes(),
-                                                i.priority(),
-                                                i.warnings(),
-                                                i.waitsOn()))
+                                                        i.id(),
+                                                        i.repository(),
+                                                        i.title(),
+                                                        targets.getOrDefault(i.id(), i.state()),
+                                                        i.size(),
+                                                        i.blockedBy(),
+                                                        i.parent(),
+                                                        i.link(),
+                                                        i.text(),
+                                                        i.worker(),
+                                                        i.risk(),
+                                                        i.estimate(),
+                                                        i.minutes(),
+                                                        i.priority(),
+                                                        i.warnings(),
+                                                        i.waitsOn())
+                                                .withPlan(i.plan()))
                         .toList(),
                 board.work(),
                 board.repositories(),

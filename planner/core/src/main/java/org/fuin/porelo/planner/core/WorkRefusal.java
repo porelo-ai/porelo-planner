@@ -388,6 +388,20 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses a plan read over every project under the minimal installation, naming no project.
+     *
+     * @param step the step to the full installation, in Porelo's words
+     * @param command its console command, in Porelo's words
+     * @return the refusal
+     */
+    public static WorkRefusal plansNeedFullInstallation(final String step, final String command) {
+        return new WorkRefusal(
+                "PlansNeedFullInstallation",
+                "Plans need the full installation. " + step + "; console: " + command,
+                Map.of("step", step, "command", command));
+    }
+
+    /**
      * Refuses a plan write when its installation fact cannot be read.
      *
      * @param reason the provider's reason, free of secrets
@@ -414,8 +428,9 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses the order of an issue of no story a released plan holds: work is ordered by its
-     * story, so the plan holds the issue and no run works it.
+     * Refuses the order of an issue of no story a released plan holds whose id cannot stand as a
+     * story's, as a local directory's issue id cannot: such an issue is worked as a story of its
+     * own, under its id, so the plan holds the issue and no run works it.
      *
      * @param issue the issue
      * @return the refusal
@@ -423,8 +438,8 @@ public final class WorkRefusal extends RuntimeException {
     public static WorkRefusal issueOfNoStory(final String issue) {
         return new WorkRefusal(
                 "IssueOfNoStory",
-                "Work is ordered by its story; the plan holds the issue of no story, and no run"
-                        + " works it.",
+                "An issue of no story is worked under its own id, which this issue's id cannot"
+                        + " stand as; the plan holds it, and no run works it.",
                 Map.of("issue", issue));
     }
 

@@ -40,6 +40,8 @@ final class PlanFacts {
      * @param plan the plan
      * @param work the work record
      * @param board the board as last read
+     * @param host this planner's host id: the plan works only an issue whose Plan field names this
+     *     host and the plan
      * @param samples the velocity samples by repository, then size
      * @return the facts; an issue the board does not hold is left out
      */
@@ -47,6 +49,7 @@ final class PlanFacts {
             final Plan plan,
             final Snapshot work,
             final Board board,
+            final String host,
             final Map<String, Map<String, List<Double>>> samples) {
         final Set<String> inPlan = new LinkedHashSet<>();
         plan.scope().byRun().values().forEach(inPlan::addAll);
@@ -75,10 +78,29 @@ final class PlanFacts {
             for (final String id : story.getValue()) {
                 final Optional<Issue> found = board.issue(id);
                 if (found.isPresent()) {
-                    items.add(item(plan, story.getKey(), found.get(), run, board, inPlan, samples));
+                    items.add(
+                            item(
+                                    plan,
+                                    story.getKey(),
+                                    found.get(),
+                                    run,
+                                    board,
+                                    host,
+                                    inPlan,
+                                    samples));
                     for (final Issue sub : subIssues.getOrDefault(id, List.of())) {
-                        if (!story.getValue().contains(sub.id())) {
-                            items.add(item(plan, story.getKey(), sub, run, board, inPlan, samples));
+                        // A sub-issue the scope holds itself is an item of its own owner alone.
+                        if (!plan.scope().holds(sub.id())) {
+                            items.add(
+                                    item(
+                                            plan,
+                                            story.getKey(),
+                                            sub,
+                                            run,
+                                            board,
+                                            host,
+                                            inPlan,
+                                            samples));
                         }
                     }
                 }
@@ -93,6 +115,7 @@ final class PlanFacts {
             final Issue issue,
             final @Nullable Run run,
             final Board board,
+            final String host,
             final Set<String> inPlan,
             final Map<String, Map<String, List<Double>>> samples) {
         final String id = issue.id();
@@ -112,7 +135,8 @@ final class PlanFacts {
             held |= !Boolean.TRUE.equals(wait.done());
         }
         final Instant[] since = new Instant[1];
-        final PlanSchedule.State state = state(board, issue, run, since);
+        final PlanSchedule.State state =
+                state(board, issue, run, marked(plan, board, host, issue), since);
         return new PlanSchedule.Item(
                 id,
                 story,
@@ -165,11 +189,17 @@ final class PlanFacts {
     }
 
     private static PlanSchedule.State state(
-            final Board board, final Issue issue, final @Nullable Run run, final Instant[] since) {
+            final Board board,
+            final Issue issue,
+            final @Nullable Run run,
+            final boolean marked,
+            final Instant[] since) {
         if (closed(board, issue)) {
             return PlanSchedule.State.DONE;
         }
-        if (run == null || run.stopped() || run.halted()) {
+        // An issue whose Plan field names no plan, another plan or another computer is never
+        // started by this plan, whatever its run holds: someone else works it, or nobody may.
+        if (!marked || run == null || run.stopped() || run.halted()) {
             return PlanSchedule.State.ELSEWHERE;
         }
         if (run.places().containsKey(issue.id())) {
@@ -189,17 +219,36 @@ final class PlanFacts {
             }
         }
         for (final Offer offer : run.offers()) {
-            // Another planner's take beat the run's offer: the issue stands in that offer's working
-            // state, and no take of the run holds it.
+            // Another planner's take beat the run's offer, or a person moved the issue by hand: it
+            // stands where the offer's rule does not take it from, and no take of the run holds it.
             if (VOID.equals(offer.status())
                     && offer.binding().issues().contains(issue.id())
-                    && issue.state().equals(offer.binding().state())
+                    && !offer.binding().rule().from().contains(issue.state())
                     && !Takes.held(board, run.offers(), issue.id())
                     && !Takes.owed(board, run.offers(), issue.id())) {
                 return PlanSchedule.State.ELSEWHERE;
             }
         }
         return PlanSchedule.State.OPEN;
+    }
+
+    /**
+     * Whether an issue's Plan field names this host and the plan; a step's own empty field counts
+     * as its issue's, as the step is a part of that issue.
+     */
+    private static boolean marked(
+            final Plan plan, final Board board, final String host, final Issue issue) {
+        final @Nullable PlanMark own = PlanMark.of(issue.plan());
+        if (own != null) {
+            return own.names(host, plan.id());
+        }
+        final @Nullable String parent = issue.parent();
+        if (parent == null || !plan.scope().holds(parent)) {
+            return false;
+        }
+        final @Nullable Issue of = board.issue(parent).orElse(null);
+        final @Nullable PlanMark its = of == null ? null : PlanMark.of(of.plan());
+        return its != null && its.names(host, plan.id());
     }
 
     private static boolean closed(final Board board, final Issue issue) {

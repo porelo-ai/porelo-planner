@@ -214,12 +214,19 @@ baselines and forecasts are kept per story, and per issue of no story.
   scope is ordered with its chosen issues alone, toward the state its backlog leads to, in the first mode its work rule
   offers, as a Start that names the released plan; the run it makes names that plan, and the write of the run carries
   one RUN_ORDERED event of the plan. A story refused at its order is named with its refusal in the release's answer and
-  written as one RUN_ORDERED with the reason ORDER_REFUSED; the others run. An issue of no story is held by the plan
-  and refused at its order as IssueOfNoStory, since work is ordered by its story. The offers start as every offer does,
-  an attended one when the person presses it. When the planner stops between the release and an order, its next
-  opening of the project orders, once, each story of a released, running plan that neither a run of the plan nor a
-  RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not written, so that
-  opening orders it again.
+  written as one RUN_ORDERED with the reason ORDER_REFUSED; the others run. An issue of no story is ordered the same
+  way, as a story of that one issue under the issue's own id: its run is keyed by the issue, and the board its run is
+  ordered and followed on carries that story beside the board's own, for reading alone; nothing is written to it, and
+  a version check reads the id as the issue's. The story's and its work's views under the issue's id read the same
+  story, so the run's work names its issue and title; the board the window lists stays the store's own, with the
+  issue among those of no story. A person who hangs the issue into a story while its run works leaves the run a run
+  of no story until it ends; the board then shows the issue in that story. Only a tracker reference can stand as such
+  a story's id: an issue of no story of a local directory, whose id cannot, is held by the plan and refused at its
+  order as IssueOfNoStory. The offers start as
+  every offer does, an attended one when the person presses it. When the planner stops between the release and an
+  order, its next opening of the project orders, once, each story of a released, running plan that neither a run of
+  the plan nor a RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not
+  written, so that opening orders it again.
 - **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
   600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
   rules, and the plan takes the built-in bounds.
@@ -231,6 +238,24 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends it
   (`POST /projects/{project}/plans/{plan}/end` with the revision seen); or when its end time passes. Running tasks run
   on; a group not started stays not started and joins a later plan only by that plan's release.
+- **A released plan holds its issues in the tracker's text field `Plan`**, which reads `<host id>/<plan id>`: the
+  host id is the planner's own opaque id, made once and kept in its state folder. Before the release's PLAN_STARTED,
+  the draft's mark is written on each of its issues that lacks it, through the store's field write and checked
+  against the board the draft was judged on, as one group holding no lock; the plan starts only once every one of
+  its issues holds it. A mark that cannot be written leaves the draft a draft and clears any mark it wrote: an issue
+  changed since the read answers ItemChanged, an issue whose field names another plan or holds any other text
+  MoveNotAllowed naming the issue, and the planner never writes over it; the draft already shows such an issue as
+  HELD_BY_PLAN. A plan starts only an issue whose field names its host and itself, whatever state the issue stands
+  in: one whose field was cleared or written over by hand, or that another planner marked, is lost to the plan's
+  offer. **A project whose board has no text field `Plan` releases no plan**: its draft shows the check
+  NO_PLAN_FIELD, so it is not ready, and a release that still meets the missing field fails closed with
+  MoveNotAllowed, whose reason names it, until the field is added to the board. A project kept in a local directory
+  keeps no field `Plan`, so it releases no plan either, its drafts showing the same check; nor can its issues be
+  ordered as runs of no story. Once a plan ended - by the person, by its time, built, or as a draft deleted - the
+  planner clears the field on each issue of its scope that is not built, at the person's end and at each pass over
+  the project's offers, looking up the ended plans' own issues only, and reading the board only while an ended plan
+  is left that it has not cleared since it started; a built issue (in Review or later, or closed but not rejected)
+  keeps the field, and a field that names another host or plan is never touched.
 - **Every change is an event** with its revision, time, maker, reason code and text, the rule where one applies, its
   subject and what changed: each start, end, stop, gate wait, landing, attention and save of a run of the plan, the
   plan's start, a placement, each move of an item of the scope and the plan's end. The maker is a
@@ -403,6 +428,18 @@ baselines and forecasts are kept per story, and per issue of no story.
   under 60,000 JSON characters, each at least one whole event, `next` naming where the following page starts. A revision
   below the oldest the log keeps answers RevisionGone with that oldest, also for a later page whose start was dropped
   after the page before; never an empty page. A task's signed call is answered too.
+- **`GET /plans`** (listPlans) answers every plan of every project the planner plans, running, drafted or ended,
+  each summed up: its project, stories with their titles, issues and how many of them are built, bounds, start, end
+  and why it ended, the share of its time used, and `needsYou`, the project's items asking the person whose issue
+  its scope holds; a draft names its open checks as codes and words. Two running plans of one project stand side by
+  side. The tokens a plan used are the sum of Porelo's task records of every offer of its runs, matched by the plan
+  each run belongs to, cache reads included; the figure is absent, never 0, where a record holds no whole totals,
+  where a task of the plan ran and no record names it, where Porelo does not answer, where a story of the plan was
+  run again in another plan, or where the work record no longer holds a run of the plan. Titles, the built count
+  and checks come from the board the store holds, absent while it holds none, so the list never waits for a board.
+  On the minimal installation it answers `PlansNeedFullInstallation` naming no project. It is offered to the
+  person's MCP and never to a task: as its path names no project, a task's certificate could not be held to one, so
+  a task's signed call answers `NotForAgents` before its signature is judged.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
   log keeps, to a caller who sees the runs; a task's offer that made an event only on a run the caller owns.
 
@@ -411,8 +448,9 @@ baselines and forecasts are kept per story, and per issue of no story.
 `porelo-planner --mock` serves the window's mock board, for the window's planning tests, through the same API and
 Server-Sent Events, with no Git and no network. Each project gets its own board in memory; a move saves into it with a
 new revision and a change event, one fixed story answers `PartlySaved`, the plan is a fixed made-up one whose name a
-rename changes in memory, and `POST /mock/reset` restores every board and the plan's name and forgets the projects
-given. Only the option turns the mode on, and it refuses to start unless its runtime directory
+rename changes in memory, the list of every plan names it beside four more of the two open projects, drafts and an
+ended one among them, their times counted from the read, and `POST /mock/reset` restores every board and the plan's
+name and forgets the projects given. Only the option turns the mode on, and it refuses to start unless its runtime directory
 is set - `XDG_RUNTIME_DIR`, or the property `planner.runtime-directory` - and is not the account's own, so the
 person's window never finds a mock.
 
@@ -450,7 +488,9 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |
 
 - Every base is an absolute path read from the environment; a relative path or `..` is refused. The property `planner.runtime-directory` overrides the base of the sockets, `planner.log.base`
-  the base of the log, and `planner.state.base` the base of the kept log level and the work record.
+  the base of the log, and `planner.state.base` the base of all the planner's state: the held saves, the work
+  record with its plans, the host id, the kept log level, the limits and a local project's chosen directory, so they
+  move together.
 - **Only the account reads or writes them.**
   - Each directory is the account's own, of mode `0700`, reached through no link.
 - **The window's planning screen reaches `planner.sock` only through the window's connection**, which says when the

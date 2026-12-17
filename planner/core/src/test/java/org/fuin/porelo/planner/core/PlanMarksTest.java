@@ -1,0 +1,462 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.plan.Bounds;
+import org.fuin.porelo.planner.core.plan.Inputs;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanStore;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A released plan holds the {@code Plan} field of each of its issues, written before it runs; an
+ * ended plan frees its issues not built, and never touches another plan's field.
+ */
+class PlanMarksTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-17T08:00:00Z");
+
+    private static final String HOST = "host-1";
+
+    private static final String MARK = HOST + "/plan-2";
+
+    /** Review, the state after building, is R; Implementing is where building starts. */
+    private static final Workflow WORKFLOW =
+            new Workflow(
+                    List.of("Backlog", "Implementing", "Review", "Finishing", "Done", "Rejected"),
+                    List.of(),
+                    List.of("Done", "Rejected"),
+                    List.of("Implementing", "Review"));
+
+    /**
+     * The store: it answers the board held, which a test sets, and from its second read on the
+     * later board where one is set.
+     */
+    private static final class HeldStore implements PlanningStore {
+
+        Board board;
+
+        @Nullable Board later;
+
+        /** How often the board was read. */
+        int reads;
+
+        HeldStore(final Board board) {
+            this.board = board;
+        }
+
+        @Override
+        public Board board() {
+            reads++;
+            final @Nullable Board next = later;
+            return reads > 1 && next != null ? next : board;
+        }
+
+        @Override
+        public Board refresh() {
+            return board;
+        }
+    }
+
+    /** The queue: it keeps each group and answers the outcomes given, in order, else done. */
+    private static final class Groups implements CommandQueue {
+
+        final List<CommandGroup> taken = new ArrayList<>();
+
+        final Deque<CommandOutcome> answers = new ArrayDeque<>();
+
+        @Override
+        public CommandOutcome submit(final CommandGroup group) {
+            taken.add(group);
+            final CommandOutcome given = answers.poll();
+            return given != null ? given : new CommandOutcome.Done(null, Map.of());
+        }
+
+        /** The Plan field's text each group writes, by issue, one map per group. */
+        List<Map<String, String>> plans() {
+            final List<Map<String, String>> plans = new ArrayList<>();
+            for (final CommandGroup group : taken) {
+                final Map<String, String> one = new java.util.LinkedHashMap<>();
+                for (final Command command : group.commands()) {
+                    one.putAll(((Command.Write) command).writes().plans());
+                }
+                plans.add(one);
+            }
+            return plans;
+        }
+    }
+
+    private final List<String> told = new ArrayList<>();
+
+    private static Board board(final Issue... issues) {
+        return new Board(
+                new Revision("r1"),
+                WORKFLOW,
+                List.of(
+                        new Story(
+                                "ST1",
+                                "One",
+                                "Backlog",
+                                "High",
+                                null,
+                                List.of("AA1", "AA2", "AA3", "AA4", "AA5"),
+                                "",
+                                null)),
+                List.of(issues),
+                new Work(Map.of(), List.of()));
+    }
+
+    private static Issue issue(final String id, final String state, final @Nullable String plan) {
+        return new Issue(
+                        id,
+                        "alpha",
+                        "An issue",
+                        state,
+                        "M",
+                        List.of(),
+                        null,
+                        null,
+                        "",
+                        Worker.AGENT,
+                        Risk.ORDINARY,
+                        30.0,
+                        null)
+                .withPlan(plan);
+    }
+
+    private static Plan plan(final String id, final PlanState state, final String... issues) {
+        final List<Scope.Entry> entries = new ArrayList<>();
+        for (final String issue : issues) {
+            entries.add(new Scope.Entry(issue, "ST1"));
+        }
+        return new Plan(
+                id,
+                state,
+                1,
+                T0,
+                new Scope(entries),
+                Bounds.of(T0.plusSeconds(12 * 3600), 1),
+                Inputs.EMPTY,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                state == PlanState.ENDED ? PlanReasons.ENDED_BY_PERSON : null);
+    }
+
+    private PlanMarks marks(final HeldStore store, final Groups queue) {
+        return new PlanMarks(store, queue, () -> HOST, told::add);
+    }
+
+    @Test
+    void aReleaseWritesTheMarkOnEachIssueBeforeThePlanRuns() {
+        // Harm: a plan runs on issues whose field is still empty, so another planner drafts and
+        // starts the same issues beside it.
+        final Board board = board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", MARK));
+        final HeldStore store = new HeldStore(board);
+        final Groups queue = new Groups();
+        final List<Integer> groupsAtRelease = new ArrayList<>();
+
+        final String released =
+                marks(store, queue)
+                        .released(
+                                plan("plan-2", PlanState.DRAFT, "AA1", "AA2"),
+                                board,
+                                () -> {
+                                    groupsAtRelease.add(queue.taken.size());
+                                    return "released";
+                                });
+
+        assertThat(released).isEqualTo("released");
+        assertThat(groupsAtRelease).as("the mark is written before the release").containsExactly(1);
+        assertThat(queue.plans())
+                .as("one group, the issue showing the mark already left alone")
+                .containsExactly(Map.of("AA1", MARK));
+        final Command.Write write = (Command.Write) queue.taken.getFirst().commands().getFirst();
+        assertThat(write.basis().of("AA1"))
+                .as("checked against the board the release was judged on")
+                .isEqualTo(board.issue("AA1").orElseThrow().version());
+    }
+
+    @Test
+    void aMarkRefusedLeavesTheDraftUnreleased() {
+        // Harm: a plan runs although another planner took one of its issues between the read and
+        // the write, so both build it.
+        final Board board = board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", null));
+        final HeldStore store = new HeldStore(board);
+        final Groups queue = new Groups();
+        final List<Command> none = List.of();
+        queue.answers.add(
+                new CommandOutcome.Refused(
+                        new Command.Write(
+                                "g/0",
+                                "AA1",
+                                org.fuin.porelo.planner.store.Writes.plans(Map.of("AA1", MARK)),
+                                org.fuin.porelo.planner.store.Basis.of(board),
+                                org.fuin.porelo.planner.store.Recheck.none()),
+                        new StoreException.Changed(List.of("AA1")),
+                        false,
+                        none,
+                        none));
+        final AtomicInteger releases = new AtomicInteger();
+
+        assertThatThrownBy(
+                        () ->
+                                marks(store, queue)
+                                        .released(
+                                                plan("plan-2", PlanState.DRAFT, "AA1", "AA2"),
+                                                board,
+                                                releases::incrementAndGet))
+                .isInstanceOf(StoreException.Changed.class);
+
+        assertThat(releases).as("the draft is not released").hasValue(0);
+        assertThat(queue.taken)
+                .as("nothing shows the mark on the board read, so nothing is cleared")
+                .hasSize(1);
+    }
+
+    @Test
+    void aReleaseRefusedAfterTheMarksClearsThemAgain() {
+        // Harm: a draft that never ran holds its issues on every planner until a person clears
+        // the field by hand.
+        final Board board = board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", null));
+        final Board marked = board(issue("AA1", "Backlog", MARK), issue("AA2", "Backlog", MARK));
+        final HeldStore store = new HeldStore(board);
+        final Groups queue = new Groups();
+        queue.answers.add(new CommandOutcome.Done(marked, Map.of()));
+
+        assertThatThrownBy(
+                        () ->
+                                marks(store, queue)
+                                        .released(
+                                                plan("plan-2", PlanState.DRAFT, "AA1", "AA2"),
+                                                board,
+                                                () -> {
+                                                    throw WorkRefusal.planChanged("demo");
+                                                }))
+                .isInstanceOf(WorkRefusal.class);
+
+        assertThat(queue.plans())
+                .as("the marks, then their clear on the board they left")
+                .containsExactly(Map.of("AA1", MARK, "AA2", MARK), Map.of("AA1", "", "AA2", ""));
+    }
+
+    @Test
+    void anotherPlansMarkIsNeverWrittenOver() {
+        // Harm: a release takes an issue another plan, of this host or another, holds.
+        final Board board =
+                board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", "host-9/plan-7"));
+        final Groups queue = new Groups();
+        final AtomicInteger releases = new AtomicInteger();
+
+        assertThatThrownBy(
+                        () ->
+                                marks(new HeldStore(board), queue)
+                                        .released(
+                                                plan("plan-2", PlanState.DRAFT, "AA1", "AA2"),
+                                                board,
+                                                releases::incrementAndGet))
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("AA2")
+                .hasMessageContaining("host-9/plan-7");
+
+        assertThat(queue.taken).as("nothing written").isEmpty();
+        assertThat(releases).hasValue(0);
+    }
+
+    @Test
+    void aHostIdThatCannotBeReadReleasesNothing() {
+        // Harm: a plan released under no host id, whose field no planner can tell as its own.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        final PlanMarks marks =
+                new PlanMarks(
+                        new HeldStore(board),
+                        queue,
+                        () -> {
+                            throw new IllegalStateException("The host id cannot be read.");
+                        },
+                        told::add);
+        final AtomicInteger releases = new AtomicInteger();
+
+        assertThatThrownBy(
+                        () ->
+                                marks.released(
+                                        plan("plan-2", PlanState.DRAFT, "AA1"),
+                                        board,
+                                        releases::incrementAndGet))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(marks.clearEnded(plans("plan-2", () -> plan("plan-2", PlanState.ENDED, "AA1"))))
+                .as("no field is cleared under an unknown host")
+                .isEmpty();
+
+        assertThat(queue.taken).isEmpty();
+        assertThat(releases).hasValue(0);
+        assertThat(told).as("told, never silent").hasSize(1);
+    }
+
+    @Test
+    void anEndedPlanFreesItsIssuesNotBuiltAndABuiltIssueKeepsItsField() {
+        // Harm: an ended plan's issues stay held on every planner, or a built issue loses the
+        // record of the plan that built it.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", MARK),
+                        issue("AA2", "Implementing", MARK),
+                        issue("AA3", "Review", MARK),
+                        issue("AA4", "Done", MARK),
+                        issue("AA5", "Rejected", MARK));
+        final Groups queue = new Groups();
+
+        final List<String> cleared =
+                marks(new HeldStore(board), queue)
+                        .clearEnded(
+                                plans(
+                                        "plan-2",
+                                        () ->
+                                                plan(
+                                                        "plan-2",
+                                                        PlanState.ENDED,
+                                                        "AA1",
+                                                        "AA2",
+                                                        "AA3",
+                                                        "AA4",
+                                                        "AA5")));
+
+        assertThat(cleared).containsExactly("AA1", "AA2", "AA5");
+        assertThat(queue.plans()).containsExactly(Map.of("AA1", "", "AA2", "", "AA5", ""));
+    }
+
+    @Test
+    void aFieldOfARunningPlanOrDraftOrAnotherHostOrPlanStays() {
+        // Harm: a clear frees the issues of a plan that still runs, of a draft being released, or
+        // an issue another planner or another plan took since, which then is started twice.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", HOST + "/plan-3"),
+                        issue("AA2", "Backlog", HOST + "/plan-4"),
+                        issue("AA3", "Backlog", "host-9/plan-2"),
+                        issue("AA4", "Backlog", HOST + "/plan-6"),
+                        issue("AA5", "Backlog", HOST + "/plan-5"));
+        final Groups queue = new Groups();
+        final Map<String, Supplier<@Nullable Plan>> plans = new LinkedHashMap<>();
+        plans.put("plan-3", () -> plan("plan-3", PlanState.RUNNING, "AA1"));
+        plans.put("plan-4", () -> plan("plan-4", PlanState.DRAFT, "AA2"));
+        plans.put("plan-2", () -> plan("plan-2", PlanState.ENDED, "AA3", "AA4"));
+        plans.put(
+                "plan-5",
+                () -> {
+                    throw new PlanStore.Unavailable("unread");
+                });
+
+        final List<String> cleared = marks(new HeldStore(board), queue).clearEnded(plans);
+
+        assertThat(cleared).isEmpty();
+        assertThat(queue.taken).as("nothing written").isEmpty();
+        assertThat(told).as("an unread plan is told").hasSize(1);
+    }
+
+    @Test
+    void anEndedPlanWhoseIssuesShowNoMarkOfItWritesNothing() {
+        // Harm: each pass over the offers writes to the tracker though no field needs clearing.
+        final Board board =
+                board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", "host-9/plan-2"));
+        final Groups queue = new Groups();
+
+        final List<String> cleared =
+                marks(new HeldStore(board), queue)
+                        .clearEnded(
+                                plans(
+                                        "plan-2",
+                                        () ->
+                                                plan(
+                                                        "plan-2",
+                                                        PlanState.ENDED,
+                                                        "AA1",
+                                                        "AA2",
+                                                        "ZZ9")));
+
+        assertThat(cleared).isEmpty();
+        assertThat(queue.taken).isEmpty();
+    }
+
+    @Test
+    void noEndedPlanReadsNoBoardAndAClearedPlanIsNotLookedAtAgain() {
+        // Harm: every pass over the offers reads the board, and tells a failing read, for plans
+        // that ended long ago and whose fields were cleared.
+        final HeldStore store = new HeldStore(board(issue("AA1", "Backlog", MARK)));
+        final Groups queue = new Groups();
+        final PlanMarks marks = marks(store, queue);
+
+        final Map<String, Supplier<@Nullable Plan>> running =
+                plans("plan-2", () -> plan("plan-2", PlanState.RUNNING, "AA1"));
+        assertThat(marks.clearEnded(running)).isEmpty();
+        assertThat(store.reads).as("no ended plan, no board read").isZero();
+
+        final Map<String, Supplier<@Nullable Plan>> ended =
+                plans("plan-2", () -> plan("plan-2", PlanState.ENDED, "AA1"));
+        assertThat(marks.clearEnded(ended)).containsExactly("AA1");
+        assertThat(marks.clearEnded(ended)).as("cleared once").isEmpty();
+
+        assertThat(store.reads).as("the board is read for the first clear alone").isEqualTo(1);
+        assertThat(queue.taken).as("written once").hasSize(1);
+    }
+
+    @Test
+    void aClearHeldInPartAnswersTheIssuesTheBoardShowsClearedAndIsTriedAgain() {
+        // Harm: a clear that stood in part reads as no clear at all, or is never tried again for
+        // the issues left marked.
+        final HeldStore store =
+                new HeldStore(board(issue("AA1", "Backlog", MARK), issue("AA2", "Backlog", MARK)));
+        store.later = board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", MARK));
+        final Groups queue = new Groups();
+        queue.answers.add(
+                new CommandOutcome.Held(
+                        List.of(), List.of(), "held for the owner account", true, Map.of(), null));
+        final PlanMarks marks = marks(store, queue);
+        final Map<String, Supplier<@Nullable Plan>> ended =
+                plans("plan-2", () -> plan("plan-2", PlanState.ENDED, "AA1", "AA2"));
+
+        assertThat(marks.clearEnded(ended)).as("the part that stands").containsExactly("AA1");
+        assertThat(told).as("told, never silent").hasSize(1);
+
+        assertThat(marks.clearEnded(ended)).as("the rest, tried again").containsExactly("AA2");
+        assertThat(queue.plans().getLast()).isEqualTo(Map.of("AA2", ""));
+    }
+
+    /** One plan, read as given. */
+    private static Map<String, Supplier<@Nullable Plan>> plans(
+            final String id, final Supplier<@Nullable Plan> read) {
+        final Map<String, Supplier<@Nullable Plan>> plans = new LinkedHashMap<>();
+        plans.put(id, read);
+        return plans;
+    }
+}

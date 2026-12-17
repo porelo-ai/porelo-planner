@@ -276,7 +276,10 @@ public final class WorkRecordGate {
                     before.stream()
                             .filter(issue -> !issues.contains(issue))
                             .forEach(issue -> owned.addAll(RunGuards.withSubIssues(board, issue)));
-                    // One hung in from another story leaves that story's run as one taken out.
+                    // One hung in from another story leaves that story's run as one taken out. An
+                    // issue of no story hung in leaves no story: its run stays a run of no story,
+                    // read under the story of its one issue, and the board shows the issue in the
+                    // story it was hung into.
                     board.stories().stream()
                             .filter(other -> !other.id().equals(story))
                             .flatMap(other -> other.issues().stream())

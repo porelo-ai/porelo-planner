@@ -79,6 +79,14 @@ class ApiMatchesDescriptionTest {
                             "PlanPlacements",
                             org.fuin.porelo.planner.app.answers.PlanPlacements.class),
                     Map.entry("PlanLane", org.fuin.porelo.planner.app.answers.PlanLane.class),
+                    Map.entry("PlansList", org.fuin.porelo.planner.app.answers.PlansList.class),
+                    Map.entry("PlanSummary", org.fuin.porelo.planner.app.answers.PlanSummary.class),
+                    Map.entry(
+                            "PlanSummaryStory",
+                            org.fuin.porelo.planner.app.answers.PlanSummaryStory.class),
+                    Map.entry(
+                            "PlanSummaryBounds",
+                            org.fuin.porelo.planner.app.answers.PlanSummaryBounds.class),
                     Map.entry("PlanPreview", org.fuin.porelo.planner.app.answers.PlanPreview.class),
                     Map.entry("PlanMove", org.fuin.porelo.planner.app.answers.PlanMove.class),
                     Map.entry("PlanSpot", org.fuin.porelo.planner.app.answers.PlanSpot.class),

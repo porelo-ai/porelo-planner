@@ -137,6 +137,7 @@ final class OutboxRecovery {
                     ids.addAll(write.writes().stories().keySet());
                     ids.addAll(write.writes().workers().keySet());
                     ids.addAll(write.writes().priorities().keySet());
+                    ids.addAll(write.writes().plans().keySet());
                 }
                 case Command.SetFields set -> ids.add(set.issue());
                 case Command.SetText set -> ids.add(set.item());

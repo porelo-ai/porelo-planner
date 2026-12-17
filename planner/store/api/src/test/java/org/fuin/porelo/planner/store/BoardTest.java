@@ -284,6 +284,42 @@ class BoardTest {
     }
 
     @Test
+    void storiesAddedToABoardAreCheckedAloneAndItsIssuesKeptAsTheyWere() {
+        // Harm: each read of a run of an issue of no story walks and copies the whole board to
+        // add one story; or a story added under an id the board or an offered issue already
+        // takes slips past the check.
+        final Board board =
+                withUnlisted(
+                        List.of(
+                                issue("porelo-planner#3", "Idea"),
+                                issue("porelo-planner#5", "Idea")),
+                        List.of(unlisted("porelo-planner", 4)));
+        final Board withOne = board.withStories(List.of(alone("porelo-planner#3")));
+
+        assertThat(withOne.issues())
+                .as("the issues' list kept, not copied")
+                .isSameAs(board.issues());
+        assertThat(withOne.story("porelo-planner#3").map(Story::issues))
+                .as("the story added")
+                .contains(List.of("porelo-planner#3"));
+        assertThat(withOne.withStories(List.of(alone("porelo-planner#5"))).stories())
+                .as("a second one added after")
+                .extracting(Story::id)
+                .containsExactly("porelo-planner#3", "porelo-planner#5");
+        assertThatThrownBy(() -> withOne.withStories(List.of(alone("porelo-planner#3"))))
+                .as("an id a story of the board takes")
+                .hasMessage("Story porelo-planner#3 is on the board twice");
+        assertThatThrownBy(() -> board.withStories(List.of(alone("porelo-planner#4"))))
+                .as("an id an offered issue takes")
+                .hasMessage("Issue porelo-planner#4 is on the board twice");
+    }
+
+    /** A story of the one issue given, under its id, as a run of an issue of no story reads it. */
+    private static Story alone(final String id) {
+        return new Story(id, "An issue", "Idea", "High", null, List.of(id), "Text", null);
+    }
+
+    @Test
     void aStateTheWorkflowDoesNotKnowIsRefused() {
         // A state outside the workflow has no place on the board and no move out of it.
         assertThatThrownBy(

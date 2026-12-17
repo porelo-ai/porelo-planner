@@ -149,21 +149,12 @@ public final class Plans {
         if (plan.state() != PlanState.ENDED) {
             return new Listed(plan, null);
         }
-        // The last end event, kept or still carried; a plan whose end passed without one ended
-        // at that end.
-        Instant at = plan.bounds().end();
-        for (final PlanEvent event : kept()) {
-            if (event.kind() == EventKind.PLAN_ENDED) {
-                at = event.at();
-            }
-        }
+        // The events kept, then those still carried: the last end event among them names when.
+        final List<PlanEvent> events = new java.util.ArrayList<>(kept());
         for (final PlanStore.Line line : work.planEvents().getOrDefault(id, List.of())) {
-            final PlanEvent event = setup.codec().event(line.line());
-            if (event.kind() == EventKind.PLAN_ENDED) {
-                at = event.at();
-            }
+            events.add(setup.codec().event(line.line()));
         }
-        return new Listed(plan, at);
+        return new Listed(plan, org.fuin.porelo.planner.core.plan.PlanList.ended(plan, events));
     }
 
     /** The plan over a snapshot of the work record; one whose end passed reads as ended. */
@@ -369,19 +360,14 @@ public final class Plans {
      * and issues are ordered after, each by itself.
      *
      * @param seen the draft's revision the person saw
-     * @param board the board read now
-     * @param running gives, under the record's lock, the issues each running plan of the project
-     *     holds, by the plan's id
+     * @param board the board read now, on which the plan held by an issue is read from its {@code
+     *     Plan} field
      * @param project the project's name, for a refusal
      * @return the plan as it started
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks
      */
-    public Plan release(
-            final long seen,
-            final Board board,
-            final Supplier<java.util.Map<String, java.util.Set<String>>> running,
-            final String project) {
+    public Plan release(final long seen, final Board board, final String project) {
         final Plan[] released = new Plan[1];
         record.commitPlan(
                 id,
@@ -398,7 +384,7 @@ public final class Plans {
                                     plan,
                                     setup.rules().get(),
                                     board,
-                                    running.get(),
+                                    setup.host(),
                                     Maker.PERSON,
                                     null,
                                     clock.instant());
@@ -533,7 +519,7 @@ public final class Plans {
         final List<PlanEvent> placed =
                 PlanWrites.placements(
                         plan,
-                        setup.placements().place(plan, record.latest(), now),
+                        setup.placements().place(plan, record.latest(), setup.host(), now),
                         committed.revision(),
                         now);
         for (final PlanEvent event : placed) {
@@ -640,7 +626,8 @@ public final class Plans {
     private Plan placed(final Plan plan, final Snapshot work, final Instant now) {
         Plan placed = plan;
         for (final PlanEvent event :
-                PlanWrites.placements(plan, setup.placements().place(plan, work, now), 0, now)) {
+                PlanWrites.placements(
+                        plan, setup.placements().place(plan, work, setup.host(), now), 0, now)) {
             placed =
                     java.util.Objects.requireNonNull(
                             PlanFold.apply(placed, event.withRevision(plan.revision())), "placed");

@@ -72,7 +72,8 @@ final class ReadingChoices {
                             final Snapshot snapshot = saves.read(session);
                             RunGuards.refuseInFlight(
                                     snapshot, Set.of(issueId), Set.of(story), null);
-                            final Board board = store.board();
+                            final Board board =
+                                    NoStoryRuns.with(store.board(), snapshot.runs().values());
                             final Story found = WorkProposal.story(board, story);
                             WorkRefusal.unlessFree(board, story, found.state(), "");
                             WorkRefusal.unlessFree(board, issueId, "", "");

@@ -142,18 +142,22 @@ public final class PlanGroups implements Supplier<List<Placement>> {
     }
 
     /**
-     * Whether a placement is of a task's issues: one of its story in its repository, or, in a plan
-     * written before it named a repository, the group {@code <story>:<repository>} or a later one.
+     * Whether a placement is of a task's issues: one of its story in its repository, the group of
+     * an issue of no story, which its run is named by, or one of its steps, or, in a plan written
+     * before it named a repository, the group {@code <story>:<repository>} or a later one.
      */
     private static boolean ofTask(
             final Placement placement, final String story, final String repository) {
         final String group = placement.group();
-        if (!group.startsWith(story + ":")) {
+        if (!group.equals(story) && !group.startsWith(story + ":")) {
             return false;
         }
         final @Nullable String named = placement.repository();
         if (named != null) {
             return named.equals(repository);
+        }
+        if (group.equals(story)) {
+            return false;
         }
         final String base = story + ":" + repository;
         return group.equals(base) || group.startsWith(base + ":");

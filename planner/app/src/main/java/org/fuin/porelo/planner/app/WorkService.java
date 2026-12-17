@@ -433,8 +433,10 @@ public class WorkService {
         final Projects.Given given = projects.given(project);
         final String format = given.store().textFormat().name();
         final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
+        // A run of an issue of no story is read as the story of that one issue it is worked under.
         return given.work()
                 .view(
+                        story,
                         (board, snapshot) ->
                                 WorkViews.storyDetail(
                                         helds.in(project), placed, board, snapshot, story, format));
@@ -444,6 +446,7 @@ public class WorkService {
     public IssueList storyIssues(final String project, final String story) {
         return projects.work(project)
                 .view(
+                        story,
                         (board, snapshot) ->
                                 new IssueList(
                                         board.revision().value(),
@@ -773,6 +776,7 @@ public class WorkService {
         final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         return projects.work(project)
                 .view(
+                        checked,
                         (board, snapshot) -> {
                             final Story found = WorkViews.found(board, checked);
                             final @Nullable Run run = snapshot.runs().get(found.id());

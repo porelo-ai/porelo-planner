@@ -281,6 +281,14 @@ public final class LocalDirectoryStore implements PlanningStore {
                                 throw new StoreException.NotSavable(
                                         "", "this store keeps no reason with a move");
                             }
+                            // No plan holds an issue of this store: it keeps no field Plan.
+                            if (!writes.plans().isEmpty()) {
+                                throw new StoreException.NotSavable(
+                                        writes.plans().keySet().iterator().next(),
+                                        "this store keeps no field Plan, which a released plan"
+                                                + " marks its issues in",
+                                        FieldNames.PLAN);
+                            }
                             final Workflow workflow = plan.now.board().workflow();
                             writes.issues()
                                     .forEach(

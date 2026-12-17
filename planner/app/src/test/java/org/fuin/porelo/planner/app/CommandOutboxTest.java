@@ -280,6 +280,26 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aWriteOfAnIssuesPlanIsKeptAndSentAsItWas() {
+        // Harm: a release's claim held in the outbox comes back without its Plan field, so the
+        // owner account sends nothing and the plan runs on an unclaimed issue.
+        final Command.Write mark =
+                new Command.Write(
+                        "mark",
+                        "AA1",
+                        Writes.plans(Map.of("AA1", "host-1/plan-2")),
+                        Basis.of(BEFORE),
+                        Recheck.none());
+
+        final Command kept =
+                OutboxStates.command(OutboxStates.entry("gm", mark, OLD_SOURCE, "", ""));
+
+        assertThat(((Command.Write) kept).writes().plans())
+                .as("the plan's text, by its issue")
+                .isEqualTo(Map.of("AA1", "host-1/plan-2"));
+    }
+
+    @Test
     void onlyALabelsCorrectionOfTheOldFixedIdIsNamedAnew() {
         // Harm: a command of another kind whose id is `labels` is renamed, so a held save's
         // command changes its name under the person.

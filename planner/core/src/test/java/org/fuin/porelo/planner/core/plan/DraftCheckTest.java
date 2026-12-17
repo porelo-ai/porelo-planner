@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.core.plan.DraftCheck.Kind;
 import org.fuin.porelo.planner.core.plan.DraftCheck.Settle;
 import org.fuin.porelo.planner.store.Board;
@@ -22,6 +21,9 @@ import org.junit.jupiter.api.Test;
 
 /** A draft names each check that stands against its release, over the board read now. */
 class DraftCheckTest {
+
+    /** This planner's host id. */
+    private static final String HOST = "host-1";
 
     private static final Instant T0 = Instant.parse("2026-12-17T08:00:00Z");
 
@@ -110,7 +112,8 @@ class DraftCheckTest {
                                 new Scope.Entry("BB1", "ST2"),
                                 new Scope.Entry("NN1", null)),
                         board,
-                        Map.of("plan-1", Set.of("CC1")));
+                        HOST,
+                        true);
 
         assertThat(checks).as("a blocker in the draft or done holds nothing").isEmpty();
     }
@@ -124,9 +127,9 @@ class DraftCheckTest {
                         issue("AA1", "Backlog", 30.0, null, "OO1", "HH1"),
                         issue("AA3", "Implementing", 30.0, null),
                         issue("BB1", "Backlog", null, null),
-                        issue("HH1", "Backlog", 10.0, null),
+                        issue("HH1", "Backlog", 10.0, null).withPlan("host-1/plan-1"),
                         issue("OO1", "Backlog", 10.0, null),
-                        issue("PP1", "Backlog", 10.0, null));
+                        issue("PP1", "Backlog", 10.0, null).withPlan("host-1/plan-1"));
 
         final List<DraftCheck.Check> checks =
                 DraftCheck.check(
@@ -136,7 +139,8 @@ class DraftCheckTest {
                                 new Scope.Entry("BB1", "ST2"),
                                 new Scope.Entry("PP1", null)),
                         board,
-                        Map.of("plan-1", Set.of("HH1", "PP1")));
+                        HOST,
+                        true);
 
         assertThat(checks)
                 .as("the checks, in the draft's order")
@@ -164,13 +168,12 @@ class DraftCheckTest {
     void aSubIssueOfAnIssueARunningPlanHoldsIsHeldByThatPlan() {
         // Harm: a sub-issue is built twice, as a step of one plan and as an issue of another.
         final Board board =
-                board(issue("AA1", "Backlog", 30.0, null), issue("AA1.1", "Backlog", 5.0, "AA1"));
+                board(
+                        issue("AA1", "Backlog", 30.0, null).withPlan("host-1/plan-1"),
+                        issue("AA1.1", "Backlog", 5.0, "AA1"));
 
         final List<DraftCheck.Check> checks =
-                DraftCheck.check(
-                        draft(new Scope.Entry("AA1.1", "ST1")),
-                        board,
-                        Map.of("plan-1", Set.of("AA1")));
+                DraftCheck.check(draft(new Scope.Entry("AA1.1", "ST1")), board, HOST, true);
 
         assertThat(checks)
                 .extracting(DraftCheck.Check::kind, DraftCheck.Check::names)
@@ -178,21 +181,43 @@ class DraftCheckTest {
     }
 
     @Test
-    void anIssueWhoseOpenSubIssueARunningPlanHoldsIsHeldByThatPlan() {
+    void anIssueWhoseOpenSubIssueAnotherPlanMarksIsHeldByThatPlan() {
         // Harm: two plans work one sub-issue, one as an issue and one as a step of its parent.
         final Board board =
-                board(issue("AA1", "Backlog", 30.0, null), issue("AA1.1", "Backlog", 5.0, "AA1"));
+                board(
+                        issue("AA1", "Backlog", 30.0, null),
+                        issue("AA1.1", "Backlog", 5.0, "AA1").withPlan("host-1/plan-1"));
 
         final List<DraftCheck.Check> checks =
-                DraftCheck.check(
-                        draft(new Scope.Entry("AA1", "ST1")),
-                        board,
-                        Map.of("plan-1", Set.of("AA1.1")));
+                DraftCheck.check(draft(new Scope.Entry("AA1", "ST1")), board, HOST, true);
 
         assertThat(checks)
                 .extracting(
                         DraftCheck.Check::kind, DraftCheck.Check::issue, DraftCheck.Check::names)
                 .containsExactly(tuple(Kind.HELD_BY_PLAN, "AA1", "plan-1"));
+    }
+
+    @Test
+    void theFieldOfAnotherComputerHoldsAnIssueAndTheDraftsOwnMarkHoldsNothing() {
+        // Harm: a plan of another computer, which this planner keeps no record of, loses its
+        // issue to a draft here; or a draft is held by its own mark.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null).withPlan("host-9/plan-7"),
+                        issue("BB1", "Backlog", 20.0, null).withPlan("host-1/plan-2"));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("AA1", "ST1"), new Scope.Entry("BB1", "ST2")),
+                        board,
+                        HOST,
+                        true);
+
+        assertThat(checks)
+                .extracting(
+                        DraftCheck.Check::kind, DraftCheck.Check::issue, DraftCheck.Check::names)
+                .as("held by the other computer's plan, by its id; the draft's own mark free")
+                .containsExactly(tuple(Kind.HELD_BY_PLAN, "AA1", "plan-7"));
     }
 
     @Test
@@ -204,7 +229,8 @@ class DraftCheckTest {
                 DraftCheck.check(
                         draft(new Scope.Entry("BB1", "ST1"), new Scope.Entry("ZZ1", null)),
                         board,
-                        Map.of());
+                        HOST,
+                        true);
 
         assertThat(checks)
                 .extracting(
@@ -212,5 +238,52 @@ class DraftCheckTest {
                 .containsExactly(
                         tuple(Kind.NOT_IN_STORY, "BB1", "ST1"),
                         tuple(Kind.NOT_ON_BOARD, "ZZ1", null));
+    }
+
+    @Test
+    void aPlanFieldThatIsNoMarkOfAPlanHoldsItsIssueByItsText() {
+        // Harm: a release refuses at the last step, or a running plan loses an issue, whose
+        // field holds a text no planner wrote, though the draft read it as free.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null).withPlan(" marker "),
+                        issue("BB1", "Backlog", 20.0, null).withPlan("  "));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("AA1", "ST1"), new Scope.Entry("BB1", "ST2")),
+                        board,
+                        HOST,
+                        true);
+
+        assertThat(checks)
+                .extracting(
+                        DraftCheck.Check::kind, DraftCheck.Check::issue, DraftCheck.Check::names)
+                .as("held by the text as it stands; a blank field is free")
+                .containsExactly(tuple(Kind.HELD_BY_PLAN, "AA1", "marker"));
+    }
+
+    @Test
+    void aDraftOnAStoreWithoutThePlanFieldIsNotReadyAndNamesTheField() {
+        // Harm: the person learns only at the release that the project's board cannot hold a
+        // plan, after every check read the draft as ready.
+        final Board board =
+                board(issue("AA1", "Backlog", 30.0, null), issue("BB1", "Backlog", 20.0, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("AA1", "ST1"), new Scope.Entry("BB1", "ST2")),
+                        board,
+                        HOST,
+                        false);
+
+        assertThat(checks)
+                .extracting(
+                        DraftCheck.Check::kind,
+                        DraftCheck.Check::issue,
+                        DraftCheck.Check::names,
+                        DraftCheck.Check::settles)
+                .as("one check, on the draft's first issue, naming the field, settled outside")
+                .containsExactly(tuple(Kind.NO_PLAN_FIELD, "AA1", "Plan", List.of()));
     }
 }

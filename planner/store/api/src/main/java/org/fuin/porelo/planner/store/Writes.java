@@ -6,8 +6,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What one save writes to the store: each issue's new state and worker, and each story's close,
- * reopen and priority.
+ * What one save writes to the store: each issue's new state, worker and plan, and each story's
+ * close, reopen and priority.
  *
  * @param issues the issues' new states, by id
  * @param stories the stories moved, by id: into a closed state to close them, into an open one to
@@ -21,6 +21,8 @@ import org.jspecify.annotations.Nullable;
  * @param landings where the tracker's open or closed state of an issue stands once its move is
  *     written, by id, for each move whose effect on it its new state alone does not show; none for
  *     a save judged before it was kept
+ * @param plans the text each issue's {@code Plan} field is set to, by id: the plan that holds the
+ *     issue, or empty to clear the field
  */
 public record Writes(
         Map<String, String> issues,
@@ -29,7 +31,8 @@ public record Writes(
         Map<String, String> priorities,
         Map<String, Reason> issueReasons,
         Map<String, Reason> storyReasons,
-        Map<String, Landing> landings) {
+        Map<String, Landing> landings,
+        Map<String, String> plans) {
 
     /**
      * Where an issue's open or closed state on its tracker stands once a move is written, which its
@@ -124,8 +127,9 @@ public record Writes(
     /**
      * Checks the ids and the priorities and copies the maps and the list, keeping their order.
      *
-     * @throws IllegalArgumentException for a priority none of {@link Story#PRIORITIES}, or a reason
-     *     for an issue whose state this save does not write
+     * @throws IllegalArgumentException for a priority none of {@link Story#PRIORITIES}, a reason
+     *     for an issue whose state this save does not write, or a plan's text with blanks at its
+     *     ends or a line break
      */
     public Writes {
         issues.keySet().forEach(Ids::issue);
@@ -149,6 +153,49 @@ public record Writes(
         storyReasons = Collections.unmodifiableMap(new LinkedHashMap<>(storyReasons));
         landings.keySet().forEach(Ids::issue);
         landings = Collections.unmodifiableMap(new LinkedHashMap<>(landings));
+        plans.forEach(
+                (id, text) -> {
+                    Ids.issue(id);
+                    if (!text.equals(text.strip()) || text.lines().count() > 1) {
+                        throw new IllegalArgumentException(
+                                "The plan of " + id + " is no trimmed text on one line.");
+                    }
+                });
+        plans = Collections.unmodifiableMap(new LinkedHashMap<>(plans));
+    }
+
+    /**
+     * Writes that set no plan.
+     *
+     * @param issues the issues' new states, by id
+     * @param stories the stories moved, by id
+     * @param workers the issues' new workers, by id
+     * @param priorities the stories' new priorities, by id, each one of {@link Story#PRIORITIES}
+     * @param issueReasons the reasons kept with the issues the save closes, by id
+     * @param storyReasons the reasons kept with the stories the save shows closed, by id
+     * @param landings where the tracker's open or closed state of an issue stands once its move is
+     *     written, by id
+     */
+    public Writes(
+            final Map<String, String> issues,
+            final Map<String, String> stories,
+            final Map<String, Worker> workers,
+            final Map<String, String> priorities,
+            final Map<String, Reason> issueReasons,
+            final Map<String, Reason> storyReasons,
+            final Map<String, Landing> landings) {
+        this(issues, stories, workers, priorities, issueReasons, storyReasons, landings, Map.of());
+    }
+
+    /**
+     * Writes that set the {@code Plan} field of issues alone.
+     *
+     * @param plans the text each issue's field is set to, by id, empty to clear it
+     * @return the writes
+     */
+    public static Writes plans(final Map<String, String> plans) {
+        return new Writes(
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), plans);
     }
 
     /**
@@ -206,7 +253,8 @@ public record Writes(
                                                                     && workflow.closed().indexOf(to)
                                                                             > 0));
                                         }));
-        return new Writes(issues, stories, workers, priorities, issueReasons, storyReasons, landed);
+        return new Writes(
+                issues, stories, workers, priorities, issueReasons, storyReasons, landed, plans);
     }
 
     /**
@@ -236,7 +284,7 @@ public record Writes(
 
     /**
      * Answers the items whose own stored state the writes change: each issue and story they move,
-     * give a worker, a priority or a reason.
+     * give a worker, a priority, a reason or a plan.
      *
      * @return the ids, sorted
      */
@@ -248,12 +296,13 @@ public record Writes(
         targets.addAll(priorities.keySet());
         targets.addAll(issueReasons.keySet());
         targets.addAll(storyReasons.keySet());
+        targets.addAll(plans.keySet());
         return Collections.unmodifiableSet(targets);
     }
 
     /**
-     * Answers the part of the writes that changes one item alone: its state, worker, priority and
-     * reason, as these writes hold them.
+     * Answers the part of the writes that changes one item alone: its state, worker, priority,
+     * reason and plan, as these writes hold them.
      *
      * @param target the issue's or story's id
      * @return the writes of that item, none when these writes leave it alone
@@ -266,7 +315,8 @@ public record Writes(
                 one(priorities, target),
                 one(issueReasons, target),
                 one(storyReasons, target),
-                one(landings, target));
+                one(landings, target),
+                one(plans, target));
     }
 
     private static <V> Map<String, V> one(final Map<String, V> map, final String target) {
@@ -308,6 +358,7 @@ public record Writes(
                 && stories.isEmpty()
                 && workers.isEmpty()
                 && priorities.isEmpty()
+                && plans.isEmpty()
                 && !reasons();
     }
 }

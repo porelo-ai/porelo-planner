@@ -63,6 +63,7 @@ class BatchesTest {
     private static final FieldName SIZE = new FieldName("Size");
     private static final FieldName ESTIMATE = new FieldName("Estimate");
     private static final FieldName RANK = new FieldName("Rank");
+    private static final FieldName PLAN = new FieldName("Plan");
 
     private final BatchesRig rig = new BatchesRig();
 
@@ -265,6 +266,99 @@ class BatchesTest {
                 .as("the priority field, and that the story stays on the board")
                 .containsExactly(
                         Map.entry(story, parts(new Part.BoardField(PRIORITY), Part.Own.ON_BOARD)));
+    }
+
+    // Harm: a plan's claim on an issue written over a change since the read, or guarded on the
+    // whole issue, so two planners both take it or every unrelated edit refuses the release.
+    @Test
+    void aPlansMarkIsTheTextOfThePlanFieldGuardedOnTheVersionRead() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Backlog");
+        final BatchesRig.Plans plans = plans(ref);
+        final Command.Write write =
+                new Command.Write(
+                        "mark",
+                        ref.value(),
+                        Writes.plans(Map.of(ref.value(), "host-1/plan-2")),
+                        Basis.none(),
+                        Recheck.none());
+
+        final Batch batch = only(plans.plan(write));
+
+        assertThat(batch.commands())
+                .as("the plan's text in the Plan field")
+                .singleElement()
+                .isEqualTo(
+                        new SetField(
+                                batch.commands().getFirst().id(),
+                                ref,
+                                PLAN,
+                                new FieldValue.Text("host-1/plan-2")));
+        assertThat(batch.expectations())
+                .as("on the version read, the one field, and that the issue stays on the board")
+                .containsExactly(
+                        new org.fuin.porelo.issues.api.command.Expectation(
+                                ref,
+                                plans.seen.issue(ref.value()).version(),
+                                parts(new Part.BoardField(PLAN), Part.Own.ON_BOARD)));
+    }
+
+    // Harm: a release on a board without the field Plan sends a write the tracker cannot keep,
+    // or runs with its issues unclaimed.
+    @Test
+    void aPlansMarkOnABoardWithoutThePlanFieldIsRefusedNamingTheField() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Backlog");
+        final Seen seen = rig.seen(ref);
+        final Command.Write write =
+                new Command.Write(
+                        "mark",
+                        ref.value(),
+                        Writes.plans(Map.of(ref.value(), "host-1/plan-2")),
+                        Basis.none(),
+                        Recheck.none());
+
+        assertThatThrownBy(
+                        () ->
+                                rig.batches(seen, false)
+                                        .plan(List.of(write), BatchesRig.board(seen), Map.of()))
+                .isInstanceOfSatisfying(
+                        StoreException.NotSavable.class,
+                        refused -> {
+                            assertThat(refused.field()).isEqualTo("Plan");
+                            assertThat(refused.getMessage()).contains("no text field Plan");
+                        });
+    }
+
+    // Harm: an ended plan's issue kept held, or a clear sent for a field already empty.
+    @Test
+    void anEmptyPlanClearsTheFieldAndAnEmptyFieldIsLeftAlone() {
+        final IssueRef held = rig.tracker.seed("Held", "Backlog");
+        final IssueRef free = rig.tracker.seed("Free", "Backlog");
+        rig.tracker.asPerson(
+                held, entry -> entry.fields.put(PLAN, new FieldValue.Text("host-1/plan-2")));
+        final Command.Write clear =
+                new Command.Write(
+                        "clear",
+                        held.value(),
+                        Writes.plans(Map.of(held.value(), "")),
+                        Basis.none(),
+                        Recheck.none());
+        final Command.Write none =
+                new Command.Write(
+                        "none",
+                        free.value(),
+                        Writes.plans(Map.of(free.value(), "")),
+                        Basis.none(),
+                        Recheck.none());
+
+        final Batch batch = only(plans(held).plan(clear));
+
+        assertThat(batch.commands())
+                .as("the Plan field set to nothing")
+                .singleElement()
+                .isEqualTo(new SetField(batch.commands().getFirst().id(), held, PLAN, null));
+        final Batches.Plan left = plans(free).plan(none);
+        assertThat(left.batches()).as("a field already empty is not written").isEmpty();
+        assertThat(left.unchanged()).containsExactly("none");
     }
 
     // Harm: a story given a column it never has shows on the board in a state its issues, not it,

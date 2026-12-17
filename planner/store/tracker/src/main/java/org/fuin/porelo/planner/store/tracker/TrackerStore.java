@@ -38,6 +38,7 @@ import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.Wait;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.StoryStates;
@@ -1093,6 +1094,12 @@ public final class TrackerStore implements PlanningStore {
         return true;
     }
 
+    /** Whether the project's board holds the field {@code Plan}, as last read. */
+    @Override
+    public boolean keepsPlanMarks() {
+        return CallHold.noting(() -> current().config().fieldIds().containsKey(FieldNames.PLAN));
+    }
+
     @Override
     public Map<String, List<Wait>> waitsNow(final java.util.Collection<String> issues) {
         return CallHold.noting(() -> waitsRead(issues));
@@ -1469,7 +1476,8 @@ public final class TrackerStore implements PlanningStore {
                 now.workflow(),
                 repository -> scope(now, repository),
                 scope(now, now.own()),
-                (story, priority) -> nextRank(dependencies, story, priority));
+                (story, priority) -> nextRank(dependencies, story, priority),
+                now.fieldIds().containsKey(FieldNames.PLAN));
     }
 
     /** Reads the comments of the issues named, each with its own read. */

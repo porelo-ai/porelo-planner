@@ -217,6 +217,21 @@ class AccessFilterTaskTest {
     }
 
     @Test
+    void aTasksCallToListEveryProjectsPlansIsRefusedAsNotForAgents() throws Exception {
+        // Harm: a task certified for one project reads the plans of every project on the machine,
+        // as the list names no project for the certificate to be held to.
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain();
+        filter.doFilter(request("GET", "/plans"), response, chain);
+        assertThat(response.getStatus()).as("the status").isEqualTo(403);
+        assertThat(problem(response).get("type").asString())
+                .as("the refusal")
+                .isEqualTo("urn:porelo-planner:NotForAgents");
+        assertThat(chain.bodies).as("nothing handed on").isEmpty();
+        assertThat(asked).as("Porelo never asked").isEmpty();
+    }
+
+    @Test
     void aCertificateOfAnotherProjectThanThePathsIsNotCertifiedWithoutAskingPorelo()
             throws Exception {
         // Harm: a task of one project would write the board of another.

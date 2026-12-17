@@ -778,6 +778,7 @@ final class BoardChangeWrites {
                 issue.version(),
                 issue.labels(),
                 issue.stateSince(),
-                issue.created());
+                issue.created(),
+                issue.plan());
     }
 }

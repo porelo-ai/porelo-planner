@@ -79,7 +79,8 @@ final class OutboxStates {
                                 writes.priorities(),
                                 writes.issueReasons(),
                                 writes.storyReasons(),
-                                Map.of(),
+                                // A write keeps no field's value but each issue's plan.
+                                writes.plans(),
                                 Map.of(),
                                 List.of(),
                                 List.of(),
@@ -341,7 +342,8 @@ final class OutboxStates {
                                 changes.priorities(),
                                 changes.issueReasons(),
                                 changes.storyReasons(),
-                                changes.landings()),
+                                changes.landings(),
+                                changes.values()),
                         basis,
                         recheck);
             }

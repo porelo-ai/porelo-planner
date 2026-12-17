@@ -28,6 +28,9 @@ class AgentOperationsTest {
         // Harm: a task that may name a repository, save the window's moves or reach the mock could
         // act as the person, or as the planner's own flow.
         assertThat(operations.open("GET", "/projects")).as("getProjects").isFalse();
+        assertThat(operations.open("GET", "/plans"))
+                .as("listPlans, which names no project to hold a task's certificate to")
+                .isFalse();
         assertThat(operations.open("POST", "/projects/walk357/moves")).as("saveMoves").isFalse();
         assertThat(operations.open("GET", "/projects/walk357/events")).isFalse();
         assertThat(operations.open("GET", "/health")).isFalse();

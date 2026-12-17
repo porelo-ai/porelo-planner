@@ -16,6 +16,8 @@ import org.fuin.porelo.planner.core.porelo.Installation;
  * @param ids draws a new plan's id
  * @param told takes one line when an event could not be written, so the board goes on as today
  * @param installation the current installation fact, read at each write and offer pass
+ * @param host the planner's own opaque host id, which a plan's issues carry in their field {@code
+ *     Plan} beside the plan's id; never a host name
  */
 public record PlanSetup(
         PlanCodec codec,
@@ -24,17 +26,41 @@ public record PlanSetup(
         Supplier<PlanRules> rules,
         Supplier<String> ids,
         Consumer<String> told,
-        Installation installation) {
+        Installation installation,
+        String host) {
 
-    /** A setup whose caller already requires a full installation. */
+    /**
+     * Refuses a host id that is blank, has blanks at its ends or holds the separator '/': no plan
+     * may be marked without the planner's own, nor with one that would read back as another.
+     */
+    public PlanSetup {
+        if (!PlanMark.kept(host)) {
+            throw new IllegalArgumentException(
+                    "A plan's setup names the planner's host id, not blank, without blanks at its"
+                            + " ends and without '/'");
+        }
+    }
+
+    /**
+     * A setup whose caller already requires a full installation.
+     *
+     * @param codec writes and reads the events and the plan's file
+     * @param placements places the groups
+     * @param makers names the maker of a change
+     * @param rules the bounds a new plan starts with
+     * @param ids draws a new plan's id
+     * @param told takes one line per failure
+     * @param host the planner's own host id
+     */
     public PlanSetup(
             final PlanCodec codec,
             final PlanPlacements placements,
             final PlanMakers makers,
             final Supplier<PlanRules> rules,
             final Supplier<String> ids,
-            final Consumer<String> told) {
-        this(codec, placements, makers, rules, ids, told, Installation.FULL);
+            final Consumer<String> told,
+            final String host) {
+        this(codec, placements, makers, rules, ids, told, Installation.FULL, host);
     }
 
     /**
@@ -45,6 +71,7 @@ public record PlanSetup(
      * @param makers names the maker of a change
      * @param rules the bounds a new plan starts with
      * @param told takes one line per failure
+     * @param host the planner's own host id
      * @return the setup
      */
     public static PlanSetup of(
@@ -52,9 +79,10 @@ public record PlanSetup(
             final PlanPlacements placements,
             final PlanMakers makers,
             final Supplier<PlanRules> rules,
-            final Consumer<String> told) {
+            final Consumer<String> told,
+            final String host) {
         return new PlanSetup(
-                codec, placements, makers, rules, () -> UUID.randomUUID().toString(), told);
+                codec, placements, makers, rules, () -> UUID.randomUUID().toString(), told, host);
     }
 
     /**
@@ -66,6 +94,7 @@ public record PlanSetup(
      * @param rules the work rules' plan bounds
      * @param told takes one line per failure
      * @param installation the current installation fact
+     * @param host the planner's own host id
      * @return the setup
      */
     public static PlanSetup of(
@@ -74,7 +103,8 @@ public record PlanSetup(
             final PlanMakers makers,
             final Supplier<PlanRules> rules,
             final Consumer<String> told,
-            final Installation installation) {
+            final Installation installation,
+            final String host) {
         return new PlanSetup(
                 codec,
                 placements,
@@ -82,6 +112,7 @@ public record PlanSetup(
                 rules,
                 () -> UUID.randomUUID().toString(),
                 told,
-                installation);
+                installation,
+                host);
     }
 }

@@ -161,6 +161,18 @@ public record Scope(List<Entry> issues) {
     }
 
     /**
+     * The run keys as an answer names them: each story, then each issue of no story, each in the
+     * order its first issue stands.
+     *
+     * @return the keys
+     */
+    public List<String> storiesThenAlone() {
+        final List<String> keys = new ArrayList<>(stories());
+        runs().stream().filter(this::noStory).forEach(keys::add);
+        return List.copyOf(keys);
+    }
+
+    /**
      * Whether the plan holds an issue as one of no story.
      *
      * @param issue the issue's id

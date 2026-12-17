@@ -74,7 +74,9 @@ final class StartOrders {
                     final Snapshot snapshot = parts.saves.read(session);
                     // A proposal judged on a run whose save is in flight would be tentative.
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(story), null);
-                    final Board board = store.board();
+                    // An issue of no story is proposed for as a story of that one issue.
+                    final Board board =
+                            NoStoryRuns.with(store.board(), story, snapshot.runs().values());
                     allowed(board, snapshot, story, to, true);
                     return WorkProposal.propose(
                             board,
@@ -110,7 +112,11 @@ final class StartOrders {
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
-                    final Board board = beforeOwed(store.board(), snapshot.runs().get(storyId));
+                    final Board board =
+                            beforeOwed(
+                                    NoStoryRuns.with(
+                                            store.board(), storyId, snapshot.runs().values()),
+                                    snapshot.runs().get(storyId));
                     final List<String> issues =
                             ordered(
                                     acceptance
@@ -173,7 +179,9 @@ final class StartOrders {
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
-                    final Board read = store.board();
+                    // An issue of no story is ordered as a story of that one issue.
+                    final Board read =
+                            NoStoryRuns.with(store.board(), storyId, snapshot.runs().values());
                     Edits.unchanged(
                             read,
                             decision.seen(),

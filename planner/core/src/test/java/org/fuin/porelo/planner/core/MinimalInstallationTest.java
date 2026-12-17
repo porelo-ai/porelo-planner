@@ -56,7 +56,8 @@ class MinimalInstallationTest {
                             () -> PlanRules.DEFAULT,
                             () -> "plan-full",
                             f.told::add,
-                            installation::get));
+                            installation::get,
+                            "host-1"));
 
     @Test
     void minimalWorkBuildsReadsAndReworksInOrderWithoutAPlanOrItsGate() {

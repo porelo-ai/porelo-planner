@@ -694,14 +694,16 @@ class ProjectWorkHttpTest {
      */
     private void release(final OfferStarter starter, final String story)
             throws InterruptedException {
+        final String plan = "plan-" + story.toLowerCase(java.util.Locale.ROOT);
+        // The release writes the plan's mark on its issues before the plan runs.
+        store.mark(story, projects.host() + "/" + plan);
         projects.work("project")
                 .order(
                         story,
                         "Building",
                         new org.fuin.porelo.planner.core.WorkOrder.Decision(
                                 "UNATTENDED", Basis.of(store.board()), null, "", 1, null),
-                        org.fuin.porelo.planner.core.work.Start.into(
-                                "plan-" + story.toLowerCase(java.util.Locale.ROOT)));
+                        org.fuin.porelo.planner.core.work.Start.into(plan));
         starter.changed("project");
         // As the window's order does, the test goes on once the run's save has settled.
         eventually(
@@ -843,6 +845,12 @@ class ProjectWorkHttpTest {
 
     /** Two stories of one issue each, built by one rule. */
     private static final class Store implements PlanningStore {
+        /** The board keeps the field Plan, which a released plan marks its issues in. */
+        @Override
+        public boolean keepsPlanMarks() {
+            return true;
+        }
+
         private Board current;
         private int saves = 1;
         private volatile boolean unreadable;
@@ -933,9 +941,11 @@ class ProjectWorkHttpTest {
                             .map(
                                     i ->
                                             issue(
-                                                    i.id(),
-                                                    writes.issues()
-                                                            .getOrDefault(i.id(), i.state())))
+                                                            i.id(),
+                                                            writes.issues()
+                                                                    .getOrDefault(
+                                                                            i.id(), i.state()))
+                                                    .withPlan(planOf(writes, i)))
                             .toList();
             current =
                     new Board(
@@ -946,6 +956,30 @@ class ProjectWorkHttpTest {
                             current.work(),
                             current.repositories());
             return current;
+        }
+
+        /** Writes a plan's mark in the field Plan of each issue of a story, as a release does. */
+        void mark(final String story, final String mark) {
+            final List<String> marked = current.story(story).map(Story::issues).orElseThrow();
+            current =
+                    new Board(
+                            new Revision("r" + ++saves),
+                            current.workflow(),
+                            current.stories(),
+                            current.issues().stream()
+                                    .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
+                                    .toList(),
+                            current.work(),
+                            current.repositories());
+        }
+
+        /** An issue's field Plan after the writes: the text written, else the field it holds. */
+        private static @Nullable String planOf(final Writes writes, final Issue issue) {
+            final @Nullable String text = writes.plans().get(issue.id());
+            if (text == null) {
+                return issue.plan();
+            }
+            return text.isEmpty() ? null : text;
         }
 
         /** The fixture's stories hold one issue each. */

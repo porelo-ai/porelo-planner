@@ -224,7 +224,8 @@ final class ReadDependencies implements Dependencies {
                 item.version(),
                 item.labels(),
                 item.stateSince(),
-                item.created());
+                item.created(),
+                item.plan());
     }
 
     /**

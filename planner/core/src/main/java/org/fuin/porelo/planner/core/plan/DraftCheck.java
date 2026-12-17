@@ -2,9 +2,7 @@ package org.fuin.porelo.planner.core.plan;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -20,6 +18,13 @@ public final class DraftCheck {
 
     /** What stands against an issue of the draft. */
     public enum Kind {
+        /**
+         * The project's board keeps no field {@code Plan}, which a released plan marks its issues
+         * in, so no plan may run on it; {@code names} is the field's name. It stands on the draft's
+         * first issue alone, and no change of the draft settles it: the person adds the text field
+         * to the project's board, outside the planner.
+         */
+        NO_PLAN_FIELD,
         /** The board holds no one issue of the id. */
         NOT_ON_BOARD,
         /** The story it is chosen with does not hold it, nor its parent. */
@@ -33,7 +38,11 @@ public final class DraftCheck {
          * names} is that issue.
          */
         DEPENDENCY_OUTSIDE,
-        /** A running plan of the project holds it; {@code names} is that plan's id. */
+        /**
+         * Another plan holds it, its parent or an open sub-issue of it, as the issue's Plan field
+         * names; {@code names} is that plan's id, or the field's text when it is no mark of a plan,
+         * since a planner never writes over a text it did not write.
+         */
         HELD_BY_PLAN
     }
 
@@ -51,39 +60,55 @@ public final class DraftCheck {
      * @param kind what stands against the issue
      * @param issue the draft's issue it stands on
      * @param names the issue, plan or state it names besides, or null when it names none
-     * @param settles what the person may do, in this order
+     * @param settles what the person may do in the draft, in this order; empty only for {@link
+     *     Kind#NO_PLAN_FIELD}, which is settled outside the planner
      */
     public record Check(Kind kind, String issue, @Nullable String names, List<Settle> settles) {
 
-        /** Copies the ways to settle it and refuses a check that offers none. */
+        /** Copies the ways to settle it and refuses a check of the draft that offers none. */
         public Check {
             settles = List.copyOf(settles);
-            if (settles.isEmpty()) {
+            if (settles.isEmpty() && kind != Kind.NO_PLAN_FIELD) {
                 throw new IllegalArgumentException("A check names how it is settled");
             }
         }
     }
 
+    /** The name of the tracker field a released plan marks its issues in. */
+    private static final String PLAN_FIELD = "Plan";
+
     private DraftCheck() {}
 
     /**
      * The open checks of a draft over a board, in the draft's order and per issue in the order of
-     * {@link Kind}. An issue of the draft held by its parent counts as held, so a sub-issue of an
-     * issue the draft or a running plan holds is held with it.
+     * {@link Kind}. Which plan holds an issue is read from its Plan field on the board, of any
+     * project and any computer, never from this planner's own plans; a mark naming the draft itself
+     * holds nothing, and any other text that is not blank holds the issue. An issue counts as held
+     * with its parent, and with an open sub-issue of it, which the draft's plan would place as its
+     * step.
      *
      * @param draft the draft, a plan in {@link PlanState#DRAFT}
      * @param board the board read now
-     * @param running the issues each running plan of the project holds, by the plan's id; the
-     *     draft's own id is passed over
+     * @param host this planner's host id, which with the draft's id names the draft's own mark
+     * @param marks whether the project's store keeps the field {@code Plan}; without it the draft
+     *     is not ready, as its release could mark none of its issues
      * @return the open checks, empty when the draft may be released
      */
     public static List<Check> check(
-            final Plan draft, final Board board, final Map<String, Set<String>> running) {
+            final Plan draft, final Board board, final String host, final boolean marks) {
         final @Nullable String backlog =
                 StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()))
                         .map(StoryState::backlog)
                         .orElse(null);
         final List<Check> open = new ArrayList<>();
+        if (!marks && !draft.scope().issues().isEmpty()) {
+            open.add(
+                    new Check(
+                            Kind.NO_PLAN_FIELD,
+                            draft.scope().issues().getFirst().issue(),
+                            PLAN_FIELD,
+                            List.of()));
+        }
         for (final Scope.Entry entry : draft.scope().issues()) {
             final String id = entry.issue();
             final @Nullable Issue issue = board.issue(id).orElse(null);
@@ -107,7 +132,7 @@ public final class DraftCheck {
             for (final String by : issue.blockedBy()) {
                 if (!done(board, by)
                         && !inDraft(draft, board, by)
-                        && heldBy(running, draft.id(), board, by).isEmpty()) {
+                        && heldBy(board, host, draft.id(), by).isEmpty()) {
                     open.add(
                             new Check(
                                     Kind.DEPENDENCY_OUTSIDE,
@@ -116,8 +141,8 @@ public final class DraftCheck {
                                     List.of(Settle.TAKE_IN, Settle.LEAVE_OUT)));
                 }
             }
-            heldBy(running, draft.id(), board, id)
-                    .or(() -> subHeldBy(running, draft.id(), board, id))
+            heldBy(board, host, draft.id(), id)
+                    .or(() -> subHeldBy(board, host, draft.id(), id))
                     .ifPresent(
                             plan ->
                                     open.add(
@@ -153,44 +178,48 @@ public final class DraftCheck {
         return draft.scope().holds(id) || parent(board, id).map(draft.scope()::holds).orElse(false);
     }
 
-    /** The first running plan, other than the draft's own, holding an issue or its parent. */
+    /** The plan, other than the draft, whose mark an issue or its parent carries. */
     private static Optional<String> heldBy(
-            final Map<String, Set<String>> running,
-            final String own,
-            final Board board,
-            final String id) {
-        final @Nullable String parent = parent(board, id).orElse(null);
-        for (final Map.Entry<String, Set<String>> plan : running.entrySet()) {
-            if (!plan.getKey().equals(own)
-                    && (plan.getValue().contains(id)
-                            || parent != null && plan.getValue().contains(parent))) {
-                return Optional.of(plan.getKey());
+            final Board board, final String host, final String own, final String id) {
+        final Optional<String> held = markedBy(board, host, own, id);
+        return held.isPresent()
+                ? held
+                : parent(board, id).flatMap(parent -> markedBy(board, host, own, parent));
+    }
+
+    /**
+     * The plan, other than the draft, whose mark an open sub-issue of an issue carries: the draft's
+     * plan would place that sub-issue as a step of the issue, so two plans would work it.
+     */
+    private static Optional<String> subHeldBy(
+            final Board board, final String host, final String own, final String id) {
+        for (final Issue sub : org.fuin.porelo.planner.store.BoardIndex.of(board).children(id)) {
+            if (!done(board, sub.id())) {
+                final Optional<String> held = markedBy(board, host, own, sub.id());
+                if (held.isPresent()) {
+                    return held;
+                }
             }
         }
         return Optional.empty();
     }
 
     /**
-     * The first running plan, other than the draft's own, holding an open sub-issue of an issue:
-     * the draft's plan would place that sub-issue as a step of the issue, so two plans would work
-     * it.
+     * The plan an issue's own Plan field names, unless it names the draft on this host; a text that
+     * is no mark of a plan is named as it stands, as it holds the issue all the same.
      */
-    private static Optional<String> subHeldBy(
-            final Map<String, Set<String>> running,
-            final String own,
-            final Board board,
-            final String id) {
-        for (final Issue sub : org.fuin.porelo.planner.store.BoardIndex.of(board).children(id)) {
-            if (done(board, sub.id())) {
-                continue;
-            }
-            for (final Map.Entry<String, Set<String>> plan : running.entrySet()) {
-                if (!plan.getKey().equals(own) && plan.getValue().contains(sub.id())) {
-                    return Optional.of(plan.getKey());
-                }
-            }
+    private static Optional<String> markedBy(
+            final Board board, final String host, final String own, final String id) {
+        final @Nullable Issue issue = board.issue(id).orElse(null);
+        final @Nullable String text = issue == null ? null : issue.plan();
+        if (text == null || text.isBlank()) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        final @Nullable PlanMark mark = PlanMark.of(text);
+        if (mark == null) {
+            return Optional.of(text.strip());
+        }
+        return mark.names(host, own) ? Optional.empty() : Optional.of(mark.plan());
     }
 
     private static Optional<String> parent(final Board board, final String id) {

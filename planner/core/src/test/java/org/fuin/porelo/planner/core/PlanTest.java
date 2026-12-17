@@ -97,7 +97,8 @@ class PlanTest {
                                             return "plan-" + (drawn + 1);
                                         }
                                     },
-                                    told::add));
+                                    told::add,
+                                    "host-1"));
         }
 
         Plans plans() {
@@ -114,9 +115,16 @@ class PlanTest {
          */
         List<Offered> order(final String story) {
             final String next = "plan-" + (drawn + 1);
+            // The release writes the plan's mark on its issues before the plan runs.
+            f.store.mark(story, "host-1/" + next);
             final List<Offered> tasks = order(story, Start.into(next));
-            if (next.equals(Objects.requireNonNull(run.work(story), "run").plan())) {
+            final @org.jspecify.annotations.Nullable String into =
+                    Objects.requireNonNull(run.work(story), "run").plan();
+            if (next.equals(into)) {
                 drawn++;
+            } else if (into != null) {
+                // The run stays in the plan that runs on, whose mark its issues keep.
+                f.store.mark(story, "host-1/" + into);
             }
             return tasks;
         }

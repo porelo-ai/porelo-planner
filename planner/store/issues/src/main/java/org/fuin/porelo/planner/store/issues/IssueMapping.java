@@ -691,7 +691,8 @@ public final class IssueMapping {
                 issue.version(),
                 issue.labels(),
                 issue.stateSince(),
-                issue.created());
+                issue.created(),
+                issue.plan());
     }
 
     /** The warnings with one more, each kind once. */
@@ -879,7 +880,10 @@ public final class IssueMapping {
                 labels(item),
                 // Only a Status the project holds has a time; the state's default has none.
                 item.fields().containsKey(FieldNames.STATUS) ? item.statusSince() : null,
-                item.created());
+                item.created(),
+                // An empty field, or a project without it, holds the issue in no plan; its text is
+                // read as it stands and judged where a plan reads it.
+                item.fields().get(FieldNames.PLAN));
     }
 
     /** An owner's or a repository's name as GitHub allows it in an address. */
