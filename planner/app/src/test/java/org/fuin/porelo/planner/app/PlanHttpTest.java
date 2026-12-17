@@ -400,7 +400,7 @@ class PlanHttpTest {
         final JsonNode placed =
                 json(
                         inputs(
-                                "{\"storyOrder\":[\"ST1\"],\"subAgents\":{\"alpha\":1},"
+                                "{\"issueOrder\":[\"AA1\"],\"subAgents\":{\"alpha\":1},"
                                         + "\"wip\":2,\"usage\":{\"tokens\":1000},"
                                         + "\"seen\":{\"revision\":"
                                         + seen
@@ -436,7 +436,7 @@ class PlanHttpTest {
     }
 
     @Test
-    void inputsOnAStaleRevisionOrNamingAStoryWronglyOrOfAnotherShapeAreRefused() throws Exception {
+    void inputsOnAStaleRevisionOrNamingAnIssueWronglyOrOfAnotherShapeAreRefused() throws Exception {
         // Harm: the person's change lands on a plan they never saw, or on what they never sent.
         assertThat(title(inputs("{\"seen\":{\"revision\":1}}"), 404))
                 .as("inputs of no plan")
@@ -448,15 +448,15 @@ class PlanHttpTest {
         assertThat(title(inputs("{\"wip\":1,\"seen\":{\"revision\":" + (seen + 5) + "}}"), 409))
                 .as("a stale revision")
                 .isEqualTo("PlanChanged");
-        final JsonNode unknown = json(inputs("{\"storyOrder\":[\"ST9\"]" + at), 400);
+        final JsonNode unknown = json(inputs("{\"issueOrder\":[\"AA9\"]" + at), 400);
         assertThat(unknown.path("title").asString())
-                .as("an unknown story")
+                .as("an issue the plan does not hold")
                 .isEqualTo("InvalidInput");
         assertThat(unknown.path("parameters").path("story").asString())
-                .as("the story named")
-                .isEqualTo("ST9");
-        assertThat(title(inputs("{\"storyOrder\":[\"ST1\",\"ST1\"]" + at), 400))
-                .as("a story named twice")
+                .as("the issue named")
+                .isEqualTo("AA9");
+        assertThat(title(inputs("{\"issueOrder\":[\"AA1\",\"AA1\"]" + at), 400))
+                .as("an issue named twice")
                 .isEqualTo("InvalidInput");
         assertThat(title(inputs("{\"subAgents\":{\"alpha\":5}" + at), 400))
                 .as("too many sub-agents")
@@ -486,7 +486,7 @@ class PlanHttpTest {
                 json(
                         preview(
                                 "?placements=true",
-                                "{\"inputs\":{\"storyOrder\":[\"ST2\",\"ST1\"],\"wip\":1},"
+                                "{\"inputs\":{\"issueOrder\":[\"AA2\",\"AA1\"],\"wip\":1},"
                                         + "\"story\":\"ST2\",\"seen\":{\"revision\":"
                                         + seen
                                         + "}}"),
@@ -563,8 +563,8 @@ class PlanHttpTest {
         assertThat(title(preview("", "{\"inputs\":{},\"story\":\"not a story\"," + at), 400))
                 .as("a story id of no form")
                 .isEqualTo("InvalidName");
-        assertThat(title(preview("", "{\"inputs\":{\"storyOrder\":[\"ST1\",\"ST2\"]}," + at), 400))
-                .as("an order naming a story outside the plan and the preview")
+        assertThat(title(preview("", "{\"inputs\":{\"issueOrder\":[\"AA1\",\"AA2\"]}," + at), 400))
+                .as("an order naming an issue outside the plan and the preview")
                 .isEqualTo("InvalidInput");
         assertThat(title(preview("", "{\"inputs\":{\"seen\":{\"revision\":1}}," + at), 400))
                 .as("inputs that name a revision")

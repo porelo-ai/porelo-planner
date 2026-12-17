@@ -306,7 +306,16 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   static const _silent = {'PlannerUnreachable', 'PlannerSilent', 'TimedOut', 'Unreachable'};
 
   /// Opens a bar's issue, or its sub-issue where the bar is a sub-issue's step: a group names its issue last.
-  void _open(PlanPlaced placed) => _go(placed.story, placed.group.contains(':') ? placed.group.split(':').last : null);
+  /// Opens a placed group: an issue of a story under its story; an issue of no story, which owns its group, and a step of
+  /// one under no story, as the board opens such an issue.
+  void _open(PlanPlaced placed) {
+    final alone = _plan?.stories.any((end) => end.alone && end.story == placed.story) ?? false;
+    if (alone) {
+      _go('', placed.group.split(':').last);
+    } else {
+      _go(placed.story, placed.group.contains(':') ? placed.group.split(':').last : null);
+    }
+  }
 
   /// Shows [story], or [issue] of it, in the panel.
   void _go(String story, String? issue) {
@@ -536,7 +545,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     final story = _story!;
     final issue = _issue;
     final parent = issue == null ? null : _parentOf(issue);
-    final storyWords = [story, ?_storyTitle(story)].join(' ');
+    final storyWords = story.isEmpty ? 'No story' : [story, ?_storyTitle(story)].join(' ');
     Widget crumb(String key, String words, VoidCallback? go) => go == null
         ? Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -550,7 +559,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        crumb('plan-crumb story', storyWords, issue == null ? null : () => _go(story, null)),
+        crumb('plan-crumb story', storyWords, issue == null || story.isEmpty ? null : () => _go(story, null)),
         if (parent != null) ...[const Text('›'), crumb('plan-crumb parent', parent, () => _go(story, parent))],
         if (issue != null) ...[const Text('›'), crumb('plan-crumb issue', issue, null)],
       ],

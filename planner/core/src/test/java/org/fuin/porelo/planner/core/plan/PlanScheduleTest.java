@@ -20,16 +20,29 @@ class PlanScheduleTest {
         return T0.plus(Duration.ofMinutes(minutes));
     }
 
-    /** A plan of stories, each with its issues, and the inputs the test gives. */
+    /**
+     * A plan of stories, each with its issues, and the inputs the test gives; a story the order
+     * names stands for its issues, in their order, as the person orders a story's issues together.
+     */
     private static Plan plan(final Inputs inputs, final Map<String, List<String>> stories) {
+        final List<String> issues = new ArrayList<>();
+        for (final String named : inputs.order()) {
+            issues.addAll(stories.getOrDefault(named, List.of(named)));
+        }
         return new Plan(
                 "plan-1",
                 PlanState.RUNNING,
                 1,
                 T0,
-                new Scope(stories),
+                Scope.of(stories),
                 Bounds.of(at(12 * 60), 1),
-                inputs,
+                new Inputs(
+                        issues,
+                        inputs.estimates(),
+                        inputs.blockers(),
+                        inputs.subAgents(),
+                        inputs.wip(),
+                        inputs.waits()),
                 List.of(),
                 Map.of(),
                 Map.of(),
@@ -306,7 +319,7 @@ class PlanScheduleTest {
                 PlanState.RUNNING,
                 1,
                 T0,
-                new Scope(stories),
+                Scope.of(stories),
                 new Bounds(at(12 * 60), 1, Map.of(), Map.of(), owners),
                 new Inputs(List.of(), Map.of(), Map.of(), subAgents, null, Map.of()),
                 List.of(),
@@ -522,6 +535,148 @@ class PlanScheduleTest {
                 .as("the other story's issue, once the lane's task is done")
                 .extracting(Placement::startsNow, Placement::start)
                 .containsExactly(false, at(60));
+    }
+
+    @Test
+    void anIssueOfNoStoryIsPlacedUnderItsOwnKeyAndHasItsOwnEnd() {
+        // Harm: an issue of no story in a plan's scope is dropped from its groups and never timed.
+        final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 60.0);
+        final PlanSchedule.Item b1 = open("BB1", "BB1", "alpha", 30.0);
+        final PlanSchedule.Item b2 = subIssue("BB2", "BB1", "alpha", 10.0, "BB1");
+        final Plan plan =
+                new Plan(
+                        "plan-1",
+                        PlanState.RUNNING,
+                        1,
+                        T0,
+                        new Scope(
+                                List.of(
+                                        new Scope.Entry("AA1", "ST1"),
+                                        new Scope.Entry("BB1", null))),
+                        Bounds.of(at(12 * 60), 1),
+                        order("BB1", "AA1"),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan, facts(Map.of(), a1, b1, b2), T0);
+
+        assertThat(schedule.placements())
+                .as("the issue of no story is a group under its own key, its sub-issue a step")
+                .extracting(Placement::group, Placement::step)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("BB1:BB2", "BB2"),
+                        org.assertj.core.groups.Tuple.tuple("BB1", null),
+                        org.assertj.core.groups.Tuple.tuple("ST1:AA1", null));
+        assertThat(placed(schedule, "BB1").end())
+                .as("ordered first on the shared lane: its step, then the rest of its estimate")
+                .isEqualTo(at(30));
+        assertThat(schedule.ends().get("BB1").byEstimates())
+                .as("the issue of no story has its own planned end")
+                .isEqualTo(at(30));
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("the story's end is unchanged in kind, after the lane is free")
+                .isEqualTo(at(90));
+    }
+
+    @Test
+    void thePlansOrderRanksSingleIssuesAcrossStories() {
+        // Harm: the person's order of issues is read per story, so an issue of one story cannot be
+        // placed between two issues of another.
+        final PlanSchedule.Item a1 = open("AA1", "ST1", "alpha", 30.0);
+        final PlanSchedule.Item a2 = open("AA2", "ST1", "gamma", 30.0);
+        final PlanSchedule.Item b1 = open("BB1", "ST2", "alpha", 30.0);
+        final Plan plan =
+                new Plan(
+                        "plan-1",
+                        PlanState.RUNNING,
+                        1,
+                        T0,
+                        Scope.of(Map.of("ST1", List.of("AA1", "AA2"), "ST2", List.of("BB1"))),
+                        new Bounds(
+                                at(12 * 60),
+                                1,
+                                Map.of(),
+                                Map.of(),
+                                Map.of("alpha", "Core", "gamma", "Core")),
+                        order("AA1", "BB1", "AA2"),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan, facts(Map.of(), a1, a2, b1), T0);
+
+        assertThat(placed(schedule, "ST1:AA1").start()).as("the first issue").isEqualTo(T0);
+        assertThat(placed(schedule, "ST2:BB1"))
+                .as("the other story's issue, between the two by the order")
+                .extracting(Placement::start, Placement::reason)
+                .containsExactly(at(30), PlanReasons.STORY_ORDER);
+        assertThat(placed(schedule, "ST1:AA2").start())
+                .as("the first story's second issue last")
+                .isEqualTo(at(60));
+    }
+
+    @Test
+    void anIssueHeldAloneIsTheStorysOnceAStoryListingItJoinsAndNeverTheOtherWayRound() {
+        // Harm: an issue owned by both a story and itself is placed once by accident of map order,
+        // so the story silently loses it and its end leaves it out.
+        final Scope alone = Scope.EMPTY.with(new Scope.Entry("BB1", null));
+        final Scope joined = alone.withStory("ST1", List.of("AA1", "BB1"));
+        assertThat(joined.noStory("BB1")).as("no longer an issue of no story").isFalse();
+        assertThat(joined.byRun()).as("the story owns it").containsOnlyKeys("ST1");
+
+        final PlanEvent started =
+                new PlanEvent(
+                        1,
+                        T0,
+                        EventKind.PLAN_STARTED,
+                        Maker.PERSON,
+                        PlanReasons.STARTED_WORK,
+                        null,
+                        "plan-1",
+                        Map.of(
+                                "end",
+                                at(600).toString(),
+                                "tokens",
+                                "1",
+                                "story",
+                                "BB1",
+                                PlanFold.ALONE,
+                                "true"));
+        final PlanEvent join =
+                new PlanEvent(
+                        2,
+                        at(5),
+                        EventKind.SCOPE_CHANGED,
+                        Maker.PERSON,
+                        PlanReasons.STARTED_WORK,
+                        null,
+                        "ST1",
+                        Map.of("issues", "AA1,BB1"));
+        final PlanEvent again =
+                new PlanEvent(
+                        3,
+                        at(10),
+                        EventKind.SCOPE_CHANGED,
+                        Maker.PERSON,
+                        PlanReasons.STARTED_WORK,
+                        null,
+                        "BB1",
+                        Map.of(PlanFold.ALONE, "true"));
+        final Plan plan =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(PlanFold.apply(null, started), join));
+        assertThat(plan.scope().byRun()).as("folded: the story owns it").containsOnlyKeys("ST1");
+        assertThat(plan.baselines()).as("its own ends went with it").containsOnlyKeys("ST1");
+        assertThat(java.util.Objects.requireNonNull(PlanFold.apply(plan, again)).scope())
+                .as("a story's issue stays the story's")
+                .isEqualTo(plan.scope());
     }
 
     @Test
@@ -1032,7 +1187,7 @@ class PlanScheduleTest {
         final PlanPlacements.Schedule schedule = PlanSchedule.schedule(bare, facts, at);
         final Map<String, Baseline> baselines = new LinkedHashMap<>();
         final Map<String, Forecast> forecasts = new LinkedHashMap<>();
-        for (final String story : bare.scope().stories().keySet()) {
+        for (final String story : bare.scope().byRun().keySet()) {
             baselines.put(story, new Baseline(T0, at(720)));
             final PlanPlacements.Ends ends = schedule.ends().get(story);
             forecasts.put(

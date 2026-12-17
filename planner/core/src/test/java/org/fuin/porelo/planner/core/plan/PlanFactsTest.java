@@ -46,7 +46,7 @@ class PlanFactsTest {
                 PlanState.RUNNING,
                 1,
                 T0,
-                new Scope(stories),
+                Scope.of(stories),
                 Bounds.of(T0.plusSeconds(3600), 1),
                 Inputs.EMPTY,
                 List.of(),
@@ -86,6 +86,52 @@ class PlanFactsTest {
                 .as("the receiver's blocker")
                 .containsExactly("DD1.1");
         assertThat(item(facts, "RR1").held()).as("the receiver is timed, not held").isFalse();
+    }
+
+    @Test
+    void anIssueOfNoStoryOwnsItsItemsWeighsByItsOwnPriorityAndItsMovesAreThePlans() {
+        // Harm: an issue of no story is left out of the plan's facts, weighs as no priority, or
+        // its move on the board is never one of the plan's events.
+        final Board board =
+                board(
+                        issue("DD1", "Backlog", null),
+                        issue("NN1", "Backlog", null).withPriority("Low"),
+                        issue("NN1.1", "Backlog", "NN1"));
+        final Plan plan =
+                new Plan(
+                        "plan-1",
+                        PlanState.RUNNING,
+                        1,
+                        T0,
+                        new Scope(
+                                List.of(
+                                        new Scope.Entry("DD1", "ST1"),
+                                        new Scope.Entry("NN1", null))),
+                        Bounds.of(T0.plusSeconds(3600), 1),
+                        Inputs.EMPTY,
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+
+        final PlanSchedule.Facts facts = facts(plan, board);
+
+        assertThat(item(facts, "NN1").story()).as("its own owner").isEqualTo("NN1");
+        assertThat(item(facts, "NN1.1").story()).as("its step's owner").isEqualTo("NN1");
+        assertThat(item(facts, "NN1.1").parent()).as("its step's issue").isEqualTo("NN1");
+        assertThat(facts.priorities())
+                .as("the story's priority and the issue's own")
+                .containsExactlyInAnyOrderEntriesOf(Map.of("ST1", "High", "NN1", "Low"));
+        final Board moved =
+                board(
+                        issue("DD1", "Backlog", null),
+                        issue("NN1", "Building", null).withPriority("Low"),
+                        issue("NN1.1", "Backlog", "NN1"));
+        assertThat(BoardMoves.events(plan, board, moved, Maker.PLANNER, PlanReasons.SAVED, T0))
+                .as("the issue's move is the plan's event")
+                .extracting(PlanEvent::subject, event -> event.change().get("to"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("NN1", "Building"));
     }
 
     @Test

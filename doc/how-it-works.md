@@ -177,9 +177,11 @@ What it answers:
 ## The plan
 
 A project's work runs under a plan, an object of the planner's own: its id, its state (DRAFT, RUNNING, ENDED), its
-scope of stories and their issues, its bounds, its inputs, the placements of its groups, a baseline per story and a
-forecast. A group is one issue of a story, which the task of its story and repository works; it is what is placed,
-on the lane of the agent responsible for its repository.
+scope, its bounds, its inputs, the placements of its groups, a baseline per story and a forecast. The scope is one
+ordered list of the plan's issues, each with its story or none. A group is one issue of a story, which the task of its
+story and repository works; it is what is placed, on the lane of the agent responsible for its repository. An issue of
+no story owns its group itself, as a story owns its issues' groups, with its own baseline and planned end; groups,
+baselines and forecasts are kept per story, and per issue of no story.
 
 - **Start work makes or joins the plan.** A Start on a story while no plan runs makes a plan of that story; while one
   runs, the story joins it. A story's baseline is frozen as it joins. There is one running plan per project.
@@ -225,7 +227,8 @@ on the lane of the agent responsible for its repository.
   its end, is committed on its own under the record's lock.
 - **A plan's groups are placed by deterministic list scheduling** at each write of a run of the plan and at each change
   of its inputs, from the board as last read, the work record and the plan's inputs; the caller gives the time, and
-  equal inputs give equal placements. A group is one open issue of the plan's scope, named `<story>:<issue>`. Its
+  equal inputs give equal placements. A group is one open issue of the plan's scope, named `<story>:<issue>`, or
+  `<issue>` for an issue of no story, which weighs by its own priority where a story's issue weighs by its story's. Its
   lane is the agent responsible for its repository, with a row for the agent itself and one per sub-agent the plan's
   inputs give the lane (`sub-agent 1`, `sub-agent 2`, ...). Each row works one issue at a time, and an issue goes to
   the row of its lane free first, the agent's own row on a tie. Porelo's task works one story's issues in one
@@ -234,14 +237,15 @@ on the lane of the agent responsible for its repository.
   tasks one after another, each task's issues together while one of them is ready. An issue takes its estimate (the
   person's remaining estimate first, else the board's), a tenth longer on a sub-agent's row; one without an estimate
   counts zero minutes.
-- **An open sub-issue of an issue of the plan is a step of that issue**, its own group `<story>:<issue>:<sub-issue>` in
-  the issue's task on its agent's lane, placed before the issue's remaining work, which follows it on the same row; the
+- **An open sub-issue of an issue of the plan is a step of that issue**, its own group `<story>:<issue>:<sub-issue>`
+  (`<issue>:<sub-issue>` under an issue of no story) in the issue's task on its agent's lane, placed before the issue's remaining work, which follows it on the same row; the
   issue keeps its estimate less its open steps' minutes, at least zero, so its start to its end is its whole estimate. A
   closed sub-issue places no step. An early delivery, such as a contract another issue needs before the whole issue is
   done, is such a sub-issue: an issue blocked by it starts at the step's end, one blocked by the issue at the issue's
   end. A sub-issue of an issue outside the plan still holds what it blocks without a time.
-- **What decides**: blockers come before any order; then, among the groups a lane could take, the plan's order of the
-  stories, the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
+- **What decides**: blockers come before any order; then, among the groups a lane could take, the plan's order of its
+  issues as the person set it (`issueOrder`; a step takes its issue's place, an issue the order does not name comes
+  after those it names), the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
   issue id. A group starts when its blockers ended, its lane is free and the WIP limit, the most tasks at work at once,
   leaves room (an issue of a task already at work counts no further); the limit counts the same groups when it decides
   what starts now and in the forecast after. A group at work ends its whole estimate after its task's start, or what the

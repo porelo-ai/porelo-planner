@@ -76,9 +76,9 @@ public final class PlanReasons {
     public static final Reason ENDS_MOVED =
             new Reason("ENDS_MOVED", "The story's forecast ends moved against its baseline.");
 
-    /** A group decided by the plan's order of the stories. */
+    /** A group decided by the plan's order of its issues. */
     public static final Reason STORY_ORDER =
-            new Reason("STORY_ORDER", "Placed by its story's place in the plan's order.");
+            new Reason("STORY_ORDER", "Placed by its issue's place in the plan's order.");
 
     /** A group decided by its story's priority on the board. */
     public static final Reason PRIORITY =

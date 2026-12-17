@@ -100,7 +100,7 @@ public final class PlanWrites {
         }
         // An ended plan's tasks run on, so their ends, stops, landings and saves are its events
         // too.
-        for (final String story : current.scope().stories().keySet()) {
+        for (final String story : current.scope().byRun().keySet()) {
             final Run run = after.runs().get(story);
             if (run == null) {
                 continue;
@@ -167,7 +167,7 @@ public final class PlanWrites {
                     null,
                     setup.ids().get(),
                     change);
-        } else if (!out.plan().scope().holds(run.story())) {
+        } else if (!out.plan().scope().runs().contains(run.story())) {
             out.add(
                     EventKind.SCOPE_CHANGED,
                     maker,
@@ -483,10 +483,10 @@ public final class PlanWrites {
      * back, no save is in flight and no work waits at a place.
      */
     private static boolean built(final Plan plan, final Snapshot after) {
-        if (!plan.running() || plan.scope().stories().isEmpty()) {
+        if (!plan.running() || plan.scope().byRun().isEmpty()) {
             return false;
         }
-        for (final String story : plan.scope().stories().keySet()) {
+        for (final String story : plan.scope().byRun().keySet()) {
             final Run run = after.runs().get(story);
             if (run == null || !built(run)) {
                 return false;

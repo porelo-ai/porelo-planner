@@ -185,7 +185,7 @@ public class PlanController {
         }
         try {
             return new InputsChange(
-                    stories(body.get("storyOrder")),
+                    issues(body.get("issueOrder")),
                     counts(body.get("subAgents"), n -> count(n, 0)),
                     count(body.get("wip"), 1),
                     instant(body.get("end")),
@@ -201,15 +201,15 @@ public class PlanController {
 
     private static final java.util.Set<String> INPUT_MEMBERS =
             java.util.Set.of(
-                    "storyOrder", "subAgents", "wip", "end", "usage", "storyBounds", "seen");
+                    "issueOrder", "subAgents", "wip", "end", "usage", "storyBounds", "seen");
 
     private static WorkRefusal inputsRefused() {
         return WorkRefusal.invalidSettings(
-                "The plan's inputs name storyOrder, subAgents, wip, end, usage, storyBounds and"
+                "The plan's inputs name issueOrder, subAgents, wip, end, usage, storyBounds and"
                         + " the revision seen, each in its shape.");
     }
 
-    private static java.util.@Nullable List<String> stories(
+    private static java.util.@Nullable List<String> issues(
             final tools.jackson.databind.@Nullable JsonNode node) {
         if (node == null) {
             return null;
@@ -217,14 +217,14 @@ public class PlanController {
         if (!node.isArray()) {
             throw new IllegalArgumentException("not a list");
         }
-        final java.util.List<String> stories = new java.util.ArrayList<>();
-        for (final tools.jackson.databind.JsonNode story : node) {
-            if (!story.isString()) {
-                throw new IllegalArgumentException("not a story");
+        final java.util.List<String> issues = new java.util.ArrayList<>();
+        for (final tools.jackson.databind.JsonNode issue : node) {
+            if (!issue.isString()) {
+                throw new IllegalArgumentException("not an issue");
             }
-            stories.add(story.stringValue());
+            issues.add(issue.stringValue());
         }
-        return stories;
+        return issues;
     }
 
     /** A whole number of at least {@code least}, as a long. */

@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -102,6 +103,76 @@ class PlanFileCodecTest {
         assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
                 .as("the file's head")
                 .startsWith("{\"version\":1,\"taken\":1,\"oldest\":1,\"plan\":{");
+    }
+
+    @Test
+    void theScopeIsOneListOfIssuesEachWithItsStoryAndAnIssueOfNoStoryNamesNone() {
+        // Harm: a restart drops an issue of no story from the plan, changes the plan's order of
+        // its issues, or gives an issue a story it is not in.
+        final PlanEvent joined =
+                new PlanEvent(
+                        2,
+                        AT,
+                        EventKind.SCOPE_CHANGED,
+                        Maker.PERSON,
+                        PlanReasons.STARTED_WORK,
+                        null,
+                        "BB1",
+                        Map.of(PlanFold.ALONE, "true"));
+        final byte[] bytes =
+                codec.apply(
+                        null,
+                        List.of(
+                                new PlanStore.Line(1, codec.line(started(1))),
+                                new PlanStore.Line(2, codec.line(joined))),
+                        1);
+
+        final Plan plan = codec.file(bytes).plan();
+        assertThat(plan.scope().issues())
+                .as("the issues in their order, each with its story or none")
+                .containsExactly(
+                        new Scope.Entry("AA1", "ST1"),
+                        new Scope.Entry("AA2", "ST1"),
+                        new Scope.Entry("BB1", null));
+        assertThat(plan.baselines())
+                .as("the story's and the issue's baselines")
+                .containsKeys("ST1", "BB1");
+        assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .as("the scope as one list, no story named for the issue of none")
+                .contains(
+                        "\"scope\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                + "{\"issue\":\"AA2\",\"story\":\"ST1\"},{\"issue\":\"BB1\"}]");
+    }
+
+    @Test
+    void aFileOfTheOlderScopeFormIsRefusedAndThePlanIsUnavailableWithWhy() throws Exception {
+        // Harm: a file whose scope names stories by their ids is read as a plan of no issue, so the
+        // plan silently loses its scope, or it breaks the start without a word of why.
+        final byte[] bytes =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(started(1)))), 1);
+        final JsonMapper json = JsonMapper.builder().build();
+        final tools.jackson.databind.node.ObjectNode node =
+                (tools.jackson.databind.node.ObjectNode) json.readTree(bytes);
+        final tools.jackson.databind.node.ObjectNode plan =
+                (tools.jackson.databind.node.ObjectNode) node.get("plan");
+        plan.putObject("scope").putArray("ST1").add("AA1").add("AA2");
+        final byte[] older = json.writeValueAsBytes(node);
+
+        assertThatThrownBy(() -> codec.file(older))
+                .as("the codec refuses the older form, as it refuses another version")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("older form");
+        final org.fuin.porelo.planner.core.plan.MemoryPlanStore store =
+                new org.fuin.porelo.planner.core.plan.MemoryPlanStore();
+        store.replacePlan(older);
+        final org.fuin.porelo.planner.core.plan.PlanJournal journal =
+                new org.fuin.porelo.planner.core.plan.PlanJournal(
+                        store, codec, PlanStore.Retention.DEFAULT, java.time.Clock.systemUTC());
+        assertThatThrownBy(() -> journal.open(List.of()))
+                .as("the plan unavailable, with the reason the project's log line names")
+                .isInstanceOf(PlanStore.Unavailable.class)
+                .hasMessageContaining("cannot be read")
+                .hasMessageContaining("older form");
     }
 
     @Test

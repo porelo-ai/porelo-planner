@@ -92,17 +92,41 @@ class PlanRead {
 
 /// A story of the plan: when it is built, the end its estimates give.
 class PlanStoryEnd {
-  const PlanStoryEnd({required this.story, required this.end, this.title, this.link, this.baseline});
+  const PlanStoryEnd({
+    required this.story,
+    required this.end,
+    this.title,
+    this.link,
+    this.baseline,
+    this.alone = false,
+  });
 
-  factory PlanStoryEnd.from(Map<String, dynamic> json) => PlanStoryEnd(
-    story: _string(json, 'story'),
-    end: _time(json, 'endByEstimates'),
-    title: _optional(json, 'title'),
-    link: _link(json),
-    baseline: json['baseline'] == null ? null : _time(_object(json['baseline'], 'baseline'), 'end'),
-  );
+  /// A story's ends, or an issue of no story's, which the plan names by `issue` instead of `story`.
+  factory PlanStoryEnd.from(Map<String, dynamic> json) {
+    // The plan names exactly one of the two; an entry naming both breaks the contract.
+    if (json['story'] != null && json['issue'] != null) {
+      throw const FormatException('a plan story names both story and issue');
+    }
+    final alone = json['story'] == null && json['issue'] != null;
+    return PlanStoryEnd(
+      story: _string(json, alone ? 'issue' : 'story'),
+      end: _time(json, 'endByEstimates'),
+      title: _optional(json, 'title'),
+      link: _link(json),
+      baseline: json['baseline'] == null ? null : _time(_object(json['baseline'], 'baseline'), 'end'),
+      alone: alone,
+    );
+  }
 
+  /// The story, or for an issue of no story that issue, which owns its group `<issue>` as a story owns `<story>:<issue>`.
   final String story;
+
+  /// Whether [story] is an issue of no story.
+  final bool alone;
+
+  /// Its short name: a story's number, or an issue of no story's reference without the repositories' common `porelo-`.
+  String get short =>
+      alone ? (story.startsWith('porelo-') ? story.substring('porelo-'.length) : story) : story.split('#').last;
 
   /// Its title, where the plan names it.
   final String? title;
@@ -118,7 +142,7 @@ class PlanStoryEnd {
 
   /// This story built at [end].
   PlanStoryEnd built(DateTime end) =>
-      PlanStoryEnd(story: story, end: end, title: title, link: link, baseline: baseline);
+      PlanStoryEnd(story: story, end: end, title: title, link: link, baseline: baseline, alone: alone);
 }
 
 /// One group's place: its lane (the agent), its sub-lane (the agent's sub-agent), why it stands there and its times.
@@ -175,8 +199,9 @@ class PlanPlaced {
     );
   }
 
-  /// `<story>:<issue>` for an issue, and `<story>:<issue>:<sub-issue>` for a sub-issue placed as a step of it; a
-  /// group `<story>:<repository>` of an older plan, with `:2` and on for a later one, still reads.
+  /// `<story>:<issue>` for an issue of a story, `<issue>` for an issue of no story, and `<story>:<issue>:<sub-issue>` or
+  /// `<issue>:<sub-issue>` for a sub-issue placed as a step of its issue; a group `<story>:<repository>` of an older
+  /// plan, with `:2` and on for a later one, still reads.
   final String group;
   final String lane;
   final String? subLane;
@@ -239,7 +264,7 @@ class PlanPlaced {
     link: link,
   );
 
-  /// The story of the group.
+  /// The owner of the group: its story, or for a group of an issue of no story that issue itself.
   String get story => group.split(':').first;
 
   /// The issue the reason names last, without the repositories' common `porelo-`, else the group.

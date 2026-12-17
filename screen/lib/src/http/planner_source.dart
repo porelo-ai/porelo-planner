@@ -237,15 +237,27 @@ class HttpPlanningSource extends ChangeNotifier
     }
   }
 
-  /// Sends `PATCH /projects/{project}/plan/inputs` with the stories' order alone, which answers the placements the
-  /// planner laid; the plan is read anew to draw them.
+  /// Sends `PATCH /projects/{project}/plan/inputs` with the plan's order alone, which answers the placements the
+  /// planner laid; the plan is read anew to draw them. The planner orders the plan's issues: each of [stories] stands
+  /// for the issues the plan places of it, in the plan's order, so the plan is read first to name them.
   @override
   Future<void> orderPlan(String project, List<String> stories, int seen) async {
+    final plan = await readPlan(project);
+    final issues = <String>[];
+    for (final story in stories) {
+      for (final placed in plan.placements) {
+        // A step is a sub-issue of an issue the order names already.
+        if (placed.parent != null || placed.story != story) continue;
+        final parts = placed.group.split(':');
+        final issue = parts.length > 1 ? parts[1] : parts.first;
+        if (!issues.contains(issue)) issues.add(issue);
+      }
+    }
     await _calls.write(
       project,
       ['plan', 'inputs'],
       {
-        'storyOrder': stories,
+        'issueOrder': issues,
         'seen': {'revision': seen},
       },
       revision: false,

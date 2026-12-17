@@ -158,8 +158,13 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         if (plan.name() != null) {
             node.put("name", plan.name());
         }
-        final ObjectNode scope = node.putObject("scope");
-        plan.scope().stories().forEach((story, issues) -> strings(scope.putArray(story), issues));
+        // The plan's issues in its order, each with its story, absent for an issue of no story.
+        final ArrayNode scope = node.putArray("scope");
+        for (final Scope.Entry entry : plan.scope().issues()) {
+            final ObjectNode one = scope.addObject();
+            one.put("issue", entry.issue());
+            putIf(one, "story", entry.story());
+        }
         final ObjectNode bounds = node.putObject("bounds");
         bounds.put("end", plan.bounds().end().toString());
         bounds.put("tokens", plan.bounds().tokens());
@@ -279,10 +284,15 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
     }
 
     private static Plan plan(final JsonNode node) {
-        final Map<String, List<String>> scope = new LinkedHashMap<>();
-        node.required("scope")
-                .properties()
-                .forEach(e -> scope.put(e.getKey(), strings(e.getValue())));
+        final JsonNode scopeNode = node.required("scope");
+        if (!scopeNode.isArray()) {
+            // A scope of stories by their ids is an older form, refused as another version is.
+            throw new IllegalArgumentException("The plan's file holds its scope in an older form");
+        }
+        final List<Scope.Entry> scope = new ArrayList<>();
+        for (final JsonNode entry : scopeNode) {
+            scope.add(new Scope.Entry(text(entry.required("issue")), optional(entry, "story")));
+        }
         final JsonNode bounds = node.required("bounds");
         final Map<String, Long> perModel = new LinkedHashMap<>();
         bounds.required("perModel")

@@ -43,7 +43,8 @@ public final class BoardMoves {
         if (plan == null || !plan.running()) {
             return events;
         }
-        for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
+        // An issue of no story is its own owner: no story of that id moves, its own move is its.
+        for (final Map.Entry<String, List<String>> story : plan.scope().byRun().entrySet()) {
             moved(
                             story.getKey(),
                             before.story(story.getKey()).map(Story::state),

@@ -199,7 +199,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                         org.fuin.porelo.planner.core.plan.PlanState.RUNNING,
                         1,
                         now,
-                        new org.fuin.porelo.planner.core.plan.Scope(Map.of("ST1", List.of("AA1"))),
+                        org.fuin.porelo.planner.core.plan.Scope.of(Map.of("ST1", List.of("AA1"))),
                         org.fuin.porelo.planner.core.plan.Bounds.of(now.plusSeconds(43_200), 1),
                         new org.fuin.porelo.planner.core.plan.Inputs(
                                 List.of("ST1"), Map.of(), Map.of(), Map.of(), null, Map.of()),

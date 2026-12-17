@@ -226,14 +226,15 @@ public class PlanService {
         static final Facts NONE = new Facts(Map.of(), Map.of());
 
         /**
-         * The issue a group names last: its issue, or for a sub-issue's step that sub-issue.
+         * The issue a group names last: its issue, or for a sub-issue's step that sub-issue; a
+         * group of an issue of no story is that issue's own id.
          *
          * @param group the group
          * @return the issue, or null where the board holds none of that id
          */
         org.fuin.porelo.planner.store.@Nullable Issue issueOf(final String group) {
             final int cut = group.lastIndexOf(':');
-            return cut < 0 ? null : issues.get(group.substring(cut + 1));
+            return issues.get(cut < 0 ? group : group.substring(cut + 1));
         }
     }
 
@@ -326,8 +327,8 @@ public class PlanService {
         // A preview names no facts: it reads no board, as the inputs it weighs are not saved.
         return new PlanPreview(
                 plan.revision(),
-                plan.scope().stories().keySet().stream()
-                        .map(each -> story(plan, each, null))
+                plan.scope().byRun().keySet().stream()
+                        .map(each -> story(plan, each, Facts.NONE))
                         .toList(),
                 preview.critical(),
                 preview.moved().stream()
@@ -466,8 +467,8 @@ public class PlanService {
                                         story,
                                         new PlanStoryBound(bound.issues(), bound.minutes())));
         final List<PlanStory> stories =
-                plan.scope().stories().keySet().stream()
-                        .map(story -> story(plan, story, facts.stories().get(story)))
+                plan.scope().byRun().keySet().stream()
+                        .map(owner -> story(plan, owner, facts))
                         .toList();
         final @Nullable Reason ended = plan.ended();
         return new Plan(
@@ -532,23 +533,30 @@ public class PlanService {
     private static final java.util.Set<String> PRIORITIES =
             java.util.Set.of("Highest", "High", "Medium", "Low", "Lowest");
 
+    /** A story of the plan's scope, or an issue of no story it holds, with its ends. */
     private static PlanStory story(
             final org.fuin.porelo.planner.core.plan.Plan plan,
             final String story,
-            final org.fuin.porelo.planner.store.@Nullable Story facts) {
+            final Facts board) {
+        final boolean alone = plan.scope().noStory(story);
+        final org.fuin.porelo.planner.store.@Nullable Issue issue =
+                alone ? board.issues().get(story) : null;
+        final org.fuin.porelo.planner.store.@Nullable Story facts =
+                alone ? null : board.stories().get(story);
         final Instant end = plan.bounds().end();
         final @Nullable Baseline baseline = plan.baselines().get(story);
         final @Nullable Forecast forecast = plan.forecasts().get(story);
         final @Nullable Instant p80 = forecast == null ? null : forecast.endWithEveryIssueAtP80();
         return new PlanStory(
-                story,
+                alone ? null : story,
+                alone ? story : null,
                 baseline == null
                         ? new PlanBaseline(plan.started().toString(), end.toString())
                         : new PlanBaseline(baseline.at().toString(), baseline.end().toString()),
                 (forecast == null ? end : forecast.endByEstimates()).toString(),
                 p80 == null ? null : p80.toString(),
-                facts == null ? null : facts.title(),
-                facts == null ? null : facts.link(),
+                issue != null ? issue.title() : facts == null ? null : facts.title(),
+                issue != null ? issue.link() : facts == null ? null : facts.link(),
                 (forecast == null ? List.<String>of() : forecast.milestones())
                         .stream().map(PlanStory.MilestonesEnum::fromValue).toList());
     }

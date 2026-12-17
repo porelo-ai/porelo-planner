@@ -389,3 +389,15 @@ work only the issues of the task its agent runs, and its tasks follow one anothe
 keeps a lane of its own, so a project without owners places as before. A sub-agent takes a tenth longer than the agent
 itself, a figure not yet measured. A plan keeps the owners it started with, so a change of the rules mid-plan moves no
 lane.
+
+
+## A plan's scope is a list of issues with their stories
+
+A plan consists only of issues or sub-issues, whether in a story or not, so its scope is one ordered list of its
+issues, each with its story or none, and the person's order of the plan is an order of its issues (`issueOrder`): an
+issue of one story may stand between two issues of another, and a step takes the place of its issue. Groups,
+baselines and forecasts stay per story: a story's issue is placed as `<story>:<issue>`, and an issue of no story owns
+its group `<issue>` with its own baseline and planned end, as a story does; the plan's answer names the story's ends
+by `story` and an issue of no story's by `issue`. Keying them per issue would change every reader of the groups and
+the window's picture at once, for no change in what is placed. A plan file whose scope still names stories by their
+ids is refused as a file of another version is, and the plan is unavailable with the reason in the log.

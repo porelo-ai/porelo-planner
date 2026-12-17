@@ -63,7 +63,8 @@ public final class PlanSchedule implements PlanPlacements {
      * An issue as the scheduler sees it.
      *
      * @param issue its id
-     * @param story its story's id
+     * @param story its story's id; for an issue of no story, and a sub-issue of one, that issue's
+     *     id, as it owns its group
      * @param repository its repository, whose task works it
      * @param minutes its minutes, or null when it has no estimate
      * @param remaining whether the minutes are what is left from now on, as the person set them,
@@ -177,7 +178,7 @@ public final class PlanSchedule implements PlanPlacements {
 
     /**
      * The schedule of a plan: its issues placed by list scheduling, one task per lane at a time,
-     * blockers first, then the plan's order of the stories, the board's priority, the longest chain
+     * blockers first, then the plan's order of its issues, the board's priority, the longest chain
      * of work that waits, and the lower issue id; the groups at work and those starting now first.
      *
      * @param plan the plan, with its scope and inputs
@@ -225,7 +226,7 @@ public final class PlanSchedule implements PlanPlacements {
                             critical.contains(group.id)));
         }
         final Map<String, Ends> ends = new LinkedHashMap<>();
-        for (final String story : plan.scope().stories().keySet()) {
+        for (final String story : plan.scope().byRun().keySet()) {
             Instant end = null;
             Instant end80 = null;
             boolean timed = true;
@@ -265,6 +266,9 @@ public final class PlanSchedule implements PlanPlacements {
     private static final class Group {
         private final String id;
         private final String story;
+        // The issue of the plan it is, or for a step the issue it is a step of: its place in the
+        // plan's order is the group's.
+        private final String issue;
         private final String repository;
         private final String task;
         private final String lane;
@@ -289,7 +293,13 @@ public final class PlanSchedule implements PlanPlacements {
         private double left80;
 
         Group(final String id, final String lane, final Item item) {
-            this(id, lane, item.repository(), item.story() + ":" + item.repository(), item);
+            this(
+                    id,
+                    item.issue(),
+                    lane,
+                    item.repository(),
+                    item.story() + ":" + item.repository(),
+                    item);
         }
 
         /**
@@ -297,16 +307,18 @@ public final class PlanSchedule implements PlanPlacements {
          * issue's repository, wherever the sub-issue itself lies.
          */
         Group(final String id, final Group of, final Item item) {
-            this(id, of.lane, of.repository, of.task, item);
+            this(id, of.issue, of.lane, of.repository, of.task, item);
         }
 
         private Group(
                 final String id,
+                final String issue,
                 final String lane,
                 final String repository,
                 final String task,
                 final Item item) {
             this.id = id;
+            this.issue = issue;
             this.story = item.story();
             this.repository = repository;
             this.task = task;
@@ -326,21 +338,23 @@ public final class PlanSchedule implements PlanPlacements {
     }
 
     /**
-     * The groups: each open issue of the plan's scope, {@code <story>:<issue>}, on the lane of the
-     * agent responsible for its repository, and each open sub-issue of one as a step of it, {@code
-     * <story>:<issue>:<sub-issue>}, in its issue's task on its issue's lane. A sub-issue whose
-     * issue the story does not list is a group of its own.
+     * The groups: each open issue of the plan's scope, {@code <story>:<issue>}, or {@code <issue>}
+     * for an issue of no story, on the lane of the agent responsible for its repository, and each
+     * open sub-issue of one as a step of it, {@code <story>:<issue>:<sub-issue>} or {@code
+     * <issue>:<sub-issue>}, in its issue's task on its issue's lane. A sub-issue whose issue the
+     * story does not list is a group of its own.
      */
     private static List<Group> groups(final Plan plan, final Facts facts) {
         final Map<String, Item> all = new TreeMap<>();
         for (final Item item : facts.items()) {
-            if (plan.scope().holds(item.story())) {
+            if (plan.scope().runs().contains(item.story())) {
                 all.put(item.issue(), item);
             }
         }
-        // The issues each story lists as its own, which alone get a group of their own.
+        // The issues each story lists as its own, and each issue of no story, which alone get a
+        // group of their own.
         final Set<String> listed = new TreeSet<>();
-        for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
+        for (final Map.Entry<String, List<String>> story : plan.scope().byRun().entrySet()) {
             for (final String issue : story.getValue()) {
                 final Item item = all.get(issue);
                 if (item != null && item.story().equals(story.getKey())) {
@@ -386,7 +400,7 @@ public final class PlanSchedule implements PlanPlacements {
         }
         final List<Group> groups = new ArrayList<>();
         final Map<String, Group> byIssue = new TreeMap<>();
-        for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
+        for (final Map.Entry<String, List<String>> story : plan.scope().byRun().entrySet()) {
             for (final String issue : story.getValue()) {
                 final Item item = all.get(issue);
                 if (item == null
@@ -397,7 +411,7 @@ public final class PlanSchedule implements PlanPlacements {
                 }
                 final Group group =
                         new Group(
-                                item.story() + ":" + issue,
+                                key(item.story(), issue),
                                 plan.bounds().laneOf(item.repository()),
                                 item);
                 groups.add(group);
@@ -411,11 +425,7 @@ public final class PlanSchedule implements PlanPlacements {
             }
             for (final Item item : parent.getValue()) {
                 // A step works in its issue's task, on its issue's lane.
-                final Group step =
-                        new Group(
-                                item.story() + ":" + parent.getKey() + ":" + item.issue(),
-                                of,
-                                item);
+                final Group step = new Group(of.id + ":" + item.issue(), of, item);
                 step.parent = of.id;
                 step.step = item.issue();
                 groups.add(step);
@@ -446,6 +456,14 @@ public final class PlanSchedule implements PlanPlacements {
             group.left80 = duration(left, true);
         }
         return groups;
+    }
+
+    /**
+     * The key of an issue's group: {@code <story>:<issue>}, or the issue's own id for an issue of
+     * no story, which owns its group itself.
+     */
+    static String key(final String owner, final String issue) {
+        return owner.equals(issue) ? issue : owner + ":" + issue;
     }
 
     /** An issue's minutes on the agent's own row; one without an estimate counts zero. */
@@ -498,18 +516,21 @@ public final class PlanSchedule implements PlanPlacements {
         return path;
     }
 
-    /** The order groups are chosen in: story order, priority, critical path, lower issue id. */
+    /**
+     * The order groups are chosen in: their issue's place in the plan's order, priority, critical
+     * path, lower issue id. A step takes its issue's place.
+     */
     private static Comparator<Group> first(
             final Plan plan, final Facts facts, final Map<String, Integer> paths) {
-        return Comparator.comparingInt((Group group) -> storyRank(plan, group))
+        return Comparator.comparingInt((Group group) -> orderRank(plan, group))
                 .thenComparingInt(group -> priorityRank(facts, group))
                 .thenComparing(group -> -paths.getOrDefault(group.id, 0))
                 .thenComparing(Group::firstIssue)
                 .thenComparing(group -> group.id);
     }
 
-    private static int storyRank(final Plan plan, final Group group) {
-        final int at = plan.inputs().order().indexOf(group.story);
+    private static int orderRank(final Plan plan, final Group group) {
+        final int at = plan.inputs().order().indexOf(group.issue);
         return at < 0 ? plan.inputs().order().size() : at;
     }
 
@@ -526,7 +547,7 @@ public final class PlanSchedule implements PlanPlacements {
             final Map<String, Integer> paths,
             final Group chosen,
             final Group other) {
-        if (storyRank(plan, chosen) != storyRank(plan, other)) {
+        if (orderRank(plan, chosen) != orderRank(plan, other)) {
             return PlanReasons.STORY_ORDER;
         }
         if (priorityRank(facts, chosen) != priorityRank(facts, other)) {

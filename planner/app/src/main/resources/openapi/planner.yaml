@@ -2853,11 +2853,11 @@ paths:
       x-mcp: "false a plan's inputs are the person's to set"
       summary: Set the running plan's inputs
       description: >-
-        Sets the running plan's inputs the person chooses: the order of its stories, sub-agents per lane, the WIP
+        Sets the running plan's inputs the person chooses: the order of its issues, sub-agents per lane, the WIP
         limit, the end, the usage bound in tokens in total and per model, and per story how many issues and minutes
         the assistant may add; a member left out stays as it is. `seen` names the plan's revision the person saw;
-        another revision is refused as PlanChanged (409). A story the plan does not hold or that is named twice, or
-        sub-agents above 4 for a lane, are refused as InvalidInput (400). The change is one INPUT_CHANGED event of
+        another revision is refused as PlanChanged (409). An issue of the order the plan does not hold or that is
+        named twice, or sub-agents above 4 for a lane, are refused as InvalidInput (400). The change is one INPUT_CHANGED event of
         the person's; the groups are then placed anew, each change of a placement or of a story's forecast ends one
         PLACED event of the planner's that names the INPUT_CHANGED event's revision in `movedBy`. Nothing is written
         on the board: the order is the plan's own, and the board's priorities stay. Answers the placements the
@@ -2909,7 +2909,7 @@ paths:
         whose lane, start or end differs, with where it stands and where it would stand; with `placements=true` also
         every placement, as setPlanInputs with the same inputs would answer them. A revision other than `seen` is
         refused as PlanChanged (409): read the plan again and preview anew, never retry the same call. A story the
-        board does not hold, a story of the order that neither the plan nor the further story is, one named twice,
+        board does not hold, an issue of the order that neither the plan nor the further story holds, one named twice,
         or sub-agents above 4 for a lane are refused as InvalidInput (400), a further story's id of no form as
         InvalidName (400), a body of another shape as InvalidSettings (400). Answers NoPlan (404) when no plan runs.
         The mock mode answers its fixed plan, nothing moved.
@@ -4190,9 +4190,9 @@ components:
     PlanInputRefused:
       description: >-
         InvalidName for an invalid project name or a further story's id of no form; InvalidSettings(detail) for a body
-        that is malformed JSON or holds another member; InvalidInput(project,detail,story) naming a story the plan does
-        not hold or one named twice, a further story of previewPlan that the board does not hold, or sub-agents above
-        4 for a lane.
+        that is malformed JSON or holds another member; InvalidInput(project,detail,story) naming in `story` an issue
+        of the order the plan does not hold or one named twice, a story of the story bounds no issue of the plan is in,
+        a further story of previewPlan that the board does not hold, or sub-agents above 4 for a lane.
       content:
         application/problem+json:
           schema:
@@ -9392,12 +9392,24 @@ components:
           format: date-time
           description: The end the story was planned for when it joined.
     PlanStory:
-      description: A story of the plan's scope, with its baseline and forecast.
+      description: >-
+        A story of the plan's scope, or an issue of no story the scope holds, with its baseline and forecast. It names
+        exactly one of `story` and `issue`.
       type: object
-      required: [story, baseline, endByEstimates, milestones]
+      required: [baseline, endByEstimates, milestones]
       properties:
         story:
-          $ref: '#/components/schemas/StoryId'
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: The story; absent for an issue of no story.
+          allOf:
+            - $ref: '#/components/schemas/StoryId'
+        issue:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: >-
+            The issue of no story the scope holds, which owns its group `<issue>` as a story owns its issues' groups
+            `<story>:<issue>`; absent for a story.
+          allOf:
+            - $ref: '#/components/schemas/IssueId'
         baseline:
           $ref: '#/components/schemas/PlanBaseline'
         endByEstimates:
@@ -9413,22 +9425,22 @@ components:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
           maxLength: 300
-          description: The story's title as the tracker holds it; absent where the plan does not name it.
+          description: The story's or issue's title as the tracker holds it; absent where the plan does not name it.
         link:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
           format: uri
-          description: The story on the tracker; absent where the plan does not name it.
+          description: The story or issue on the tracker; absent where the plan does not name it.
         milestones:
           type: array
-          description: The milestones the story reached, in the order reached.
+          description: The milestones the story or issue reached, in the order reached.
           items:
             type: string
             enum: [JOINED, TASK_STARTED, WORK_AT_GATE, WORK_LANDED, BUILT]
     PlanPlacement:
       description: >-
-        Where a group is placed: a group is one issue of a story, or one of its sub-issues as a step of it, placed on
-        the lane of the agent that works it and, when one of the agent's sub-agents works it, on that sub-agent's
+        Where a group is placed: a group is one issue of a story or one issue of no story, or one of its sub-issues as
+        a step of it, placed on the lane of the agent that works it and, when one of the agent's sub-agents works it, on that sub-agent's
         sub-lane. A reader ignores a placement whose kind it does not know.
       type: object
       required: [group, lane, kind, order, reason]
@@ -9436,8 +9448,9 @@ components:
         group:
           type: string
           description: >-
-            The group, which it keeps over the plan's life: `<story>:<issue>` for an issue, and
-            `<story>:<issue>:<sub-issue>` for a sub-issue placed as a step of its issue.
+            The group, which it keeps over the plan's life: `<story>:<issue>` for an issue of a story, `<issue>` for
+            an issue of no story, and `<story>:<issue>:<sub-issue>` or `<issue>:<sub-issue>` for a sub-issue placed as
+            a step of its issue.
         lane:
           type: string
           description: >-
@@ -9578,6 +9591,7 @@ components:
             - $ref: '#/components/schemas/PlanReason'
         stories:
           type: array
+          description: Each story of the plan's scope, then each issue of no story it holds, in the order they joined.
           items:
             $ref: '#/components/schemas/PlanStory'
         placements:
@@ -9648,11 +9662,11 @@ components:
       additionalProperties: false
       required: [seen]
       properties:
-        storyOrder:
-          description: The plan's stories in the order they are placed, each named once.
+        issueOrder:
+          description: The plan's issues in the order the person set, each named once.
           type: array
           items:
-            $ref: '#/components/schemas/StoryId'
+            $ref: '#/components/schemas/IssueId'
         subAgents:
           description: >-
             The sub-agents per lane, by the lane as the placements name it, at most 4 each. A lane the plan does not
@@ -9683,11 +9697,11 @@ components:
       type: object
       additionalProperties: false
       properties:
-        storyOrder:
-          description: The plan's stories in the order they are placed, each named once.
+        issueOrder:
+          description: The plan's issues in the order the person set, each named once.
           type: array
           items:
-            $ref: '#/components/schemas/StoryId'
+            $ref: '#/components/schemas/IssueId'
         subAgents:
           description: The sub-agents per lane, by the lane's repository, at most 4 each.
           type: object
@@ -9771,7 +9785,9 @@ components:
           description: The plan's revision the preview was computed at.
         ends:
           type: array
-          description: Each story of the preview's scope, with its baseline, ends and milestones.
+          description: >-
+            Each story of the preview's scope, and each issue of no story it holds, with its baseline, ends and
+            milestones.
           items:
             $ref: '#/components/schemas/PlanStory'
         critical:

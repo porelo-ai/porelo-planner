@@ -471,7 +471,10 @@ class PlanningBlock implements Block {
         place: planningPlaceWritten(at.copyWith(filter: () => null)),
       );
     }
-    final up = at.issue == null ? at.copyWith(story: () => null) : at.copyWith(issue: () => null);
+    // An issue of no story, named under the empty story, stands under the view, as a story does.
+    final up = at.issue == null || at.story!.isEmpty
+        ? at.copyWith(story: () => null, issue: () => null)
+        : at.copyWith(issue: () => null);
     return BlockPlace(machine: _placeMachine(place), place: planningPlaceWritten(up));
   }
 

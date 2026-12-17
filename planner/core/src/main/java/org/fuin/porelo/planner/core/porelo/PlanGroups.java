@@ -88,7 +88,7 @@ public final class PlanGroups implements Supplier<List<Placement>> {
             return null;
         }
         final @Nullable String story = storyOf.apply(candidate.run());
-        if (story == null || !now.scope().holds(story)) {
+        if (story == null || !now.scope().runs().contains(story)) {
             return null;
         }
         final String repository = candidate.offered().task().repository();

@@ -91,8 +91,8 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     };
   }
 
-  /// Takes [stories] as the plan's order as the planner does: a stale [seen] is refused as `PlanChanged`; the plan's
-  /// stories are kept in that order, one revision on. The mock places nothing anew.
+  /// Takes [stories] as the plan's order as the planner takes their issues: a stale [seen] is refused as
+  /// `PlanChanged`; the plan's stories are kept in that order, one revision on. The mock places nothing anew.
   @override
   Future<void> orderPlan(String project, List<String> stories, int seen) async {
     _plansAllowed(project);

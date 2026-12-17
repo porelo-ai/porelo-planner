@@ -31,7 +31,8 @@ left edge to widen it, or let it fill the page.
 
 Check Story details: the table below the chart lists the stories in the plan's order, each with its duration, issues,
 start, built end, and lanes with their waits; opened, a story lists its issues with their size and priority. Move a story up or down with its arrows. The window
-sends the new order to the planner, which lays the plan anew, and draws its answer. An ended plan is shown, not
+sends the new order to the planner as the order of the plan's issues, each story's issues together, and the planner
+lays the plan anew; the window draws its answer. An ended plan is shown, not
 changed.
 
 Story timeline shows a row for each story with a dot where it is built.

@@ -22,6 +22,12 @@ public final class PlanFold {
     /** The member of a plan's start that names the agent of each repository. */
     public static final String OWNERS = "owners";
 
+    /**
+     * The key of a plan's start or a change of its scope whose value {@code true} says the story it
+     * names is an issue of no story, which joins as the owner of its own group.
+     */
+    public static final String ALONE = "alone";
+
     /** The member of a placement that names the repository whose task works it. */
     public static final String REPOSITORY = "repository";
 
@@ -194,13 +200,16 @@ public final class PlanFold {
         final Instant end = Instant.parse(required(change, "end"));
         final long tokens = Long.parseLong(required(change, "tokens"));
         final String story = required(change, "story");
-        final List<String> issues = issues(change);
+        final Scope scope =
+                "true".equals(change.get(ALONE))
+                        ? withNoStory(Scope.EMPTY, story)
+                        : Scope.EMPTY.withStory(story, issues(change));
         return new Plan(
                 event.subject(),
                 PlanState.RUNNING,
                 event.revision(),
                 event.at(),
-                Scope.EMPTY.with(story, issues),
+                scope,
                 new Bounds(end, tokens, Map.of(), Map.of(), owners(change.get(OWNERS))),
                 Inputs.EMPTY,
                 List.of(),
@@ -216,11 +225,25 @@ public final class PlanFold {
         final Map<String, Forecast> forecasts = new LinkedHashMap<>(plan.forecasts());
         final Scope scope;
         if ("true".equals(event.change().get(REMOVED))) {
-            scope = plan.scope().without(story);
+            scope =
+                    plan.scope().touches(story)
+                            ? plan.scope().withoutStory(story)
+                            : plan.scope().without(story);
             baselines.remove(story);
             forecasts.remove(story);
+        } else if ("true".equals(event.change().get(ALONE))) {
+            scope = withNoStory(plan.scope(), story);
         } else {
-            scope = plan.scope().with(story, issues(event.change()));
+            scope = plan.scope().withStory(story, issues(event.change()));
+        }
+        // An issue of no story a joining story lists is the story's from now on: its own ends go.
+        for (final String gone : plan.scope().ids()) {
+            if (plan.scope().noStory(gone) && !scope.noStory(gone)) {
+                baselines.remove(gone);
+                forecasts.remove(gone);
+            }
+        }
+        if (scope.runs().contains(story) && !"true".equals(event.change().get(REMOVED))) {
             // Frozen as it joins: a later change of the plan's end leaves it as it was.
             baselines.putIfAbsent(story, new Baseline(event.at(), plan.bounds().end()));
             forecasts.putIfAbsent(
@@ -236,6 +259,14 @@ public final class PlanFold {
                 forecasts,
                 plan.held(),
                 plan.ended());
+    }
+
+    /**
+     * A scope with an issue of no story at its end, its place kept where it holds it already; an
+     * issue a story of the scope lists stays that story's, and the scope is unchanged.
+     */
+    private static Scope withNoStory(final Scope scope, final String issue) {
+        return scope.storyOf(issue) != null ? scope : scope.with(new Scope.Entry(issue, null));
     }
 
     private static Plan bounds(final Plan plan, final Map<String, String> change) {

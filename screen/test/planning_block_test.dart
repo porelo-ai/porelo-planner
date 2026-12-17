@@ -288,6 +288,13 @@ void main() {
     expect(block.entries('here').value.map((entry) => entry.id), isNot(contains('story')));
     expect(tester.takeException(), isNull);
 
+    // Harm: an issue of no story goes up to an empty story's page instead of the board it was opened from.
+    final alone = BlockPlace(
+      place: planningPlaceWritten(const PlanningPlace(project: 'demo', story: '', issue: 'B900')),
+    );
+    final up = planningPlaceOf(block.above(alone)!.place);
+    expect((up.project, up.story, up.issue, up.view), ('demo', null, null, PlanningView.board));
+
     // Harm: the list of the review count stands under no row, so the window selects and unfolds none.
     final filtered = BlockPlace(
       place: planningPlaceWritten(const PlanningPlace(project: 'demo', filter: PlanningFilter.review)),

@@ -127,11 +127,15 @@ class MockModeTest {
                 .as("the critical path")
                 .anyMatch(p -> p.path("critical").asBoolean(false));
         assertThat(placements)
+                .as("an issue of no story, which owns its group")
+                .anyMatch(p -> p.get("group").asString().equals("B900"));
+        assertThat(placements)
                 .as("every placement an issue of the mock board, by its own name")
                 .allSatisfy(
                         p -> {
+                            // A story's issue, or an issue of no story under its own name.
                             assertThat(p.get("group").asString())
-                                    .matches("ST[0-9]+:[A-Z]+[0-9.:A-Z]*");
+                                    .matches("(ST[0-9]+:)?[A-Z]+[0-9.:A-Z]*");
                             assertThat(p.path("link").asString(""))
                                     .startsWith("https://example.org/");
                         });
@@ -150,8 +154,10 @@ class MockModeTest {
                 .allSatisfy(
                         placement -> {
                             assertThat(placement.path("group").asString())
-                                    .as("a group of a story and an issue")
-                                    .matches("ST\\d+:[A-Z]+\\d+(\\.\\d+)?(:[A-Z]+\\d+(\\.\\d+)?)?");
+                                    .as(
+                                            "a group of a story and an issue, or of an issue of no story")
+                                    .matches(
+                                            "(ST\\d+:)?[A-Z]+\\d+(\\.\\d+)?(:[A-Z]+\\d+(\\.\\d+)?)?");
                             assertThat(placement.path("repository").asString())
                                     .as("its repository")
                                     .isNotBlank();

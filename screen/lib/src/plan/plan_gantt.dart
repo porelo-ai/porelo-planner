@@ -576,7 +576,9 @@ class _PlanGanttState extends State<PlanGantt> {
           TextButton(
             key: const Key('plan-story-clear'),
             onPressed: () => setState(() => _story = null),
-            child: Text('Show all, not only ${planStoryShort(story)}'),
+            child: Text(
+              'Show all, not only ${_plan.stories.where((end) => end.story == story).firstOrNull?.short ?? planStoryShort(story)}',
+            ),
           ),
       ],
     ),
@@ -736,7 +738,7 @@ class _PlanGanttState extends State<PlanGantt> {
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        [planStoryShort(story.story), ?story.title].join(' '),
+                                        [story.short, ?story.title].join(' '),
                                         key: Key('plan-story-line ${story.story}'),
                                         style: small.copyWith(fontSize: 11),
                                         maxLines: 1,
@@ -1165,7 +1167,7 @@ class _PlanGanttState extends State<PlanGantt> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  end.title == null ? story : '${planStoryShort(story)}  ${end.title}',
+                                  end.title == null ? story : '${end.short}  ${end.title}',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -1309,7 +1311,10 @@ class PlanPlacedFacts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = DefaultTextStyle.of(context).style;
-    final storyWords = [placed.story.replaceFirst('porelo-project#', 'Story '), ?story?.title].join(' ');
+    // An issue of no story names its own title above, so its line says only that it stands in no story.
+    final storyWords = story?.alone ?? false
+        ? 'No story'
+        : [placed.story.replaceFirst('porelo-project#', 'Story '), ?story?.title].join(' ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1368,7 +1373,7 @@ class _StoryFacts extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('Built: ${planClock(story.end)}', style: style.copyWith(fontWeight: FontWeight.bold)),
-        Text([planStoryShort(story.story), ?story.title].join(' ')),
+        Text([story.short, ?story.title].join(' ')),
         if (shift case final shift?) ...[
           Text('Planned when it joined: ${planClock(shift.baseline)}'),
           Text(
@@ -1617,10 +1622,7 @@ class _ChartPainter extends CustomPainter {
       // The story's number after its later mark, so a line is read without looking to the left, and its shift.
       _text(
         canvas,
-        [
-          planStoryShort(end.story),
-          if (shifts[end.story] case final shift? when shift.minutes != 0) planShiftWords(shift),
-        ].join('  '),
+        [end.short, if (shifts[end.story] case final shift? when shift.minutes != 0) planShiftWords(shift)].join('  '),
         Offset(after + 10, y - 7),
         small.copyWith(fontSize: 10, color: muted.withValues(alpha: alpha)),
       );

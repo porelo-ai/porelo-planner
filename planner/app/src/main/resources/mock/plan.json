@@ -73,6 +73,19 @@
       "milestones": [
         "JOINED"
       ]
+    },
+    {
+      "issue": "B900",
+      "title": "Planning work in no story",
+      "link": "https://example.org/issues/B900",
+      "baseline": {
+        "at": "2026-01-01T14:00:00Z",
+        "end": "2026-01-02T00:45:00Z"
+      },
+      "endByEstimates": "2026-01-02T00:45:00Z",
+      "milestones": [
+        "JOINED"
+      ]
     }
   ],
   "placements": [
@@ -687,6 +700,23 @@
       },
       "start": "2026-01-02T01:30:00Z",
       "end": "2026-01-02T03:00:00Z"
+    },
+    {
+      "group": "B900",
+      "lane": "Core",
+      "repository": "porelo",
+      "kind": "GROUP",
+      "title": "Planning work in no story",
+      "size": "S",
+      "priority": "Medium",
+      "link": "https://example.org/issues/B900",
+      "order": 34,
+      "reason": {
+        "code": "LANE_BUSY",
+        "text": "Waits for the group before it on its row. B900, 60 min."
+      },
+      "start": "2026-01-01T23:45:00Z",
+      "end": "2026-01-02T00:45:00Z"
     }
   ],
   "lanes": [

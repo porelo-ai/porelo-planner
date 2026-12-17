@@ -49,7 +49,7 @@ final class PlanFacts {
             final Board board,
             final Map<String, Map<String, List<Double>>> samples) {
         final Set<String> inPlan = new LinkedHashSet<>();
-        plan.scope().stories().values().forEach(inPlan::addAll);
+        plan.scope().byRun().values().forEach(inPlan::addAll);
         // An open sub-issue of an issue of the plan is placed as a step of that issue, so a blocker
         // naming it is timed by its end.
         final Map<String, List<Issue>> subIssues = new LinkedHashMap<>();
@@ -62,9 +62,12 @@ final class PlanFacts {
         subIssues.values().forEach(subs -> subs.forEach(sub -> inPlan.add(sub.id())));
         final List<PlanSchedule.Item> items = new ArrayList<>();
         final Map<String, String> priorities = new LinkedHashMap<>();
-        for (final Map.Entry<String, List<String>> story : plan.scope().stories().entrySet()) {
-            board.story(story.getKey())
-                    .map(Story::priority)
+        for (final Map.Entry<String, List<String>> story : plan.scope().byRun().entrySet()) {
+            // An issue of no story weighs by its own priority, as a story by its.
+            (plan.scope().noStory(story.getKey())
+                            ? board.issue(story.getKey())
+                                    .flatMap(alone -> Optional.ofNullable(alone.priority()))
+                            : board.story(story.getKey()).map(Story::priority))
                     .ifPresent(priority -> priorities.put(story.getKey(), priority));
             final @Nullable Run run = work.runs().get(story.getKey());
             for (final String id : story.getValue()) {

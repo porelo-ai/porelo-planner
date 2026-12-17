@@ -205,8 +205,8 @@ public final class Plans {
      * @param project the project's name, for a refusal
      * @return the plan with its new placements
      * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
-     *     is not the one seen, {@code InvalidInput} for a story the plan does not hold or one named
-     *     twice, or sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}
+     *     is not the one seen, {@code InvalidInput} for an issue of the order the plan does not
+     *     hold or one named twice, or sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}
      */
     public Plan setInputs(final long seen, final InputsChange change, final String project) {
         final Plan[] set = new Plan[1];
@@ -276,9 +276,9 @@ public final class Plans {
      * @param project the project's name, for a refusal
      * @return the preview at the plan's revision
      * @throws WorkRefusal {@code NoPlan} when no plan runs, {@code PlanChanged} when its revision
-     *     is not the one seen, {@code InvalidInput} for a story the board does not hold, a story
-     *     the plan and the preview do not hold or one named twice, or sub-agents above {@link
-     *     PlanSchedule#MOST_SUB_AGENTS}
+     *     is not the one seen, {@code InvalidInput} for a story the board does not hold, an issue
+     *     of the order the plan and the preview do not hold or one named twice, or sub-agents above
+     *     {@link PlanSchedule#MOST_SUB_AGENTS}
      */
     public org.fuin.porelo.planner.core.plan.PlanPreview preview(
             final long seen,
@@ -296,7 +296,7 @@ public final class Plans {
             throw WorkRefusal.planChanged(project);
         }
         Plan given = running;
-        if (story != null && !given.scope().holds(story)) {
+        if (story != null && !given.scope().touches(story)) {
             final org.fuin.porelo.planner.store.Story found =
                     board.get()
                             .story(story)
@@ -426,25 +426,28 @@ public final class Plans {
         return null;
     }
 
-    /** Refuses a story the plan does not hold or one named twice, and too many sub-agents. */
+    /**
+     * Refuses an issue of the order the plan does not hold or one named twice, a story bound of a
+     * story no issue of the plan is in, and too many sub-agents.
+     */
     private static void checked(final Plan plan, final InputsChange change, final String project) {
-        final List<String> order = change.storyOrder();
+        final List<String> order = change.order();
         if (order != null) {
             final java.util.Set<String> named = new java.util.HashSet<>();
-            for (final String story : order) {
-                if (!plan.scope().holds(story)) {
-                    throw WorkRefusal.invalidInput(project, "The plan holds no such story.", story);
+            for (final String issue : order) {
+                if (!plan.scope().holds(issue)) {
+                    throw WorkRefusal.invalidInput(project, "The plan holds no such issue.", issue);
                 }
-                if (!named.add(story)) {
+                if (!named.add(issue)) {
                     throw WorkRefusal.invalidInput(
-                            project, "The story is named twice in the order.", story);
+                            project, "The issue is named twice in the order.", issue);
                 }
             }
         }
         final java.util.Map<String, Bounds.StoryBound> bounds = change.storyBounds();
         if (bounds != null) {
             for (final String story : bounds.keySet()) {
-                if (!plan.scope().holds(story)) {
+                if (!plan.scope().touches(story)) {
                     throw WorkRefusal.invalidInput(project, "The plan holds no such story.", story);
                 }
             }
@@ -895,13 +898,15 @@ public final class Plans {
                 : named.equals(save);
     }
 
-    /** The story of the plan's scope each item belongs to, by the item's id; a story its own. */
+    /**
+     * The run of the plan's scope each item belongs to, by the item's id: a story its own, an issue
+     * its story's, and an issue of no story its own.
+     */
     private static java.util.Map<String, String> storyOf(final Plan plan) {
         final java.util.Map<String, String> of = new java.util.HashMap<>();
-        for (final java.util.Map.Entry<String, List<String>> story :
-                plan.scope().stories().entrySet()) {
-            of.put(story.getKey(), story.getKey());
-            story.getValue().forEach(issue -> of.putIfAbsent(issue, story.getKey()));
+        plan.scope().stories().forEach(story -> of.put(story, story));
+        for (final org.fuin.porelo.planner.core.plan.Scope.Entry entry : plan.scope().issues()) {
+            of.putIfAbsent(entry.issue(), plan.scope().runOf(entry.issue()));
         }
         return of;
     }

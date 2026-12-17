@@ -205,6 +205,31 @@ void main() {
     );
   });
 
+  // Harm: an issue of no story in the plan opens as a story that does not exist, or its ends read as a story's.
+  // Harm: an answer that breaks the contract by naming both a story and an issue is shown as a story.
+  test('a plan story naming both a story and an issue is refused', () {
+    final plan = _plan();
+    final stories = (plan['stories'] as List).cast<Map<String, dynamic>>();
+    stories.first['issue'] = 'B900';
+    expect(() => PlanRead.from(plan), throwsFormatException);
+  });
+
+  testWidgets('an issue of no story opens under no story, and its ends name it by its reference', (tester) async {
+    final read = PlanRead.from(_plan());
+    final alone = read.stories.singleWhere((end) => end.alone);
+    expect((alone.story, alone.short), ('B900', 'B900'));
+    expect(read.placements.singleWhere((placed) => placed.group == 'B900').story, 'B900', reason: 'its own key');
+    final (_, board) = await _board(tester, plan: _plan());
+    await _show(tester, board, width: 390);
+    await tester.tap(find.byKey(const Key('plan-list B900')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(find.byKey(const Key('plan-panel')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('plan-crumb story'))).data, 'No story');
+    expect(tester.widget<Text>(find.byKey(const Key('plan-crumb issue'))).data, 'B900');
+    expect(tester.takeException(), isNull);
+  });
+
   // Harm: a narrow window cuts the chart, and issues on its right go unseen.
   testWidgets('a narrow window shows every placement in a list', (tester) async {
     final (_, board) = await _board(tester, plan: _plan());

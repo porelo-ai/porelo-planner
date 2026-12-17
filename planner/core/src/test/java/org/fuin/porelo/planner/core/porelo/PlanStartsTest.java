@@ -103,6 +103,13 @@ class PlanStartsTest {
         return next;
     }
 
+    /** The plan's issues in the person's order: each story's issues where the order names it. */
+    private List<String> issuesInOrder(final Map<String, List<String>> stories) {
+        final List<String> issues = new ArrayList<>();
+        order.forEach(story -> issues.addAll(stories.getOrDefault(story, List.of())));
+        return issues;
+    }
+
     /** The running plan, its groups placed by the real scheduler over the items as they stand. */
     private @Nullable Plan plan() {
         final Map<String, List<String>> stories = new LinkedHashMap<>();
@@ -117,10 +124,15 @@ class PlanStartsTest {
                         running ? PlanState.RUNNING : PlanState.ENDED,
                         1,
                         T0,
-                        new Scope(stories),
+                        Scope.of(stories),
                         new Bounds(T0.plus(Duration.ofHours(12)), 1, Map.of(), Map.of(), owners),
                         new Inputs(
-                                List.copyOf(order), Map.of(), Map.of(), Map.of(), null, Map.of()),
+                                issuesInOrder(stories),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                null,
+                                Map.of()),
                         List.of(),
                         Map.of(),
                         Map.of(),

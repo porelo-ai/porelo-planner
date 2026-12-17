@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * The inputs the person sets on a running plan; a member left null stays as it is, a member given
  * replaces the plan's whole member.
  *
- * @param storyOrder the plan's stories in the order they are placed
+ * @param order the plan's issues in the order they are placed
  * @param subAgents the sub-agents per lane, by the lane's name
  * @param wip the most groups at work at once
  * @param end when the plan ends at the latest
@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * @param storyBounds per story, what the assistant may add
  */
 public record InputsChange(
-        @Nullable List<String> storyOrder,
+        @Nullable List<String> order,
         @Nullable Map<String, Integer> subAgents,
         @Nullable Integer wip,
         @Nullable Instant end,
@@ -41,7 +41,7 @@ public record InputsChange(
 
     /** Keeps every list and map in its order and refuses a name the event's form cannot carry. */
     public InputsChange {
-        storyOrder = storyOrder == null ? null : List.copyOf(storyOrder);
+        order = order == null ? null : List.copyOf(order);
         subAgents = subAgents == null ? null : kept(subAgents);
         perModel = perModel == null ? null : kept(perModel);
         storyBounds = storyBounds == null ? null : kept(storyBounds);
@@ -69,8 +69,8 @@ public record InputsChange(
      */
     public Map<String, String> change() {
         final Map<String, String> change = new LinkedHashMap<>();
-        if (storyOrder != null) {
-            change.put(ORDER, String.join(",", storyOrder));
+        if (order != null) {
+            change.put(ORDER, String.join(",", order));
         }
         if (subAgents != null) {
             change.put(SUB_AGENTS, pairs(subAgents, String::valueOf));

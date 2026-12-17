@@ -159,7 +159,7 @@ class PlanTest {
 
         final Plan plan = p.plan();
         assertThat(plan.state()).as("the plan's state").isEqualTo(PlanState.RUNNING);
-        assertThat(plan.scope().stories()).as("the plan's scope").containsOnlyKeys("ST1");
+        assertThat(plan.scope().stories()).as("the plan's scope").containsExactly("ST1");
         assertThat(offered).as("the offers").isNotEmpty();
         assertThat(plan.placements())
                 .as("one placement per issue, its task starting now, ending last")
@@ -314,7 +314,7 @@ class PlanTest {
 
         final Plan plan = p.plan();
         assertThat(plan.id()).as("the plan's id").isEqualTo(id);
-        assertThat(plan.scope().stories()).as("the scope").containsOnlyKeys("ST1", "ST2");
+        assertThat(plan.scope().stories()).as("the scope").containsExactly("ST1", "ST2");
         assertThat(p.events(EventKind.PLAN_STARTED)).as("plans started").hasSize(1);
         assertThat(p.events(EventKind.SCOPE_CHANGED))
                 .as("the join")
@@ -566,7 +566,7 @@ class PlanTest {
                         .setInputs(
                                 seen.revision(),
                                 new org.fuin.porelo.planner.core.plan.InputsChange(
-                                        List.of("ST2", "ST1"),
+                                        List.of("AA3", "AA1"),
                                         java.util.Map.of("alpha", 1),
                                         1,
                                         null,
@@ -585,10 +585,10 @@ class PlanTest {
                                     .as("its reason")
                                     .isEqualTo(PlanReasons.INPUTS_SET);
                         });
-        assertThat(set.inputs().order()).as("the order kept").containsExactly("ST2", "ST1");
+        assertThat(set.inputs().order()).as("the order kept").containsExactly("AA3", "AA1");
         assertThat(set.inputs().wip()).as("the WIP limit kept").isEqualTo(1);
         assertThat(set.placements().getFirst())
-                .as("the story now first starts now")
+                .as("the issue now first starts now")
                 .extracting(Placement::group, Placement::startsNow)
                 .containsExactly("ST2:AA3", true);
         assertThat(set.placements())
@@ -601,20 +601,23 @@ class PlanTest {
     }
 
     @Test
-    void inputsOnAStaleRevisionOrNamingAStoryWronglyOrTooManySubAgentsAreRefused() {
-        // Harm: the person's change lands on a plan they never saw, or on stories it does not hold.
+    void inputsOnAStaleRevisionOrNamingAnIssueWronglyOrTooManySubAgentsAreRefused() {
+        // Harm: the person's change lands on a plan they never saw, or on issues it does not hold.
         final Planned p = new Planned();
         p.order("ST1");
         final long seen = p.plan().revision();
 
-        assertThat(refused(p, seen - 1, List.of("ST1"), java.util.Map.of()))
+        assertThat(refused(p, seen - 1, List.of("AA1"), java.util.Map.of()))
                 .as("a stale revision")
                 .isEqualTo("PlanChanged");
-        assertThat(refused(p, seen, List.of("ST9"), java.util.Map.of()))
-                .as("a story the plan does not hold")
+        assertThat(refused(p, seen, List.of("AA9"), java.util.Map.of()))
+                .as("an issue the plan does not hold")
                 .isEqualTo("InvalidInput");
-        assertThat(refused(p, seen, List.of("ST1", "ST1"), java.util.Map.of()))
-                .as("a story named twice")
+        assertThat(refused(p, seen, List.of("ST1"), java.util.Map.of()))
+                .as("a story where the order names issues")
+                .isEqualTo("InvalidInput");
+        assertThat(refused(p, seen, List.of("AA1", "AA1"), java.util.Map.of()))
+                .as("an issue named twice")
                 .isEqualTo("InvalidInput");
         assertThat(refused(p, seen, null, java.util.Map.of("alpha", 5)))
                 .as("more sub-agents than the most")
@@ -638,7 +641,7 @@ class PlanTest {
         final int saves = p.f.store.saves;
         final org.fuin.porelo.planner.core.plan.InputsChange change =
                 new org.fuin.porelo.planner.core.plan.InputsChange(
-                        List.of("ST2", "ST1"), null, 1, null, null, null, null);
+                        List.of("AA3", "AA1"), null, 1, null, null, null, null);
 
         p.record.latestReads.set(0);
 
@@ -681,13 +684,13 @@ class PlanTest {
                         .preview(
                                 seen.revision(),
                                 new org.fuin.porelo.planner.core.plan.InputsChange(
-                                        List.of("ST2", "ST1"), null, 1, null, null, null, null),
+                                        List.of("AA3", "AA1"), null, 1, null, null, null, null),
                                 "ST2",
                                 "project");
 
         assertThat(preview.plan().scope().stories())
                 .as("the preview's scope")
-                .containsOnlyKeys("ST1", "ST2");
+                .containsExactly("ST1", "ST2");
         assertThat(preview.plan().placements())
                 .as("the further story's issues placed")
                 .extracting(Placement::group)
@@ -721,9 +724,9 @@ class PlanTest {
                                 p,
                                 seen,
                                 new org.fuin.porelo.planner.core.plan.InputsChange(
-                                        List.of("ST1", "ST2"), null, null, null, null, null, null),
+                                        List.of("AA1", "AA3"), null, null, null, null, null, null),
                                 null))
-                .as("an order naming a story neither the plan nor the preview holds")
+                .as("an order naming an issue neither the plan nor the preview holds")
                 .isEqualTo("InvalidInput");
     }
 

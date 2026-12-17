@@ -7,10 +7,10 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a plan's placements are computed from, beside its scope: the order of the stories, each
+ * What a plan's placements are computed from, beside its scope: the order of its issues, each
  * issue's estimate with its source, blockers, sub-agents per lane, the WIP limit and fixed waits.
  *
- * @param order the stories in the order the person set, empty for the order they joined
+ * @param order the plan's issues in the order the person set, empty while none is set
  * @param estimates each issue's estimate, by the issue's id
  * @param blockers each issue's blockers, by the issue's id
  * @param subAgents the sub-agents per lane, by the lane's name
