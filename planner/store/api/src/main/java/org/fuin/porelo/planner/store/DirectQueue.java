@@ -13,10 +13,16 @@ import org.jspecify.annotations.Nullable;
  * Writes a group by calling the store's own methods in order, with nothing kept on disk; it stands
  * in until commands are queued and run on their own. Consecutive writes are joined into one save,
  * so a move is made with today's one call and today's all or none; any other command is one call.
+ * One group is written at a time: two sent at once would both be judged on the files as they were,
+ * and one be refused though neither touched the other's item.
  */
 public final class DirectQueue implements CommandQueue {
 
     private final PlanningStore store;
+
+    /** Held over one group's writes, each waiting group served in the order it came. */
+    private final java.util.concurrent.locks.ReentrantLock writing =
+            new java.util.concurrent.locks.ReentrantLock(true);
 
     /**
      * Makes the queue over one project's store.
@@ -29,6 +35,15 @@ public final class DirectQueue implements CommandQueue {
 
     @Override
     public CommandOutcome submit(final CommandGroup group) {
+        writing.lock();
+        try {
+            return written(group);
+        } finally {
+            writing.unlock();
+        }
+    }
+
+    private CommandOutcome written(final CommandGroup group) {
         final List<Command> commands = group.commands();
         final List<Command> done = new ArrayList<>();
         final Map<String, CommandOutcome.Created> created = new LinkedHashMap<>();

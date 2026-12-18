@@ -23,6 +23,7 @@ class WriteBlockingTest {
     private static final String GOES_ON = StandingSave.GOES_ON;
     private static final String RECORD = StandingSave.RECORD;
     private static final String SAVE = StandingSave.SAVE;
+    private static final String CALL = StandingSave.CALL;
 
     @TempDir Path state;
 
@@ -87,18 +88,20 @@ class WriteBlockingTest {
     }
 
     @Test
-    void whileAWriteOfOneItemStandsATakeOfAnotherMarksWritesAndKeepsItsClaim() throws Exception {
-        // Harm: the take's going on beside a standing write is a take that did nothing, so its
-        // Start goes out with no issue taken.
+    void aTakeThatWaitedForTheWriteOfAnotherItemMarksWritesAndKeepsItsClaim() throws Exception {
+        // Harm: a take that waited for the board's call under way did nothing, so its Start goes
+        // out with no issue taken.
         try (WritePathRig rig = rig("take")) {
             final String offer = WritePaths.ordered(rig, "Building", 1);
             try (StandingSave standing = standing(rig, SaveKind.size(rig, WritePathRig.free(30)))) {
-                final var take = rig.work().take(offer);
+                final var take =
+                        new java.util.concurrent.atomic.AtomicReference<
+                                org.fuin.porelo.planner.core.porelo.OfferTakes.Take>();
 
-                assertThat(standing.ended())
-                        .as("the write of the other item still stands, holding the record's lock")
-                        .isFalse();
-                assertThat(take)
+                assertThat(standing.beside(() -> take.set(rig.work().take(offer)), false))
+                        .as("what the take does beside the write of the other item")
+                        .isEqualTo(CALL);
+                assertThat(take.get())
                         .as("the take wrote its issue")
                         .isEqualTo(
                                 new org.fuin.porelo.planner.core.porelo.OfferTakes.Take.Taken(
@@ -339,7 +342,6 @@ class WriteBlockingTest {
                     "the take of an offer owed back",
                     "the place watch, a take given back",
                     "the place watch, a place read",
-                    "the place watch, an issue freed",
                     "the report reader, an idea");
             all(
                     PATHS,
@@ -348,9 +350,15 @@ class WriteBlockingTest {
                     "previewMoves",
                     "queryPlans (four: 4 calls)",
                     "queryTracker (four: 4 calls)",
+                    "the place watch, a place left");
+            // What asks the tracker before it takes the record's lock waits for the one call of
+            // the board under way.
+            all(
+                    PATHS,
+                    CALL,
                     "refreshItem (four: 4 calls)",
                     "refreshProject, the read it starts (four: 4 calls)",
-                    "the place watch, a place left",
+                    "the place watch, an issue freed",
                     "the take of an offer's issues before its Start");
             all(
                     SAME_ITEM,
@@ -360,9 +368,10 @@ class WriteBlockingTest {
                     "comment (four: 4 calls)");
             // Queues its save, which gets its turn later.
             all(SAME_ITEM, RECORD, "moveIssues");
-            all(SAME_ITEM, GOES_ON, "refreshItem (four: 4 calls)");
+            all(SAME_ITEM, CALL, "refreshItem (four: 4 calls)");
             all(IN_FLIGHT, SAVE, "an item of the run");
-            all(IN_FLIGHT, GOES_ON, "another item", "the board");
+            all(IN_FLIGHT, CALL, "another item");
+            all(IN_FLIGHT, GOES_ON, "the board");
         }
     }
 }

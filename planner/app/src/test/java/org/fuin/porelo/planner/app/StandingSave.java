@@ -194,7 +194,7 @@ final class StandingSave implements AutoCloseable {
         if (rig.records.awaited(WritePathRig.PROJECT, thread)) {
             return RECORD;
         }
-        if (rig.tracker.awaited(thread)) {
+        if (rig.tracker.awaited(thread) || waitsForTheBoard(thread)) {
             return CALL;
         }
         if (inside(thread, ".WorkRecord$", "awaitEnded")) {
@@ -204,6 +204,16 @@ final class StandingSave implements AutoCloseable {
             return TURN;
         }
         return inside(thread, ".TrackerStore", "apart") ? STORE : null;
+    }
+
+    /** Whether a thread waits for the one turn of the board that is under way. */
+    private static boolean waitsForTheBoard(final Thread thread) {
+        return thread.getState() == Thread.State.WAITING
+                && Arrays.stream(thread.getStackTrace())
+                        .anyMatch(
+                                frame ->
+                                        frame.getClassName().endsWith(".BoardTurns")
+                                                && frame.getMethodName().equals("await"));
     }
 
     /** Whether a thread waits, for a time at most, inside a method of a class. */

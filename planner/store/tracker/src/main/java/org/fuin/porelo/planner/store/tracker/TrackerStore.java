@@ -97,6 +97,7 @@ public final class TrackerStore implements PlanningStore {
             StoryStates storyStates,
             RepositoryLabels labels,
             LongSupplier nanos,
+            BoardTurns turns,
             Duration within) {
 
         /**
@@ -115,6 +116,7 @@ public final class TrackerStore implements PlanningStore {
                     storyStates,
                     RepositoryLabels.NONE,
                     System::nanoTime,
+                    new BoardTurns(),
                     WRITE_WITHIN);
         }
 
@@ -125,7 +127,8 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts probe(final ChangeProbe other) {
-            return new Parts(reader, other, refusals, metrics, storyStates, labels, nanos, within);
+            return new Parts(
+                    reader, other, refusals, metrics, storyStates, labels, nanos, turns, within);
         }
 
         /**
@@ -135,7 +138,8 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts refusals(final AccessRefusals other) {
-            return new Parts(reader, probe, other, metrics, storyStates, labels, nanos, within);
+            return new Parts(
+                    reader, probe, other, metrics, storyStates, labels, nanos, turns, within);
         }
 
         /**
@@ -145,7 +149,8 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts metrics(final StageMetrics other) {
-            return new Parts(reader, probe, refusals, other, storyStates, labels, nanos, within);
+            return new Parts(
+                    reader, probe, refusals, other, storyStates, labels, nanos, turns, within);
         }
 
         /**
@@ -155,7 +160,8 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts labels(final RepositoryLabels other) {
-            return new Parts(reader, probe, refusals, metrics, storyStates, other, nanos, within);
+            return new Parts(
+                    reader, probe, refusals, metrics, storyStates, other, nanos, turns, within);
         }
 
         /**
@@ -165,7 +171,19 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts nanos(final LongSupplier other) {
-            return new Parts(reader, probe, refusals, metrics, storyStates, labels, other, within);
+            return new Parts(
+                    reader, probe, refusals, metrics, storyStates, labels, other, turns, within);
+        }
+
+        /**
+         * The same parts whose saves and polls take their turns at another place.
+         *
+         * @param other the board's turns, shared with its reader
+         * @return the parts
+         */
+        Parts turns(final BoardTurns other) {
+            return new Parts(
+                    reader, probe, refusals, metrics, storyStates, labels, nanos, other, within);
         }
 
         /**
@@ -175,7 +193,8 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts within(final Duration time) {
-            return new Parts(reader, probe, refusals, metrics, storyStates, labels, nanos, time);
+            return new Parts(
+                    reader, probe, refusals, metrics, storyStates, labels, nanos, turns, time);
         }
     }
 
@@ -1062,7 +1081,14 @@ public final class TrackerStore implements PlanningStore {
         final Pace pace = parts.probe().pace();
         if (pace.hold() == null) {
             try {
-                final Board read = readAlone(this::pollBesideSaves).board();
+                final Board read =
+                        readAlone(
+                                        () ->
+                                                parts.turns()
+                                                        .turn(
+                                                                BoardTurns.Rank.POLL,
+                                                                this::pollBesideSaves))
+                                .board();
                 if (vaultLocked) {
                     LOG.info("The Porelo-Vault is open again; project {} is read", config.own());
                 }
@@ -2318,6 +2344,12 @@ public final class TrackerStore implements PlanningStore {
      */
     private Snapshot wholeBesideSaves(
             final ProjectConfig now, final boolean whole, final WholeRead why) {
+        // Its caller's turn is given up: the read may wait for one that needs a turn itself, and
+        // the saves made beside it go in between its calls.
+        return parts.turns().aside(() -> parts.turns().reading(() -> wholeRead(now, whole, why)));
+    }
+
+    private Snapshot wholeRead(final ProjectConfig now, final boolean whole, final WholeRead why) {
         final CompletableFuture<Snapshot> running;
         synchronized (fold) {
             running = inFlight;
@@ -2555,7 +2587,16 @@ public final class TrackerStore implements PlanningStore {
      */
     private Snapshot readWhole(final ProjectConfig now, final WholeRead why) {
         // On the read path, after any read under way, so its list begins after this call's writes.
-        return readAlone(() -> wholeLeading(now, true, why));
+        return parts.turns()
+                .aside(
+                        () ->
+                                parts.turns()
+                                        .reading(
+                                                () ->
+                                                        readAlone(
+                                                                () ->
+                                                                        wholeLeading(
+                                                                                now, true, why))));
     }
 
     /**
@@ -3040,7 +3081,7 @@ public final class TrackerStore implements PlanningStore {
                         if (!current().config().standsUnder(now)) {
                             wholeBesideSaves(now, true, WholeRead.CONFIG);
                         }
-                        return work.get();
+                        return parts.turns().turn(BoardTurns.Rank.SAVE, work);
                     });
         } finally {
             refresh.used();

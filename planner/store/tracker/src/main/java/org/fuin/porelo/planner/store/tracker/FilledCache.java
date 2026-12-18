@@ -37,6 +37,9 @@ final class FilledCache implements IssueTracker {
 
     private final IssueTracker tracker;
 
+    /** The board's turns: a call gives its own up while it waits for a fill. */
+    private final BoardTurns turns;
+
     /** Guards {@link #running} and {@link #filled}. */
     private final Object fills = new Object();
 
@@ -52,7 +55,18 @@ final class FilledCache implements IssueTracker {
      * @param tracker the adapter's tracker
      */
     FilledCache(final IssueTracker tracker) {
+        this(tracker, new BoardTurns());
+    }
+
+    /**
+     * Fills the cache of the given tracker on demand, outside the turn of the call that needs it.
+     *
+     * @param tracker the adapter's tracker, each of whose calls takes a turn
+     * @param turns the board's turns
+     */
+    FilledCache(final IssueTracker tracker, final BoardTurns turns) {
         this.tracker = Objects.requireNonNull(tracker, "tracker");
+        this.turns = Objects.requireNonNull(turns, "turns");
     }
 
     @Override
@@ -172,6 +186,14 @@ final class FilledCache implements IssueTracker {
      * filled it since, by waiting for the fill under way, or by one whole read of its own.
      */
     private void fill(final String call, final long sent) {
+        turns.aside(
+                () -> {
+                    filled(call, sent);
+                    return null;
+                });
+    }
+
+    private void filled(final String call, final long sent) {
         final CompletableFuture<@Nullable Void> mine;
         final boolean leads;
         synchronized (fills) {

@@ -1,0 +1,2 @@
+title: A save waits at most for the one call of its board that is under way, and the planner's own look for changes goes behind the saves, yet at least once a minute.
+type: changed

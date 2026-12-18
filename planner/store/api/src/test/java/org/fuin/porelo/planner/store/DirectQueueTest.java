@@ -131,6 +131,14 @@ class DirectQueueTest {
         }
     }
 
+    private static void awaited(final java.util.concurrent.CountDownLatch release) {
+        try {
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Command.Write move(final String id, final String issue, final String state) {
         return new Command.Write(
                 id,
@@ -228,6 +236,86 @@ class DirectQueueTest {
                             assertThat(refused.unsent()).as("unsent").containsExactly(third);
                         });
         assertThat(store.calls).as("nothing sent after the refusal").hasSize(2);
+    }
+
+    @Test
+    void twoGroupsSentAtOnceAreWrittenOneAfterTheOther() throws Exception {
+        // Harm: two saves of two items meet at the directory, and one is refused though neither
+        // touched the other's item.
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger inside =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final List<String> ended = java.util.Collections.synchronizedList(new ArrayList<>());
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        return boardAt("held");
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return boardAt("read");
+                    }
+
+                    @Override
+                    public Board save(
+                            final Basis basis, final Writes writes, final Recheck recheck) {
+                        if (inside.incrementAndGet() > 1) {
+                            inside.decrementAndGet();
+                            throw new StoreException.Busy("porelo-lib");
+                        }
+                        writes.issues().keySet().forEach(ended::add);
+                        awaited(release);
+                        inside.decrementAndGet();
+                        return boardAt("after");
+                    }
+                };
+        final DirectQueue queue = new DirectQueue(store);
+        final List<CommandOutcome> outcomes =
+                java.util.Collections.synchronizedList(new ArrayList<>());
+        final Thread first =
+                Thread.ofPlatform()
+                        .start(
+                                () ->
+                                        outcomes.add(
+                                                queue.submit(
+                                                        new CommandGroup(
+                                                                "g1",
+                                                                List.of(
+                                                                        move(
+                                                                                "c1",
+                                                                                "AA1",
+                                                                                "Building"))))));
+        while (ended.isEmpty()) {
+            Thread.sleep(1);
+        }
+        final Thread second =
+                Thread.ofPlatform()
+                        .start(
+                                () ->
+                                        outcomes.add(
+                                                queue.submit(
+                                                        new CommandGroup(
+                                                                "g2",
+                                                                List.of(
+                                                                        move(
+                                                                                "c2",
+                                                                                "AB2",
+                                                                                "Building"))))));
+        while (second.isAlive() && second.getState() != Thread.State.WAITING) {
+            Thread.sleep(1);
+        }
+        release.countDown();
+        first.join(10_000);
+        second.join(10_000);
+
+        assertThat(outcomes)
+                .as("both saves")
+                .hasSize(2)
+                .allSatisfy(each -> assertThat(each).isInstanceOf(CommandOutcome.Done.class));
+        assertThat(ended).as("in the order they came").containsExactly("AA1", "AB2");
     }
 
     @Test

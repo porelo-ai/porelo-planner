@@ -29,7 +29,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
  * A move on a GitHub board of a large project's size while a whole read of it runs, measured
- * through the planner's HTTP answers and its stream: the move is answered and shown at once.
+ * through the planner's HTTP answers and its stream: the move is answered at once, and written and
+ * shown right after the read.
  */
 class GitHubMoveDuringReadHttpTest {
 
@@ -39,9 +40,9 @@ class GitHubMoveDuringReadHttpTest {
     private static final Duration WHOLE_READ = Duration.ofSeconds(8);
 
     /**
-     * How long the move's answer may take and how long its frame on the stream is awaited, at the
-     * machines factor 1; both follow the run's factor, the whole read's stand-in does not, so a
-     * move that waits for the whole read still fails.
+     * How long the move's answer may take and how long after the whole read its frame on the stream
+     * is awaited, at the machines factor 1; both follow the run's factor, the whole read's stand-in
+     * does not, so an answer that waits for the whole read still fails.
      */
     private static final Duration ANSWER = Duration.ofSeconds(2);
 
@@ -125,12 +126,14 @@ class GitHubMoveDuringReadHttpTest {
     }
 
     @Test
-    void aMoveDuringAWholeReadIsAnsweredAndShownAtOnceAndStartsNoWholeRead() throws Exception {
-        // Harm: every move on a large board waits for a whole read of it, so its card stays
-        // "Saving..." for most of a minute and the board cannot be worked on.
+    void aMoveDuringAWholeReadIsAnsweredAtOnceAndShownRightAfterItWithNoOtherWholeRead()
+            throws Exception {
+        // Harm: the move's call waits for the whole read, or the move starts another one, so the
+        // board cannot be worked on. The adapter answers one call of a board at a time, so the
+        // write itself goes out right after the read under way.
         final LimitFactors limits = TestLimits.given();
         final Duration answerLimit = limits.machines(ANSWER);
-        final Duration streamLimit = limits.machines(STREAM);
+        final Duration streamLimit = WHOLE_READ.plus(limits.machines(STREAM));
         final MockMvc mvc = serve();
         final Changes.Subscription stream = changes.subscribe(StandInBoard.PROJECT);
         // The subscription's first poll reads whole: the stand-in for a read under way.

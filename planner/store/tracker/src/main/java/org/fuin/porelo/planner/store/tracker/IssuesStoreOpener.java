@@ -65,6 +65,16 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     private record Trackers(IssueTrackers kind, Function<URI, @Nullable URI> api) {}
 
+    /** The turns of each board, one for every store that opens it, kept as long as the opener. */
+    private final Boards boards;
+
+    private record Boards(Map<BoardRef, BoardTurns> turns) {
+
+        BoardTurns of(final BoardRef board) {
+            return turns.computeIfAbsent(board, each -> new BoardTurns());
+        }
+    }
+
     /**
      * Makes the opener whose stores read and write their board through the issues interface alone:
      * each read and execute opens the board with the person's token as it is lent at that moment.
@@ -87,7 +97,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                 System::nanoTime,
                 TrackerStore.Holding.REFRESHES,
                 TrackerStore.LABEL_READS,
-                new Trackers(Objects.requireNonNull(trackers), Objects.requireNonNull(api)));
+                new Trackers(Objects.requireNonNull(trackers), Objects.requireNonNull(api)),
+                new Boards(new java.util.concurrent.ConcurrentHashMap<>()));
     }
 
     private IssuesStoreOpener(
@@ -97,7 +108,9 @@ public final class IssuesStoreOpener implements TrackedStores {
             final LongSupplier nanos,
             final Executor refreshes,
             final Executor labelReads,
-            final Trackers trackers) {
+            final Trackers trackers,
+            final Boards boards) {
+        this.boards = boards;
         this.tokens = tokens;
         this.lockWait = lockWait;
         this.within = within;
@@ -121,7 +134,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                 nanos,
                 refreshes,
                 labelReads,
-                trackers);
+                trackers,
+                boards);
     }
 
     /**
@@ -139,7 +153,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                 Objects.requireNonNull(clock),
                 refreshes,
                 labelReads,
-                trackers);
+                trackers,
+                boards);
     }
 
     /**
@@ -157,7 +172,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                 nanos,
                 Objects.requireNonNull(threads),
                 labelReads,
-                trackers);
+                trackers,
+                boards);
     }
 
     /**
@@ -176,7 +192,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                 nanos,
                 refreshes,
                 Objects.requireNonNull(threads),
-                trackers);
+                trackers,
+                boards);
     }
 
     @Override
@@ -187,8 +204,10 @@ public final class IssuesStoreOpener implements TrackedStores {
         final AtomicReference<TrackedProject> latest = new AtomicReference<>(project);
         final StoryStates states =
                 StoryStates.following(() -> Objects.requireNonNull(latest.get()).storyStates());
+        final BoardRef board = new BoardRef(project.board());
+        final BoardTurns turns = boards.of(board);
         final IssueTracker lent =
-                new FilledCache(new Lent(trackers, instance, new BoardRef(project.board())));
+                new FilledCache(new Lent(trackers, instance, board, turns), turns);
         final TrackerBoardReader reader = new TrackerBoardReader(lent, project.board(), states);
         // A repository's scope is its https address, as the board's issues name it.
         final RepositoryLabels labels =
@@ -224,7 +243,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                                 .probe(reader.probe())
                                 .labels(labels)
                                 .within(within)
-                                .nanos(nanos),
+                                .nanos(nanos)
+                                .turns(turns),
                         tokens,
                         lockWait,
                         new Touched(),
@@ -247,7 +267,14 @@ public final class IssuesStoreOpener implements TrackedStores {
 
         private final BoardRef board;
 
-        Lent(final Trackers through, final URI instance, final BoardRef board) {
+        private final BoardTurns turns;
+
+        Lent(
+                final Trackers through,
+                final URI instance,
+                final BoardRef board,
+                final BoardTurns turns) {
+            this.turns = turns;
             this.through = through;
             this.instance = instance;
             this.board = board;
@@ -260,15 +287,26 @@ public final class IssuesStoreOpener implements TrackedStores {
 
         @Override
         public <R> R read(final View<R> view, final Progress progress) {
-            final IssueTracker tracker = opened();
-            return CallPhases.tracker(
-                    view.getClass().getSimpleName(), () -> tracker.read(view, progress));
+            // A read in no save's or poll's turn has one of its own.
+            return turns.turn(
+                    BoardTurns.Rank.CALLER,
+                    () -> {
+                        final IssueTracker tracker = opened();
+                        return CallPhases.tracker(
+                                view.getClass().getSimpleName(),
+                                () -> tracker.read(view, progress));
+                    });
         }
 
         @Override
         public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
-            final IssueTracker tracker = opened();
-            return CallPhases.tracker("execute", () -> tracker.execute(batches, within));
+            return turns.turn(
+                    BoardTurns.Rank.SAVE,
+                    () -> {
+                        final IssueTracker tracker = opened();
+                        return CallPhases.tracker(
+                                "execute", () -> tracker.execute(batches, within));
+                    });
         }
     }
 

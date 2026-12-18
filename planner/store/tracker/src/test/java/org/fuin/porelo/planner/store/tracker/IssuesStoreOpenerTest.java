@@ -290,4 +290,95 @@ class IssuesStoreOpenerTest {
                                 new org.fuin.porelo.issues.api.model.ScopeRef(
                                         "https://github.com/example-org/example-project")));
     }
+
+    /**
+     * A tracker whose board is read whole only once {@code go} is counted down.
+     *
+     * @param tracker what answers
+     * @param reading counted down as the whole board is asked
+     * @param go lets it answer
+     */
+    private record Hanging(
+            IssueTracker tracker,
+            java.util.concurrent.CountDownLatch reading,
+            java.util.concurrent.CountDownLatch go)
+            implements IssueTracker {
+
+        @Override
+        public <R> R read(final View<R> view, final Progress progress) {
+            if (view instanceof View.WholeBoard) {
+                reading.countDown();
+                try {
+                    if (!go.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                        throw new AssertionError("The read was never let go");
+                    }
+                } catch (final InterruptedException e) {
+                    throw new AssertionError(e);
+                }
+            }
+            return tracker.read(view, progress);
+        }
+
+        @Override
+        public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
+            return tracker.execute(batches, within);
+        }
+    }
+
+    @Test
+    void aReadOfOneBoardThatHangsHoldsUpNoSaveOfAnother() throws Exception {
+        // Harm: one project's slow board stops the saves of every other project of the person.
+        final String slow = "https://github.com/orgs/example-org/projects/7";
+        final String other = "https://github.com/orgs/example-org/projects/8";
+        final var reading = new java.util.concurrent.CountDownLatch(1);
+        final var go = new java.util.concurrent.CountDownLatch(1);
+        final MemoryTracker written =
+                new MemoryTracker(
+                        List.of("Idea", "Finished"),
+                        new ScopeRef("https://github.com/example-org/example-project"));
+        written.seed("The issue", "Idea");
+        final IssuesStoreOpener both =
+                new IssuesStoreOpener(
+                        tokens,
+                        (access, board) ->
+                                board.value().equals(slow)
+                                        ? new Hanging(memory, reading, go)
+                                        : written,
+                        instance -> null,
+                        Duration.ofSeconds(1));
+        final TrackedProject first = project(slow);
+        final TrackedProject second = project(other);
+        final PlanningStore hanging = both.open(first, () -> first);
+        final PlanningStore store = both.open(second, () -> second);
+        final Thread read = new Thread(hanging::board);
+        read.start();
+        try {
+            assertThat(reading.await(30, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("the slow board is being read")
+                    .isTrue();
+            store.board();
+            final String id = "example-project#1";
+            final List<Command> commands =
+                    List.of(
+                            new Command.Write(
+                                    "move",
+                                    id,
+                                    new Writes(
+                                            Map.of(id, "Finished"), Map.of(), Map.of(), Map.of()),
+                                    Basis.none(),
+                                    Recheck.none()));
+
+            final GroupWritten saved =
+                    store.write(store.judgment(new CommandGroup("group", commands)), commands);
+
+            assertThat(saved.commands())
+                    .as("the other board's save, the slow one still being read")
+                    .singleElement()
+                    .isInstanceOf(CommandWritten.Done.class);
+            assertThat(read.isAlive()).as("the slow read still stands").isTrue();
+        } finally {
+            go.countDown();
+            read.join(Duration.ofSeconds(30));
+        }
+    }
 }
