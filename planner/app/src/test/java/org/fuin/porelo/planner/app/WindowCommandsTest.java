@@ -173,7 +173,8 @@ class WindowCommandsTest {
                                                 ? chosen.apply(group)
                                                 : new DirectQueue(given).submit(group);
                                     },
-                                    java.time.Clock.systemUTC());
+                                    java.time.Clock.systemUTC(),
+                                    given::board);
                     ends = kept;
                     return kept;
                 };

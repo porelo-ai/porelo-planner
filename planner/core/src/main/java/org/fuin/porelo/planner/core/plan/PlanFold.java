@@ -53,6 +53,15 @@ public final class PlanFold {
      */
     public static final String SCOPE = "scope";
 
+    /** The member of a plan's start that names the newest ended save then: it reads those after. */
+    public static final String SAVES = "saves";
+
+    /** The member of an item's move that names the save that moved it. */
+    public static final String SAVE = "save";
+
+    /** The member of an item's move that names the number of the save that moved it. */
+    public static final String NUMBER = "number";
+
     private PlanFold() {}
 
     /**
@@ -147,6 +156,7 @@ public final class PlanFold {
                 held.removeIf(reason -> reason.code().equals(change.get("held")));
                 next = withHeld(next, held);
             }
+            case ISSUE_MOVED -> next = next.read(read(next.saves(), event));
             default -> {
                 // The other kinds are kept in the log alone; the plan only takes their revision.
             }
@@ -253,7 +263,29 @@ public final class PlanFold {
                 forecasts,
                 List.of(),
                 null,
-                name);
+                name,
+                change.containsKey(SAVES)
+                        ? new Plan.SavesRead(Long.parseLong(required(change, SAVES)), List.of())
+                        : null);
+    }
+
+    /** How far the ended saves are read after a move: up to its save, where it names a newer. */
+    private static Plan.@Nullable SavesRead read(
+            final Plan.@Nullable SavesRead before, final PlanEvent moved) {
+        final @Nullable String number = moved.change().get(NUMBER);
+        if (number == null) {
+            return before;
+        }
+        final long save = Long.parseLong(number);
+        if (before != null && before.number() > save) {
+            return before;
+        }
+        final List<String> items = new ArrayList<>();
+        if (before != null && before.number() == save) {
+            items.addAll(before.items());
+        }
+        items.add(moved.subject());
+        return new Plan.SavesRead(save, items);
     }
 
     /**
@@ -551,7 +583,8 @@ public final class PlanFold {
                 plan.forecasts(),
                 plan.held(),
                 plan.ended(),
-                plan.name());
+                plan.name(),
+                plan.saves());
     }
 
     private static Plan named(final Plan plan, final String name) {
@@ -568,7 +601,8 @@ public final class PlanFold {
                 plan.forecasts(),
                 plan.held(),
                 plan.ended(),
-                name);
+                name,
+                plan.saves());
     }
 
     private static Plan copy(
@@ -594,7 +628,8 @@ public final class PlanFold {
                 forecasts,
                 held,
                 ended,
-                plan.name());
+                plan.name(),
+                plan.saves());
     }
 
     private static List<String> issues(final Map<String, String> change) {

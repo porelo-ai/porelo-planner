@@ -547,9 +547,7 @@ final class SerializationCheck {
                                                 CommandOutbox.State.HELD,
                                                 new CommandOutbox.Why("Changed", "AA1", ""))))),
                 // The done command last, a task's: its record due with what a create made.
-                List.of(
-                        new CommandOutbox.RecordDue(
-                                entries.getLast().id(), "AA2", List.of("AA3"), true, true)),
+                List.of(new CommandOutbox.RecordDue(entries.getLast().id(), "AA2", List.of("AA3"))),
                 // A window's group written whole, with the version it left of its item, sent again
                 // by the planner on its own after the tracker told nothing.
                 List.of(
@@ -609,24 +607,9 @@ final class SerializationCheck {
                                                         "C0DE:1234:ABCD")))
                                 : List.of(),
                         CommandOutbox.NOW,
-                        // A window's or a task's save keeps the plan's events of its moves; a run's
-                        // none.
-                        number % 2 == 0
-                                ? CommandOutbox.PlanDue.NONE
-                                : new CommandOutbox.PlanDue(
-                                        "plan-1",
-                                        7,
-                                        List.of(
-                                                new CommandOutbox.Move(
-                                                        "AA1",
-                                                        "ST1",
-                                                        "Building",
-                                                        "Review",
-                                                        "TASK",
-                                                        "author",
-                                                        "offer-1",
-                                                        "MOVED",
-                                                        "Moved by its maker."))))
+                        // A window's or a task's save keeps where its item came from; a run's
+                        // nothing.
+                        number % 2 == 0 ? Map.of() : Map.of("AA1", "Building"))
                 // A task's group queued by no window; a run's by none either: the window's own
                 // group stands behind the one written.
                 .queued(

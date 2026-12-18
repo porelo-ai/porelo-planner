@@ -1,19 +1,31 @@
 package org.fuin.porelo.planner.app;
 
 import java.time.Clock;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.EndedSave;
+import org.fuin.porelo.planner.store.EndedSaves;
 import org.fuin.porelo.planner.store.Rebasing;
+import org.fuin.porelo.planner.store.StatesBefore;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -43,6 +55,45 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     private final KeptKeys keys;
 
+    /** The board the store holds, read for where a group's items come from. */
+    private final Supplier<Board> board;
+
+    /** Held over one group's write and its number, so the saves are numbered as they were made. */
+    private final ReentrantLock writing = new ReentrantLock(true);
+
+    /** The newest saves that ended, in order; guarded by {@link #ended}. */
+    private final Deque<EndedSave> numbered = new ArrayDeque<>();
+
+    /** The number of the newest save that ended; guarded by {@link #ended}. */
+    private long newest;
+
+    /** The items the group being written moves; guarded by {@link #ended}. */
+    private Set<String> open = Set.of();
+
+    /** The saves as they are read, numbered in memory: a reader raises the count past its own. */
+    private final EndedSaves saves =
+            new EndedSaves() {
+                @Override
+                public Since since(final long after) {
+                    synchronized (ended) {
+                        final @Nullable EndedSave oldest = numbered.peekFirst();
+                        return new Since(
+                                numbered.stream().filter(each -> each.number() > after).toList(),
+                                newest,
+                                oldest != null && after < oldest.number() - 1,
+                                open,
+                                Map.of());
+                    }
+                }
+
+                @Override
+                public void past(final long number) {
+                    synchronized (ended) {
+                        newest = Math.max(newest, number);
+                    }
+                }
+            };
+
     /**
      * How one group ended.
      *
@@ -61,11 +112,17 @@ final class DirectSaves implements CommandQueue, HeldSaves {
      * @param project the project's checked name
      * @param direct the queue that writes a group on the call
      * @param clock when a group is written
+     * @param board reads the board the store holds
      */
-    DirectSaves(final String project, final CommandQueue direct, final Clock clock) {
+    DirectSaves(
+            final String project,
+            final CommandQueue direct,
+            final Clock clock,
+            final Supplier<Board> board) {
         this.project = project;
         this.direct = direct;
         this.clock = clock;
+        this.board = board;
         this.keys = KeptKeys.inMemory(project, clock);
     }
 
@@ -76,12 +133,12 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     @Override
     public CommandOutcome submit(final CommandGroup group) {
-        return kept(group, direct.submit(group));
+        return kept(group, written(group, direct::submit));
     }
 
     @Override
     public CommandOutcome queue(final CommandGroup group) {
-        final CommandOutcome outcome = direct.submit(group);
+        final CommandOutcome outcome = written(group, direct::submit);
         if (outcome instanceof CommandOutcome.Refused refused
                 && refused.cause() instanceof Error error) {
             // Goes on to the caller as a planner that dies: what it left due is settled at the next
@@ -89,6 +146,96 @@ final class DirectSaves implements CommandQueue, HeldSaves {
             throw error;
         }
         return kept(group, outcome);
+    }
+
+    @Override
+    public EndedSaves ended() {
+        return saves;
+    }
+
+    /**
+     * Writes a group and numbers it with the states it moved its items from and to; a run's group
+     * is not numbered, as its run tells its moves.
+     */
+    private CommandOutcome written(
+            final CommandGroup group, final Function<CommandGroup, CommandOutcome> write) {
+        final Set<String> items = new HashSet<>();
+        group.commands().forEach(command -> items.addAll(gives(command).keySet()));
+        writing.lock();
+        try {
+            final Map<String, Map<String, String>> before =
+                    group.story().isEmpty() && !items.isEmpty()
+                            ? StatesBefore.each(held(), group.commands())
+                            : Map.of();
+            synchronized (ended) {
+                open = Set.copyOf(items);
+            }
+            final CommandOutcome outcome = write.apply(group);
+            final List<Command> stand =
+                    switch (outcome) {
+                        case CommandOutcome.Done _ -> group.commands();
+                        case CommandOutcome.Refused refused -> refused.done();
+                        case CommandOutcome.Held held -> held.done();
+                    };
+            if (group.story().isEmpty() && !stand.isEmpty()) {
+                number(group, before, stand);
+            }
+            return outcome;
+        } finally {
+            synchronized (ended) {
+                open = Set.of();
+            }
+            writing.unlock();
+        }
+    }
+
+    private void number(
+            final CommandGroup group,
+            final Map<String, Map<String, String>> before,
+            final List<Command> stand) {
+        final Map<String, String> from = new HashMap<>();
+        final Map<String, String> to = new HashMap<>();
+        for (final Command command : stand) {
+            final Map<String, String> gives = gives(command);
+            before.getOrDefault(command.id(), Map.of())
+                    .forEach(
+                            (item, state) -> {
+                                from.putIfAbsent(item, state);
+                                to.put(item, Objects.requireNonNull(gives.get(item)));
+                            });
+        }
+        synchronized (ended) {
+            newest++;
+            numbered.addLast(
+                    new EndedSave(newest, group.id(), group.caller(), clock.instant(), from, to));
+            while (numbered.size() > MOST_KEPT) {
+                numbered.removeFirst();
+            }
+        }
+    }
+
+    /** The state a command gives each item it moves. */
+    private static Map<String, String> gives(final Command command) {
+        if (!(command instanceof Command.Write write)) {
+            return Map.of();
+        }
+        final Map<String, String> states = new HashMap<>(write.writes().stories());
+        states.putAll(write.writes().issues());
+        return states;
+    }
+
+    /** The board the store holds, or null when it cannot answer; the write goes on either way. */
+    private @Nullable Board held() {
+        try {
+            return board.get();
+        } catch (final RuntimeException unread) {
+            LOG.warn(
+                    "The board before a save of project {} could not be read, so where its items"
+                            + " came from is told by nobody: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unread.getMessage())));
+            return null;
+        }
     }
 
     /** Keeps how a group ended, so its state is read by its id and by its caller's key. */
@@ -175,7 +322,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     @Override
     public CommandOutcome submitUnread(final CommandGroup group) {
-        return kept(group, direct.submitUnread(group));
+        return kept(group, written(group, direct::submitUnread));
     }
 
     @Override

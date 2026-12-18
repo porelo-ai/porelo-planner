@@ -59,6 +59,25 @@ public final class StatesBefore {
         }
     }
 
+    /**
+     * Answers for each command on its own the states the items it moves stand in right before it, a
+     * command behind others of the same batch seeing what those before it gave.
+     *
+     * @param board the board read right before the commands, or null when none was read
+     * @param commands the commands about to be written together
+     * @return by a command's id each item's state, by the item's id
+     */
+    public static Map<String, Map<String, String>> each(
+            final @Nullable Board board, final List<Command> commands) {
+        final StatesBefore states = new StatesBefore();
+        final Map<String, Map<String, String>> each = new LinkedHashMap<>();
+        for (final Command command : commands) {
+            each.put(command.id(), states.of(board, List.of(command)));
+            states.wrote(List.of(command));
+        }
+        return each;
+    }
+
     private void put(
             final Map<String, String> from, final String id, final @Nullable String shown) {
         final @Nullable String state = written.containsKey(id) ? written.get(id) : shown;

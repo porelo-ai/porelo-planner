@@ -31,6 +31,20 @@ public interface PlanMakers {
     }
 
     /**
+     * The maker of a save that ended, named by the label the save kept of its caller: a person for
+     * none, else the task by its role and offer where the work record still names one, and by the
+     * label itself where it names none.
+     *
+     * @param work the work record as it stands
+     * @param story the story whose item the save moved
+     * @param caller the save's label of its caller, empty for the person's
+     * @return the maker
+     */
+    default Maker saved(final Snapshot work, final String story, final String caller) {
+        return caller.isEmpty() ? Maker.PERSON : Maker.label(caller);
+    }
+
+    /**
      * The reason the maker of the change being written gave for it.
      *
      * @param work the work record as it stood before the change

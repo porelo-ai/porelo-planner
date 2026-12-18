@@ -388,7 +388,7 @@ class QueuedSavesTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file));
-        assertThat(former.get("format").asInt()).as("written in form 12").isEqualTo(12);
+        assertThat(former.get("format").asInt()).as("written in this form").isEqualTo(13);
         former.put("format", 9);
         CommandOutboxTest.formTen(former);
         former.get("written")
@@ -405,7 +405,7 @@ class QueuedSavesTest {
         again.keep("g2", "", "r2", List.of("AA1"), Map.of());
         assertThat(Files.readString(file))
                 .as("written in the new form")
-                .contains("\"format\":12", "\"note\":\"NONE\"");
+                .contains("\"format\":13", "\"note\":\"NONE\"");
         again.close();
     }
 }

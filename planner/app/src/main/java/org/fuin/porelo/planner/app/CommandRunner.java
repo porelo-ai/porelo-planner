@@ -69,7 +69,6 @@ final class CommandRunner implements CommandQueue {
     private final PlanningStore store;
     private final Duration shortestWait;
     private final Runnable waited;
-    private final PlanSaves plans;
     private final Object gate = new Object();
 
     /**
@@ -138,24 +137,7 @@ final class CommandRunner implements CommandQueue {
      * @param store the project's store
      */
     CommandRunner(final CommandOutbox outbox, final PlanningStore store) {
-        this(outbox, store, SHORTEST_WAIT, () -> {}, PlanSaves.NONE);
-    }
-
-    /**
-     * Runs one project's commands, a save the tracker limited sent again once its wait passed, with
-     * no plan told of its moves.
-     *
-     * @param outbox the project's outbox, open
-     * @param store the project's store
-     * @param shortestWait the shortest wait before a save the tracker limited is sent again
-     * @param waited told each time a group is put back to wait for the tracker
-     */
-    CommandRunner(
-            final CommandOutbox outbox,
-            final PlanningStore store,
-            final Duration shortestWait,
-            final Runnable waited) {
-        this(outbox, store, shortestWait, waited, PlanSaves.NONE);
+        this(outbox, store, SHORTEST_WAIT, () -> {});
     }
 
     /**
@@ -166,62 +148,16 @@ final class CommandRunner implements CommandQueue {
      * @param shortestWait the shortest wait before a save the tracker limited is sent again
      * @param waited told each time a group is put back to wait for the tracker, so its next run is
      *     set
-     * @param plans the project's plan, told of the moves of a window's and a task's save
      */
     CommandRunner(
             final CommandOutbox outbox,
             final PlanningStore store,
             final Duration shortestWait,
-            final Runnable waited,
-            final PlanSaves plans) {
+            final Runnable waited) {
         this.outbox = outbox;
         this.store = store;
         this.shortestWait = shortestWait;
         this.waited = waited;
-        this.plans = plans;
-    }
-
-    /**
-     * The project's plan as the runner tells it the moves of a window's and a task's save: read
-     * before the save's write and kept in the outbox with its command, then written to the plan's
-     * log by the command's id once the write stands, at once or at the next start. A run's save is
-     * told by its run and never here.
-     */
-    interface PlanSaves {
-
-        /** No plan: no move is kept or told. */
-        PlanSaves NONE =
-                new PlanSaves() {
-                    @Override
-                    public Map<String, CommandOutbox.PlanDue> moving(final List<Command> commands) {
-                        return Map.of();
-                    }
-
-                    @Override
-                    public @Nullable String record(
-                            final String command, final CommandOutbox.PlanDue due) {
-                        return "no plan is kept";
-                    }
-                };
-
-        /**
-         * The plan's events the commands about to be written make, read before their write.
-         *
-         * @param commands the commands, in their group's order
-         * @return each command's events by its id; a command the plan tells nothing of is left out
-         */
-        Map<String, CommandOutbox.PlanDue> moving(List<Command> commands);
-
-        /**
-         * Writes a written command's events to the plan's log by its id, each once.
-         *
-         * @param command the command's id
-         * @param due its events, as read before its write
-         * @return null when they are in the log, else why they never can be, such as no plan
-         *     running any more
-         * @throws RuntimeException when the log cannot be written now; the events stay due
-         */
-        @Nullable String record(String command, CommandOutbox.PlanDue due);
     }
 
     @Override
@@ -533,10 +469,6 @@ final class CommandRunner implements CommandQueue {
     boolean resume(final java.util.Collection<String> atOpen, final Around around) {
         enter();
         try {
-            // Writes whose plan's events were due at the open were cut off before they were told.
-            for (final CommandOutbox.Unrecorded found : outbox.unrecorded()) {
-                told(found.id(), found.due());
-            }
             // Writes whose record was due at the open were cut off before their run named them.
             for (final CommandOutbox.Unnamed found : outbox.unnamed()) {
                 final CommandOutcome.Created made = found.created();
@@ -1611,15 +1543,8 @@ final class CommandRunner implements CommandQueue {
             this.caller = caller;
         }
 
-        /** Reads the states the batch's items stand in, while it is the batch's turn. */
-        void before(final List<Command> batch) {
-            @Nullable Board board;
-            try {
-                board = store.board();
-            } catch (final RuntimeException unread) {
-                LOG.warn("The board before a task's write could not be read: {}", cause(unread));
-                board = null;
-            }
+        /** Takes the states the batch's items stand in, read while it is the batch's turn. */
+        void before(final @Nullable Board board, final List<Command> batch) {
             from = states.of(board, batch);
         }
 
@@ -1634,84 +1559,17 @@ final class CommandRunner implements CommandQueue {
         }
     }
 
-    /**
-     * The plan's events of the commands of a window's or a task's group about to be written; none
-     * for a run's group, whose run tells its own moves, and none when the plan cannot be read, as
-     * the save goes on without them.
-     */
-    private Map<String, CommandOutbox.PlanDue> moving(
-            final String group, final List<Command> left) {
-        if (!outbox.story(group).isEmpty()) {
-            return Map.of();
-        }
+    /** The board a group is about to be written on, or null when it cannot be read. */
+    private @Nullable Board boardBefore(final String group) {
         try {
-            // Read on the worker's thread, which serves no call: the group names who queued it.
-            final @Nullable Caller by = queuedBy(group);
-            return by == null
-                    ? plans.moving(left)
-                    : CallerMakers.queuedBy(by, () -> plans.moving(left));
+            return store.board();
         } catch (final RuntimeException unread) {
             LOG.warn(
-                    "The plan's moves of group {} were not read, so the plan does not tell them: {}",
+                    "The board before the write of group {} could not be read, so where its items"
+                            + " came from is told by nobody: {}",
                     LogText.of(group),
                     cause(unread));
-            return Map.of();
-        }
-    }
-
-    /**
-     * The caller a group was queued for: the task its call named, the person for a window's save,
-     * or null for a group that names neither, whose moves are named by the thread that runs it.
-     */
-    private @Nullable Caller queuedBy(final String group) {
-        final String caller = outbox.caller(group);
-        if (!caller.isEmpty()) {
-            return new Caller(caller);
-        }
-        return outbox.window(group).isEmpty() ? null : Caller.WINDOW;
-    }
-
-    /** Tells the plan the moves of the commands of a run that stand now. */
-    private void told(final Run run, final List<Command> stand) {
-        for (final Command command : stand) {
-            final CommandOutbox.@Nullable PlanDue due = run.moving().get(command.id());
-            if (due != null && !due.none()) {
-                told(command.id(), due);
-            }
-        }
-    }
-
-    /**
-     * Writes a written command's moves to the plan's log by its id and clears them due in the
-     * outbox; a write that fails leaves them due for the next start, which writes each once. Moves
-     * the plan can never take are cleared with a line that says why.
-     */
-    private void told(final String id, final CommandOutbox.PlanDue due) {
-        final @Nullable String never;
-        try {
-            never = plans.record(id, due);
-        } catch (final RuntimeException unwritten) {
-            LOG.warn(
-                    "The plan's events of command {} were not written, the next start writes them:"
-                            + " {}",
-                    LogText.of(id),
-                    cause(unwritten));
-            return;
-        }
-        if (never != null) {
-            LOG.info(
-                    "The plan's events of command {} are dropped: {}",
-                    LogText.of(id),
-                    LogText.of(never));
-        }
-        try {
-            outbox.planned(List.of(id));
-        } catch (final RuntimeException unmarked) {
-            LOG.warn(
-                    "The outbox could not clear the plan's events of command {}, so the next start"
-                            + " looks for them in the plan's log again: {}",
-                    LogText.of(id),
-                    cause(unmarked));
+            return null;
         }
     }
 
@@ -1828,12 +1686,14 @@ final class CommandRunner implements CommandQueue {
         } catch (final RuntimeException refused) {
             return unjudged(group, answered, refused, done, left);
         }
+        // A run's save is told by its run, so nobody asks where its items came from.
+        final boolean asked = outbox.story(group).isEmpty();
+        final @Nullable Board before = naming != null || asked ? boardBefore(group) : null;
         if (naming != null) {
-            naming.before(left);
+            naming.before(before, left);
         }
-        final Map<String, CommandOutbox.PlanDue> moving = moving(group, left);
         try {
-            outbox.begin(ids(left), moving);
+            outbox.begin(ids(left), asked ? StatesBefore.each(before, left) : Map.of());
             tellBegun(group);
         } catch (final RuntimeException unbegun) {
             // Nothing was called: the group is held for the owner account if the outbox
@@ -1860,7 +1720,6 @@ final class CommandRunner implements CommandQueue {
                         done,
                         created,
                         naming,
-                        moving,
                         !outbox.story(group).isEmpty(),
                         answered,
                         new ArrayList<>()),
@@ -1956,7 +1815,6 @@ final class CommandRunner implements CommandQueue {
      * @param done the commands written, before this run and in it
      * @param created what each create written made, by its command's id
      * @param naming what names a task's group on its items, or null
-     * @param moving the plan's events of each command's moves, by its id
      * @param ofRun whether a story's run saves the group: it repairs its own, so nothing of it is
      *     sent again behind it
      * @param answered whether its caller waits for this very answer
@@ -1970,7 +1828,6 @@ final class CommandRunner implements CommandQueue {
             List<Command> done,
             Map<String, CommandOutcome.Created> created,
             @Nullable Naming naming,
-            Map<String, CommandOutbox.PlanDue> moving,
             boolean ofRun,
             boolean answered,
             List<Stopped> stopped) {
@@ -2086,7 +1943,6 @@ final class CommandRunner implements CommandQueue {
                     }
                     return unkept(run.group(), unkept, run.done(), run.others(null), written);
                 }
-                told(run, stand);
                 final Naming naming = run.naming();
                 if (naming != null) {
                     naming.wrote(stand, run.created());
@@ -2261,7 +2117,6 @@ final class CommandRunner implements CommandQueue {
         if (!found.isEmpty()) {
             run.done().addAll(found);
             found.forEach(command -> written.add(run.target(command)));
-            told(run, found);
             final Naming naming = run.naming();
             if (naming != null) {
                 // Found standing on the board after its call failed: named as one written.

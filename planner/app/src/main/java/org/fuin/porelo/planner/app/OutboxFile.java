@@ -32,6 +32,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -107,7 +108,8 @@ final class OutboxFile {
                 || format.intValue() < 9 && !begunless(tree)
                 || format.intValue() < 10 && !noteless(tree)
                 || format.intValue() < 11 && !unnumbered(tree)
-                || format.intValue() < FORMAT && holdsResult(tree)) {
+                || format.intValue() < 12 && holdsResult(tree)
+                || format.intValue() < FORMAT && !plansRead(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -193,7 +195,7 @@ final class OutboxFile {
                     return false;
                 }
                 // A form before the plan's events kept none due.
-                command.set("plan", WorkRecord.JSON.valueToTree(CommandOutbox.PlanDue.NONE));
+                command.putObject("plan").putArray("moves");
                 if (format >= 6) {
                     continue;
                 }
@@ -302,11 +304,10 @@ final class OutboxFile {
     }
 
     /**
-     * Reads a file of form 10 or earlier as this form: no group that ended had a number, a caller,
-     * a reason or states, so the numbers begin after it; nothing was known of one in part; no
-     * reason named a failure's class; no command kept when it began, and each could not stand
-     * without every one of its group before it; no try was looked up or ended more commands than
-     * its own.
+     * Reads a file of form 10 or earlier as form 11: no group that ended had a number, a caller, a
+     * reason or states, so the numbers begin after it; nothing was known of one in part; no reason
+     * named a failure's class; no command kept when it began, and each could not stand without
+     * every one of its group before it; no try was looked up or ended more commands than its own.
      *
      * @return false when the file holds what its form did not keep
      */
@@ -365,6 +366,58 @@ final class OutboxFile {
                     tried.putArray("matches");
                     tried.putObject("outcomes");
                 }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Reads a file of an earlier form as this form, in which the plans read the saves that ended
+     * instead of being told of them: a command keeps of the plan's events it had due only where
+     * each item came from, and a record due names the task and nothing else.
+     *
+     * @return false when the file holds what its form did not keep
+     */
+    static boolean plansRead(final JsonNode tree) {
+        final List<JsonNode> lists = new ArrayList<>();
+        lists.add(tree.get("entries"));
+        final JsonNode kept = tree.get("earlier");
+        if (kept != null && kept.isArray()) {
+            kept.values().forEach(each -> lists.add(each.get("entries")));
+        }
+        for (final JsonNode list : lists) {
+            if (list == null || !list.isArray()) {
+                return false;
+            }
+            for (final JsonNode entry : list.values()) {
+                if (!(entry instanceof ObjectNode command)
+                        || command.has("before")
+                        || !(command.remove("plan") instanceof ObjectNode due)
+                        || !(due.get("moves") instanceof ArrayNode moves)) {
+                    return false;
+                }
+                final ObjectNode before = command.putObject("before");
+                for (final JsonNode move : moves.values()) {
+                    if (!move.path("item").isString() || !move.path("from").isString()) {
+                        return false;
+                    }
+                    before.put(move.path("item").stringValue(), move.path("from").stringValue());
+                }
+            }
+        }
+        if (!(tree.get("recordsDue") instanceof ArrayNode marks)) {
+            return false;
+        }
+        for (int at = marks.size() - 1; at >= 0; at--) {
+            if (!(marks.get(at) instanceof ObjectNode due)
+                    || !(due.remove("plan") instanceof JsonNode plan)
+                    || !plan.isBoolean()
+                    || !(due.remove("name") instanceof JsonNode name)
+                    || !name.isBoolean()) {
+                return false;
+            }
+            if (!name.booleanValue()) {
+                marks.remove(at);
             }
         }
         return true;
@@ -510,7 +563,9 @@ final class OutboxFile {
                 throw new IllegalArgumentException("a reason out of place");
             }
             if (!each.before().keySet().stream().allMatch(OutboxFile::item)
-                    || !each.after().keySet().stream().allMatch(OutboxFile::item)) {
+                    || !each.after().keySet().stream().allMatch(OutboxFile::item)
+                    || !each.before().values().stream().allMatch(OutboxFile::state)
+                    || !each.after().values().stream().allMatch(OutboxFile::state)) {
                 throw new IllegalArgumentException("a state of no item");
             }
             for (final Entry refused : each.refused()) {
@@ -523,10 +578,8 @@ final class OutboxFile {
     }
 
     /**
-     * Checks the records due: each of a command of this source's own that stands written, each
-     * once, with a duty left: the record naming the task only of one a task made, the plan's events
-     * only of one that keeps moves the plan tells; naming what a create made as item ids, or
-     * nothing.
+     * Checks the records due: each of a task's command of this source's own that stands written,
+     * each once; naming what a create made as item ids, or nothing.
      */
     static void marked(final List<RecordDue> due, final List<Entry> entries) {
         final java.util.Map<String, Entry> written = new java.util.HashMap<>();
@@ -534,11 +587,7 @@ final class OutboxFile {
         final Set<String> seen = new HashSet<>();
         for (final RecordDue mark : due) {
             final @Nullable Entry entry = written.get(mark.id());
-            if (entry == null
-                    || !seen.add(mark.id())
-                    || !mark.name() && !mark.plan()
-                    || mark.name() && entry.caller().isEmpty()
-                    || mark.plan() && entry.plan().none()) {
+            if (entry == null || !seen.add(mark.id()) || entry.caller().isEmpty()) {
                 throw new IllegalArgumentException("a record due of no written command of its own");
             }
             if (mark.made().isEmpty() ? !mark.issues().isEmpty() : !item(mark.made())) {
@@ -548,6 +597,13 @@ final class OutboxFile {
                 throw new IllegalArgumentException("a record due naming no item");
             }
         }
+    }
+
+    /** Whether a text is a state as a store answers one: not blank, short, with no control. */
+    static boolean state(final String state) {
+        return !state.isBlank()
+                && state.codePointCount(0, state.length()) <= MOST_SUBJECT
+                && state.codePoints().noneMatch(Character::isISOControl);
     }
 
     /** Whether a text is an item's id as a store answers one: short, with no space or control. */
@@ -619,16 +675,18 @@ final class OutboxFile {
                     .resumed(entry.resumed())
                     .tried(entry.tries())
                     .until(entry.notBefore())
-                    .planned(entry.plan())
+                    .from(entry.before())
                     .queued(entry.window(), entry.behind())
                     .begun(entry.begun())
                     .needing(entry.needs())
                     .equals(entry)) {
                 throw new IllegalArgumentException("changes not of their kind");
             }
-            if (!entry.plan().sound() || !entry.plan().none() && !entry.story().isEmpty()) {
-                // A run's save is told by its run, never by a plan's events due in the outbox.
-                throw new IllegalArgumentException("plan's events out of place");
+            if (!entry.gives().keySet().containsAll(entry.before().keySet())
+                    || !entry.before().values().stream().allMatch(OutboxFile::state)
+                    || !entry.before().isEmpty() && !entry.story().isEmpty()) {
+                // A run's save is told by its run, never by the states it keeps here.
+                throw new IllegalArgumentException("a state before of no item it moves");
             }
             if (entry.waits() && (!runs || entry.state() != State.QUEUED)) {
                 // Only a command of this source put back to wait for the tracker waits for it.

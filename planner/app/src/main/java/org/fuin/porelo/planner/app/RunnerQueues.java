@@ -193,13 +193,7 @@ final class RunnerQueues implements ProjectQueues {
                             outbox,
                             store,
                             limits.retryPause(CommandRunner.SHORTEST_WAIT),
-                            this::set,
-                            // Before the resume began no plan is had: those saves are noted after.
-                            new OutboxPlanSaves(
-                                    () -> {
-                                        final @Nullable WorkRun now = work;
-                                        return now == null ? List.of() : now.allPlans();
-                                    }));
+                            this::set);
             this.saved = saved;
             // Its windows see a queued save start, as they see it end.
             runner.onBegun(saved);
@@ -295,6 +289,11 @@ final class RunnerQueues implements ProjectQueues {
         @Override
         public boolean letGo(final String group) {
             return runner.letGo(group);
+        }
+
+        @Override
+        public org.fuin.porelo.planner.store.EndedSaves ended() {
+            return outbox;
         }
 
         @Override

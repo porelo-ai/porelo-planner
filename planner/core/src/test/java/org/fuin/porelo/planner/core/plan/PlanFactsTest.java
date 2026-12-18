@@ -129,10 +129,9 @@ class PlanFactsTest {
                         issue("DD1", "Backlog", null),
                         issue("NN1", "Building", null).withPriority("Low"),
                         issue("NN1.1", "Backlog", "NN1"));
-        assertThat(BoardMoves.events(plan, board, moved, Maker.PLANNER, PlanReasons.SAVED, T0))
-                .as("the issue's move is the plan's event")
-                .extracting(PlanEvent::subject, event -> event.change().get("to"))
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("NN1", "Building"));
+        assertThat(BoardStates.of(plan, moved))
+                .as("the issue's state is the plan's, so its move is the plan's event")
+                .containsEntry("NN1", "Building");
     }
 
     @Test

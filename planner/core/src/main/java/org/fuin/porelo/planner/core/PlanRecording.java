@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.EndedSaves;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -45,14 +46,17 @@ final class PlanRecording implements WorkRun.Record {
     private final List<Map<Plans, Runnable>> writing = new ArrayList<>();
     private final Clock clock;
     private final Supplier<Board> board;
+    private final Supplier<EndedSaves> ended;
 
     PlanRecording(
             final WorkRun.Record record,
             final PlanSetup setup,
             final Clock clock,
-            final Supplier<Board> board) {
+            final Supplier<Board> board,
+            final Supplier<EndedSaves> ended) {
         this.record = record;
         this.board = board;
+        this.ended = ended;
         this.setup = setup;
         this.writes = new PlanWrites(setup);
         this.clock = clock;
@@ -127,7 +131,7 @@ final class PlanRecording implements WorkRun.Record {
             return plans.computeIfAbsent(
                     id,
                     key -> {
-                        final Plans made = new Plans(key, record, setup, clock, board);
+                        final Plans made = new Plans(key, record, setup, clock, board, ended);
                         // A write open across the project's plans holds a plan made meanwhile too.
                         writing.forEach(open -> open.put(made, made.writing()));
                         return made;
@@ -166,6 +170,11 @@ final class PlanRecording implements WorkRun.Record {
         synchronized (plans) {
             return List.copyOf(plans.values());
         }
+    }
+
+    /** Has every plan read the saves that ended while it was not open. */
+    void opened() {
+        allPlans().forEach(Plans::opened);
     }
 
     /**
@@ -444,7 +453,11 @@ final class PlanRecording implements WorkRun.Record {
                     (id, events) -> {
                         final List<PlanStore.Line> pending =
                                 new ArrayList<>(lines.getOrDefault(id, List.of()));
-                        for (final PlanEvent event : events) {
+                        for (final PlanEvent each : events) {
+                            final PlanEvent event =
+                                    each.kind() == EventKind.PLAN_STARTED
+                                            ? Plans.readingFrom(each, ended.get())
+                                            : each;
                             pending.add(new PlanStore.Line(0, setup.codec().line(event)));
                             done.took(id, event);
                         }

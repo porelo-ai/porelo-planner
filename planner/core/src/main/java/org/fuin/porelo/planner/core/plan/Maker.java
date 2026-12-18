@@ -7,8 +7,9 @@ import org.jspecify.annotations.Nullable;
  * an account's name.
  *
  * @param kind the kind of maker
- * @param role the role of a task, null for any other maker
- * @param task the offer of a task, null for any other maker
+ * @param role the role of a task, null for a task no offer names and for any other maker
+ * @param task the offer of a task, or the label its call was certified under when no offer of the
+ *     work record names it; null for any other maker
  */
 public record Maker(Kind kind, @Nullable String role, @Nullable String task) {
 
@@ -34,10 +35,9 @@ public record Maker(Kind kind, @Nullable String role, @Nullable String task) {
     /** The planner. */
     public static final Maker PLANNER = new Maker(Kind.PLANNER, null, null);
 
-    /** A task names its role and offer; no other maker names either. */
+    /** A task names its offer with its role, or its label alone; no other maker names either. */
     public Maker {
-        if ((kind == Kind.TASK) != (role != null && task != null)
-                || kind != Kind.TASK && (role != null || task != null)) {
+        if ((kind == Kind.TASK) != (task != null) || kind != Kind.TASK && role != null) {
             throw new IllegalArgumentException("Only a task maker names its role and offer");
         }
         if (role != null && !org.fuin.porelo.planner.core.Role.sound(role)) {
@@ -67,5 +67,15 @@ public record Maker(Kind kind, @Nullable String role, @Nullable String task) {
      */
     public static Maker task(final String role, final String offer) {
         return new Maker(Kind.TASK, role, offer);
+    }
+
+    /**
+     * A task no offer of the work record names any more, by the label its call was certified under.
+     *
+     * @param label the label, {@code task:<project>:<task>}
+     * @return the maker
+     */
+    public static Maker label(final String label) {
+        return new Maker(Kind.TASK, null, label);
     }
 }

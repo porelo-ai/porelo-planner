@@ -82,7 +82,6 @@ app.OfferHandover planner
 app.OfferStarter planner
 app.OutboxFile tracker
 app.OutboxHeldSaves tracker
-app.OutboxPlanSaves planner
 app.OutboxRecovery tracker
 app.OutboxResave planner
 app.OutboxStates tracker
@@ -305,6 +304,8 @@ store.CommandWritten tracker
 store.Correction tracker
 store.Dependencies tracker
 store.DirectQueue tracker
+store.EndedSave tracker
+store.EndedSaves tracker
 store.Fields tracker
 store.FinishedStory tracker
 store.ForgeAnswer tracker
@@ -328,6 +329,7 @@ store.Revision tracker
 store.Risk tracker
 store.SaveOrder tracker
 store.SaveTurns tracker
+store.Sought tracker
 store.StageEntry tracker
 store.StageMetrics planner
 store.StageResult tracker

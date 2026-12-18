@@ -158,6 +158,12 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         if (plan.name() != null) {
             node.put("name", plan.name());
         }
+        final Plan.@Nullable SavesRead read = plan.saves();
+        if (read != null) {
+            final ObjectNode saves = node.putObject("saves");
+            saves.put("number", read.number());
+            strings(saves.putArray("items"), read.items());
+        }
         // The plan's issues in its order, each with its story, absent for an issue of no story.
         final ArrayNode scope = node.putArray("scope");
         for (final Scope.Entry entry : plan.scope().issues()) {
@@ -365,6 +371,7 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         final List<Reason> held = new ArrayList<>();
         node.required("held").forEach(reason -> held.add(reason(reason)));
         final JsonNode ended = node.get("ended");
+        final JsonNode saves = node.get("saves");
         return new Plan(
                 text(node.required("id")),
                 PlanState.valueOf(text(node.required("state"))),
@@ -383,7 +390,12 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                 forecasts,
                 held,
                 ended == null ? null : reason(ended),
-                optional(node, "name"));
+                optional(node, "name"),
+                saves == null
+                        ? null
+                        : new Plan.SavesRead(
+                                saves.required("number").longValue(),
+                                strings(saves.required("items"))));
     }
 
     private static Inputs inputs(final JsonNode node) {

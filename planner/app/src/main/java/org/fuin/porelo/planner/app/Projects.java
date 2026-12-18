@@ -603,7 +603,10 @@ public final class Projects {
                 // on the call; how each ended is kept for the save's state.
                 queue =
                         new DirectSaves(
-                                project, new DirectQueue(store), java.time.Clock.systemUTC());
+                                project,
+                                new DirectQueue(store),
+                                java.time.Clock.systemUTC(),
+                                store::board);
             }
             final WorkRun work =
                     new WorkRun(
@@ -620,6 +623,9 @@ public final class Projects {
                             new CallerQueue(project, queue),
                             planSetup(project, store::board, rules, velocities.of(project, store)),
                             place);
+            // Its plans read the saves that ended before they were opened, first of all: a save
+            // made from here on is numbered above what they read.
+            work.plansOpened();
             // What its plans need is held again before anything else of it goes on.
             place.look();
             // Readers no longer repair, so a save that died midway is settled here, once; one the

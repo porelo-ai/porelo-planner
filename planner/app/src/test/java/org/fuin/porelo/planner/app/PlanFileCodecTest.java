@@ -179,6 +179,60 @@ class PlanFileCodecTest {
     }
 
     @Test
+    void howFarThePlanReadTheSavesReadsBackWithAMoveOfATaskNamedByItsLabel() {
+        // Harm: a restarted plan reads every save again, or its file is refused for a task no
+        // offer names.
+        final PlanEvent start = started(1);
+        final java.util.Map<String, String> change = new java.util.HashMap<>(start.change());
+        change.put("saves", "4");
+        final PlanEvent reading =
+                new PlanEvent(
+                        1,
+                        start.at(),
+                        start.kind(),
+                        start.maker(),
+                        start.reason(),
+                        null,
+                        start.subject(),
+                        change);
+        final PlanEvent moved =
+                new PlanEvent(
+                        2,
+                        start.at(),
+                        EventKind.ISSUE_MOVED,
+                        Maker.label("task:project:gone"),
+                        org.fuin.porelo.planner.core.plan.PlanReasons.MOVED,
+                        null,
+                        "AA1",
+                        java.util.Map.of("save", "g7", "number", "7"));
+
+        final byte[] first =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(reading))), 1);
+        final byte[] second =
+                codec.apply(first, List.of(new PlanStore.Line(2, codec.line(moved))), 1);
+
+        assertThat(codec.file(first).plan().saves())
+                .as("from its start")
+                .isEqualTo(new Plan.SavesRead(4, List.of()));
+        assertThat(codec.file(second).plan().saves())
+                .as("after the move")
+                .isEqualTo(new Plan.SavesRead(7, List.of("AA1")));
+        assertThat(codec.event(codec.line(moved))).as("the move read back").isEqualTo(moved);
+        assertThat(
+                        codec.file(
+                                        codec.apply(
+                                                null,
+                                                List.of(
+                                                        new PlanStore.Line(
+                                                                1, codec.line(started(1)))),
+                                                1))
+                                .plan()
+                                .saves())
+                .as("a start that names none")
+                .isNull();
+    }
+
+    @Test
     void aRenamedPlansNameReadsBackAndAFileWithoutOneReadsWithNone() {
         // Harm: a restart forgets the person's name, or a file written before names were kept no
         // longer loads.

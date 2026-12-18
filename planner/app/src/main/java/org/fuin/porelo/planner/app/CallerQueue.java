@@ -86,6 +86,11 @@ final class CallerQueue implements CommandQueue {
     }
 
     @Override
+    public org.fuin.porelo.planner.store.EndedSaves ended() {
+        return queue.ended();
+    }
+
+    @Override
     public Known known(final String group) {
         return queue.known(group);
     }

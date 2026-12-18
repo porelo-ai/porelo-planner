@@ -315,6 +315,106 @@ class PlanEventsHttpTest {
     }
 
     @Test
+    void aTasksMoveThatEndedBeforeThePlansWereOpenedIsInThePlansEventsOnce() throws Exception {
+        // Harm: a task moves an issue of a running plan while the planner starts, before its plans
+        // are opened, and the plan never tells the move, as nothing asked it at that moment.
+        changes.close();
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final WorkRecord first = new WorkRecord(environment, false);
+        projects = new Projects(Openers.ruled(() -> store(), () -> RULES), first);
+        projects.put("project", "https://example.org/p/project.git", null);
+        serve();
+        released("ST1");
+        final String offer = startedAs(TASK, "ST1");
+        changes.close();
+        projects.forgetAll();
+        first.close();
+
+        final WorkRecord second = new WorkRecord(environment, false);
+        try {
+            projects =
+                    new Projects(
+                            Openers.ruled(() -> store(), () -> RULES),
+                            second,
+                            savingBeforeResume(
+                                    new org.fuin.porelo.planner.store.CommandGroup(
+                                                    "early",
+                                                    List.of(
+                                                            new org.fuin.porelo.planner.store
+                                                                    .Command.Write(
+                                                                    "early/0",
+                                                                    "AA2",
+                                                                    new Writes(
+                                                                            Map.of("AA2", "Review"),
+                                                                            Map.of()),
+                                                                    org.fuin.porelo.planner.store
+                                                                            .Basis.of(board),
+                                                                    org.fuin.porelo.planner.store
+                                                                            .Recheck.none())))
+                                            .by(TASK.name())));
+            projects.put("project", "https://example.org/p/project.git", null);
+            serve();
+            assertThat(states).as("the move stands").containsEntry("AA2", "Review");
+            List<JsonNode> moved = List.of();
+            for (int look = 0; look < 100 && moved.isEmpty(); look++) {
+                changes.refresh("project");
+                moved = of(moved(json(call(get(plan() + "/events?since=1")), 200)), "AA2");
+                if (moved.isEmpty()) {
+                    Thread.sleep(50);
+                }
+            }
+            changes.refresh("project");
+            moved = of(moved(json(call(get(plan() + "/events?since=1")), 200)), "AA2");
+
+            assertThat(moved).as("the task's move, once").hasSize(1);
+            assertThat(moved.getFirst().path("maker").toString())
+                    .as("who moved it")
+                    .isEqualTo(
+                            "{\"kind\":\"TASK\",\"role\":\"author\",\"task\":\"" + offer + "\"}");
+            assertThat(moved.getFirst().path("change").path("from").asString())
+                    .as("where it stood")
+                    .isEqualTo("Building");
+            assertThat(moved.getFirst().path("change").path("save").asString())
+                    .as("the save that moved it")
+                    .startsWith("early");
+        } finally {
+            changes.close();
+            projects.forgetAll();
+            second.close();
+        }
+    }
+
+    /** The events of one item. */
+    private static List<JsonNode> of(final List<JsonNode> events, final String item) {
+        return events.stream()
+                .filter(event -> item.equals(event.path("subject").asString()))
+                .toList();
+    }
+
+    /** The planner's queues, the group given written before the project's queue is resumed. */
+    private static ProjectQueues savingBeforeResume(
+            final org.fuin.porelo.planner.store.CommandGroup group) {
+        final RunnerQueues real = new RunnerQueues();
+        return (place, store, saved) -> {
+            final ProjectQueue queue = real.queue(place, store, saved);
+            return (ProjectQueue)
+                    java.lang.reflect.Proxy.newProxyInstance(
+                            ProjectQueue.class.getClassLoader(),
+                            new Class<?>[] {ProjectQueue.class},
+                            (proxy, method, arguments) -> {
+                                if (method.getName().equals("resumeAside")) {
+                                    queue.submit(group);
+                                }
+                                try {
+                                    return method.invoke(queue, arguments);
+                                } catch (final java.lang.reflect.InvocationTargetException failed) {
+                                    throw failed.getCause();
+                                }
+                            });
+        };
+    }
+
+    @Test
     void aMoveByATaskAndOneOnTheTrackerByHandEachNameTheirMakerAndReason() throws Exception {
         // Harm: a task's move reads as the person's, a change on the tracker by hand reads as a
         // save of the planner, or a run's own save is told again as the next caller's move, so
@@ -628,6 +728,29 @@ class PlanEventsHttpTest {
         assertThatThrownBy(() -> makerOf(TASK, "ST2"))
                 .as("a task whose offer is not in the written story's run")
                 .isInstanceOf(PlanMakers.Unattributed.class);
+    }
+
+    @Test
+    void aSavesMakerIsReadFromItsLabelAsThePersonTheTaskByItsOfferOrTheLabelItself()
+            throws Exception {
+        // Harm: a save read long after its call is given to the wrong task, or to nobody.
+        released("ST1");
+        released("ST2");
+        final String offer = startedAs(TASK, "ST1");
+        final org.fuin.porelo.planner.core.work.Snapshot record =
+                projects.work("project").snapshot();
+        final CallerMakers makers = new CallerMakers();
+
+        assertThat(makers.saved(record, "ST1", "")).as("no label").isEqualTo(Maker.PERSON);
+        assertThat(makers.saved(record, "ST1", TASK.name()))
+                .as("a task of the story's run")
+                .isEqualTo(Maker.task("author", offer));
+        assertThat(makers.saved(record, "ST2", TASK.name()))
+                .as("a task of another story's run")
+                .isEqualTo(Maker.task("author", offer));
+        assertThat(makers.saved(record, "ST1", "task:project:stranger1"))
+                .as("a task no offer names")
+                .isEqualTo(Maker.label("task:project:stranger1"));
     }
 
     /** The maker a call of a caller names, read through a real request on this thread. */

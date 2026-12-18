@@ -65,9 +65,6 @@ tracker app.ChangesRegistry -> planner core.Plans
 tracker app.ChangesRegistry -> planner core.WorkRecordGate
 tracker app.ChangesRegistry -> planner core.WorkRun
 tracker app.ChangesRegistry -> wiring app.Projects
-tracker app.CommandOutbox -> planner core.plan.Maker
-tracker app.CommandOutbox -> planner core.plan.Reason
-tracker app.CommandOutbox -> planner core.plan.SaveMoves
 tracker app.CommandOutbox -> planner core.work.SaveFailure
 tracker app.CorrectionService -> planner core.WorkRecordGate
 tracker app.CorrectionService -> planner core.WorkRun
@@ -110,7 +107,6 @@ tracker app.ProjectQueue -> planner core.WorkRun
 tracker app.ReleaseNotes -> wiring app.Projects
 tracker app.ReleaseNotes -> wiring app.StoreConfiguration
 tracker app.ReleaseNotes -> wiring app.WorkCommands
-tracker app.RunnerQueues -> planner app.OutboxPlanSaves
 tracker app.RunnerQueues -> planner app.OutboxResave
 tracker app.RunnerQueues -> planner core.RefusedEventResave
 tracker app.RunnerQueues -> planner core.WorkRecordGate

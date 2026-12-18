@@ -3078,10 +3078,13 @@ paths:
         `parameters.oldest`, never an empty page; so does a later page whose `since` was dropped after the page before
         it. An item of the plan's scope moved by a save of the planner while the plan runs is an event ISSUE_MOVED with
         its story, `from` and `to`, made by the person (reason MOVED), by a task named by its role and its offer
-        (MOVED), or, for a run's own save, by the planner as one event of the save (SAVED). A tracker's save by the
-        person or a task names its command in `save` and is written once even when the planner stops right after the
-        save. A move a read of the tracker finds that no save of the planner made is made by OUTSIDE (MOVED_OUTSIDE). A
-        task's call whose offer the planner's record does not hold is given to no maker, and its moves are not told. A
+        (MOVED), or, for a run's own save, by the planner as one event of the save (SAVED). A save by the person or a
+        task is named in `save` by its id and in `number` by its place among the project's ended saves; its moves are
+        read from the kept saves in the order they ended and written once each, also when the planner stops right after
+        the save. A story's move that follows from such a save names its `save` alone. A move a read of the tracker
+        finds that no save of the planner made is made by OUTSIDE (MOVED_OUTSIDE), as is a move whose save is kept no
+        more. A task whose offer the planner's record does not hold is named by the label its call was certified under
+        in `task`, without a `role`. A
         deputy's or an assistant's write that names no reason code is refused as ReasonMissing (400). Events name ids of
         runs, offers and saves only, nothing bound to an account. A `since` that is not one whole number from 1 on
         answers InvalidName (400), and a plan the project does not hold NoPlan (404). Without the Matrix homeserver it
@@ -10930,7 +10933,8 @@ components:
             $ref: '#/components/schemas/PlanPlacement'
     PlanMaker:
       description: >-
-        Who made a change: a kind, and for a task its role and its offer; never a person's or an account's name.
+        Who made a change: a kind, and for a task its role and its offer, or the label its call was certified under
+        when no offer names it; never a person's or an account's name.
       type: object
       required: [kind]
       properties:
@@ -10940,11 +10944,11 @@ components:
         role:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
-          description: The role of a task that made the change.
+          description: The role of a task that made the change, absent when no offer names the task.
         task:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
-          description: The offer of a task that made the change.
+          description: The offer of a task that made the change, or its label when no offer names it.
     PlanEvent:
       description: One change of the plan.
       type: object

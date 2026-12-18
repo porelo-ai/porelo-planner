@@ -21,32 +21,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  */
 final class CallerMakers implements PlanMakers {
 
-    /** The caller of the queued group whose moves this thread reads, or null for none. */
-    private static final ThreadLocal<@Nullable Caller> QUEUED_BY = new ThreadLocal<>();
-
-    /**
-     * Reads a queued group's moves as made by the caller that queued it: the worker that writes it
-     * serves no call, so the call's caller is the one the group keeps.
-     *
-     * @param caller the caller the group was queued for
-     * @param read what reads the moves
-     * @param <T> what it answers
-     * @return what it answered
-     */
-    static <T> T queuedBy(final Caller caller, final java.util.function.Supplier<T> read) {
-        final @Nullable Caller before = QUEUED_BY.get();
-        QUEUED_BY.set(caller);
-        try {
-            return read.get();
-        } finally {
-            if (before == null) {
-                QUEUED_BY.remove();
-            } else {
-                QUEUED_BY.set(before);
-            }
-        }
-    }
-
     @Override
     public Maker maker(final Snapshot work) {
         return maker(work, null);
@@ -54,17 +28,11 @@ final class CallerMakers implements PlanMakers {
 
     @Override
     public Maker maker(final Snapshot work, final @Nullable String story) {
-        final @Nullable Caller queued = QUEUED_BY.get();
-        final Caller caller;
-        if (queued != null) {
-            caller = queued;
-        } else {
-            final RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
-            if (!(attributes instanceof ServletRequestAttributes served)) {
-                return Maker.PLANNER;
-            }
-            caller = Caller.of(served.getRequest());
+        final RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof ServletRequestAttributes served)) {
+            return Maker.PLANNER;
         }
+        final Caller caller = Caller.of(served.getRequest());
         if (!caller.task()) {
             return Maker.PERSON;
         }
@@ -92,6 +60,30 @@ final class CallerMakers implements PlanMakers {
                             : "No offer of the written story's run names the call's task.");
         }
         return found;
+    }
+
+    @Override
+    public Maker saved(final Snapshot work, final String story, final String caller) {
+        if (caller.isEmpty()) {
+            return Maker.PERSON;
+        }
+        final TaskPrincipal principal = TaskPrincipal.of(caller);
+        if (principal == null) {
+            return Maker.label(caller);
+        }
+        final @Nullable Run own = work.runs().get(story);
+        @Nullable Maker found = own == null ? null : inRun(own, principal.task());
+        if (found == null) {
+            for (final Run run : work.runs().values()) {
+                final @Nullable Maker maker = inRun(run, principal.task());
+                if (found != null && maker != null && !found.equals(maker)) {
+                    // Two runs' offers name it: which of them moved the item is not known.
+                    return Maker.label(caller);
+                }
+                found = found == null ? maker : found;
+            }
+        }
+        return found == null ? Maker.label(caller) : found;
     }
 
     /**

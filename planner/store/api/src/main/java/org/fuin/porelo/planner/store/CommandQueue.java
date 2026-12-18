@@ -136,6 +136,15 @@ public interface CommandQueue {
     }
 
     /**
+     * The saves this queue ended, for whoever reads them later.
+     *
+     * @return them, none for a queue that keeps none
+     */
+    default EndedSaves ended() {
+        return EndedSaves.NONE;
+    }
+
+    /**
      * Gives up a group refused before any of it was sent again, whose caller judges what of it does
      * not stand anew and sends that in a group of its own: nothing of it is kept for the owner
      * account, so no copy of a command is sent later beside the one sent again. A queue that keeps

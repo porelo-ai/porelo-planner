@@ -85,7 +85,7 @@ class DirectSaveEndingsTest {
                                 store.board().revision(),
                                 new NewIssue("engine", "Keep the data", "It survives", "S"))
                         .id();
-        saves = new DirectSaves("alpha", new DirectQueue(store), CLOCK);
+        saves = new DirectSaves("alpha", new DirectQueue(store), CLOCK, store::board);
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         final Projects projects = new Projects((name, repository, branch) -> store, records);
         changes =
@@ -154,5 +154,48 @@ class DirectSaveEndingsTest {
 
         assertThat(service.state("alpha", again.id()).state()).isEqualTo(SaveState.StateEnum.SAVED);
         assertThat(store.board().revision().value()).isEqualTo(revision);
+    }
+
+    @Test
+    void eachSaveThatWroteIsNumberedWithItsMoveAndCallerAndARefusedOneIsNot() {
+        // Harm: a project without an adapter tells its plans nothing of who moved an issue, or a
+        // move that never stood.
+        final Board before = store.board();
+        saves.submit(moving(before, "Backlog").by("task:alpha:t1"));
+        saves.submit(moving(before, "Done"));
+        saves.submit(moving(store.board(), "Done"));
+
+        final var since = saves.ended().since(0);
+        assertThat(since.saves())
+                .extracting(
+                        save -> save.number(),
+                        save -> save.caller(),
+                        save -> save.before(),
+                        save -> save.after())
+                .as("the saves that wrote")
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                1L,
+                                "task:alpha:t1",
+                                java.util.Map.of(issue, "Idea"),
+                                java.util.Map.of(issue, "Backlog")),
+                        org.assertj.core.groups.Tuple.tuple(
+                                2L,
+                                "",
+                                java.util.Map.of(issue, "Backlog"),
+                                java.util.Map.of(issue, "Done")));
+        assertThat(since.open()).as("nothing is being written").isEmpty();
+    }
+
+    @Test
+    void afterARestartTheNumbersGoOnAboveWhatAPlanRead() {
+        // Harm: the count starts at 1 again, so a plan takes the next saves for ones it read.
+        saves.ended().past(5);
+
+        saves.submit(moving(store.board(), "Backlog"));
+
+        assertThat(saves.ended().since(5).saves())
+                .singleElement()
+                .satisfies(save -> assertThat(save.number()).isEqualTo(6));
     }
 }

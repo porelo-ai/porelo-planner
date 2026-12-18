@@ -152,7 +152,9 @@ public final class WorkRun implements RefusedEventResave {
             final org.fuin.porelo.planner.core.features.FeatureHolder.Place features) {
         this.rules = rules;
         final PlanRecording recording =
-                plan == null ? null : new PlanRecording(given, plan, clock, store::board);
+                plan == null
+                        ? null
+                        : new PlanRecording(given, plan, clock, store::board, queue::ended);
         final Record record = recording == null ? given : recording;
         this.recording = recording;
         if (recording != null) {
@@ -224,7 +226,13 @@ public final class WorkRun implements RefusedEventResave {
             final Record record,
             final org.fuin.porelo.planner.core.plan.PlanSetup plan,
             final Clock clock) {
-        return new PlanRecording(record, plan, clock, WorkRun::noBoard).plansNow();
+        return new PlanRecording(
+                        record,
+                        plan,
+                        clock,
+                        WorkRun::noBoard,
+                        () -> org.fuin.porelo.planner.store.EndedSaves.NONE)
+                .plansNow();
     }
 
     private static org.fuin.porelo.planner.store.Board noBoard() {
@@ -288,6 +296,16 @@ public final class WorkRun implements RefusedEventResave {
      */
     public List<Plans> allPlans() {
         return recording == null ? List.of() : recording.allPlans();
+    }
+
+    /**
+     * Has every plan of the project read the saves that ended while it was not open, before a save
+     * is made anew.
+     */
+    public void plansOpened() {
+        if (recording != null) {
+            recording.opened();
+        }
     }
 
     /**

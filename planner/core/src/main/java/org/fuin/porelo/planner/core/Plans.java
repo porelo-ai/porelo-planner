@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
-import org.fuin.porelo.planner.core.plan.BoardMoves;
+import org.fuin.porelo.planner.core.plan.BoardStates;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.InputsChange;
@@ -17,7 +17,6 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
-import org.fuin.porelo.planner.core.plan.PlanMakers;
 import org.fuin.porelo.planner.core.plan.PlanPlacements;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanRules;
@@ -26,11 +25,12 @@ import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.plan.Reason;
-import org.fuin.porelo.planner.core.plan.SaveMoves;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.EndedSave;
+import org.fuin.porelo.planner.store.EndedSaves;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -49,23 +49,44 @@ public final class Plans {
     /** The most bytes of the log's lines one read of it takes. */
     private static final int READ = 256 * 1024;
 
-    /** Guards the board noted last. */
+    /** Guards what the plan knows of its items. */
     private final Object noting = new Object();
 
-    /** The board noted last, by a save of the planner or a read of the tracker. */
-    private @Nullable Board noted;
+    /**
+     * The state the plan knows each item of its scope in, by the saves it read and the board it
+     * looked at last; null before its first look.
+     */
+    private java.util.@Nullable Map<String, String> known;
+
+    /** How often a save changed what is known, so a look begun before one is told from a later. */
+    private long changes;
+
+    /**
+     * The stories an issue of which a save moved since the last look, with that save: a story's
+     * state follows from its issues', so what moves it then is that save.
+     */
+    private final java.util.Map<String, Follows> following = new java.util.HashMap<>();
+
+    /**
+     * Where each item a save moved stood before it, until a board shows it elsewhere: the store may
+     * hold a board the save's answer could not be laid on, which shows no move back.
+     */
+    private final java.util.Map<String, String> unshown = new java.util.HashMap<>();
+
+    /** The number of the newest ended save read, below 0 before the first read. */
+    private volatile long readTo = -1;
+
+    /** Reads the project's ended saves. */
+    private final Supplier<EndedSaves> ended;
+
+    /** A save a story's state follows. */
+    private record Follows(Maker maker, String save) {}
 
     /** The writes of calls that may save, open now. */
     private int writes;
 
     /** Whether a read ended while a save was under way and waits to be told. */
     private boolean deferred;
-
-    /**
-     * The state each item a save's own events told stands in by that save, by the item's id, so the
-     * next note does not tell the same move again; cleared by every note.
-     */
-    private final java.util.Map<String, String> recorded = new java.util.HashMap<>();
 
     /** Whether a plan runs, as the plan's writes and the last look found it. */
     private final java.util.concurrent.atomic.AtomicInteger running =
@@ -86,14 +107,17 @@ public final class Plans {
      * @param setup the plan's setup
      * @param clock the time source
      * @param board reads the board the store holds
+     * @param ended reads the project's ended saves
      */
     Plans(
             final String id,
             final WorkRun.Record record,
             final PlanSetup setup,
             final Clock clock,
-            final Supplier<Board> board) {
+            final Supplier<Board> board,
+            final Supplier<EndedSaves> ended) {
         this.id = id;
+        this.ended = ended;
         this.record = record;
         this.board = board;
         this.setup = setup;
@@ -404,7 +428,8 @@ public final class Plans {
                     final PlanEvent event =
                             switch (release) {
                                 case PlanDrafts.Started started ->
-                                        started.event().withRevision(revision);
+                                        readingFrom(started.event(), ended.get())
+                                                .withRevision(revision);
                                 case PlanDrafts.DraftNotReady open ->
                                         throw WorkRefusal.draftNotReady(project, open.checks());
                                 case PlanDrafts.NotADraft none -> throw notADraft(project);
@@ -830,50 +855,68 @@ public final class Plans {
     }
 
     /**
-     * Notes the board a save of the planner left, read from the store: each item of the running
-     * plan it shows moved against the board noted before is an event of the save's maker, named by
-     * the story the item belongs to, under the reason the maker gave, else {@code MOVED}. A save of
-     * the planner's own flow only notes the board, as its run tells it. A failure is told and the
-     * save stands as it is.
+     * A plan's start naming the newest save that ended before it: the plan reads those after it.
+     *
+     * @param start the start's event
+     * @param saves the project's ended saves
+     * @return the event with the number
+     */
+    static PlanEvent readingFrom(final PlanEvent start, final EndedSaves saves) {
+        final java.util.Map<String, String> change = new java.util.HashMap<>(start.change());
+        change.put(PlanFold.SAVES, Long.toString(saves.since(Long.MAX_VALUE).newest()));
+        return new PlanEvent(
+                start.revision(),
+                start.at(),
+                start.kind(),
+                start.maker(),
+                start.reason(),
+                start.rule(),
+                start.subject(),
+                change);
+    }
+
+    /**
+     * Reads the saves that ended since the plan was last open and writes their moves to its log,
+     * before any other save of the project is made. A failure is told; the next read makes up for
+     * it.
+     */
+    void opened() {
+        try {
+            read();
+        } catch (final RuntimeException failed) {
+            told("the saves ended before it was opened", failed);
+        }
+    }
+
+    /**
+     * Reads the saves that ended since the last read and writes their moves to the plan's log, then
+     * looks at the board the store holds for what no save moved. It is called after a save; a
+     * failure is told, as the save stands whatever the plan does.
      */
     public void saved() {
         try {
-            final @Nullable Plan plan = runningPlan();
-            if (plan == null) {
-                return;
-            }
-            final Snapshot work = record.latest();
-            final @Nullable Reason given = setup.makers().reason(work);
-            note(
-                    plan,
-                    board.get(),
-                    story -> {
-                        Maker maker;
-                        try {
-                            maker = setup.makers().maker(work, story);
-                        } catch (final PlanMakers.Unattributed notInItsRun) {
-                            // A task may move an issue of a story whose run holds no offer of it.
-                            maker = setup.makers().maker(work, null);
-                        }
-                        return maker.kind() == Maker.Kind.PLANNER ? null : maker;
-                    },
-                    given == null ? PlanReasons.MOVED : given);
-        } catch (final RuntimeException failed) {
-            told("a save", failed);
+            look("a save", null);
         } finally {
             flush();
         }
     }
 
     /**
-     * Notes the board the store holds after a run's save it wrote, whose moves the run's write
-     * tells; no event is made.
+     * Takes the board the store holds after a run's save it wrote as known, whose moves the run's
+     * write tells; the saves that ended before are read first and told as ever.
      */
     void ownSave() {
         try {
-            final @Nullable Plan plan = runningPlan();
-            if (plan != null) {
-                note(plan, board.get(), story -> null, PlanReasons.SAVED);
+            while (true) {
+                if (read() == null) {
+                    return;
+                }
+                // The board first, as a look does.
+                final Board held = board.get();
+                final @Nullable Read read = read();
+                if (read == null || unchanged(held) && noted(read, held, true, false)) {
+                    return;
+                }
             }
         } catch (final RuntimeException failed) {
             told("a run's save", failed);
@@ -886,9 +929,15 @@ public final class Plans {
     void started() {
         running.set(RUNS);
         try {
-            final Board board = this.board.get();
+            final @Nullable Plan plan = runningPlan();
+            if (plan == null) {
+                return;
+            }
+            final java.util.Map<String, String> shown = BoardStates.of(plan, this.board.get());
             synchronized (noting) {
-                noted = board;
+                known = shown;
+                following.clear();
+                unshown.clear();
                 deferred = false;
             }
         } catch (final RuntimeException failed) {
@@ -931,34 +980,17 @@ public final class Plans {
     }
 
     /**
-     * Notes the board a read of the tracker found: the items of the running plan it shows moved
-     * against the board noted before were moved by no save of the planner and are events of the
-     * maker {@code OUTSIDE}. A board the store no longer holds is older than the one a save left
-     * and is not noted; a read while a save of the planner is under way waits for the save's note.
-     * A failure is told.
+     * Looks at the board a read of the tracker found: the saves that ended are read first, so an
+     * item of the running plan the board shows moved against what is known then was moved by no
+     * save of the planner and is an event of the maker {@code OUTSIDE}. An item whose save has not
+     * ended is left to it. A board the store no longer holds is older than the one a save left and
+     * is not looked at; a read while a call that saves is open waits for its end. A failure is
+     * told.
      *
      * @param found the board the read found
      */
     public void polled(final Board found) {
-        try {
-            final @Nullable Plan plan = runningPlan();
-            if (plan == null) {
-                return;
-            }
-            synchronized (noting) {
-                if (writes > 0 || saving()) {
-                    deferred = true;
-                    return;
-                }
-            }
-            if (!found.revision().equals(board.get().revision())) {
-                // A save replaced it since it was read; that save notes its own board.
-                return;
-            }
-            note(plan, found, story -> Maker.OUTSIDE, PlanReasons.MOVED_OUTSIDE);
-        } catch (final RuntimeException failed) {
-            told("a read", failed);
-        }
+        look("a read", found);
     }
 
     /** Tells a read that waited for a save, once no save of the planner is under way. */
@@ -969,10 +1001,205 @@ public final class Plans {
             }
             deferred = false;
         }
+        look("a read", null);
+    }
+
+    /** Reads the ended saves, then looks at the board found, or at the one the store holds. */
+    private void look(final String what, final @Nullable Board found) {
         try {
-            polled(board.get());
+            while (true) {
+                if (read() == null) {
+                    return;
+                }
+                // The board first: whatever of a save it shows, the save ended by the read after
+                // it or is still open then. Read later, it could show one neither tells of.
+                final Board held = board.get();
+                final @Nullable Read read = read();
+                if (read == null) {
+                    return;
+                }
+                synchronized (noting) {
+                    if (writes > 0 || saving()) {
+                        deferred = true;
+                        return;
+                    }
+                }
+                if (found != null && !found.revision().equals(held.revision())) {
+                    // A save replaced it since it was read; that save looks at its own board.
+                    return;
+                }
+                if (unchanged(held) && noted(read, held, false, found != null)) {
+                    return;
+                }
+            }
         } catch (final RuntimeException failed) {
-            told("a read", failed);
+            told(what, failed);
+        }
+    }
+
+    /** Whether the store still holds a board, so no save read since stands on a newer one. */
+    private boolean unchanged(final Board held) {
+        return held.revision().equals(board.get().revision());
+    }
+
+    /**
+     * What a read of the ended saves left.
+     *
+     * @param plan the running plan, every save that ended read
+     * @param since what was open when nothing was left to read
+     * @param changes how often a save had changed what is known then
+     */
+    private record Read(Plan plan, EndedSaves.Since since, long changes) {}
+
+    /**
+     * Writes the moves of every save that ended since the plan's log last named one, each as one
+     * event that names the save and its number: the event and that the save was read are one write,
+     * so a stop between two of them leaves the rest to the next read, and none is written twice.
+     *
+     * @return what is open once nothing is left to read, or null while no plan runs
+     * @throws PlanStore.Unavailable when the plan's log cannot be read or written
+     */
+    private @Nullable Read read() {
+        while (true) {
+            final @Nullable Plan plan = runningPlan();
+            if (plan == null) {
+                return null;
+            }
+            final Plan.@Nullable SavesRead log = plan.saves();
+            if (log == null && readTo < 0) {
+                // A plan started before saves were numbered: those that ended by now are not its.
+                readTo = ended.get().since(Long.MAX_VALUE).newest();
+            }
+            final long logged = log == null ? -1 : log.number();
+            final long last = Math.max(logged, readTo);
+            // The log's newest save may have moves left that a stop cut off.
+            final boolean partly = log != null && logged > readTo && !log.items().isEmpty();
+            final long seen;
+            synchronized (noting) {
+                seen = changes;
+            }
+            final EndedSaves.Since since = ended.get().since(partly ? last - 1 : last);
+            if (since.newest() < last) {
+                // The saves were lost with their count: those to come are numbered above it.
+                ended.get().past(last);
+                continue;
+            }
+            if (since.lost()) {
+                setup.told()
+                        .accept(
+                                "The plan "
+                                        + id
+                                        + " read the saves up to "
+                                        + last
+                                        + ", and some that ended after it are kept no more: what"
+                                        + " they moved is told as moved outside the planner.");
+            }
+            final int wrote = written(plan, since.saves());
+            if (wrote < 0) {
+                // Another read of the same saves was first, or the plan changed meanwhile.
+                continue;
+            }
+            readTo = Math.max(readTo, since.newest());
+            if (wrote == 0) {
+                return new Read(plan, since, seen);
+            }
+        }
+    }
+
+    /**
+     * Writes the moves of the saves given to the plan's log, in order.
+     *
+     * @return how many were written, or below 0 when the log went on meanwhile
+     */
+    private int written(final Plan plan, final List<EndedSave> saves) {
+        final java.util.Map<String, String> storyOf = storyOf(plan);
+        Plan.@Nullable SavesRead at = plan.saves();
+        int count = 0;
+        for (final EndedSave save : saves) {
+            for (final String item : new java.util.TreeSet<>(save.after().keySet())) {
+                final @Nullable String story = storyOf.get(item);
+                final @Nullable String from = save.before().get(item);
+                final String to = java.util.Objects.requireNonNull(save.after().get(item));
+                if (story == null
+                        || from == null
+                        || from.equals(to)
+                        || at != null && at.number() == save.number() && at.items().contains(item)
+                        || before(plan, story, save)) {
+                    continue;
+                }
+                final Maker maker = setup.makers().saved(record.latest(), story, save.caller());
+                final Plan.@Nullable SavesRead expected = at;
+                final Plan[] after = new Plan[1];
+                try {
+                    record.commitPlan(
+                            id,
+                            revision -> {
+                                final @Nullable Plan current = current(record.latest());
+                                if (current == null
+                                        || !current.running()
+                                        || !java.util.Objects.equals(current.saves(), expected)
+                                        || !story.equals(storyOf(current).get(item))) {
+                                    throw new Superseded();
+                                }
+                                final PlanEvent event =
+                                        new PlanEvent(
+                                                revision,
+                                                clock.instant(),
+                                                EventKind.ISSUE_MOVED,
+                                                maker,
+                                                PlanReasons.MOVED,
+                                                null,
+                                                item,
+                                                java.util.Map.of(
+                                                        "story",
+                                                        story,
+                                                        "from",
+                                                        from,
+                                                        "to",
+                                                        to,
+                                                        PlanFold.SAVE,
+                                                        save.id(),
+                                                        PlanFold.NUMBER,
+                                                        Long.toString(save.number())));
+                                after[0] = PlanFold.apply(current, event);
+                                // Before the log names it: who finds the save read finds it known.
+                                moved(item, story, from, to, new Follows(maker, save.id()));
+                                return setup.codec().line(event);
+                            });
+                } catch (final Superseded goneOn) {
+                    return -1;
+                }
+                at = java.util.Objects.requireNonNull(after[0], "after").saves();
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Whether a save ended before the story joined the plan, so its moves are not the plan's. */
+    private static boolean before(final Plan plan, final String story, final EndedSave save) {
+        final org.fuin.porelo.planner.core.plan.@Nullable Baseline joined =
+                plan.baselines().get(story);
+        return joined != null && save.at().isBefore(joined.at());
+    }
+
+    /** Takes an item as known in the state a save gave it. */
+    private void moved(
+            final String item,
+            final String story,
+            final String from,
+            final String to,
+            final Follows by) {
+        synchronized (noting) {
+            changes++;
+            final java.util.@Nullable Map<String, String> now = known;
+            if (now != null) {
+                now.put(item, to);
+            }
+            unshown.put(item, from);
+            if (!item.equals(story)) {
+                following.put(story, by);
+            }
         }
     }
 
@@ -995,10 +1222,12 @@ public final class Plans {
         if (installation.kind() == Installation.Kind.HOMESERVER_MISSING) {
             return null;
         }
-        final int known = running.get();
-        if (known == NONE) {
+        final int looked = running.get();
+        if (looked == NONE) {
             synchronized (noting) {
-                noted = null;
+                known = null;
+                following.clear();
+                unshown.clear();
                 deferred = false;
             }
             return null;
@@ -1007,242 +1236,107 @@ public final class Plans {
         final @Nullable Plan plan = current(record.latest(), clock.instant());
         final boolean runs = plan != null && plan.running();
         // A start written meanwhile set the flag after this read; it is not overwritten.
-        running.compareAndSet(known, runs ? RUNS : NONE);
+        running.compareAndSet(looked, runs ? RUNS : NONE);
         return runs ? plan : null;
     }
 
     /**
-     * Commits the moves a board shows against the one noted before as changes of the plan alone,
-     * each through its own line and made by the maker of its story; the board is noted first, under
-     * the note's lock, so a later note never tells the same move again. Without a board noted
-     * before, the board is noted alone.
-     */
-    private void note(
-            final Plan plan, final Board board, final MakerOf makers, final Reason reason) {
-        final @Nullable Board before;
-        final java.util.Map<String, String> told;
-        synchronized (noting) {
-            before = noted;
-            noted = board;
-            // A save's events are told when its write stands, which the board noted now shows.
-            told = java.util.Map.copyOf(recorded);
-            recorded.clear();
-        }
-        if (before == null || before == board) {
-            return;
-        }
-        final java.util.Map<String, @Nullable Maker> byStory = new java.util.HashMap<>();
-        for (final PlanEvent event :
-                BoardMoves.events(plan, before, board, Maker.PLANNER, reason, clock.instant())) {
-            final @Nullable String to = event.change().get("to");
-            if (to != null && to.equals(told.get(event.subject()))) {
-                continue;
-            }
-            final String story = java.util.Objects.requireNonNull(event.change().get("story"));
-            final @Nullable Maker maker;
-            try {
-                maker = byStory.containsKey(story) ? byStory.get(story) : makers.of(story);
-            } catch (final PlanMakers.Unattributed unattributed) {
-                byStory.put(story, null);
-                told("a save of story " + story, unattributed);
-                continue;
-            }
-            byStory.put(story, maker);
-            if (maker == null) {
-                continue;
-            }
-            final PlanEvent made =
-                    new PlanEvent(
-                            0,
-                            event.at(),
-                            event.kind(),
-                            maker,
-                            event.reason(),
-                            event.rule(),
-                            event.subject(),
-                            event.change());
-            record.commitPlan(id, revision -> setup.codec().line(made.withRevision(revision)));
-        }
-    }
-
-    /**
-     * The moves the commands of a save about to be written make of the running plan's items, read
-     * before the write so a stop after it still has them: each item's state before is the one an
-     * earlier command of the same save gives it, else the one the board the store holds shows; its
-     * maker the save's caller, named within the run of the item's story, and its reason the one the
-     * maker gave, else {@code MOVED}. Nothing is read while no plan runs.
+     * Compares the board with what is known once every ended save was read, and writes each other
+     * move as a change of the plan alone: a story's that follows a save of its issue by that save's
+     * maker, any other as made outside the planner. The board is known first, so a later look never
+     * tells the same move again. Without a first look before, the board is known alone.
      *
-     * @param writes each command's new states by item id, in the order the save writes them
-     * @return each command's moves in the same order, null for a command none of whose moves the
-     *     plan tells: no plan runs, its items lie outside the plan's scope, or its maker is the
-     *     planner, whose run tells its own moves
+     * @param read what the read of the ended saves left
+     * @param board the board
+     * @param own whether what moved is a run's, whose write tells it
+     * @param fresh whether a read of the tracker just found the board, so it lags behind no save
+     * @return false when a save changed what is known since that read; nothing is written then
      */
-    public List<@Nullable SaveMoves> moving(final List<java.util.Map<String, String>> writes) {
-        final List<@Nullable SaveMoves> out = new ArrayList<>();
-        writes.forEach(each -> out.add(null));
-        if (writes.stream().allMatch(java.util.Map::isEmpty)) {
-            return out;
-        }
-        try {
-            final @Nullable Plan plan = runningPlan();
-            if (plan == null) {
-                return out;
+    private boolean noted(
+            final Read read, final Board board, final boolean own, final boolean fresh) {
+        final Plan plan = read.plan();
+        final java.util.Map<String, String> storyOf = storyOf(plan);
+        final java.util.Map<String, String> shown = BoardStates.of(plan, board);
+        final List<PlanEvent> events = new ArrayList<>();
+        synchronized (noting) {
+            if (changes != read.changes()) {
+                return false;
             }
-            final java.util.Map<String, String> storyOf = storyOf(plan);
-            final Board shown = board.get();
-            final Snapshot work = record.latest();
-            final @Nullable Reason given = setup.makers().reason(work);
-            final Reason reason = given == null ? PlanReasons.MOVED : given;
-            final java.util.Map<String, String> states = new java.util.HashMap<>();
-            final java.util.Map<String, @Nullable Maker> byStory = new java.util.HashMap<>();
-            for (int at = 0; at < writes.size(); at++) {
-                final List<SaveMoves.Move> moves = new ArrayList<>();
-                for (final java.util.Map.Entry<String, String> write : writes.get(at).entrySet()) {
-                    final String item = write.getKey();
-                    final @Nullable String from =
-                            states.containsKey(item) ? states.get(item) : state(shown, item);
-                    states.put(item, write.getValue());
-                    final @Nullable String story = storyOf.get(item);
-                    if (story == null || from == null || from.equals(write.getValue())) {
+            final java.util.@Nullable Map<String, String> before = known;
+            final java.util.Set<String> left = new java.util.HashSet<>();
+            if (before != null) {
+                final java.util.Set<String> open = open(read.since(), shown, storyOf);
+                for (final java.util.Map.Entry<String, String> each : shown.entrySet()) {
+                    final String item = each.getKey();
+                    final @Nullable String from = before.get(item);
+                    if (from == null || from.equals(each.getValue())) {
+                        unshown.remove(item);
                         continue;
                     }
-                    if (!byStory.containsKey(story)) {
-                        byStory.put(story, saver(work, story));
+                    final boolean lags = !fresh && each.getValue().equals(unshown.get(item));
+                    if (lags || open.contains(item)) {
+                        left.add(item);
+                        continue;
                     }
-                    final @Nullable Maker maker = byStory.get(story);
-                    if (maker != null) {
-                        moves.add(
-                                new SaveMoves.Move(
-                                        item, story, from, write.getValue(), maker, reason));
+                    unshown.remove(item);
+                    if (own) {
+                        continue;
                     }
+                    final java.util.Map<String, String> change = new java.util.HashMap<>();
+                    change.put("story", java.util.Objects.requireNonNull(storyOf.get(item)));
+                    change.put("from", from);
+                    change.put("to", each.getValue());
+                    final @Nullable Follows by = following.get(item);
+                    if (by != null) {
+                        change.put(PlanFold.SAVE, by.save());
+                    }
+                    events.add(
+                            new PlanEvent(
+                                    0,
+                                    clock.instant(),
+                                    EventKind.ISSUE_MOVED,
+                                    by == null ? Maker.OUTSIDE : by.maker(),
+                                    by == null ? PlanReasons.MOVED_OUTSIDE : PlanReasons.MOVED,
+                                    null,
+                                    item,
+                                    change));
                 }
-                if (!moves.isEmpty()) {
-                    out.set(at, new SaveMoves(plan.id(), plan.revision(), moves));
-                }
+                left.forEach(item -> shown.put(item, before.get(item)));
             }
-        } catch (final RuntimeException failed) {
-            told("a save about to be written", failed);
-            out.replaceAll(each -> null);
+            known = shown;
+            following.keySet().retainAll(left);
         }
-        return out;
+        for (final PlanEvent event : events) {
+            record.commitPlan(id, revision -> setup.codec().line(event.withRevision(revision)));
+        }
+        return true;
     }
 
     /**
-     * How a save's moves were recorded in the plan's log.
-     *
-     * <ul>
-     *   <li>{@code RECORDED}: each move of the plan's scope is in the log once, written now or
-     *       found there by the save's id
-     *   <li>{@code NO_PLAN_RUNS}: no plan runs, so the moves are told by none
-     *   <li>{@code ANOTHER_PLAN_RUNS}: the plan that ran when the save began ended, and another
-     *       runs
-     * </ul>
+     * The items whose move the board may show before the save that makes it ended: those a save
+     * waiting or under way moves, those a held save left in the very state shown, and the story of
+     * each, whose state follows.
      */
-    public enum Recorded {
-        /** Each move is in the log once. */
-        RECORDED,
-        /** No plan runs. */
-        NO_PLAN_RUNS,
-        /** Another plan runs than the one the save began under. */
-        ANOTHER_PLAN_RUNS
-    }
-
-    /**
-     * Writes the plan's event of each move of a save, made by the save's maker under its reason and
-     * naming the save by its id, each through its own line under the record's lock, unless the log
-     * holds the event of that save and item already: so a stop between the save's write and its
-     * events, or between its events and the mark that keeps them due, writes each once. An item no
-     * longer in the plan's scope is passed over. Nothing is read while no plan runs.
-     *
-     * @param save the save's id, its command's
-     * @param moves the moves, as read before the save was written
-     * @return how they were recorded
-     * @throws PlanStore.Unavailable when the plan's log cannot be read or written
-     */
-    public Recorded recordSave(final String save, final SaveMoves moves) {
-        final @Nullable Plan plan = runningPlan();
-        if (plan == null) {
-            return Recorded.NO_PLAN_RUNS;
-        }
-        if (!plan.id().equals(moves.plan())) {
-            return Recorded.ANOTHER_PLAN_RUNS;
-        }
-        for (final SaveMoves.Move move : moves.moves()) {
-            try {
-                record.commitPlan(
-                        id,
-                        revision -> {
-                            final @Nullable Plan current = current(record.latest());
-                            if (current == null
-                                    || !current.running()
-                                    || !current.id().equals(moves.plan())
-                                    || !move.story().equals(storyOf(current).get(move.item()))
-                                    || logged(save, move, moves.since())) {
-                                throw new Superseded();
+    private static java.util.Set<String> open(
+            final EndedSaves.Since since,
+            final java.util.Map<String, String> shown,
+            final java.util.Map<String, String> storyOf) {
+        final java.util.Set<String> items = new java.util.HashSet<>(since.open());
+        since.standing()
+                .forEach(
+                        (item, state) -> {
+                            if (state.equals(shown.get(item))) {
+                                items.add(item);
                             }
-                            return setup.codec()
-                                    .line(
-                                            new PlanEvent(
-                                                    revision,
-                                                    clock.instant(),
-                                                    EventKind.ISSUE_MOVED,
-                                                    move.maker(),
-                                                    move.reason(),
-                                                    null,
-                                                    move.item(),
-                                                    java.util.Map.of(
-                                                            "story", move.story(),
-                                                            "from", move.from(),
-                                                            "to", move.to(),
-                                                            "save", save)));
                         });
-            } catch (final Superseded inTheLog) {
-                // Written before a stop, or the item left the plan: nothing more to tell.
-            }
-            synchronized (noting) {
-                // A board noted that shows the move already, as a read since a restart does, has
-                // nothing of it left to tell; nor has none noted, whose next note only notes.
-                final @Nullable Board seen = noted;
-                if (seen != null && !move.to().equals(state(seen, move.item()))) {
-                    recorded.put(move.item(), move.to());
-                }
+        final java.util.Set<String> open = new java.util.HashSet<>(items);
+        for (final String item : items) {
+            final @Nullable String story = storyOf.get(item);
+            if (story != null) {
+                open.add(story);
             }
         }
-        return Recorded.RECORDED;
-    }
-
-    /**
-     * Whether the log holds the event of a save's move of an item, read from the plan's revision
-     * when the save began on, as no event of it can lie below: one naming the save, or one a note
-     * of the board told of the same move before the save's mark was cleared, as after a write whose
-     * answer was lost and which the next start found standing.
-     */
-    private boolean logged(final String save, final SaveMoves.Move move, final long since) {
-        long from = Math.max(1, since + 1);
-        while (true) {
-            try {
-                return page(from, Integer.MAX_VALUE, event -> 0).events().stream()
-                        .anyMatch(event -> told(event, save, move));
-            } catch (final PlanStore.Gone gone) {
-                if (gone.oldest() <= from) {
-                    throw new PlanStore.Unavailable("The plan's log keeps no revision it names");
-                }
-                from = gone.oldest();
-            }
-        }
-    }
-
-    /** Whether an event tells a save's move: by the save's id, or as a note told it. */
-    private static boolean told(
-            final PlanEvent event, final String save, final SaveMoves.Move move) {
-        if (event.kind() != EventKind.ISSUE_MOVED || !event.subject().equals(move.item())) {
-            return false;
-        }
-        final @Nullable String named = event.change().get("save");
-        return named == null
-                ? move.from().equals(event.change().get("from"))
-                        && move.to().equals(event.change().get("to"))
-                : named.equals(save);
+        return open;
     }
 
     /**
@@ -1256,40 +1350,6 @@ public final class Plans {
             of.putIfAbsent(entry.issue(), plan.scope().runOf(entry.issue()));
         }
         return of;
-    }
-
-    /** The state a board shows an item in, a story's or an issue's, or null for none. */
-    private static @Nullable String state(final Board board, final String item) {
-        return board.story(item)
-                .map(org.fuin.porelo.planner.store.Story::state)
-                .or(() -> board.issue(item).map(org.fuin.porelo.planner.store.Issue::state))
-                .orElse(null);
-    }
-
-    /**
-     * The maker of a save's moves of a story, as {@link #saved} names it; null for the planner's
-     * own, whose run tells them, and for a maker that cannot be named, which is told.
-     */
-    private @Nullable Maker saver(final Snapshot work, final String story) {
-        try {
-            Maker maker;
-            try {
-                maker = setup.makers().maker(work, story);
-            } catch (final PlanMakers.Unattributed notInItsRun) {
-                // A task may move an issue of a story whose run holds no offer of it.
-                maker = setup.makers().maker(work, null);
-            }
-            return maker.kind() == Maker.Kind.PLANNER ? null : maker;
-        } catch (final PlanMakers.Unattributed unattributed) {
-            told("a save of story " + story, unattributed);
-            return null;
-        }
-    }
-
-    /** Names the maker of the moves of a story, or null when they are the run's own. */
-    @FunctionalInterface
-    private interface MakerOf {
-        @Nullable Maker of(String story);
     }
 
     private void told(final String what, final RuntimeException failed) {

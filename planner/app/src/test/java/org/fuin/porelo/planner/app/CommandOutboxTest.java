@@ -621,11 +621,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":12", "\"format\":13");
+        edit("\"format\":13", "\"format\":14");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":13", "\"format\":12");
+        edit("\"format\":14", "\"format\":13");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
@@ -696,10 +696,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":12", "\"format\":12,\"extra\":1"),
-                        good.replace("\"format\":12", "\"format\":12,\"format\":12"),
+                        good.replace("\"format\":13", "\"format\":13,\"extra\":1"),
+                        good.replace("\"format\":13", "\"format\":13,\"format\":13"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":12", "\"format\":1"),
+                        good.replace("\"format\":13", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -1596,7 +1596,7 @@ class CommandOutboxTest {
         upgraded.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":12", "\"untold\":false");
+                .contains("\"format\":13", "\"untold\":false");
     }
 
     @Test
@@ -1780,7 +1780,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":12", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
+                .contains("\"format\":13", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -2021,10 +2021,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":12");
+        assertThat(text).as("written in the new form").contains("\"format\":13");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":12", "\"format\":2"),
+                        text.replace("\"format\":13", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -2105,20 +2105,17 @@ class CommandOutboxTest {
         // Harm: a forged file that has the tracker name a task on a change it never made.
         doneUnrecorded();
         final String good = Files.readString(file());
-        final String flags = ",\"name\":true,\"plan\":false}";
-        final String mark = "{\"id\":\"c1\",\"made\":\"AD4\",\"issues\":[\"AE5\"]" + flags;
+        final String mark = "{\"id\":\"c1\",\"made\":\"AD4\",\"issues\":[\"AE5\"]}";
         assertThat(good).as("the mark kept").contains(mark);
+        assertThat(good).as("the task that made it").contains("\"caller\":\"task:walk357:coord\"");
 
         for (final String forged :
                 List.of(
-                        good.replace(mark, "{\"id\":\"c2\",\"made\":\"AD4\",\"issues\":[]" + flags),
+                        good.replace(mark, "{\"id\":\"c2\",\"made\":\"AD4\",\"issues\":[]}"),
                         good.replace(mark, mark + "," + mark),
-                        good.replace(
-                                mark, "{\"id\":\"c1\",\"made\":\"\",\"issues\":[\"AE5\"]" + flags),
-                        good.replace(
-                                mark, "{\"id\":\"c1\",\"made\":\"A D4\",\"issues\":[]" + flags),
-                        good.replace(mark, mark.replace(flags, ",\"name\":false,\"plan\":false}")),
-                        good.replace(mark, mark.replace(flags, ",\"name\":true,\"plan\":true}")))) {
+                        good.replace(mark, "{\"id\":\"c1\",\"made\":\"\",\"issues\":[\"AE5\"]}"),
+                        good.replace(mark, "{\"id\":\"c1\",\"made\":\"A D4\",\"issues\":[]}"),
+                        good.replace("\"caller\":\"task:walk357:coord\"", "\"caller\":\"\""))) {
             assertThat(forged).as("forged").isNotEqualTo(good);
             Files.writeString(file(), forged);
             assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
@@ -2220,7 +2217,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file()));
-        assertThat(former.get("format").asInt()).as("written in form 12").isEqualTo(12);
+        assertThat(former.get("format").asInt()).as("written in this form").isEqualTo(13);
         former.put("format", 4);
         former.remove("recordsDue");
         planless(former);
@@ -2239,7 +2236,7 @@ class CommandOutboxTest {
         assertThat(again.waiting()).containsExactly("g1");
         final CommandOutbox.Document written =
                 WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
-        assertThat(written.format()).as("written in the new form").isEqualTo(12);
+        assertThat(written.format()).as("written in the new form").isEqualTo(13);
         assertThat(written.recordsDue()).as("with no record due").isEmpty();
         assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
     }
@@ -2342,7 +2339,12 @@ class CommandOutboxTest {
         first.open(ids -> BEFORE);
         first.enqueue(new CommandGroup("r", List.copyOf(results()), "ST1"));
         first.close();
-        edit("\"format\":12", "\"format\":11");
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        formTwelve(former);
+        former.put("format", 11);
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
 
         assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                 .as("a result in form 11")
@@ -2443,7 +2445,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":12");
+                .contains("\"format\":13");
 
         for (final String forged : List.of(waited, refusedWaiting())) {
             Files.writeString(file(), forged);
@@ -2483,8 +2485,34 @@ class CommandOutboxTest {
                         });
     }
 
+    /** Takes a file back to form 12: the plan's events due instead of where each item came from. */
+    static void formTwelve(final tools.jackson.databind.node.ObjectNode document) {
+        document.get("entries")
+                .values()
+                .forEach(
+                        each -> {
+                            final tools.jackson.databind.node.ObjectNode command =
+                                    (tools.jackson.databind.node.ObjectNode) each;
+                            command.remove("before");
+                            final tools.jackson.databind.node.ObjectNode due =
+                                    command.putObject("plan");
+                            due.put("plan", "").put("since", 0);
+                            due.putArray("moves");
+                        });
+        final tools.jackson.databind.JsonNode marks = document.get("recordsDue");
+        if (marks != null) {
+            marks.values()
+                    .forEach(
+                            each ->
+                                    ((tools.jackson.databind.node.ObjectNode) each)
+                                            .put("name", true)
+                                            .put("plan", false));
+        }
+    }
+
     /** Takes a file back to form 10: nothing that tells how a save or a command ended by itself. */
     static void formTen(final tools.jackson.databind.node.ObjectNode document) {
+        formTwelve(document);
         document.remove("ended");
         document.remove("parts");
         final tools.jackson.databind.JsonNode written = document.get("written");
@@ -2546,64 +2574,52 @@ class CommandOutboxTest {
                         });
     }
 
-    /** The plan's events of a window's move of AA1 to Building, as read before its write. */
-    private static final CommandOutbox.PlanDue DUE =
-            new CommandOutbox.PlanDue(
-                    "plan-1",
-                    3,
-                    List.of(
-                            new CommandOutbox.Move(
-                                    "AA1",
-                                    "ST1",
-                                    "Ready",
-                                    "Building",
-                                    "PERSON",
-                                    "",
-                                    "",
-                                    "MOVED",
-                                    "Moved by the person.")));
+    /** Where AA1 stands before the move of c1. */
+    private static final Map<String, Map<String, String>> READY =
+            Map.of("c1", Map.of("AA1", "Ready"));
 
     @Test
-    void aWindowsSaveWithPlanEventsDueIsHandedOnAtEveryOpenUntilPlannedThenLeaves()
-            throws IOException {
-        // Harm: a window's move that stands on the tracker with no plan event after a stop, or
-        // one told again at every start, or a group kept in the file for ever.
+    void aSaveThatEndedIsReadWithItsMovesAndItsCallerAfterItsNumberAlsoAfterARestart() {
+        // Harm: whoever reads the saves later cannot tell where an item came from or who moved it,
+        // or reads one again as a newer one.
         final CommandOutbox first = outbox();
         first.open(ids -> BEFORE);
-        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        first.begin(List.of("c1"), Map.of("c1", DUE));
+        first.enqueue(
+                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
+                        .by("task:walk357:coord"));
+        first.begin(List.of("c1"), READY);
+        assertThat(first.since(0).open()).as("what is being written").containsExactly("AA1");
+        assertThat(first.since(0).saves()).as("nothing ended yet").isEmpty();
         first.done(List.of("c1"));
-        assertThat(first.pending()).as("kept only for its events, no held save").isEmpty();
+        first.recorded(List.of("c1"));
         first.close();
 
-        for (int start = 0; start < 2; start++) {
-            final CommandOutbox again = outbox();
-            again.open(ids -> BEFORE);
-            assertThat(again.unrecorded())
-                    .as("handed on at start %s", start)
-                    .containsExactly(new CommandOutbox.Unrecorded("c1", DUE));
-            assertThat(again.unnamed()).as("no task to name").isEmpty();
-            again.close();
-        }
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
 
-        final CommandOutbox told = outbox();
-        told.open(ids -> BEFORE);
-        told.planned(List.of("c1"));
-        told.close();
-        final CommandOutbox after = outbox();
-        after.open(ids -> BEFORE);
-        assertThat(after.unrecorded()).as("never handed on once told").isEmpty();
-        assertThat(Files.readString(file())).as("the group left the file").doesNotContain("\"c1\"");
+        assertThat(again.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save -> {
+                            assertThat(save.number()).as("its number").isEqualTo(1);
+                            assertThat(save.id()).as("its id").isEqualTo("g1");
+                            assertThat(save.caller()).as("who").isEqualTo("task:walk357:coord");
+                            assertThat(save.before()).as("from").isEqualTo(Map.of("AA1", "Ready"));
+                            assertThat(save.after()).as("to").isEqualTo(Map.of("AA1", "Building"));
+                        });
+        assertThat(again.since(1).saves()).as("after it").isEmpty();
+        assertThat(again.since(1).newest()).as("the newest").isEqualTo(1);
+        assertThat(again.since(0).open()).as("nothing open").isEmpty();
     }
 
     @Test
-    void aSaveInFlightAtAStopAndFoundStandingHasThePlanEventsReadBeforeItsWrite() {
+    void aSaveInFlightAtAStopAndFoundStandingEndsWithTheStatesReadBeforeItsWrite() {
         // Harm: a save the planner stopped in the middle of stands on the tracker, and its move
-        // is never told, or told from the record as it stands after the restart.
+        // is never told, or told from the board as it stands after the restart.
         final CommandOutbox first = outbox();
         first.open(ids -> BEFORE);
         first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        first.begin(List.of("c1"), Map.of("c1", DUE));
+        first.begin(List.of("c1"), READY);
         first.close();
 
         final CommandOutbox again = outbox();
@@ -2616,50 +2632,161 @@ class CommandOutboxTest {
                                         issue("AC3", "Ready", List.of())));
 
         assertThat(settled).as("found standing").containsEntry("c1", State.DONE);
-        assertThat(again.unrecorded())
-                .as("its events, as read before the write")
-                .containsExactly(new CommandOutbox.Unrecorded("c1", DUE));
+        assertThat(again.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save ->
+                                assertThat(save.before())
+                                        .as("as read before the write")
+                                        .isEqualTo(Map.of("AA1", "Ready")));
     }
 
     @Test
-    void aTasksSaveKeepsItsTwoRecordsDueEachClearedOnItsOwn() {
-        // Harm: a stop between naming the task and telling the plan repeats the one or drops
-        // the other.
-        final CommandOutbox first = outbox();
-        first.open(ids -> BEFORE);
-        first.enqueue(
-                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))
-                        .by("task:walk357:coord"));
-        first.begin(List.of("c1"), Map.of("c1", DUE));
-        first.done(List.of("c1"));
-        first.recorded(List.of("c1"));
-        first.close();
+    void aSaveSentAgainThatMayStandKeepsWhereItsItemCameFrom() {
+        // Harm: a save whose first try stood unseen is sent again and then told as a move from the
+        // state it gave itself, which is no move at all.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        outbox.begin(List.of("c1"), READY);
+        outbox.refused("c1", new StoreException.Unreachable("porelo-lib", "timed out"), true, null);
+        outbox.resend("g1");
 
-        final CommandOutbox named = outbox();
-        named.open(ids -> BEFORE);
-        assertThat(named.unnamed()).as("named once").isEmpty();
-        assertThat(named.unrecorded()).as("its events still due").hasSize(1);
-        named.planned(List.of("c1"));
-        named.close();
+        outbox.begin(List.of("c1"), Map.of("c1", Map.of("AA1", "Building")));
+        outbox.done(List.of("c1"));
 
-        final CommandOutbox both = outbox();
-        both.open(ids -> BEFORE);
-        assertThat(both.unnamed()).as("nothing to name").isEmpty();
-        assertThat(both.unrecorded()).as("nothing to tell").isEmpty();
-        assertThat(both.pending()).as("nothing kept").isEmpty();
+        assertThat(outbox.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save ->
+                                assertThat(save.before())
+                                        .as("from")
+                                        .isEqualTo(Map.of("AA1", "Ready")));
     }
 
     @Test
-    void planEventsDueOfARunsSaveOrOfAMoveThePlanCouldNotHaveMadeAreRefused() throws IOException {
-        // Harm: a forged file that writes plan events of a run's save twice, or names the planner
-        // or a made-up maker as a move's maker.
+    void aHeldSaveStandsOpenToNobodyAndWhatStandsOfItIsToldOnceItIsDropped() {
+        // Harm: a save held for days hides every move of its items, or what it did write is told
+        // by nobody once the person drops the rest.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup(
+                        "g1",
+                        List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Building"))));
+        outbox.begin(List.of("c1"), READY);
+        outbox.done(List.of("c1"));
+        outbox.begin(List.of("c2"), Map.of("c2", Map.of("AB2", "Ready")));
+        outbox.refused("c2", new StoreException.NotSavable("AB2", "failed"), false, null);
+
+        assertThat(outbox.since(0).open()).as("nothing waits or runs").isEmpty();
+        assertThat(outbox.since(0).standing())
+                .as("what stands of it")
+                .isEqualTo(Map.of("AA1", "Building"));
+        assertThat(outbox.since(0).saves()).as("not ended yet").isEmpty();
+
+        outbox.drop("g1");
+
+        assertThat(outbox.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save ->
+                                assertThat(save.after())
+                                        .as("what stands")
+                                        .isEqualTo(Map.of("AA1", "Building")));
+        assertThat(outbox.since(0).standing()).as("ended").isEmpty();
+    }
+
+    @Test
+    void aRunsSaveEndsWithNoMoveToTellAndNumbersGoOnAboveOneAReaderNamed() {
+        // Harm: a run's save told twice in the plan's log, once by its run and once as a save that
+        // ended;
+        // or a save after a lost file numbered below what a plan read, and so never told.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), "ST1"));
+        outbox.begin("c1");
+        outbox.done("c1");
+        assertThat(outbox.since(0).saves())
+                .as("a run's, kept for its run alone")
+                .allSatisfy(save -> assertThat(save.after()).as("its moves").isEmpty());
+
+        outbox.past(7);
+        outbox.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        outbox.begin(List.of("c2"), Map.of("c2", Map.of("AB2", "Ready")));
+        outbox.done(List.of("c2"));
+
+        assertThat(outbox.since(7).saves())
+                .singleElement()
+                .satisfies(save -> assertThat(save.number()).isEqualTo(8));
+        assertThat(outbox.since(3).lost()).as("some between are not kept").isTrue();
+        assertThat(outbox.since(7).lost()).as("none after it is missing").isFalse();
+    }
+
+    @Test
+    void aSaveWhoseEndingWasUnknownEndsOnceWithItsMoveHoweverItIsFoundOut() {
+        // Harm: a save whose answer was lost and which a look found standing is told by nobody, or
+        // twice, or the rest sent again is told without what stood already.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        final CommandOutbox.Failed lost =
+                new CommandOutbox.Failed(
+                        "c1",
+                        new StoreException.Unreachable("porelo-lib", "timed out"),
+                        true,
+                        true);
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        outbox.begin(List.of("c1"), READY);
+        outbox.end(List.of(lost.shown(true)), List.of(), null);
+        assertThat(outbox.since(0).saves())
+                .as("found by the look at once")
+                .singleElement()
+                .satisfies(save -> assertThat(save.before()).isEqualTo(Map.of("AA1", "Ready")));
+
+        outbox.enqueue(
+                new CommandGroup(
+                        "g2",
+                        List.of(move("c3", "AB2", "Building"), move("c4", "AC3", "Building"))));
+        outbox.begin(
+                List.of("c3", "c4"),
+                Map.of("c3", Map.of("AB2", "Ready"), "c4", Map.of("AC3", "Ready")));
+        outbox.end(
+                List.of("c3", "c4").stream()
+                        .map(
+                                id ->
+                                        new CommandOutbox.Failed(
+                                                id,
+                                                new StoreException.Unreachable(
+                                                        "porelo-lib", "timed out"),
+                                                true,
+                                                true))
+                        .toList(),
+                List.of(),
+                null);
+        assertThat(outbox.since(1).saves()).as("not known yet").isEmpty();
+        outbox.resendUntold("g2", List.of("c3"), Map.of());
+        outbox.begin(List.of("c4"), Map.of("c4", Map.of("AC3", "Ready")));
+        outbox.done(List.of("c4"));
+
+        assertThat(outbox.since(1).saves())
+                .as("found later, the rest sent again")
+                .singleElement()
+                .satisfies(
+                        save ->
+                                assertThat(save.after())
+                                        .isEqualTo(Map.of("AB2", "Building", "AC3", "Building")));
+    }
+
+    @Test
+    void aStateBeforeOfARunsSaveOrOfAnItemItDoesNotMoveIsRefused() throws IOException {
+        // Harm: a forged file that tells a run's moves twice, or moves a save never made.
         final CommandOutbox first = outbox();
         first.open(ids -> BEFORE);
         first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        first.begin(List.of("c1"), Map.of("c1", DUE));
+        first.begin(List.of("c1"), READY);
         first.close();
         final String good = Files.readString(file());
-        assertThat(good).as("the events kept").contains("\"maker\":\"PERSON\"");
+        assertThat(good).as("the state kept").contains("\"before\":{\"AA1\":\"Ready\"}");
         final CommandOutbox reread = outbox();
         reread.open(ids -> BEFORE);
         reread.close();
@@ -2667,11 +2794,10 @@ class CommandOutboxTest {
         for (final String forged :
                 List.of(
                         good.replace("\"story\":\"\"", "\"story\":\"ST1\""),
-                        good.replace("\"maker\":\"PERSON\"", "\"maker\":\"PLANNER\""),
-                        good.replace("\"maker\":\"PERSON\"", "\"maker\":\"NOBODY\""),
-                        good.replace("\"maker\":\"PERSON\"", "\"maker\":\"TASK\""),
-                        good.replace("\"to\":\"Building\"", "\"to\":\"Ready\""),
-                        good.replace("\"plan\":\"plan-1\"", "\"plan\":\"\""))) {
+                        good.replace(
+                                "\"before\":{\"AA1\":\"Ready\"}", "\"before\":{\"AB2\":\"Ready\"}"),
+                        good.replace(
+                                "\"before\":{\"AA1\":\"Ready\"}", "\"before\":{\"AA1\":\" \"}"))) {
             assertThat(forged).as("forged").isNotEqualTo(good);
             Files.writeString(file(), forged);
             assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
@@ -2681,7 +2807,55 @@ class CommandOutboxTest {
     }
 
     @Test
-    void aFileOfForm6WithARecordDueOpensWithItsTaskNamedAndNoPlanEventsDue() throws IOException {
+    void aFileOfForm12KeepsWhereEachItemCameFromAndLosesTheMarksOfThePlanAlone()
+            throws IOException {
+        // Harm: the outbox kept before the plans read the saves cannot be opened after the update,
+        // or a save under way then is told from nowhere, or a task is named twice.
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.begin(List.of("c1"), READY);
+        first.close();
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        former.put("format", 12);
+        formTwelve(former);
+        final tools.jackson.databind.node.ObjectNode due =
+                (tools.jackson.databind.node.ObjectNode) former.get("entries").get(0).get("plan");
+        due.put("plan", "plan-1").put("since", 3);
+        due.putArray("moves").addObject().put("item", "AA1").put("from", "Ready");
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
+
+        final CommandOutbox again = outbox();
+        again.open(
+                ids ->
+                        board(
+                                issue("AA1", "Building", List.of("AB2")),
+                                issue("AB2", "Ready", List.of()),
+                                issue("AC3", "Ready", List.of())));
+
+        assertThat(again.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save ->
+                                assertThat(save.before())
+                                        .as("from")
+                                        .isEqualTo(Map.of("AA1", "Ready")));
+
+        final tools.jackson.databind.JsonNode marks =
+                WorkRecord.JSON.readTree(
+                        "{\"entries\":[],\"earlier\":[],\"recordsDue\":["
+                                + "{\"id\":\"c1\",\"name\":false,\"plan\":true},"
+                                + "{\"id\":\"c2\",\"name\":true,\"plan\":true}]}");
+        assertThat(OutboxFile.plansRead(marks)).isTrue();
+        assertThat(marks.get("recordsDue").toString())
+                .as("the task's naming alone stays due")
+                .isEqualTo("[{\"id\":\"c2\"}]");
+    }
+
+    @Test
+    void aFileOfForm6WithARecordDueOpensWithItsTaskStillToBeNamed() throws IOException {
         // Harm: a planner that kept a task's save before the plan's events were kept cannot open
         // its outbox after the update, or loses the task's record due on it.
         doneUnrecorded();
@@ -2696,11 +2870,11 @@ class CommandOutboxTest {
         again.open(ids -> BEFORE);
 
         assertThat(again.unnamed()).extracting(found -> found.command().id()).containsExactly("c1");
-        assertThat(again.unrecorded()).as("no plan's events").isEmpty();
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":12", "\"name\":true,\"plan\":false");
+                .contains("\"format\":13")
+                .doesNotContain("\"name\":true");
     }
 
     /** A file whose command is refused for the owner account and yet waits for the tracker. */
