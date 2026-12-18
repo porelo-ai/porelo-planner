@@ -112,6 +112,12 @@ final class CommandRunner implements CommandQueue {
     /** The save on the call whose place this thread has, or null. */
     private final ThreadLocal<@Nullable String> own = new ThreadLocal<>();
 
+    /**
+     * What the save on the call whose place this thread has need not name: the items it made, and
+     * what was told of it already.
+     */
+    private final ThreadLocal<Set<String>> excused = ThreadLocal.withInitial(HashSet::new);
+
     private volatile Duration callWait = CALL_WAIT;
 
     /** The threads that wait for a group's lock, which a drain wakes; guarded by the gate. */
@@ -614,7 +620,7 @@ final class CommandRunner implements CommandQueue {
                         return;
                     }
                     ran.set(Resumed.RAN);
-                    final CommandOutcome outcome = inTurn(group, false, true);
+                    final CommandOutcome outcome = inTurn(group, false, true, true);
                     if (queuedWork
                             && outcome instanceof CommandOutcome.Refused refused
                             && refused.cause() instanceof Error error) {
@@ -995,32 +1001,100 @@ final class CommandRunner implements CommandQueue {
      * ahead of those and waits only for the groups running now.
      */
     private CommandOutcome ahead(final String group, final boolean answered, final boolean read) {
-        final SaveOrder.Names names = names(group);
+        SaveOrder.Names names = names(group);
         final @Nullable String within = own.get();
-        boolean interrupted = false;
+        if (within != null) {
+            tellUnnamed(within, names);
+        }
         synchronized (gate) {
             if (within == null) {
+                // It waits for no earlier save the tracker limited either: that one needs the lock
+                // this caller holds, so it would wait for itself, and the check of the versions
+                // refuses what would overwrite.
                 order.admitAhead(group, names);
             } else {
                 order.admitWithin(group, names, within);
             }
-            while (order.start(group, names, outbox.clock().instant())
-                    != SaveOrder.Answer.RUNNING) {
-                try {
-                    gate.wait();
-                } catch (final InterruptedException later) {
-                    // The group is in the outbox: it is run and answered, as one under way is.
-                    interrupted = true;
+        }
+        boolean interrupted = false;
+        try {
+            boolean runs = false;
+            try {
+                while (!runs) {
+                    synchronized (gate) {
+                        runs =
+                                order.start(group, names, outbox.clock().instant())
+                                        == SaveOrder.Answer.RUNNING;
+                        if (!runs) {
+                            try {
+                                gate.wait();
+                            } catch (final InterruptedException later) {
+                                // The group is in the outbox: it is run and answered, as one under
+                                // way is.
+                                interrupted = true;
+                            }
+                        }
+                    }
+                    if (!runs) {
+                        // The save it waited for may have changed what it touches.
+                        names = names(group);
+                    }
+                }
+            } finally {
+                if (!runs) {
+                    // Nobody tries it again here: left in the order it would hold others for ever.
+                    left(group);
                 }
             }
-        }
-        try {
-            return inTurn(group, answered, read);
+            final CommandOutcome outcome = inTurn(group, answered, read, false);
+            if (within != null) {
+                created(outcome)
+                        .values()
+                        .forEach(
+                                made -> {
+                                    excused.get().add(made.item());
+                                    excused.get().addAll(made.issues());
+                                });
+            }
+            return outcome;
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * Warns of what a save on the call writes and did not name when it took its place, each once:
+     * nothing keeps another save of it apart. The save goes on, as its versions are still checked.
+     */
+    private void tellUnnamed(final String within, final SaveOrder.Names names) {
+        final List<String> missing =
+                order.unnamed(within, names).stream()
+                        // The window orders its own saves and is nothing they write.
+                        .filter(name -> !name.startsWith("window:"))
+                        .filter(excused.get()::add)
+                        .sorted()
+                        .toList();
+        if (!missing.isEmpty()) {
+            LOG.warn(
+                    "A save of project {} on the call writes {} names it did not name: {}",
+                    LogText.of(outbox.project()),
+                    missing.size(),
+                    LogText.of(
+                            missing.stream()
+                                    // A repository's name stays out of the log.
+                                    .map(name -> name.replaceFirst(":.*", " of a repository"))
+                                    .collect(java.util.stream.Collectors.joining(", "))));
+        }
+    }
+
+    private static Map<String, CommandOutcome.Created> created(final CommandOutcome outcome) {
+        return switch (outcome) {
+            case CommandOutcome.Done done -> done.created();
+            case CommandOutcome.Refused refused -> refused.created();
+            case CommandOutcome.Held held -> held.created();
+        };
     }
 
     /** Sets how long a save on the call waits for its turn. */
@@ -1094,6 +1168,7 @@ final class CommandRunner implements CommandQueue {
         @Override
         public void close() {
             own.remove();
+            excused.remove();
             CallTimes.forgetWaits();
             left(id);
         }
@@ -1105,7 +1180,7 @@ final class CommandRunner implements CommandQueue {
         boolean waited = false;
         try {
             synchronized (gate) {
-                while (!order.ready(outbox.clock().instant()).contains(id)) {
+                while (!order.ready(id, outbox.clock().instant())) {
                     final long left = until - System.nanoTime();
                     if (draining || left <= 0) {
                         LOG.info(
@@ -1130,24 +1205,40 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Runs a group whose turn it is and ends the turn: the one way to a run. A group the tracker
-     * limited keeps its place until it is sent again; every other one has ended.
+     * limited keeps its place until it is sent again, and so does one whose run failed before it
+     * wrote where the worker tries it again; every other one has ended.
+     *
+     * @param triedAgain whether {@link #again} follows a run that throws; a caller's save is tried
+     *     again by nobody, so it must not keep its place
      */
-    private CommandOutcome inTurn(final String group, final boolean answered, final boolean read) {
+    private CommandOutcome inTurn(
+            final String group,
+            final boolean answered,
+            final boolean read,
+            final boolean triedAgain) {
         java.time.@Nullable Instant until = null;
+        boolean keeps = false;
         try {
             final CommandOutcome outcome = run(group, answered, read);
             if (outcome instanceof CommandOutcome.Held held) {
                 until = held.until();
             }
             return outcome;
+        } catch (final RuntimeException failed) {
+            keeps = triedAgain && outbox.toSend().contains(group);
+            throw failed;
         } finally {
             synchronized (gate) {
-                if (until != null) {
-                    order.limited(group, until, null);
+                if (keeps) {
+                    order.paused(group);
                 } else {
-                    order.finished(group);
+                    if (until != null) {
+                        order.limited(group, until, null);
+                    } else {
+                        order.finished(group);
+                    }
+                    retries.remove(group);
                 }
-                retries.remove(group);
                 gate.notifyAll();
             }
         }
@@ -1163,6 +1254,7 @@ final class CommandRunner implements CommandQueue {
         synchronized (gate) {
             if (gone) {
                 order.finished(group);
+                retries.remove(group);
                 gate.notifyAll();
                 return;
             }
@@ -1183,12 +1275,12 @@ final class CommandRunner implements CommandQueue {
         if (queued.isEmpty()) {
             return null;
         }
-        final Set<String> ready = Set.copyOf(order.ready(outbox.clock().instant()));
+        final java.time.Instant instant = outbox.clock().instant();
         final long now = System.nanoTime();
         for (final String group : queued) {
             final @Nullable Retry retry = retries.get(group);
             if ((retry == null || retry.at() - now <= 0)
-                    && (ready.contains(group) || !order.holds(group))) {
+                    && (order.ready(group, instant) || !order.holds(group))) {
                 return group;
             }
         }

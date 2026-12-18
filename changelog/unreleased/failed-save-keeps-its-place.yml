@@ -1,0 +1,2 @@
+title: A queued save whose try failed before it was written keeps its place before a later save of the same issue, and a save that waited is ordered by what it touches when it starts.
+type: fixed

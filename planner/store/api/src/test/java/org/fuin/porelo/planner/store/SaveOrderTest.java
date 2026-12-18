@@ -44,6 +44,11 @@ class SaveOrderTest {
         assertThat(order.start(save, names, NOW)).as("starting " + save).isEqualTo(Answer.RUNNING);
     }
 
+    /** Those of the saves given that could start at the time. */
+    private List<String> ready(final Instant now, final String... saves) {
+        return Stream.of(saves).filter(save -> order.ready(save, now)).toList();
+    }
+
     private void waits(final String save, final Names names) {
         assertThat(order.start(save, names, NOW)).as("starting " + save).isEqualTo(Answer.WAITING);
     }
@@ -168,7 +173,7 @@ class SaveOrderTest {
                                         .filter(o -> o != kept)
                                         .filter(o -> o.running || o.arrival < kept.arrival)
                                         .noneMatch(o -> conflict(o.names, names));
-                assertThat(table.ready(now).contains(id) || larger)
+                assertThat(table.ready(id, now) || larger)
                         .as("%s is told ready, %s", id, where)
                         .isEqualTo(free || larger);
                 final Answer answer = table.start(id, names, now);
@@ -358,10 +363,28 @@ class SaveOrderTest {
         waits("first", writes("a", "b"));
         waits("third", writes("a", "c"));
         order.finished("second");
-        assertThat(order.ready(NOW))
+        assertThat(ready(NOW, "first", "second", "third"))
                 .as("the old place, ahead of the third")
                 .containsExactly("first");
         runs("first", writes("a", "b"));
+    }
+
+    @Test
+    void aSaveAskedForByNameIsReadyOnlyWhileItWaitsAndNothingHoldsItBack() {
+        // Harm: the worker takes a save that runs already or has left, or never the one it may.
+        admitted("first", writes("a"));
+        admitted("second", writes("a"));
+        admitted("other", writes("b"));
+        assertThat(ready(NOW, "first", "second", "other", "unknown"))
+                .as("the second is behind the first")
+                .containsExactly("first", "other");
+
+        runs("first", writes("a"));
+        assertThat(ready(NOW, "first", "second", "other")).containsExactly("other");
+
+        order.limited("first", LATER, null);
+        assertThat(ready(NOW, "first", "second", "other")).containsExactly("other");
+        assertThat(ready(LATER, "first", "second", "other")).containsExactly("first", "other");
     }
 
     @Test
@@ -391,7 +414,9 @@ class SaveOrderTest {
         assertThat(order.finished("first")).as("held for a person, so it leaves").isTrue();
         admitted("first", writes("a"));
 
-        assertThat(order.ready(NOW)).as("the one sent again is behind").containsExactly("second");
+        assertThat(ready(NOW, "first", "second"))
+                .as("the one sent again is behind")
+                .containsExactly("second");
     }
 
     @Test
@@ -476,6 +501,8 @@ class SaveOrderTest {
         assertThat(order.grown("grows", writes("a", "b"))).isEqualTo(Answer.CLOSED);
         assertThat(order.limited("limited", LATER, null)).isEqualTo(Answer.CLOSED);
         assertThat(order.finished("ends")).as("a running one ends as ever").isTrue();
-        assertThat(order.ready(LATER)).as("nothing is left to start").isEmpty();
+        assertThat(ready(LATER, "second", "third", "grows", "limited", "ends"))
+                .as("nothing is left to start")
+                .isEmpty();
     }
 }

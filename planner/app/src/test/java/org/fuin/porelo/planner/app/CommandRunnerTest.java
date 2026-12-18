@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.app.CommandOutbox.State;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.RefusedEventResave;
@@ -108,9 +109,11 @@ class CommandRunnerTest {
         volatile @Nullable RuntimeException judgeRefusal;
         volatile boolean readFails;
         volatile Runnable onJudge = () -> {};
+        volatile Runnable onBoard = () -> {};
 
         @Override
         public Board board() {
+            onBoard.run();
             return board;
         }
 
@@ -426,6 +429,279 @@ class CommandRunnerTest {
 
         assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
                 .containsExactly("write c3", "write c1", "write c2");
+    }
+
+    /** A store that turns the first write of c1 away for the tracker's rate, before it wrote. */
+    private static Fake limitingOnce() {
+        final Fake store = new Fake();
+        final AtomicBoolean limited = new AtomicBoolean(true);
+        store.onGroup =
+                commands ->
+                        commands.getFirst().id().equals("c1") && limited.getAndSet(false)
+                                ? List.of(
+                                        new CommandWritten.Failed(
+                                                "c1", limited(Duration.ofMillis(1))))
+                                : List.of(new CommandWritten.Done(commands.getFirst().id(), null));
+        return store;
+    }
+
+    /** What is told of a save put back to wait; it fails the first time. */
+    private static Runnable failingOnce() {
+        final AtomicBoolean fails = new AtomicBoolean(true);
+        return () -> {
+            if (fails.getAndSet(false)) {
+                throw new IllegalStateException("its next run could not be set");
+            }
+        };
+    }
+
+    @Test
+    void aGroupWhoseRunFailsBeforeItWroteKeepsItsPlaceBeforeALaterSaveOfItsIssue()
+            throws Exception {
+        // Harm: the later save is written first and the earlier one then puts its older value over
+        // it.
+        final Fake store = limitingOnce();
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox(),
+                        store,
+                        Duration.ofMinutes(5),
+                        Duration.ofMillis(200),
+                        failingOnce());
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+
+        until(() -> writes(store, "c1") == 2 && writes(store, "c2") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
+                .containsExactly("write c1", "write c1", "write c2");
+        assertThat(runner.ordered()).as("no save left in the order").isZero();
+    }
+
+    @Test
+    void aSaveWhoseCallerWaitedLeavesTheOrderWhenItsRunFails() throws Exception {
+        // Harm: nobody tries it again here, so in the order it holds every later save of its issue
+        // back for ever.
+        final Fake store = limitingOnce();
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox(),
+                        store,
+                        Duration.ofMinutes(5),
+                        Duration.ofMillis(200),
+                        failingOnce());
+
+        assertThatThrownBy(
+                        () ->
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g1", List.of(move("c1", "AA1", "Building")))))
+                .hasMessageContaining("could not be set");
+
+        assertThat(runner.ordered()).as("left the order").isZero();
+    }
+
+    @Test
+    void aSaveWhoseCallerWaitsIsNamedAnewOnceItWakes() throws Exception {
+        // Harm: its issue came into a story meanwhile, and it is written beside a save that
+        // changes that story, judged on what the other is changing.
+        final Fake store = new Fake();
+        final Inside first = new Inside();
+        final Inside third = new Inside();
+        store.onWrite =
+                command ->
+                        command.id().equals("c3")
+                                ? third.write(command, "c3")
+                                : first.write(command, "c1");
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        final CompletableFuture<CommandOutcome> one =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g1", List.of(move("c1", "AA1", "Building")))));
+        assertThat(first.reached.await(10, TimeUnit.SECONDS)).as("the first writes").isTrue();
+        final Command reads =
+                new Command.Write(
+                        "c2",
+                        "AA1",
+                        new Writes(Map.of("AA1", "Review"), Map.of()),
+                        Basis.of(BEFORE),
+                        new Recheck(
+                                java.util.EnumSet.of(Recheck.Need.PARENT),
+                                Set.of("AA1"),
+                                dependencies -> {}));
+        final CompletableFuture<CommandOutcome> two =
+                CompletableFuture.supplyAsync(
+                        () -> runner.submit(new CommandGroup("g2", List.of(reads))));
+        until(() -> runner.waits("g2"));
+        store.board =
+                new Board(
+                        new Revision("r2"),
+                        BEFORE.workflow(),
+                        List.of(
+                                new org.fuin.porelo.planner.store.Story(
+                                        "ST1",
+                                        "A story",
+                                        "Ready",
+                                        "Low",
+                                        null,
+                                        List.of("AA1"),
+                                        "",
+                                        null)),
+                        BEFORE.issues());
+        final CompletableFuture<CommandOutcome> three =
+                CompletableFuture.supplyAsync(
+                        () -> runner.submit(new CommandGroup("g3", List.of(raise("c3")))));
+        assertThat(third.reached.await(10, TimeUnit.SECONDS)).as("the story's writes").isTrue();
+
+        first.release.countDown();
+        one.get(10, TimeUnit.SECONDS);
+        final long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        while (writes(store, "c2") == 0 && System.nanoTime() < until) {
+            Thread.sleep(5);
+        }
+        final long beside = writes(store, "c2");
+        third.release.countDown();
+
+        assertThat(beside).as("written beside the save of its story").isZero();
+        assertThat(three.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(two.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+    }
+
+    @Test
+    void aSaveOnTheCallThatWritesWhatItDidNotNameIsToldOnceAndGoesOn() {
+        // Harm: a save names too little when it takes its place, so another save of the same item
+        // is written beside it, and nobody ever learns why one of the two was lost.
+        final Fake store = new Fake();
+        store.onWrite =
+                command ->
+                        command instanceof Command.CreateIssue
+                                ? new Written.Done(
+                                        null, new CommandOutcome.Created("AD4", List.of()))
+                                : new Written.Done(null, null);
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        final ch.qos.logback.classic.Logger log =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(CommandRunner.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        log.addAppender(lines);
+        try (var turn = runner.turns().admit(on("AA1"))) {
+            turn.await();
+            assertThat(turn.start(on("AA1"))).isTrue();
+            runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+            assertThat(unnamed(lines.list)).as("it named what it wrote").isEmpty();
+            runner.submit(new CommandGroup("g2", List.of(newIssue("c2", null))));
+            runner.submit(new CommandGroup("g3", List.of(move("c3", "AD4", "Building"))));
+            runner.submit(new CommandGroup("g4", List.of(move("c4", "AB2", "Building"))));
+            assertThat(runner.submit(new CommandGroup("g5", List.of(move("c5", "AB2", "Review")))))
+                    .as("the save goes on")
+                    .isInstanceOf(CommandOutcome.Done.class);
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertThat(unnamed(lines.list))
+                .as("the repository of the new issue, never the issue made, and AB2 once")
+                .satisfiesExactly(
+                        line ->
+                                assertThat(line)
+                                        .contains("writes 1 ", "made")
+                                        .doesNotContain("AD4"),
+                        line -> assertThat(line).contains("writes 1 ", "AB2"));
+    }
+
+    private static List<String> unnamed(
+            final List<ch.qos.logback.classic.spi.ILoggingEvent> lines) {
+        return lines.stream()
+                .filter(line -> line.getLevel() == ch.qos.logback.classic.Level.WARN)
+                .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.contains("did not name"))
+                .toList();
+    }
+
+    @Test
+    void aSaveWhoseCallerWaitsLeavesTheOrderWhenItCannotBeNamedAnew() throws Exception {
+        // Harm: a failure between its place and its turn leaves it in the order, and no later save
+        // of its issue is ever written.
+        final Fake store = new Fake();
+        final Inside inside = new Inside();
+        store.onWrite = command -> inside.write(command, "c1");
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        final CompletableFuture<CommandOutcome> one =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g1", List.of(move("c1", "AA1", "Building")))));
+        assertThat(inside.reached.await(10, TimeUnit.SECONDS)).as("the first writes").isTrue();
+        final CompletableFuture<CommandOutcome> two = new CompletableFuture<>();
+        final Thread second =
+                Thread.ofPlatform()
+                        .daemon(true)
+                        .start(
+                                () -> {
+                                    try {
+                                        two.complete(
+                                                runner.submit(
+                                                        new CommandGroup(
+                                                                "g2",
+                                                                List.of(
+                                                                        move(
+                                                                                "c2", "AA1",
+                                                                                "Review")))));
+                                    } catch (final Throwable failed) {
+                                        two.completeExceptionally(failed);
+                                    }
+                                });
+        until(() -> runner.waits("g2"));
+        store.onBoard =
+                () -> {
+                    if (Thread.currentThread() == second) {
+                        throw new LinkageError("no board");
+                    }
+                };
+
+        inside.release.countDown();
+
+        assertThat(one.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+        assertThatThrownBy(() -> two.get(10, TimeUnit.SECONDS)).hasRootCauseMessage("no board");
+        assertThat(runner.ordered()).as("left the order").isZero();
+    }
+
+    @Test
+    void aGroupThatLeftTheOutboxBetweenItsTriesLeavesTheWorkersQueue() throws Exception {
+        // Harm: the worker picks a group that is gone over and over and never sleeps.
+        final CommandOutbox outbox = outbox();
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox, new Fake(), Duration.ofMinutes(5), Duration.ofMillis(20), () -> {});
+        final java.util.concurrent.atomic.AtomicInteger tries =
+                new java.util.concurrent.atomic.AtomicInteger();
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        final Thread worker =
+                Thread.ofPlatform()
+                        .start(
+                                () ->
+                                        runner.work(
+                                                (left, write) -> {
+                                                    if (tries.incrementAndGet() == 2) {
+                                                        outbox.unqueue("g1");
+                                                    }
+                                                    throw new StoreException.Busy("held");
+                                                }));
+        try {
+            until(() -> tries.get() == 2);
+            until(() -> runner.queued().isEmpty());
+        } finally {
+            runner.drain(Duration.ofSeconds(5));
+            worker.join(TimeUnit.SECONDS.toMillis(5));
+        }
     }
 
     @Test
@@ -2906,7 +3182,8 @@ class CommandRunnerTest {
 
     /** How often the store was asked to write the command given. */
     private static long writes(final Fake store, final String id) {
-        return store.calls.stream()
+        // Copied whole: the worker adds to it meanwhile.
+        return Stream.of(store.calls.toArray(String[]::new))
                 .filter(
                         call ->
                                 call.startsWith("write ")

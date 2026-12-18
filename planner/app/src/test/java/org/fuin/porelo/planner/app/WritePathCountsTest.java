@@ -99,6 +99,7 @@ class WritePathCountsTest {
             lines.list.clear();
             final WritePathRig.Counts counts = rig.measure(call);
             holdsEverything(entry, counts);
+            namedEverything(entry);
             return counts;
         }
     }
@@ -175,6 +176,19 @@ class WritePathCountsTest {
                     .isNotEqualTo(expected().get(entry.name()).lines().toList().getFirst())
                     .contains("execute 2");
         }
+    }
+
+    /**
+     * A save on the call takes its place by the names told before it is judged. One it writes but
+     * did not name lets another save of that item be written beside it.
+     */
+    private void namedEverything(final WritePaths.Entry entry) {
+        assertThat(
+                        lines.list.stream()
+                                .map(ILoggingEvent::getFormattedMessage)
+                                .filter(line -> line.contains("did not name")))
+                .as("what %s writes without having named it", entry.name())
+                .isEmpty();
     }
 
     /** Every moment and every request of the calls just measured stands in their log lines. */

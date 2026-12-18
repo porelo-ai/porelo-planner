@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.store;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -202,6 +201,24 @@ public final class SaveOrder {
     }
 
     /**
+     * Answers what a save made inside another writes that the outer one did not name as written, so
+     * nothing keeps other saves of it apart once the inner one ended.
+     *
+     * @param within the outer save's id
+     * @param inner the names of the one made inside it
+     * @return those names; none when the outer one is not in the table
+     */
+    public synchronized Set<String> unnamed(final String within, final Names inner) {
+        final Entry outer = saves.get(within);
+        if (outer == null) {
+            return Set.of();
+        }
+        return inner.written.stream()
+                .filter(name -> !outer.names.written.contains(name))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    /**
      * Tells whether a save waits in the table.
      *
      * @param save the save's id
@@ -315,21 +332,16 @@ public final class SaveOrder {
     }
 
     /**
-     * Answers the waiting saves that could start now by the names last given, in the order they
-     * came. Each is started on its own, since one started may hold back the next.
+     * Tells whether a save waits and could start now by the names last given. It is asked for one
+     * save, so whoever looks for the next one stops at the first that may start.
      *
+     * @param save the save's id
      * @param now the time
-     * @return their ids
+     * @return false also for one that runs or is not in the table
      */
-    public synchronized List<String> ready(final Instant now) {
-        final List<String> ready = new ArrayList<>();
-        saves.forEach(
-                (save, entry) -> {
-                    if (!entry.running && startable(save, entry, now)) {
-                        ready.add(save);
-                    }
-                });
-        return ready;
+    public synchronized boolean ready(final String save, final Instant now) {
+        final Entry entry = saves.get(save);
+        return entry != null && !entry.running && startable(save, entry, now);
     }
 
     /**
