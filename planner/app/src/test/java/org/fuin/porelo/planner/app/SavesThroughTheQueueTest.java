@@ -85,6 +85,24 @@ class SavesThroughTheQueueTest {
                 .containsExactly("StageResults.land -> saveResult");
     }
 
+    @Test
+    void theRunnerRunsNoGroupWhoseTurnItIsNot() {
+        // Harm: a new way to a run that passes the order, so two saves of one item pass each other.
+        final JavaClass runner =
+                new ClassFileImporter()
+                        .importPackages("org.fuin.porelo.planner.app")
+                        .get("org.fuin.porelo.planner.app.CommandRunner");
+
+        assertThat(
+                        runner.getMethods().stream()
+                                .filter(method -> method.getName().equals("run"))
+                                .flatMap(method -> method.getCallsOfSelf().stream())
+                                .map(call -> call.getOrigin().getName())
+                                .distinct())
+                .as("who starts a run")
+                .containsExactlyInAnyOrder("inTurn", "run");
+    }
+
     /** Whether a class, or one it is nested in, is a store or a queue. */
     private static boolean storeOrQueue(final JavaClass type) {
         @Nullable JavaClass at = type;

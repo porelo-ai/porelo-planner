@@ -1915,6 +1915,16 @@ final class CommandOutbox implements AutoCloseable {
         return next().stream().filter(Entry::waits).map(Entry::notBefore).min(Instant::compareTo);
     }
 
+    /**
+     * Every group of this source still to be sent, in the file's order, one waiting for the tracker
+     * among them; a group held for a person is not.
+     *
+     * @return their ids
+     */
+    synchronized List<String> toSend() {
+        return next().stream().map(Entry::group).toList();
+    }
+
     /** Each group's next command not written, when it waits, in the file's order. */
     private List<Entry> next() {
         final List<Entry> next = new ArrayList<>();
@@ -2319,6 +2329,22 @@ final class CommandOutbox implements AutoCloseable {
     synchronized Command command(final String id) {
         final Command kept = live.get(id);
         return kept != null ? kept : command(entries.get(at(id)));
+    }
+
+    /**
+     * The commands of a group still to be written that were queued in this run, with their rules,
+     * or those read back from the file, without.
+     *
+     * @param group the group's id
+     * @param queuedHere which of the two
+     * @return the commands in order
+     */
+    synchronized List<Command> left(final String group, final boolean queuedHere) {
+        return group(group).stream()
+                .filter(entry -> entry.state() != State.DONE)
+                .filter(entry -> live.containsKey(entry.id()) == queuedHere)
+                .map(entry -> command(entry.id()))
+                .toList();
     }
 
     /**

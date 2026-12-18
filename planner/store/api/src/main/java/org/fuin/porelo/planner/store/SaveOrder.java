@@ -76,11 +76,19 @@ public final class SaveOrder {
         private @Nullable Instant until;
         private @Nullable Instant notBefore;
         private boolean running;
+        private final boolean kept;
+        private boolean ahead;
         private int growths;
 
-        private Entry(final Names names, final @Nullable Instant until) {
+        private Entry(
+                final Names names,
+                final @Nullable Instant until,
+                final boolean kept,
+                final boolean ahead) {
             this.names = names;
             this.until = until;
+            this.kept = kept;
+            this.ahead = ahead;
         }
     }
 
@@ -117,14 +125,82 @@ public final class SaveOrder {
         if (closed) {
             return Answer.CLOSED;
         }
+        absent(save);
+        if (saves.values().stream().filter(each -> !each.running && !each.kept).count()
+                >= mostWaiting) {
+            return Answer.BUSY;
+        }
+        saves.put(save, new Entry(names, until, false, false));
+        return Answer.WAITING;
+    }
+
+    /**
+     * Admits a save somebody keeps until it ends, such as one of the outbox, behind every save
+     * admitted before. Neither bound is for it: it waits until it runs.
+     *
+     * @param save the save's id, no other save's in the table
+     * @param names what it touches
+     * @return waiting or closed
+     */
+    public synchronized Answer admitKept(final String save, final Names names) {
+        return admitted(save, new Entry(names, null, true, false));
+    }
+
+    /**
+     * Admits a save whose caller holds what the waiting ones need to run, so it waits for none of
+     * them: only for the running ones and for those admitted ahead before it.
+     *
+     * @param save the save's id, no other save's in the table
+     * @param names what it touches
+     * @return waiting or closed
+     */
+    public synchronized Answer admitAhead(final String save, final Names names) {
+        return admitted(save, new Entry(names, null, true, true));
+    }
+
+    private Answer admitted(final String save, final Entry entry) {
+        if (closed) {
+            return Answer.CLOSED;
+        }
+        absent(save);
+        saves.put(save, entry);
+        return Answer.WAITING;
+    }
+
+    private void absent(final String save) {
         if (saves.containsKey(save)) {
             throw new IllegalArgumentException("The save " + save + " is in the table already");
         }
-        if (saves.values().stream().filter(each -> !each.running).count() >= mostWaiting) {
-            return Answer.BUSY;
-        }
-        saves.put(save, new Entry(names, until));
-        return Answer.WAITING;
+    }
+
+    /**
+     * Tells whether a save is in the table.
+     *
+     * @param save the save's id
+     * @return true from its admission to its end
+     */
+    public synchronized boolean holds(final String save) {
+        return saves.containsKey(save);
+    }
+
+    /**
+     * Tells whether a save waits in the table.
+     *
+     * @param save the save's id
+     * @return true while it is in the table and does not run
+     */
+    public synchronized boolean waits(final String save) {
+        final Entry entry = saves.get(save);
+        return entry != null && !entry.running;
+    }
+
+    /**
+     * Tells how many saves have not ended.
+     *
+     * @return those waiting and those running
+     */
+    public synchronized int size() {
+        return saves.size();
     }
 
     /**
@@ -191,6 +267,7 @@ public final class SaveOrder {
         entry.running = false;
         entry.notBefore = notBefore;
         entry.until = until;
+        entry.ahead = false;
         return closed ? left(save, Answer.CLOSED) : Answer.WAITING;
     }
 
@@ -248,7 +325,8 @@ public final class SaveOrder {
         for (final Map.Entry<String, Entry> each : saves.entrySet()) {
             if (each.getKey().equals(save)) {
                 earlier = false;
-            } else if ((earlier || each.getValue().running)
+            } else if ((each.getValue().running
+                            || earlier && (!entry.ahead || each.getValue().ahead))
                     && each.getValue().names.meets(entry.names)) {
                 return false;
             }
@@ -258,7 +336,9 @@ public final class SaveOrder {
 
     private Answer grownOnce(final String save, final Entry entry) {
         entry.growths++;
-        return entry.growths > MOST_GROWTHS ? left(save, Answer.BUSY) : Answer.WAITING;
+        return !entry.kept && entry.growths > MOST_GROWTHS
+                ? left(save, Answer.BUSY)
+                : Answer.WAITING;
     }
 
     private Answer left(final String save, final Answer answer) {

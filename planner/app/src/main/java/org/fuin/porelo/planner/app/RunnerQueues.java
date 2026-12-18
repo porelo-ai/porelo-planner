@@ -305,6 +305,7 @@ final class RunnerQueues implements ProjectQueues {
             final Map<String, CommandOutbox.State> states = outbox.open(board);
             // Taken before the project is given: a group queued later is its submitter's alone.
             atOpen = outbox.waiting();
+            runner.opened();
             return states;
         }
 
@@ -321,11 +322,13 @@ final class RunnerQueues implements ProjectQueues {
         @Override
         public void unqueue(final String group) {
             outbox.unqueue(group);
+            runner.left(group);
         }
 
         @Override
         public void hold(final String group, final Throwable why) {
             outbox.hold(group, why);
+            runner.left(group);
         }
 
         /**

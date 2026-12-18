@@ -1,16 +1,22 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
  * Names what a save touches: every issue and story its commands write, or whose links they change.
  * A save waits for another in flight that shares a name with it. The story that merely holds an
  * issue written is not named, so two edits of two issues of one story share none. What a save's
- * rules only read is not named either.
+ * rules only read is told apart, by {@link #names}.
  */
 public final class Touched {
 
@@ -33,6 +39,118 @@ public final class Touched {
         final Set<String> names = new LinkedHashSet<>();
         commands.forEach(command -> add(command, board, names));
         return names;
+    }
+
+    /**
+     * Answers the names a save's place in the order rests on: what {@link #by} tells, the
+     * repository each new item is made in, since two made side by side may take one rank, and what
+     * the save's rules read beside that.
+     *
+     * @param commands the save's commands
+     * @param board the board they are written on
+     * @return the names written and the names read
+     */
+    public static SaveOrder.Names names(
+            final Collection<? extends Command> commands, final Board board) {
+        final Set<String> written = new LinkedHashSet<>(by(commands, board));
+        final Set<String> read = new LinkedHashSet<>();
+        final Map<String, List<String>> planned = planned(commands);
+        for (final Command command : commands) {
+            switch (command) {
+                case Command.CreateIssue create -> written.add(made(create.issue()));
+                case Command.CreateIdea create ->
+                        create.idea().issues().forEach(issue -> written.add(made(issue)));
+                default -> {}
+            }
+        }
+        commands.forEach(command -> reads(command.recheck(), board, planned, read));
+        read.removeAll(written);
+        return new SaveOrder.Names(written, read);
+    }
+
+    /**
+     * As {@link #names}, for commands a restart read back from disk. Their rules are gone and only
+     * the versions they were judged on are left, often those of the whole board, which would hold
+     * back every other save: what any rule reads around the items written is named instead.
+     *
+     * @param commands the commands read back
+     * @param board the board they are written on
+     * @return the names written and the names read
+     */
+    public static SaveOrder.Names restored(
+            final Collection<? extends Command> commands, final Board board) {
+        final Set<String> written = names(commands, board).written();
+        final Map<String, List<String>> planned = planned(commands);
+        final Set<String> items = new LinkedHashSet<>();
+        written.stream().filter(name -> name.indexOf(':') < 0).forEach(items::add);
+        final Set<String> read = new LinkedHashSet<>();
+        reads(
+                new Recheck(EnumSet.allOf(Recheck.Need.class), items, dependencies -> {}),
+                board,
+                planned,
+                read);
+        read.removeAll(written);
+        return new SaveOrder.Names(written, read);
+    }
+
+    private static Map<String, List<String>> planned(final Collection<? extends Command> commands) {
+        final Map<String, List<String>> planned = new HashMap<>();
+        for (final Command command : commands) {
+            if (command instanceof Command.SetBlockers set) {
+                planned.put(set.issue(), set.blockedBy());
+            }
+        }
+        return planned;
+    }
+
+    /** The name of the items made in a repository; no issue's id holds a colon. */
+    private static String made(final NewIssue issue) {
+        return "made:" + issue.repository();
+    }
+
+    /** What a rule reads afresh, by the same links the store walks for it. */
+    private static void reads(
+            final Recheck recheck,
+            final Board board,
+            final Map<String, List<String>> planned,
+            final Set<String> read) {
+        if (recheck.needs().isEmpty()) {
+            return;
+        }
+        final BoardIndex index = BoardIndex.of(board);
+        read.addAll(recheck.from());
+        for (final String id : recheck.from()) {
+            if (recheck.needs().contains(Recheck.Need.STORY_ISSUES)) {
+                held(id, index, read);
+            }
+            if (recheck.needs().contains(Recheck.Need.PARENT)) {
+                board.issue(id).map(Issue::parent).ifPresent(read::add);
+                index.stories(id)
+                        .forEach(
+                                story -> {
+                                    read.add(story.id());
+                                    held(story.id(), index, read);
+                                });
+            }
+        }
+        if (recheck.needs().contains(Recheck.Need.BLOCKERS)) {
+            final Deque<String> chain = new ArrayDeque<>(recheck.from());
+            final Set<String> followed = new HashSet<>();
+            while (!chain.isEmpty()) {
+                final String id = chain.poll();
+                if (followed.add(id)) {
+                    read.add(id);
+                    board.issue(id).map(Issue::blockedBy).ifPresent(chain::addAll);
+                    chain.addAll(planned.getOrDefault(id, List.of()));
+                }
+            }
+        }
+    }
+
+    /** The issues a story lists and those that name an item as their parent. */
+    private static void held(final String id, final BoardIndex index, final Set<String> read) {
+        index.storiesById(id).forEach(story -> read.addAll(story.issues()));
+        index.children(id).forEach(child -> read.add(child.id()));
     }
 
     /**

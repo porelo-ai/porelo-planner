@@ -300,19 +300,294 @@ class CommandRunnerTest {
                                 runner.submit(
                                         new CommandGroup(
                                                 "g2", List.of(move("c2", "AA1", "Review")))));
-        // The second either waits for the item's claim or, wrongly, reaches the store.
+        // The second either waits for its turn or, wrongly, reaches the store.
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!runner.waiting("AA1") && !secondInside.get() && System.nanoTime() < end) {
+        while (!runner.waits("g2") && !secondInside.get() && System.nanoTime() < end) {
             Thread.onSpinWait();
         }
 
         assertThat(secondInside).as("no second write while the first is inside").isFalse();
-        assertThat(runner.waiting("AA1")).as("the second waits for the claim").isTrue();
+        assertThat(runner.waits("g2")).as("the second waits for its turn").isTrue();
         release.countDown();
         assertThat(one.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
         assertThat(two.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
         assertThat(store.calls).containsSubsequence("write c1", "write c2");
-        assertThat(runner.claimed()).as("no claim left").isZero();
+        assertThat(runner.ordered()).as("no save left in the order").isZero();
+    }
+
+    /**
+     * Holds the write of the command named until told, and notes whether another came meanwhile.
+     */
+    private static final class Inside {
+        final CountDownLatch reached = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicBoolean another = new AtomicBoolean();
+
+        Written write(final Command command, final String held) {
+            if (command.id().equals(held)) {
+                reached.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            } else if (release.getCount() > 0) {
+                another.set(true);
+            }
+            return new Written.Done(null, null);
+        }
+    }
+
+    private static Command.CreateIssue newIssue(final String id, final @Nullable String story) {
+        return new Command.CreateIssue(
+                id,
+                new org.fuin.porelo.planner.store.NewIssue(
+                        "porelo-lib",
+                        "New",
+                        "It works.",
+                        "S",
+                        Worker.MANUAL,
+                        null,
+                        "High",
+                        story,
+                        "Ready",
+                        List.of()),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    /** Runs both groups at once, the second while the first is at the store. */
+    private void neverAtOnce(final Command first, final Command second) throws Exception {
+        final Fake store = new Fake();
+        final Inside inside = new Inside();
+        store.onWrite = command -> inside.write(command, first.id());
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        final CompletableFuture<CommandOutcome> one =
+                CompletableFuture.supplyAsync(
+                        () -> runner.submit(new CommandGroup("g1", List.of(first))));
+        assertThat(inside.reached.await(10, TimeUnit.SECONDS)).as("the first is inside").isTrue();
+        final CompletableFuture<CommandOutcome> two =
+                CompletableFuture.supplyAsync(
+                        () -> runner.submit(new CommandGroup("g2", List.of(second))));
+        // The second either waits for its turn or, wrongly, reaches the store.
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!runner.waits("g2") && !inside.another.get() && System.nanoTime() < end) {
+            Thread.onSpinWait();
+        }
+
+        assertThat(inside.another).as("no second write while the first is inside").isFalse();
+        inside.release.countDown();
+        assertThat(one.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(two.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+    }
+
+    @Test
+    void aNewIssueUnderAStoryAndAChangeOfThatStoryAreNeverWrittenAtOnce() throws Exception {
+        // Harm: a story's list written from before the new issue, which then hangs under no story.
+        neverAtOnce(newIssue("c1", "ST1"), raise("c2"));
+    }
+
+    @Test
+    void twoNewIssuesOfOneRepositoryAreNeverMadeAtOnce() throws Exception {
+        // Harm: two issues made side by side take one rank, and neither stands where it was put.
+        neverAtOnce(newIssue("c1", null), newIssue("c2", null));
+    }
+
+    @Test
+    void aGroupWhoseLockWasNotHadKeepsItsPlaceWhileOthersAreWritten() throws Exception {
+        // Harm: a save whose lock was held a while left lying until the next start, or a later
+        // save of the same issue written before it.
+        final Fake store = new Fake();
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox(), store, Duration.ofMinutes(5), Duration.ofMillis(200), () -> {});
+        final AtomicBoolean refusedOnce = new AtomicBoolean();
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
+        runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
+        final Thread worker =
+                Thread.ofPlatform()
+                        .start(
+                                () ->
+                                        runner.work(
+                                                (left, write) -> {
+                                                    if (refusedOnce.compareAndSet(false, true)) {
+                                                        throw new StoreException.Busy("held");
+                                                    }
+                                                    write.run();
+                                                }));
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (writes(store, "c1") + writes(store, "c2") + writes(store, "c3") < 3
+                && System.nanoTime() < end) {
+            Thread.sleep(5);
+        }
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
+                .containsExactly("write c3", "write c1", "write c2");
+    }
+
+    @Test
+    void aSaveBehindOneTheTrackerLimitedWaitsForItAndNoOther() throws Exception {
+        // Harm: a later save of an issue written before the earlier one the tracker held back,
+        // which then puts the older value over it.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        final AtomicBoolean limited = new AtomicBoolean(true);
+        store.onGroup =
+                commands ->
+                        commands.getFirst().id().equals("c1") && limited.get()
+                                ? List.of(
+                                        new CommandWritten.Failed(
+                                                "c1", limited(Duration.ofMinutes(1))))
+                                : List.of(new CommandWritten.Done(commands.getFirst().id(), null));
+        final CommandRunner runner = new CommandRunner(outbox(clock), store);
+        runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
+        runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        until(() -> writes(store, "c3") == 1);
+        assertThat(writes(store, "c2")).as("not sent before the one held back").isZero();
+
+        limited.set(false);
+        clock.pass(Duration.ofMinutes(1));
+        runner.resumeDue(NO_LOCK);
+        until(() -> writes(store, "c2") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
+                .containsExactly("write c1", "write c3", "write c1", "write c2");
+    }
+
+    @Test
+    void aSaveWhoseCallerHoldsTheLockGoesAheadOfTheOnesThatNeedIt() throws Exception {
+        // Harm: a run's save waits for a queued one, whose worker waits for the lock the run holds.
+        final Fake store = new Fake();
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+
+        final CompletableFuture<CommandOutcome> under =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g2", List.of(move("c2", "AA1", "Review")))));
+
+        assertThat(under.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(store.calls).contains("write c2").doesNotContain("write c1");
+    }
+
+    @Test
+    void aNewSaveAfterARestartWaitsForTheOneLeftWaitingFromBefore() throws Exception {
+        // Harm: a save made right after a restart written first, and the older one then over it.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+        final List<String> atOpen = again.waiting();
+        runner.opened();
+
+        runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
+        runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        until(() -> writes(store, "c3") == 1);
+        assertThat(writes(store, "c2")).as("not before the one from before").isZero();
+        runner.resume(atOpen, NO_LOCK);
+        until(() -> writes(store, "c2") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
+                .containsExactly("write c3", "write c1", "write c2");
+    }
+
+    @Test
+    void aSaveHeldForAPersonHoldsNoLaterOneBackAfterARestart() throws Exception {
+        // Harm: every later save of an issue waits until a person has looked at an older one.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.hold("g1", new StoreException.Unreachable("porelo-lib", "timed out"));
+        first.close();
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        runner.opened();
+
+        runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        until(() -> writes(store, "c2") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+    }
+
+    /** One save of each kind that rests on what an earlier one of its item left. */
+    static List<Command> laterSaves() {
+        return List.of(
+                move("c2", "AA1", "Review"),
+                new Command.SetText(
+                        "c2",
+                        "AA1",
+                        new org.fuin.porelo.planner.store.TextEdit(
+                                org.fuin.porelo.planner.store.TextEdit.Kind.ISSUE,
+                                "New",
+                                Map.of(),
+                                Set.of()),
+                        Basis.of(BEFORE),
+                        Recheck.none()),
+                new Command.SetStoryIssues(
+                        "c2", "ST1", List.of("AA1"), Basis.of(BEFORE), Recheck.none()));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("laterSaves")
+    void aSaveBehindARefusedOneIsJudgedOnceThatOneEnded(final Command later) throws Exception {
+        // Harm: a save judged on what an earlier one was to leave, which then was refused.
+        final Fake store = new Fake();
+        store.onWrite =
+                command ->
+                        command.id().equals("c1")
+                                ? new Written.Conflict(List.of("ITEM"))
+                                : new Written.Done(null, null);
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        runner.queue(new CommandGroup("g2", List.of(later)).from("w2"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        until(() -> writes(store, "c2") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(store.calls).containsSubsequence("judge g1", "write c1", "judge g2", "write c2");
+    }
+
+    private static void until(final java.util.function.BooleanSupplier condition)
+            throws InterruptedException {
+        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!condition.getAsBoolean() && System.nanoTime() < end) {
+            Thread.sleep(5);
+        }
+        assertThat(condition.getAsBoolean()).as("came about in time").isTrue();
+    }
+
+    @Test
+    void aWriteTheStoreDoesNotOfferIsRefusedAndNotHeldAsIfItMightStand() {
+        // Harm: a caller told its save waits for a person although nothing was ever sent.
+        final Fake store = new Fake();
+        store.onWrite =
+                command -> {
+                    throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
+                };
+
+        final CommandOutcome outcome =
+                new CommandRunner(outbox(), store)
+                        .submit(new CommandGroup("g1", List.of(newIssue("c1", null))));
+
+        assertThat(outcome)
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> assertThat(refused.mayHaveWritten()).isFalse());
     }
 
     @Test
@@ -1045,7 +1320,7 @@ class CommandRunnerTest {
         assertThat(outcome).isInstanceOf(CommandOutcome.Held.class);
         assertThat(store.calls).doesNotContain("write c1");
         assertThat(state(outbox, "g1", "c1")).isEqualTo(State.QUEUED);
-        assertThat(runner.claimed()).as("its claim released").isZero();
+        assertThat(runner.ordered()).as("its place given up").isZero();
     }
 
     @Test

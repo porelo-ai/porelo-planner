@@ -178,4 +178,77 @@ class TouchedTest {
                 .as("no issue can be named so")
                 .isNotNull();
     }
+
+    private static Command.SetText ruled(final String item, final Recheck.Need... needs) {
+        return new Command.SetText(
+                "text-" + item,
+                item,
+                new TextEdit(TextEdit.Kind.ISSUE, "New", Map.of(), Set.of()),
+                Basis.none(),
+                new Recheck(Set.of(needs), Set.of(item), dependencies -> {}));
+    }
+
+    @Test
+    void whatARuleReadsIsNamedApartFromWhatIsWritten() {
+        // Harm: a story's priority lowered while an issue of it is raised above it.
+        final SaveOrder.Names story =
+                Touched.names(List.of(ruled("ST1", Recheck.Need.STORY_ISSUES)), BOARD);
+        assertThat(story.written()).containsExactly("ST1");
+        assertThat(story.read()).containsExactlyInAnyOrder("AA1", "AA2");
+
+        final SaveOrder.Names issue =
+                Touched.names(List.of(ruled("AA1", Recheck.Need.PARENT)), BOARD);
+        assertThat(issue.written()).containsExactly("AA1");
+        assertThat(issue.read()).containsExactlyInAnyOrder("ST1", "AA2");
+
+        assertThat(Touched.names(List.of(text("AA1")), BOARD).read())
+                .as("no rule, nothing read")
+                .isEmpty();
+    }
+
+    @Test
+    void theBlockersARuleFollowsAreNamedWithThoseTheSaveSets() {
+        // Harm: two saves side by side each close half of a circle of blockers.
+        final SaveOrder.Names names =
+                Touched.names(
+                        List.of(
+                                new Command.SetBlockers(
+                                        "set",
+                                        "AC1",
+                                        List.of("AA2"),
+                                        Basis.none(),
+                                        new Recheck(
+                                                Set.of(Recheck.Need.BLOCKERS),
+                                                Set.of("AC1"),
+                                                dependencies -> {}))),
+                        BOARD);
+        assertThat(names.written()).containsExactlyInAnyOrder("AC1", "AA2");
+        assertThat(names.read()).as("through the blocker it sets").containsExactly("AB1");
+    }
+
+    @Test
+    void aNewIssueNamesTheRepositoryItIsMadeIn() {
+        final Command made =
+                new Command.CreateIssue("new", under(null), Basis.none(), Recheck.none());
+        assertThat(Touched.names(List.of(made), BOARD).written()).containsExactly("made:planner");
+    }
+
+    @Test
+    void aSaveReadBackFromDiskHoldsBackOnlyWhatLiesAroundIt() {
+        // Harm: after a restart every save waits for every other, since each names the whole board.
+        final Command whole =
+                new Command.SetText(
+                        "text",
+                        "AC1",
+                        new TextEdit(TextEdit.Kind.ISSUE, "New", Map.of(), Set.of()),
+                        Basis.of(BOARD),
+                        new Recheck(
+                                Set.of(Recheck.Need.PARENT),
+                                Set.of("AA1", "AA2", "AB1", "AC1"),
+                                dependencies -> {}));
+        assertThat(Touched.restored(List.of(whole), BOARD).read()).isEmpty();
+        assertThat(Touched.restored(List.of(text("AA2")), BOARD).read())
+                .as("its story, the story's other issue and its blocker")
+                .containsExactlyInAnyOrder("ST1", "AA1", "AB1");
+    }
 }
