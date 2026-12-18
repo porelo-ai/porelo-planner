@@ -1115,8 +1115,8 @@ paths:
         it, its chosen `repositories` among them, writing nothing; then the findings are written as the Findings
         section of each such issue its tasks take, one write per issue, one bullet a nonblank line, replacing what
         stood there as a reading's findings do; then the order is judged again under the run's lock and recorded,
-        and its tasks' orders carry the findings. A write is refused as a text edit of the issue is: ItemChanged or
-        WorkRunning while a running work's save holds the issue (409), EditNotAllowed or TextDated (422), its store
+        and its tasks' orders carry the findings. A write is refused as a text edit of the issue is: ItemChanged
+        (409), EditNotAllowed or TextDated (422), its store
         refusing the save (502) or busy (503). Findings already written stay on their issues when a later write or
         the order is then refused; an issue whose state moved between the writes and the order is refused as
         ItemChanged, as a version `seen` no longer holds.
@@ -1292,8 +1292,7 @@ paths:
         the story to it in the same save, and the answer's versions include the story; a story the planner cannot set,
         such as one the board holds back, refuses the issue's priority instead (MoveNotAllowed). Values equal to the
         issue's save nothing and answer the current revision. The JSON body is at most 65536 bytes. The changes stream announces
-        the new board as it does after any save. The edit also answers WorkRunning, naming the story and its tasks,
-        while a save of the item is in flight, a stage result's save of the issue among them.
+        the new board as it does after any save. A task at work on the issue never refuses the edit.
       tags: [tracker]
       requestBody:
         required: true
@@ -1505,9 +1504,7 @@ paths:
         Writes the story's priority into its head, checked against the version `seen` holds for the story, saved as a
         move is saved, under the person's own account. A priority equal to the story's is saved as nothing and answers
         the current revision. The
-        priority touches no issue, so it may change while a task of the story's work is started; it answers WorkRunning,
-        naming the story and its tasks, only while a save of the story or one of its issues is in flight, a stage
-        result's save of one of its issues among them. A story never stands below its open
+        priority may change while a task of the story's work is started. A story never stands below its open
         issues (those not closed and not in review or later, with the issues under them): a priority below the highest
         of their priorities is refused (MoveNotAllowed, naming the issue), and one above it is saved.
       tags: [tracker]
@@ -2820,9 +2817,8 @@ paths:
         issue), while a call that lowers the issues and their story together is saved. An issue given a story leaves
         its old story and joins the new one, as setStoryIssues moves it. The answer names every item once, issues first, in the
         order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others. The whole
-        call answers WorkRunning, naming the story and its tasks, and saves nothing while a save of one of its items is
-        in flight, a stage result's save among them: of an issue named, of an issue of a story named, of a story named,
-        of a story an issue joins or of a story holding an issue named. The JSON body
+        call answers WorkRunning, naming the story and its tasks, and saves nothing when it puts an issue into a story
+        while a save of a run touches one of its items; without such an issue no running work refuses it. The JSON body
         is at most 65536 bytes. The changes stream announces the new board as it does after any save.
       tags: [tracker]
       requestBody:
@@ -4270,9 +4266,8 @@ components:
         a local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or
         its default directory, can no longer be used, as that response says. A new issue also refuses a line of its
         title or mustBeTrue that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says). A call that sets an issue's
-        fields or a story's priority also answers WorkRunning, naming the story and its tasks, while a save of the item
-        is in flight, a stage result's save of the issue among them, as the call says.
+        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says). A call that sets who works an
+        issue also answers WorkRunning, naming the story and its tasks, while a started task owns the issue.
         A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
         is written.
       content:
@@ -4331,9 +4326,8 @@ components:
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
         default directory, can no longer be used, as that response says. A call that writes a text also refuses a
         line it adds or changes that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that writes a text or the
-        fields of many items also answers WorkRunning, naming the story and its tasks, while a save of the item is in
-        flight, a stage result's save of the issue among them.
+        (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that puts an issue into a
+        story also answers WorkRunning, naming the story and its tasks, while a run's save touches one of the two.
         A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
         is written.
       content:

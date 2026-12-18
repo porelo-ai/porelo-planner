@@ -85,7 +85,6 @@ class SavesThroughTheQueueTest {
     private static final Set<String> LOCKS =
             Set.of(
                     "alone",
-                    "aloneBeside",
                     "aloneAfter",
                     "withRuns",
                     "newStory",
@@ -132,6 +131,8 @@ class SavesThroughTheQueueTest {
                         // Both run inside the turn of the item's and of the story's save.
                         "BoardChangeWrites.judge",
                         "BoardChangeWrites.storyWritten",
+                        // Runs inside the turn of the call that sets the fields of many.
+                        "FieldsOfManyService.joining",
                         // Queues its save, which gets its place then; nothing is written there.
                         "MoveService.queuedIssues",
                         // The worker, whose group has its own turn, asked for under the lock.

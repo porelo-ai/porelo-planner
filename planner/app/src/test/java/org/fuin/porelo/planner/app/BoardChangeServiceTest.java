@@ -182,9 +182,8 @@ class BoardChangeServiceTest {
     }
 
     @Test
-    void anUpdateIsWrittenUnderTheProjectsLockAnsweredAsSavedAndToldToEveryWindow()
-            throws Exception {
-        // Harm: a change beside a run's save writes over it, or the windows keep showing the
+    void anUpdateIsWrittenWithTheRecordFreeAnsweredAsSavedAndToldToEveryWindow() throws Exception {
+        // Harm: a change stands behind every run's save, or the windows keep showing the
         // board before it.
         final Changes.Subscription window = changes.subscribe("alpha");
 
@@ -195,7 +194,7 @@ class BoardChangeServiceTest {
                 .as("the item")
                 .isEqualTo(ItemResult.OutcomeEnum.SAVED);
         assertThat(written).as("the one write").containsExactly("fields AB1 Low");
-        assertThat(locked).as("the write is made under the project's lock").containsExactly(true);
+        assertThat(locked).as("no write holds the record's lock").containsExactly(false);
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the board after the change")
                 .contains("r2");

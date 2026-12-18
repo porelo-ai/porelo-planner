@@ -35,18 +35,18 @@ final class SavesSideBySideGoals {
             Map.of(
                     StandingSave.Hold.BEFORE_ITS_CALL,
                     table(
-                            besides(EDIT, RECORD, RECORD, RECORD, RECORD, RECORD),
-                            besides(CREATE, RECORD, TURN, RECORD, RECORD, RECORD),
-                            besides(MOVE, RECORD, RECORD, RECORD, RECORD, RECORD),
+                            besides(EDIT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
+                            besides(CREATE, GOES_ON, TURN, RECORD, RECORD, RECORD),
+                            besides(MOVE, GOES_ON, RECORD, RECORD, RECORD, RECORD),
                             besides(STAGE_RESULT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
-                            besides(CORRECTION, RECORD, RECORD, RECORD, RECORD, RECORD)),
+                            besides(CORRECTION, GOES_ON, RECORD, RECORD, RECORD, RECORD)),
                     StandingSave.Hold.AT_ITS_CALL,
                     table(
-                            besides(EDIT, RECORD, RECORD, RECORD, RECORD, RECORD),
-                            besides(CREATE, RECORD, TURN, RECORD, RECORD, RECORD),
-                            besides(MOVE, RECORD, RECORD, RECORD, RECORD, RECORD),
+                            besides(EDIT, CALL, CALL, CALL, CALL, CALL),
+                            besides(CREATE, CALL, TURN, RECORD, RECORD, RECORD),
+                            besides(MOVE, CALL, RECORD, RECORD, RECORD, RECORD),
                             besides(STAGE_RESULT, CALL, CALL, CALL, CALL, CALL),
-                            besides(CORRECTION, RECORD, RECORD, RECORD, RECORD, RECORD)));
+                            besides(CORRECTION, CALL, RECORD, RECORD, RECORD, RECORD)));
 
     /**
      * What is written of a queued move and an edit of its issue sent after it, in that order, and
@@ -83,33 +83,21 @@ final class SavesSideBySideGoals {
                     "moveIssues, one the store cannot hold",
                     "applyBoardChange, creates",
                     "applyBoardChange, creates of every part in a story, each blocked by the first",
-                    "applyBoardChange, sizes",
                     "applyBoardChange, sizes of issues that join a story",
                     "applyBoardChange, size and state",
                     "applyBoardChange, title, worker, blockers, story and state",
-                    "setFieldsOfMany",
                     "createIssue (four: 4 calls)",
                     "createStory, with new issues",
                     "createStory, from issues",
                     "createIssue, its issue left out of the answer (four: 4 calls)",
                     "createStory, with new issues left out of the answer",
                     "setStoryIssues",
-                    "setStoryText (four: 4 calls)",
-                    "setIssueText (four: 4 calls)",
-                    "setIssueFields (four: 4 calls)",
-                    "setPriority (four: 4 calls)",
                     "setWorker (four: 4 calls)",
-                    "setBlockedBy",
-                    "comment (four: 4 calls)",
-                    "addUnlistedIssue (four: 4 calls)",
                     "saveCorrection, a priority (four: 4 calls)",
                     "saveCorrection, labels (four: 4 calls)",
                     "resendSave, of a call",
-                    "orderStoryWork, a rework from Review with findings",
                     "previewCorrection, labels (four: 4 calls)",
-                    "opening, a group waits",
-                    "setIssueFields, of an issue read off the project right after it was made (four: 4 calls)",
-                    "setIssueFields, its look runs inside the save");
+                    "opening, a group waits");
 
     /** A cell as it is compared and told: what is so, and the goal beside it when that differs. */
     static String besideGoal(final String what, final String goal) {

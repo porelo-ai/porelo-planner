@@ -24,7 +24,7 @@ class WorkRunBoundaryTest {
     private static final Set<String> BOARD_WRITES =
             Set.of(
                     "alone",
-                    "aloneBeside",
+                    "free",
                     "aloneAfter",
                     "withRuns",
                     "newStory",

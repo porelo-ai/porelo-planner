@@ -680,131 +680,122 @@ class StageResultHttpTest {
     }
 
     @Test
-    void aTextEditOfAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
-            throws Exception {
-        // Harm: a text edit written while a stage result of its issue is at the store, so the
-        // result stands under a text it was never judged against, or one overwrites the other.
+    void anEditOfAnIssueWhoseResultIsBeingSavedIsWrittenAndSoIsTheResult() throws Exception {
+        // Harm: a person's edit refused, or lost, because a plan works on the issue.
+        for (final Edit edit :
+                List.of(
+                        new Edit("text", this::edit, () -> store.texts.size()),
+                        new Edit("fields", this::editFields, () -> store.fields.size()),
+                        new Edit("priority", this::priority, () -> store.priorities.size()),
+                        new Edit(
+                                "fields of many",
+                                status ->
+                                        fieldsOfMany(
+                                                "{\"issues\":[{\"issue\":\"AA1\",\"size\":\"S\"}],"
+                                                        + "\"stories\":[{\"story\":\"ST1\",\"priority\":\"High\"}]}",
+                                                status),
+                                () -> store.fields.size()))) {
+            closeTheFollower();
+            serveARealRunOverAFakeStore();
+            writtenBesideTheResult(edit);
+        }
+    }
+
+    @Test
+    void anEditIsWrittenWhileTheWorkRecordIsLocked() throws Exception {
+        // Harm: an edit of an issue stands behind every save and reading of the project's runs,
+        // which hold the record's lock through their calls to the tracker.
+        started();
+        final CountDownLatch locked = new CountDownLatch(1);
+        final CountDownLatch free = new CountDownLatch(1);
+        final CompletableFuture<Boolean> holder =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                projects.work("project")
+                                        .gate()
+                                        .alone(
+                                                () -> {
+                                                    locked.countDown();
+                                                    return awaited(free);
+                                                }));
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).as("the record locked").isTrue();
+            for (final Edit edit :
+                    List.of(
+                            new Edit("text", this::edit, () -> store.texts.size()),
+                            new Edit("fields", this::editFields, () -> store.fields.size()),
+                            new Edit("priority", this::priority, () -> store.priorities.size()),
+                            new Edit(
+                                    "fields of many",
+                                    status ->
+                                            fieldsOfMany(
+                                                    "{\"issues\":[{\"issue\":\"AA1\",\"size\":\"L\"}]}",
+                                                    status),
+                                    () -> store.fields.size() - 1))) {
+                final JsonNode answer =
+                        async(() -> edit.call().call(200)).get(10, TimeUnit.SECONDS);
+
+                assertThat(answer.path("revision").asString())
+                        .as("the %s answered", edit.name())
+                        .isNotEmpty();
+                assertThat(edit.writes().getAsInt()).as("the %s written", edit.name()).isOne();
+            }
+        } finally {
+            free.countDown();
+        }
+        assertThat(holder.get(10, TimeUnit.SECONDS)).as("the lock held all along").isTrue();
+    }
+
+    /** An edit of AA1 or ST1 that expects a status, and how often the store was written for it. */
+    private record Edit(String name, Sent call, java.util.function.IntSupplier writes) {}
+
+    /** A call to the planner that checks its status and answers its body. */
+    @FunctionalInterface
+    private interface Sent {
+        JsonNode call(int status) throws Exception;
+    }
+
+    private static boolean awaited(final CountDownLatch latch) {
+        try {
+            return latch.await(30, TimeUnit.SECONDS);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static CompletableFuture<JsonNode> async(final Call call) {
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        return call.call();
+                    } catch (final Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+    }
+
+    /** Holds a stage result of AA1 at the store, sends the edit, and lets the result land. */
+    private void writtenBesideTheResult(final Edit edit) throws Exception {
         final String offer = started();
         store.held = new CountDownLatch(1);
         store.release = new CountDownLatch(1);
         final CompletableFuture<JsonNode> result =
-                CompletableFuture.supplyAsync(
-                        () -> {
-                            try {
-                                return call("/tasks/analyze/result", handIn(offer, "M"), 200);
-                            } catch (final Exception e) {
-                                throw new IllegalStateException(e);
-                            }
-                        });
+                async(() -> call("/tasks/analyze/result", handIn(offer, "M"), 200));
         try {
             assertThat(store.held.await(10, TimeUnit.SECONDS))
                     .as("the result's save reached the store")
                     .isTrue();
-
-            final JsonNode refused = edit(409);
-
-            assertThat(refused.path("type").asString())
-                    .as("the edit refused as the work's")
-                    .endsWith(":WorkRunning");
-            assertThat(refused.at("/parameters/story").asString())
-                    .as("the story named")
-                    .isEqualTo("ST1");
-            assertThat(store.texts).as("no text written").isEmpty();
+            async(() -> edit.call().call(200)).get(10, TimeUnit.SECONDS);
+            assertThat(edit.writes().getAsInt())
+                    .as("the %s written before the result landed", edit.name())
+                    .isOne();
         } finally {
             store.release.countDown();
         }
         assertThat(result.get(10, TimeUnit.SECONDS).path("outcome").asString())
-                .as("the result saved")
+                .as("the result beside the %s", edit.name())
                 .isEqualTo("SAVED");
-
-        edit(200);
-
-        assertThat(store.texts).as("the edit saved once the result landed").hasSize(1);
-    }
-
-    @Test
-    void aFieldEditOfAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
-            throws Exception {
-        // Harm: a field edit overwrites a stage result's fields while its save is in flight.
-        final String offer = started();
-        store.held = new CountDownLatch(1);
-        store.release = new CountDownLatch(1);
-        final CompletableFuture<JsonNode> result =
-                CompletableFuture.supplyAsync(
-                        () -> {
-                            try {
-                                return call("/tasks/analyze/result", handIn(offer, "M"), 200);
-                            } catch (final Exception e) {
-                                throw new IllegalStateException(e);
-                            }
-                        });
-        try {
-            assertThat(store.held.await(10, TimeUnit.SECONDS))
-                    .as("the result's save reached the store")
-                    .isTrue();
-
-            final JsonNode refused = editFields(409);
-
-            assertThat(refused.path("type").asString())
-                    .as("the edit refused as the work's")
-                    .isEqualTo("urn:porelo-planner:WorkRunning");
-            assertThat(refused.at("/parameters/story").asString())
-                    .as("the story named")
-                    .isEqualTo("ST1");
-            assertThat(store.fields).as("no fields written").isEmpty();
-        } finally {
-            store.release.countDown();
-        }
-        assertThat(result.get(10, TimeUnit.SECONDS).path("outcome").asString())
-                .as("the result saved")
-                .isEqualTo("SAVED");
-
-        editFields(200);
-
-        assertThat(store.fields).as("the edit saved once the result landed").hasSize(1);
-    }
-
-    @Test
-    void aFieldEditOfManyOfAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
-            throws Exception {
-        // Harm: a field edit of many overwrites a stage result's fields while its save is in
-        // flight, or is overwritten by it.
-        refusedWhileTheResultIsSaved(
-                () -> fieldsOfMany("{\"issues\":[{\"issue\":\"AA1\",\"size\":\"S\"}]}", 409),
-                () -> fieldsOfMany("{\"issues\":[{\"issue\":\"AA1\",\"size\":\"S\"}]}", 200),
-                () -> store.fields.size());
-    }
-
-    @Test
-    void anIssuePriorityOfManyRaisingItsStoryIsRefusedWhileTheResultIsSavedAndSavedAfter()
-            throws Exception {
-        // Harm: a story raised by an issue of the batch written beside a stage result's save of
-        // that issue.
-        final String body = "{\"issues\":[{\"issue\":\"AA1\",\"priority\":\"Highest\"}]}";
-        refusedWhileTheResultIsSaved(
-                () -> fieldsOfMany(body, 409),
-                () -> fieldsOfMany(body, 200),
-                () -> store.fields.size() + store.priorities.size());
-    }
-
-    @Test
-    void aStoryPriorityOfManyOverAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedAfter()
-            throws Exception {
-        // Harm: a story's priority in a batch written beside a stage result's save of one of its
-        // issues, which a run's save matches through its issues alone.
-        final String body = "{\"stories\":[{\"story\":\"ST1\",\"priority\":\"Highest\"}]}";
-        refusedWhileTheResultIsSaved(
-                () -> fieldsOfMany(body, 409),
-                () -> fieldsOfMany(body, 200),
-                () -> store.priorities.size());
-    }
-
-    @Test
-    void aStoryPriorityOverAnIssueWhoseResultIsBeingSavedIsRefusedAndSavedOnceTheResultLanded()
-            throws Exception {
-        // Harm: a story's priority written beside a stage result's save of one of its issues.
-        refusedWhileTheResultIsSaved(
-                () -> priority(409), () -> priority(200), () -> store.priorities.size());
     }
 
     @Test
@@ -838,32 +829,23 @@ class StageResultHttpTest {
     }
 
     @Test
-    void aFieldEditOfManyOfAnIssueOfAStoryWhoseRunSavesIsRefusedAndSavedOnceTheSaveLanded()
-            throws Exception {
-        // Harm: a field edit of an issue no save names written while its story's run writes the
-        // story, whose raised priority or membership the edit may write; only the story holding
-        // the issue names the run.
+    void aFieldEditOfManyOfAnIssueOfAStoryWhoseRunSavesIsWrittenBesideIt() throws Exception {
+        // Harm: a field edit of an issue waits for, or is refused by, a save of its story's run.
         storyBesideFreeAndSubIssues();
         final String body = "{\"issues\":[{\"issue\":\"AA2\",\"size\":\"S\"}]}";
 
-        refusedWhileTheRunSaves(
-                () -> fieldsOfMany(body, 409),
-                () -> fieldsOfMany(body, 200),
-                () -> store.fields.size());
+        writtenWhileTheRunSaves(() -> fieldsOfMany(body, 200), () -> store.fields.size());
     }
 
     @Test
-    void aPriorityOfASubIssueOfAStoryWhoseRunSavesIsRefusedAndSavedOnceTheSaveLanded()
-            throws Exception {
-        // Harm: a sub-issue's priority, which raises the story that holds its parent, written
-        // while that story's run writes it; only the story holding the parent names the run.
+    void aPriorityOfASubIssueOfAStoryWhoseRunSavesIsWrittenBesideIt() throws Exception {
+        // Harm: a sub-issue's priority waits for, or is refused by, a save of the run whose story
+        // holds its parent.
         storyBesideFreeAndSubIssues();
         final String body = "{\"issues\":[{\"issue\":\"AA2.1\",\"priority\":\"Highest\"}]}";
 
-        refusedWhileTheRunSaves(
-                () -> fieldsOfMany(body, 409),
-                () -> fieldsOfMany(body, 200),
-                () -> store.fields.size() + store.priorities.size());
+        writtenWhileTheRunSaves(
+                () -> fieldsOfMany(body, 200), () -> store.fields.size() + store.priorities.size());
     }
 
     /**
@@ -888,94 +870,59 @@ class StageResultHttpTest {
             final Call savedCall,
             final java.util.function.IntSupplier writes)
             throws Exception {
-        final String offer = ordered("In analysis");
-        store.moveHeld = new CountDownLatch(1);
-        store.moveRelease = new CountDownLatch(1);
-        final CompletableFuture<JsonNode> event =
-                CompletableFuture.supplyAsync(
-                        () -> {
-                            try {
-                                return call("/tasks/analyze/events", startedEvent(offer), 200);
-                            } catch (final Exception e) {
-                                throw new IllegalStateException(e);
-                            }
-                        });
-        try {
-            assertThat(store.moveHeld.await(10, TimeUnit.SECONDS))
-                    .as("the run's save reached the store")
-                    .isTrue();
+        whileTheRunSaves(
+                () -> {
+                    final JsonNode refused = refusedCall.call();
 
-            final JsonNode refused = refusedCall.call();
-
-            assertThat(refused.path("type").asString())
-                    .as("the call refused as the work's")
-                    .isEqualTo("urn:porelo-planner:WorkRunning");
-            assertThat(refused.at("/parameters/story").asString())
-                    .as("the story named")
-                    .isEqualTo("ST1");
-            assertThat(writes.getAsInt()).as("nothing written").isZero();
-        } finally {
-            store.moveRelease.countDown();
-        }
-        event.get(10, TimeUnit.SECONDS);
+                    assertThat(refused.path("type").asString())
+                            .as("the call refused as the work's")
+                            .isEqualTo("urn:porelo-planner:WorkRunning");
+                    assertThat(refused.at("/parameters/story").asString())
+                            .as("the story named")
+                            .isEqualTo("ST1");
+                    assertThat(writes.getAsInt()).as("nothing written").isZero();
+                    return refused;
+                });
 
         savedCall.call();
 
         assertThat(writes.getAsInt()).as("the call saved once the save landed").isPositive();
     }
 
+    /** Sends the call while the run's save of its task's start is held at the store. */
+    private void writtenWhileTheRunSaves(
+            final Call call, final java.util.function.IntSupplier writes) throws Exception {
+        whileTheRunSaves(
+                () -> {
+                    final JsonNode answer = async(call).get(10, TimeUnit.SECONDS);
+                    assertThat(writes.getAsInt())
+                            .as("written before the run's save landed")
+                            .isPositive();
+                    return answer;
+                });
+    }
+
+    private void whileTheRunSaves(final Call check) throws Exception {
+        final String offer = ordered("In analysis");
+        store.moveHeld = new CountDownLatch(1);
+        store.moveRelease = new CountDownLatch(1);
+        final CompletableFuture<JsonNode> event =
+                async(() -> call("/tasks/analyze/events", startedEvent(offer), 200));
+        try {
+            assertThat(store.moveHeld.await(10, TimeUnit.SECONDS))
+                    .as("the run's save reached the store")
+                    .isTrue();
+            check.call();
+        } finally {
+            store.moveRelease.countDown();
+        }
+        event.get(10, TimeUnit.SECONDS);
+    }
+
     /** A call to the planner that answers its body. */
     @FunctionalInterface
     private interface Call {
         JsonNode call() throws Exception;
-    }
-
-    /**
-     * Holds a stage result of AA1 at the store, sends the call that must be refused as the work's
-     * and writes nothing, lets the result land and sends the call that then saves.
-     */
-    private void refusedWhileTheResultIsSaved(
-            final Call refusedCall,
-            final Call savedCall,
-            final java.util.function.IntSupplier writes)
-            throws Exception {
-        final String offer = started();
-        store.held = new CountDownLatch(1);
-        store.release = new CountDownLatch(1);
-        final CompletableFuture<JsonNode> result =
-                CompletableFuture.supplyAsync(
-                        () -> {
-                            try {
-                                return call("/tasks/analyze/result", handIn(offer, "M"), 200);
-                            } catch (final Exception e) {
-                                throw new IllegalStateException(e);
-                            }
-                        });
-        try {
-            assertThat(store.held.await(10, TimeUnit.SECONDS))
-                    .as("the result's save reached the store")
-                    .isTrue();
-
-            final JsonNode refused = refusedCall.call();
-
-            assertThat(refused.path("type").asString())
-                    .as("the call refused as the work's")
-                    .isEqualTo("urn:porelo-planner:WorkRunning");
-            assertThat(refused.at("/parameters/story").asString())
-                    .as("the story named")
-                    .isEqualTo("ST1");
-            assertThat(refused.at("/parameters/tasks").isArray()).as("its tasks named").isTrue();
-            assertThat(writes.getAsInt()).as("nothing written").isZero();
-        } finally {
-            store.release.countDown();
-        }
-        assertThat(result.get(10, TimeUnit.SECONDS).path("outcome").asString())
-                .as("the result saved")
-                .isEqualTo("SAVED");
-
-        savedCall.call();
-
-        assertThat(writes.getAsInt()).as("the call saved once the result landed").isPositive();
     }
 
     /** Sends a field edit of many items with the body given. */

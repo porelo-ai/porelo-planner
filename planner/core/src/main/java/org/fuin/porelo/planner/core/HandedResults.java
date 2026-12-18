@@ -36,8 +36,6 @@ public final class HandedResults {
     /** An offer whose save began and has not ended. */
     public static final String PENDING = "PENDING";
 
-    /** The fault of a result whose save a stopped planner left pending; it is not made again. */
-
     /** The fault of a result handed in again while its own save is still at the store. */
     static final String IN_FLIGHT = "result: The save of this offer's result is still in flight.";
 

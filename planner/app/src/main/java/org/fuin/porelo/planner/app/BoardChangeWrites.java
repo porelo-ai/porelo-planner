@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.Rules;
 import org.fuin.porelo.planner.core.StoryRules;
@@ -202,21 +203,23 @@ final class BoardChangeWrites {
                 .gate()
                 .inTurn(
                         board -> names(board, item),
-                        gate ->
-                                gate.alone(
-                                        () -> {
-                                            final List<Step> steps = new ArrayList<>();
-                                            final String group = UUID.randomUUID().toString();
-                                            final RuntimeException refusal =
-                                                    judge(group, item, steps);
-                                            if (!steps.isEmpty()) {
-                                                submit(group, item, steps, progress);
-                                            }
-                                            if (refusal != null) {
-                                                throw refusal;
-                                            }
-                                            return Boolean.TRUE;
-                                        }));
+                        gate -> {
+                            final Supplier<Boolean> save =
+                                    () -> {
+                                        final List<Step> steps = new ArrayList<>();
+                                        final String group = UUID.randomUUID().toString();
+                                        final RuntimeException refusal = judge(group, item, steps);
+                                        if (!steps.isEmpty()) {
+                                            submit(group, item, steps, progress);
+                                        }
+                                        if (refusal != null) {
+                                            throw refusal;
+                                        }
+                                        return Boolean.TRUE;
+                                    };
+                            // Who works an issue is judged beside the runs, the rest is not.
+                            return item.worker() == null ? gate.free(save) : gate.alone(save);
+                        });
     }
 
     /** What an item's parts may write, the stories its priority may raise included. */
@@ -259,65 +262,47 @@ final class BoardChangeWrites {
         try {
             final TextEdit text = item.text();
             if (text != null) {
-                given.work()
-                        .gate()
-                        .aloneBeside(
-                                Set.of(issue),
-                                Set.of(),
-                                () -> {
-                                    final Board board = board();
-                                    final TextEdit checked = Edits.text(board, issue, text);
-                                    BoardTextChecks.judge(
-                                            BoardTextChecks.edit(board, issue, checked), confirm);
-                                    if (store.textChanges(issue, checked)) {
-                                        steps.add(
-                                                new Step(
-                                                        "text",
-                                                        new Command.SetText(
-                                                                id(group, steps),
-                                                                issue,
-                                                                checked,
-                                                                Basis.of(board),
-                                                                Recheck.none())));
-                                    }
-                                    return Boolean.TRUE;
-                                });
+                final Board board = board();
+                final TextEdit checked = Edits.text(board, issue, text);
+                BoardTextChecks.judge(BoardTextChecks.edit(board, issue, checked), confirm);
+                if (store.textChanges(issue, checked)) {
+                    steps.add(
+                            new Step(
+                                    "text",
+                                    new Command.SetText(
+                                            id(group, steps),
+                                            issue,
+                                            checked,
+                                            Basis.of(board),
+                                            Recheck.none())));
+                }
             }
             final Fields set = item.fields();
             if (set != null) {
-                given.work()
-                        .gate()
-                        .aloneBeside(
-                                Set.of(issue),
-                                Set.of(),
-                                () -> {
-                                    Edits.fields(board(), issue, set);
-                                    readRaised(Edits.raisedByFields(board(), issue, set).keySet());
-                                    final Board board = board();
-                                    final Map<String, String> raises =
-                                            Edits.raisedByFields(board, issue, set);
-                                    steps.add(
-                                            new Step(
-                                                    "fields",
-                                                    new Command.SetFields(
-                                                            id(group, steps),
-                                                            issue,
-                                                            set,
-                                                            Basis.of(board),
-                                                            Recheck.none())));
-                                    // In the issue's own group, so one cut off here is resumed.
-                                    raises.forEach(
-                                            (story, priority) ->
-                                                    steps.add(
-                                                            new Step(
-                                                                    "raise",
-                                                                    raising(
-                                                                            id(group, steps),
-                                                                            board,
-                                                                            story,
-                                                                            priority))));
-                                    return Boolean.TRUE;
-                                });
+                Edits.fields(board(), issue, set);
+                readRaised(Edits.raisedByFields(board(), issue, set).keySet());
+                final Board board = board();
+                final Map<String, String> raises = Edits.raisedByFields(board, issue, set);
+                steps.add(
+                        new Step(
+                                "fields",
+                                new Command.SetFields(
+                                        id(group, steps),
+                                        issue,
+                                        set,
+                                        Basis.of(board),
+                                        Recheck.none())));
+                // In the issue's own group, so one cut off here is resumed.
+                raises.forEach(
+                        (story, priority) ->
+                                steps.add(
+                                        new Step(
+                                                "raise",
+                                                raising(
+                                                        id(group, steps),
+                                                        board,
+                                                        story,
+                                                        priority))));
             }
             final Worker worker = item.worker();
             if (worker != null) {

@@ -1,0 +1,2 @@
+title: An edit of an issue's text, fields, priority, blockers or comment is saved at once while a plan works on the issue, it waits for no save of another issue, and the plan notices the change by the issue's version.
+type: changed

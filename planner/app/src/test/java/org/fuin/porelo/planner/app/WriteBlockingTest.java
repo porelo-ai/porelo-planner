@@ -34,7 +34,7 @@ class WriteBlockingTest {
     }
 
     private WritePathRig rig(final String name) {
-        return new WritePathRig(state.resolve(name));
+        return WritePathRig.sideBySide(state.resolve(name));
     }
 
     @Test
@@ -284,9 +284,10 @@ class WriteBlockingTest {
         }
 
         static {
+            // What asks the tracker waits for the one call of the board under way, and for no more.
             all(
                     PATHS,
-                    RECORD,
+                    CALL,
                     "addUnlistedIssue (four: 4 calls)",
                     "applyBoardChange, at its target",
                     "applyBoardChange, creates",
@@ -302,73 +303,70 @@ class WriteBlockingTest {
                     "createStory, from issues",
                     "createStory, with new issues",
                     "createStory, with new issues left out of the answer",
-                    "discussIdea (four: 4 calls)",
-                    "takeStageResult",
-                    "the ask for a missing key",
-                    "the settling of an offer whose work never lands",
                     "moveIssues",
                     "moveIssues, one the store cannot hold",
-                    "previewCorrection, a priority (four: 4 calls)",
+                    "orderStoryWork",
+                    "orderStoryWork, a rework from Review with findings",
                     "previewCorrection, labels (four: 4 calls)",
-                    "proposeStoryWork",
                     "releasePlan, of one story",
+                    "refreshItem (four: 4 calls)",
+                    "refreshProject, the read it starts (four: 4 calls)",
                     "resendSave, of a call",
                     "resendSave, of a run",
                     "saveCorrection, a priority (four: 4 calls)",
                     "saveCorrection, labels (four: 4 calls)",
                     "saveMoves",
                     "saveMoves, as many closed beside them",
-                    "saveMoves, queued behind another of the same window",
                     "setBlockedBy",
                     "setFieldsOfMany",
                     "setIssueFields (four: 4 calls)",
-                    "setIssueFields, of an issue read off the project right after it was made (four: 4 calls)",
                     "setIssueFields, its look runs inside the save",
+                    "setIssueFields, of an issue read off the project right after it was made (four: 4 calls)",
                     "setIssueText (four: 4 calls)",
                     "setPriority (four: 4 calls)",
                     "setStoryIssues",
                     "setStoryText (four: 4 calls)",
                     "setWorker (four: 4 calls)",
-                    "stopStoryWork",
+                    "takeStageResult",
                     "taskEvent ENDED",
-                    "taskEvent LANDED",
-                    "taskEvent REFUSED",
-                    "taskEvent STARTED",
                     "taskEvent STARTED, of a task started by hand",
-                    "taskEvent STOPPED",
-                    "the Start of a taken offer kept as having made no task",
-                    "the Start of a taken offer kept as sent",
-                    "the take of an offer owed back",
                     "the place watch, a take given back",
-                    "the place watch, a place read",
-                    "the report reader, an idea");
+                    "the place watch, an issue freed",
+                    "the report reader, an idea",
+                    "the take of an offer's issues before its Start");
             all(
                     PATHS,
                     GOES_ON,
+                    "discussIdea (four: 4 calls)",
                     "dropSave",
+                    "previewCorrection, a priority (four: 4 calls)",
                     "previewMoves",
+                    "proposeStoryWork",
                     "queryPlans (four: 4 calls)",
                     "queryTracker (four: 4 calls)",
-                    "the place watch, a place left");
-            // What asks the tracker before it takes the record's lock waits for the one call of
-            // the board under way.
-            all(
-                    PATHS,
-                    CALL,
-                    "orderStoryWork",
-                    "orderStoryWork, a rework from Review with findings",
-                    "refreshItem (four: 4 calls)",
-                    "refreshProject, the read it starts (four: 4 calls)",
-                    "the place watch, an issue freed",
-                    "the take of an offer's issues before its Start");
+                    "stopStoryWork",
+                    "taskEvent LANDED",
+                    "taskEvent REFUSED",
+                    "taskEvent STARTED",
+                    "taskEvent STOPPED",
+                    "the Start of a taken offer kept as having made no task",
+                    "the Start of a taken offer kept as sent",
+                    "the ask for a missing key",
+                    "the place watch, a place left",
+                    "the place watch, a place read",
+                    "the settling of an offer whose work never lands",
+                    "the take of an offer owed back");
+            // The first of the two is the worker's by then, which writes it under the record's
+            // lock.
+            all(PATHS, RECORD, "saveMoves, queued behind another of the same window");
             all(
                     SAME_ITEM,
                     StandingSave.TURN,
+                    // Its save is queued and gets its turn there.
+                    "moveIssues",
                     "setIssueFields (four: 4 calls)",
                     "setIssueText (four: 4 calls)",
                     "comment (four: 4 calls)");
-            // Queues its save, which gets its turn later.
-            all(SAME_ITEM, RECORD, "moveIssues");
             all(SAME_ITEM, CALL, "refreshItem (four: 4 calls)");
             all(IN_FLIGHT, SAVE, "an item of the run");
             all(IN_FLIGHT, CALL, "another item");

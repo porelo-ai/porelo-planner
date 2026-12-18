@@ -465,6 +465,14 @@ final class WritePathRig implements AutoCloseable {
                 answer.getContentAsString().isEmpty() ? "{}" : answer.getContentAsString());
     }
 
+    private volatile String waitedFor = "";
+
+    /** Whether the save a call waits for in {@link #ended} still stands in the queue. */
+    boolean queuedStill() {
+        return saveStates.state(PROJECT, waitedFor).state()
+                == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED;
+    }
+
     /**
      * Waits, through getSave, for the save a 202 answer of saveMoves or moveIssues names to end, so
      * its writes on the worker are counted with the call.
@@ -477,6 +485,7 @@ final class WritePathRig implements AutoCloseable {
         if (save.isEmpty()) {
             throw new AssertionError("The answer names no save: " + answer);
         }
+        waitedFor = save;
         // Read beside the calls, so no call's line and no request of its own is counted.
         final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         while (true) {

@@ -13,9 +13,7 @@ import org.fuin.porelo.planner.core.NewIdeas;
 import org.fuin.porelo.planner.core.Operation;
 import org.fuin.porelo.planner.core.Priorities;
 import org.fuin.porelo.planner.core.Rules;
-import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.Targets;
-import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.Workers;
 import org.fuin.porelo.planner.core.WrittenVersions;
@@ -68,7 +66,7 @@ public class ItemEditService {
     }
 
     /**
-     * Hands one edit to the project's queue as a command of its own, under the lock its path holds,
+     * Hands one edit to the project's queue as a command of its own, in the turn its path holds,
      * and answers what it wrote.
      */
     private CommandGroups.Written written(
@@ -374,9 +372,7 @@ public class ItemEditService {
                     .inTurn(
                             board -> SaveNames.fields(board, issue, fields),
                             gate ->
-                                    gate.aloneBeside(
-                                            Set.of(issue),
-                                            Set.of(),
+                                    gate.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 final Board board = store.board();
@@ -574,7 +570,7 @@ public class ItemEditService {
                     .inTurn(
                             board -> SaveNames.blockers(board, issue, blockedBy),
                             gate ->
-                                    gate.alone(
+                                    gate.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 final Board board = store.board();
@@ -648,8 +644,6 @@ public class ItemEditService {
      *     or the store refuses
      * @throws Refusal {@code TextDated} for a line added or changed that carries a date, {@code
      *     TextNeedsConfirm} for one that names who asked for it while not confirmed
-     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code WorkRunning} while a save in flight,
-     *     a stage result's among them, writes the item
      */
     public Saved setText(
             final String project,
@@ -677,16 +671,12 @@ public class ItemEditService {
             final boolean confirm) {
         final boolean story = edit.kind() == TextEdit.Kind.STORY;
         try {
-            // A save in flight of the item, a stage result's among them, refuses the edit: the
-            // result was judged against the text the edit would change.
             return given.work()
                     .gate()
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(id)),
                             gate ->
-                                    gate.aloneBeside(
-                                            story ? Set.of() : Set.of(id),
-                                            story ? Set.of(id) : Set.of(),
+                                    gate.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 final Board board = store.board();
@@ -710,7 +700,7 @@ public class ItemEditService {
                                                         Edits.text(board, id, edit);
                                                 // Only the lines the edit adds are judged, against
                                                 // the board read
-                                                // under the lock, before anything is written.
+                                                // in the edit's turn, before anything is written.
                                                 BoardTextChecks.judge(
                                                         BoardTextChecks.edit(board, id, checked),
                                                         confirm);
@@ -781,7 +771,7 @@ public class ItemEditService {
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(issue)),
                             gate ->
-                                    gate.alone(
+                                    gate.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 if (!store.addsUnlistedIssues()) {
@@ -862,7 +852,7 @@ public class ItemEditService {
                 .inTurn(
                         board -> SaveNames.items(board, Set.of(issue)),
                         gate ->
-                                gate.alone(
+                                gate.free(
                                         () -> {
                                             final PlanningStore store = given.store();
                                             final Board board = store.board();
@@ -933,18 +923,12 @@ public class ItemEditService {
             final String name, final String story, final TrackerRequests.PriorityRequest body) {
         try {
             final Projects.Given given = projects.given(name);
-            // A stage result's save is matched through its issues, so the story's are named with
-            // their sub-issues, read under the lock.
             return given.work()
                     .gate()
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(story)),
                             gate ->
-                                    gate.aloneBeside(
-                                            board ->
-                                                    new WorkRecordGate.Items(
-                                                            StoryRules.issuesOf(board, story),
-                                                            Set.of(story)),
+                                    gate.free(
                                             () -> savePriority(name, given.store(), story, body)));
         } finally {
             changes.saved(name);

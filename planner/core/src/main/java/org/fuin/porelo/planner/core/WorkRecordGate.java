@@ -66,6 +66,9 @@ public final class WorkRecordGate {
         /** Runs the action under the lock. */
         <T extends @Nullable Object> T locked(WorkRun.Action<T> action);
 
+        /** Runs a save that needs its turn among the saves and not the lock. */
+        <T extends @Nullable Object> T free(Supplier<T> save);
+
         /** Waits, at most the record's own bound, until the save in flight of that id ended. */
         boolean awaitEnded(String id);
     }
@@ -76,6 +79,11 @@ public final class WorkRecordGate {
         @Override
         public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
             return record.locked(action);
+        }
+
+        @Override
+        public <T extends @Nullable Object> T free(final Supplier<T> save) {
+            return save.get();
         }
 
         @Override
@@ -111,6 +119,18 @@ public final class WorkRecordGate {
                 if (!answered.isEmpty()) {
                     return answered.getFirst().value();
                 }
+            }
+        }
+
+        @Override
+        public <T extends @Nullable Object> T free(final Supplier<T> save) {
+            do {
+                turn.await();
+            } while (!turn.start(names.get()));
+            try {
+                return save.get();
+            } finally {
+                turn.pause();
             }
         }
 
@@ -161,6 +181,23 @@ public final class WorkRecordGate {
     }
 
     /**
+     * Makes a save that needs no look at the runs, such as an edit of an issue: it has its turn
+     * among the saves and is checked against the versions its caller saw, and never takes the work
+     * record's lock. An edit of an issue a run works on is written, and the run finds the item
+     * changed by its version.
+     *
+     * <p>The save must not ask for the record's lock: whoever holds that lock may wait for a save
+     * of the same items to end.
+     *
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     */
+    public <T> T free(final Supplier<T> save) {
+        return record.free(save);
+    }
+
+    /**
      * Serializes a store write that touches no run, such as a new issue, with the runs' saves.
      *
      * @param save the write
@@ -169,50 +206,6 @@ public final class WorkRecordGate {
      */
     public <T> T alone(final Supplier<T> save) {
         return record.locked(session -> save.get());
-    }
-
-    /**
-     * Serializes a store write of the issues or stories named, such as a text edit, with the runs'
-     * saves, and refuses it while a save in flight writes one of them or owns one. A stage result
-     * is judged against the text it read and written outside the lock, so an edit between its mark
-     * and its write would stand under a result no longer judged against it. A started task with no
-     * save in flight does not refuse the write.
-     *
-     * @param issues the issues the write writes
-     * @param stories the stories the write writes
-     * @param save the write
-     * @param <T> what the write answers
-     * @return what the write answered
-     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
-     */
-    public <T> T aloneBeside(
-            final Set<String> issues, final Set<String> stories, final Supplier<T> save) {
-        return record.locked(
-                session -> {
-                    RunGuards.refuseInFlight(run.read(session), issues, stories, null);
-                    return save.get();
-                });
-    }
-
-    /**
-     * Serializes a store write as {@link #aloneBeside(Set, Set, Supplier)} does, with the items
-     * named from the board read under the lock, so a change of membership or parent that landed
-     * before the lock is seen.
-     *
-     * @param items the issues and stories the write writes, named from the board under the lock
-     * @param save the write
-     * @param <T> what the write answers
-     * @return what the write answered
-     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
-     */
-    public <T> T aloneBeside(final Function<Board, Items> items, final Supplier<T> save) {
-        return record.locked(
-                session -> {
-                    final Items named = items.apply(store.board());
-                    RunGuards.refuseInFlight(
-                            run.read(session), named.issues(), named.stories(), null);
-                    return save.get();
-                });
     }
 
     /**
@@ -426,13 +419,11 @@ public final class WorkRecordGate {
     }
 
     /**
-     * Serializes a batch of issue writes as {@link #movingIssues(Function, BiFunction)} does, but
-     * refuses it at once while a save in flight writes or owns one of the issues or stories named,
-     * a stage result's among them, as {@link #aloneBeside} refuses a single write: a field edit is
-     * judged against the board it read, so one written beside a result's save would overwrite the
-     * result or be overwritten by it. A started task with no save in flight does not refuse it. The
-     * items are named from the board read under the lock, so a change of membership or parent that
-     * landed before the lock is seen.
+     * Serializes a batch of issue writes that puts issues into stories as {@link
+     * #movingIssues(Function, BiFunction)} does, but refuses it at once while a save in flight
+     * writes or owns one of the issues or stories named, a stage result's among them. A started
+     * task with no save in flight does not refuse it. The items are named from the board read under
+     * the lock, so a change of membership or parent that landed before the lock is seen.
      *
      * @param items the issues and stories the batch writes, named from the board under the lock
      * @param save the judging and the save, given the running work and the runs under the lock

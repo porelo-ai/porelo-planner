@@ -126,12 +126,11 @@ class BoardChangeGivenAnewTest {
                     .noneMatch(c -> c.startsWith("new"));
             assertThat(answer.getStatus()).as("the change answers").isEqualTo(200);
             assertThat(answer.getContentAsString())
-                    .as("the blockers step, on the entry given anew since, is refused")
-                    .contains("\"outcome\":\"REFUSED\"")
-                    .contains("WorkRecordUnavailable");
+                    .as("both steps stand")
+                    .doesNotContain("\"outcome\":\"REFUSED\"");
             assertThat(calls)
-                    .as("the refused step reached no store")
-                    .doesNotContain("old blockers AB2");
+                    .as("the old store took the second step too")
+                    .contains("old blockers AB2");
         } finally {
             changes.close();
         }

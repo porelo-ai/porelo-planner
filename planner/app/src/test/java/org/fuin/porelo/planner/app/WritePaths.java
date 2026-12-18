@@ -220,7 +220,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, sizes",
                         "applyBoardChange",
-                        "WorkRecordGate.aloneBeside",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -235,7 +235,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, sizes of issues that join a story",
                         "applyBoardChange",
-                        "WorkRecordGate.alone WorkRecordGate.aloneBeside WorkRecordGate.storyIssues",
+                        "WorkRecordGate.alone WorkRecordGate.storyIssues",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -251,7 +251,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, size and state",
                         "applyBoardChange",
-                        "WorkRecordGate.alone WorkRecordGate.aloneBeside",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -416,34 +416,10 @@ final class WritePaths {
                                             List.of(story),
                                             body.toString());
                         }));
-        all.add(
-                item(
-                        "setStoryText",
-                        "WorkRecordGate.aloneBeside",
-                        "/stories/{id}/text",
-                        true,
-                        "\"title\":\"Another\""));
-        all.add(
-                item(
-                        "setIssueText",
-                        "WorkRecordGate.aloneBeside",
-                        "/issues/{id}/text",
-                        false,
-                        "\"title\":\"Another\""));
-        all.add(
-                item(
-                        "setIssueFields",
-                        "WorkRecordGate.aloneBeside",
-                        "/issues/{id}/fields",
-                        false,
-                        "\"size\":\"L\""));
-        all.add(
-                item(
-                        "setPriority",
-                        "WorkRecordGate.aloneBeside",
-                        "/stories/{id}/priority",
-                        true,
-                        "\"priority\":\"High\""));
+        all.add(item("setStoryText", "", "/stories/{id}/text", true, "\"title\":\"Another\""));
+        all.add(item("setIssueText", "", "/issues/{id}/text", false, "\"title\":\"Another\""));
+        all.add(item("setIssueFields", "", "/issues/{id}/fields", false, "\"size\":\"L\""));
+        all.add(item("setPriority", "", "/stories/{id}/priority", true, "\"priority\":\"High\""));
         all.add(
                 item(
                         "setWorker",
@@ -455,7 +431,7 @@ final class WritePaths {
                 path(
                         "setBlockedBy",
                         "setBlockedBy",
-                        "WorkRecordGate.alone",
+                        "",
                         (rig, n) -> {
                             final String id = WritePathRig.free(20);
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
@@ -472,7 +448,7 @@ final class WritePaths {
                 each(
                         "comment",
                         "comment",
-                        "WorkRecordGate.alone",
+                        "",
                         (rig, n) ->
                                 () -> {
                                     for (final String id : frees(n)) {
@@ -487,7 +463,7 @@ final class WritePaths {
                 each(
                         "addUnlistedIssue",
                         "addUnlistedIssue",
-                        "WorkRecordGate.alone",
+                        "",
                         (rig, n) -> {
                             final List<String> ids = new ArrayList<>();
                             final List<String> bodies = new ArrayList<>();
@@ -1090,7 +1066,7 @@ final class WritePaths {
                 each(
                         "setIssueFields, of an issue read off the project right after it was made",
                         "setIssueFields",
-                        "WorkRecordGate.aloneBeside",
+                        "",
                         (rig, n) -> {
                             // As a project that holds a made issue a moment after: the board shows
                             // it with what its save wrote, under a version that holds none of it,
@@ -1129,7 +1105,7 @@ final class WritePaths {
                 path(
                         "setIssueFields, its look runs inside the save",
                         "setIssueFields",
-                        "WorkRecordGate.aloneBeside",
+                        "",
                         (rig, n) -> {
                             final List<String> bodies = new ArrayList<>();
                             for (final String id : frees(n)) {

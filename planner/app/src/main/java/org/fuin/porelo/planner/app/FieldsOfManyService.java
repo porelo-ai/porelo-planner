@@ -93,24 +93,37 @@ public class FieldsOfManyService {
                     .inTurn(
                             board -> names(board, issues, stories),
                             gate ->
-                                    gate.movingIssuesBeside(
-                                            board ->
-                                                    new WorkRecordGate.Items(
-                                                            issuesOf(board, issues, stories),
-                                                            storiesOf(board, issues, stories)),
-                                            (running, runs) ->
-                                                    saved(
-                                                            name,
-                                                            given.store(),
-                                                            issues,
-                                                            stories,
-                                                            running)));
+                                    issues.stream().anyMatch(ask -> ask.story() != null)
+                                            ? joining(gate, name, given.store(), issues, stories)
+                                            : gate.free(
+                                                    () ->
+                                                            saved(
+                                                                    name,
+                                                                    given.store(),
+                                                                    issues,
+                                                                    stories,
+                                                                    (of, held) -> List.of())));
         } catch (final UnsupportedOperationException e) {
             throw WorkRefusal.notOffered(
                     name, "This planner does not set the fields of many issues.");
         } finally {
             changes.saved(name);
         }
+    }
+
+    /** A call that puts issues into stories is judged beside the runs, under the record's lock. */
+    private BatchSaved joining(
+            final WorkRecordGate gate,
+            final String name,
+            final PlanningStore store,
+            final List<FieldsOfMany.IssueAsk> issues,
+            final List<FieldsOfMany.StoryAsk> stories) {
+        return gate.movingIssuesBeside(
+                board ->
+                        new WorkRecordGate.Items(
+                                issuesOf(board, issues, stories),
+                                storiesOf(board, issues, stories)),
+                (running, runs) -> saved(name, store, issues, stories, running));
     }
 
     /** What the call may write: the issues and stories asked, joined and raised. */

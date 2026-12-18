@@ -107,8 +107,9 @@ class ReadinessCheckTest {
                                 .map(id -> id + " " + f.stage.store.state(id)))
                 .as("ready ones in the backlog, the one without a plan back, the analyzed kept")
                 .containsExactly("AA1 " + DONE, "AA2 " + BACK, "BB1 " + DONE, "AA4 Analyzed");
-        assertThat(f.stage.store.results.getFirst().verdicts())
-                .as("one save of the first task's verdicts, the reason in fixed words")
+        assertThat(f.stage.store.results.stream().flatMap(result -> result.verdicts().stream()))
+                .as("the verdicts of the first task, each once, the reason in fixed words")
+                .filteredOn(verdict -> verdict.id().startsWith("AA"))
                 .containsExactly(
                         new StageResult.Verdict("AA1", WORKING, DONE, null),
                         new StageResult.Verdict(

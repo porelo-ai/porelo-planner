@@ -22,10 +22,7 @@ final class StandingSave implements AutoCloseable {
     static final String WORKER = "waits for the worker's save";
     static final String CALL = "waits for the board's call under way";
 
-    /**
-     * What a save waits for that comes after another of its names. No save waits so today; whoever
-     * builds the wait names the method it waits inside in {@link #at}.
-     */
+    /** What a save waits for that comes after another of its names. */
     static final String TURN = "waits for its turn";
 
     /** How long a held save stands at most, beside as many calls as a test sends. */
@@ -199,7 +196,12 @@ final class StandingSave implements AutoCloseable {
         if (inside(thread, ".WorkRecord$", "awaitEnded")) {
             return SAVE;
         }
-        return inside(thread, ".CommandRunner", "awaitTurn") ? TURN : null;
+        if (inside(thread, ".CommandRunner", "awaitTurn")) {
+            return TURN;
+        }
+        // The worker sleeps beside a group in its queue only while the group may not start. It is
+        // asked in this order: one that wrote the group and sleeps again left it saved.
+        return inside(thread, ".CommandRunner", "work") && rig.queuedStill() ? TURN : null;
     }
 
     /** Whether a thread waits for the one turn of the board that is under way. */

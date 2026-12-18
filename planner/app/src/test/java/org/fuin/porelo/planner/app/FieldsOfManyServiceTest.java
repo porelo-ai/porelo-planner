@@ -152,8 +152,8 @@ class FieldsOfManyServiceTest {
     }
 
     @Test
-    void theFieldsAreWrittenOnceUnderTheProjectsLockAndToldToEveryWindow() throws Exception {
-        // Harm: a save beside a run's writes over it, or the windows keep showing the old sizes.
+    void theFieldsAreWrittenOnceWithTheRecordFreeAndToldToEveryWindow() throws Exception {
+        // Harm: the save stands behind every run's save, or the windows keep showing the old sizes.
         final Changes.Subscription window = changes.subscribe("alpha");
 
         final BatchSaved saved =
@@ -164,7 +164,7 @@ class FieldsOfManyServiceTest {
                 .as("the item")
                 .isEqualTo(ItemResult.OutcomeEnum.SAVED);
         assertThat(written).as("the one write").containsExactly("AB1 size M");
-        assertThat(locked).as("the write is made under the project's lock").containsExactly(true);
+        assertThat(locked).as("no write holds the record's lock").containsExactly(false);
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the saved board")
                 .contains("r3");
