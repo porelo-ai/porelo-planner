@@ -44,7 +44,7 @@ class BoardChangePersonEditsTest {
         try {
             final AtomicInteger saves = new AtomicInteger();
             rig.atSave =
-                    () -> {
+                    method -> {
                         // Each save begins well past the bound of the call's reads.
                         rig.clock.pass(Duration.ofSeconds(11));
                         if (saves.getAndIncrement() == gap) {

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -294,6 +295,11 @@ final class StandInTracker implements IssueTracker {
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, long[]> spent = new TreeMap<>();
     private volatile @Nullable Consumer<Request> gate;
+
+    /** The one line of an adapter's board, taken while {@link #oneAtATime}. */
+    private final ReentrantLock line = new ReentrantLock(true);
+
+    private volatile boolean oneAtATime;
     private volatile boolean comingTwice;
     private volatile boolean leavesMadeOut;
     private volatile boolean madeOffProject;
@@ -568,6 +574,16 @@ final class StandInTracker implements IssueTracker {
         madeOffProject = true;
     }
 
+    /** Answers one read or call at a time from now on, in the order they came. */
+    void answersOneAtATime() {
+        oneAtATime = true;
+    }
+
+    /** Whether a thread waits for the read or call under way to be answered. */
+    boolean awaited(final Thread thread) {
+        return line.hasQueuedThread(thread);
+    }
+
     /** Runs before each read or call is answered, or nothing with null. */
     void gate(final @Nullable Consumer<Request> each) {
         gate = each;
@@ -632,6 +648,20 @@ final class StandInTracker implements IssueTracker {
         if (write && comingTwice) {
             requests.add(request);
         }
+        final boolean alone = oneAtATime;
+        if (alone) {
+            line.lock();
+        }
+        try {
+            return answered(request, millis, answer);
+        } finally {
+            if (alone) {
+                line.unlock();
+            }
+        }
+    }
+
+    private <T> T answered(final Request request, final long millis, final Supplier<T> answer) {
         final Consumer<Request> held = gate;
         if (held != null) {
             held.accept(request);
@@ -642,7 +672,7 @@ final class StandInTracker implements IssueTracker {
             return answer.get();
         } finally {
             final long took = clock.nanos() - started;
-            spend(kind, took);
+            spend(request.kind(), took);
         }
     }
 

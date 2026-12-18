@@ -671,22 +671,7 @@ final class WritePaths {
                         "takeStageResult",
                         "",
                         "StageResults.result",
-                        (rig, n) -> {
-                            final String offer = started(rig, "In analysis", n);
-                            final ObjectNode result = WritePathRig.JSON.createObjectNode();
-                            result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
-                            for (final String id : rig.issuesOf(storyOf(n))) {
-                                final ObjectNode issue = result.withArray("issues").addObject();
-                                issue.put("id", id).put("plan", "Read it.").put("size", "L");
-                                issue.put("sizeWhy", "Two modules.")
-                                        .putArray("toBeChecked")
-                                        .add("The bound.");
-                            }
-                            final byte[] bytes =
-                                    result.toString()
-                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                            return () -> rig.takeResult("build", offer, bytes);
-                        }));
+                        (rig, n) -> stageResult(rig, "build", n)));
         all.add(
                 path(
                         "orderStoryWork",
@@ -1367,7 +1352,7 @@ final class WritePaths {
         return ids;
     }
 
-    private static String moves(final List<String> ids) {
+    static String moves(final List<String> ids) {
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         ids.forEach(
                 id -> body.withArray("moves").addObject().put("issue", id).put("to", "Analyzed"));
@@ -1385,7 +1370,7 @@ final class WritePaths {
         story.put("test", "Tag one.").put("priority", "High");
     }
 
-    private static String unprioritized(final int at) {
+    static String unprioritized(final int at) {
         return "{\"story\":\""
                 + WritePathRig.story(100 + at)
                 + "\",\"warning\":\"NoPriority\",\"choice\":\"High\"}";
@@ -1398,7 +1383,7 @@ final class WritePaths {
     }
 
     /** The correction as it is saved after its preview. */
-    private static String corrected(final WritePathRig rig, final String asked) throws Exception {
+    static String corrected(final WritePathRig rig, final String asked) throws Exception {
         final JsonNode preview = rig.call("POST", "/corrections/preview", List.of(), asked);
         final ObjectNode body = (ObjectNode) WritePathRig.JSON.readTree(asked);
         body.put("digest", preview.path("digest").asString());
@@ -1511,10 +1496,33 @@ final class WritePaths {
         return offer;
     }
 
+    /**
+     * The result a task hands back for every issue of the story of that many issues or that number.
+     */
+    static WritePathRig.Call stageResult(final WritePathRig rig, final String task, final int n)
+            throws Exception {
+        final String offer = started(rig, task, "In analysis", n);
+        final ObjectNode result = WritePathRig.JSON.createObjectNode();
+        result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
+        for (final String id : rig.issuesOf(storyOf(n))) {
+            final ObjectNode issue = result.withArray("issues").addObject();
+            issue.put("id", id).put("plan", "Read it.").put("size", "L");
+            issue.put("sizeWhy", "Two modules.").putArray("toBeChecked").add("The bound.");
+        }
+        final byte[] bytes = result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return () -> rig.takeResult(task, offer, bytes);
+    }
+
     private static String started(final WritePathRig rig, final String to, final int n)
             throws Exception {
+        return started(rig, "build", to, n);
+    }
+
+    private static String started(
+            final WritePathRig rig, final String task, final String to, final int n)
+            throws Exception {
         final String offer = ordered(rig, to, n);
-        report(rig, "build", event(offer, "STARTED", ""));
+        report(rig, task, event(offer, "STARTED", ""));
         return offer;
     }
 

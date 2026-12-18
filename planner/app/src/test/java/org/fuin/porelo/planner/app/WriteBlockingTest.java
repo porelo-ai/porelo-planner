@@ -9,11 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -25,123 +20,16 @@ import tools.jackson.databind.JsonNode;
  */
 class WriteBlockingTest {
 
-    private static final long LIMIT_SECONDS = 60;
-
-    private static final String GOES_ON = "goes on";
-    private static final String RECORD = "waits for the work record";
-    private static final String SAVE = "waits for the save in flight";
-    private static final String STORE = "waits for the store";
+    private static final String GOES_ON = StandingSave.GOES_ON;
+    private static final String RECORD = StandingSave.RECORD;
+    private static final String SAVE = StandingSave.SAVE;
 
     @TempDir Path state;
 
-    /** One write stopped at its first write to GitHub, and the thread that makes it. */
-    private final class Standing implements AutoCloseable {
-
-        private final CountDownLatch reached = new CountDownLatch(1);
-        private final CountDownLatch released = new CountDownLatch(1);
-        private final CompletableFuture<Void> ended = new CompletableFuture<>();
-
-        private Standing(final WritePathRig rig, final WritePathRig.Call write) throws Exception {
-            // A save's calls go out on lanes, not on the thread that asked.
-            final AtomicBoolean first = new AtomicBoolean(true);
-            rig.tracker.gate(
-                    request -> {
-                        if (request.write() && first.compareAndSet(true, false)) {
-                            reached.countDown();
-                            held(released);
-                        }
-                    });
-            started(write, ended).start();
-            assertThat(reached.await(LIMIT_SECONDS, TimeUnit.SECONDS))
-                    .as("the write reached GitHub")
-                    .isTrue();
-        }
-
-        @Override
-        public void close() throws Exception {
-            released.countDown();
-            ended.get(LIMIT_SECONDS, TimeUnit.SECONDS);
-        }
-    }
-
-    private static void held(final CountDownLatch latch) {
-        try {
-            if (!latch.await(LIMIT_SECONDS, TimeUnit.SECONDS)) {
-                throw new AssertionError("The write was never released");
-            }
-        } catch (final InterruptedException e) {
-            throw new AssertionError(e);
-        }
-    }
-
-    private static Thread started(
-            final WritePathRig.Call call, final CompletableFuture<Void> ended) {
-        return new Thread(
-                () -> {
-                    try {
-                        call.run();
-                        ended.complete(null);
-                    } catch (final Throwable e) {
-                        ended.completeExceptionally(e);
-                    }
-                });
-    }
-
-    /** What a call sent while a write stands does, then, the write released, its end. */
-    private static String beside(
-            final WritePathRig rig,
-            final Standing standing,
-            final WritePathRig.Call call,
-            final boolean refusable)
+    /** A write stopped at its first write to GitHub. */
+    private static StandingSave standing(final WritePathRig rig, final WritePathRig.Call write)
             throws Exception {
-        final CompletableFuture<Void> ended = new CompletableFuture<>();
-        final Thread thread = started(call, ended);
-        thread.start();
-        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS);
-        String seen = "";
-        while (seen.isEmpty()) {
-            if (ended.isDone()) {
-                seen = GOES_ON;
-            } else if (rig.records.awaited(WritePathRig.PROJECT, thread)) {
-                seen = RECORD;
-            } else if (rig.records.awaitsSave(WritePathRig.PROJECT)) {
-                seen = SAVE;
-            } else if (atTheStore(thread)) {
-                seen = STORE;
-            } else if (System.nanoTime() > end) {
-                throw new AssertionError(
-                        "Neither answered nor seen waiting: " + List.of(thread.getStackTrace()));
-            } else {
-                Thread.sleep(1);
-            }
-        }
-        if (!seen.equals(GOES_ON)) {
-            standing.close();
-        }
-        try {
-            ended.get(LIMIT_SECONDS, TimeUnit.SECONDS);
-        } catch (final ExecutionException refused) {
-            // A path that goes on beside the write has no reason to be refused: it must have
-            // succeeded; only a path that waited may be refused once the write ended.
-            if (!refusable || seen.equals(GOES_ON)) {
-                throw refused;
-            }
-        }
-        return seen;
-    }
-
-    private static boolean atTheStore(final Thread thread) {
-        return thread.getState() == Thread.State.TIMED_WAITING
-                && List.of(thread.getStackTrace()).stream()
-                        .anyMatch(
-                                frame ->
-                                        frame.getClassName().endsWith(".TrackerStore")
-                                                && frame.getMethodName().equals("apart"));
-    }
-
-    private static WritePathRig.Call size(final WritePathRig rig, final String id) {
-        final String body = "{\"size\":\"L\",\"seen\":" + rig.seen(List.of(id)) + "}";
-        return () -> rig.call("PUT", "/issues/{id}/fields", List.of(id), body);
+        return new StandingSave(rig, StandingSave.Hold.AT_ITS_CALL, write);
     }
 
     private WritePathRig rig(final String name) {
@@ -162,8 +50,9 @@ class WriteBlockingTest {
             }
             try (WritePathRig rig = rig("path" + at++)) {
                 final WritePathRig.Call call = drive.prepare(rig, 1);
-                try (Standing standing = new Standing(rig, size(rig, WritePathRig.free(30)))) {
-                    seen.put(entry.name(), beside(rig, standing, call, true));
+                try (StandingSave standing =
+                        standing(rig, SaveKind.size(rig, WritePathRig.free(30)))) {
+                    seen.put(entry.name(), standing.beside(call, true));
                 }
             }
         }
@@ -187,8 +76,9 @@ class WriteBlockingTest {
             try (WritePathRig rig = rig("same" + at++)) {
                 final WritePathRig.Call call =
                         Objects.requireNonNull(entry(name).drive()).prepare(rig, 1);
-                try (Standing standing = new Standing(rig, size(rig, WritePathRig.free(0)))) {
-                    seen.put(name, beside(rig, standing, call, true));
+                try (StandingSave standing =
+                        standing(rig, SaveKind.size(rig, WritePathRig.free(0)))) {
+                    seen.put(name, standing.beside(call, true));
                 }
             }
         }
@@ -202,10 +92,10 @@ class WriteBlockingTest {
         // Start goes out with no issue taken.
         try (WritePathRig rig = rig("take")) {
             final String offer = WritePaths.ordered(rig, "Building", 1);
-            try (Standing standing = new Standing(rig, size(rig, WritePathRig.free(30)))) {
+            try (StandingSave standing = standing(rig, SaveKind.size(rig, WritePathRig.free(30)))) {
                 final var take = rig.work().take(offer);
 
-                assertThat(standing.ended.isDone())
+                assertThat(standing.ended())
                         .as("the write of the other item still stands, holding the record's lock")
                         .isFalse();
                 assertThat(take)
@@ -231,13 +121,11 @@ class WriteBlockingTest {
         // Harm: the board and its items unreadable for as long as GitHub takes to answer a write.
         final Map<String, String> seen = new TreeMap<>();
         try (WritePathRig rig = rig("reads");
-                Standing standing = new Standing(rig, size(rig, WritePathRig.free(30)))) {
+                StandingSave standing = standing(rig, SaveKind.size(rig, WritePathRig.free(30)))) {
             for (final String path : Expected.READS) {
                 seen.put(
                         path,
-                        beside(
-                                rig,
-                                standing,
+                        standing.beside(
                                 () -> {
                                     final String id =
                                             path.contains("{story}")
@@ -256,11 +144,8 @@ class WriteBlockingTest {
             }
             seen.put(
                     "the run's view",
-                    beside(
-                            rig,
-                            standing,
-                            () -> rig.work().view((board, snapshot) -> board.revision()),
-                            false));
+                    standing.beside(
+                            () -> rig.work().view((board, snapshot) -> board.revision()), false));
         }
 
         assertThat(seen)
@@ -302,7 +187,7 @@ class WriteBlockingTest {
                 final WritePathRig.Call save = Objects.requireNonNull(ends.drive()).prepare(rig, 1);
                 final WritePathRig.Call call =
                         switch (what) {
-                            case "another item" -> size(rig, WritePathRig.free(30));
+                            case "another item" -> SaveKind.size(rig, WritePathRig.free(30));
                             case "an item of the run" -> moves(rig, rig.issuesOf(1).getFirst());
                             default ->
                                     () ->
@@ -317,8 +202,8 @@ class WriteBlockingTest {
                                                     .as("the board")
                                                     .isEqualTo(200);
                         };
-                try (Standing standing = new Standing(rig, save)) {
-                    seen.put(what, beside(rig, standing, call, true));
+                try (StandingSave standing = standing(rig, save)) {
+                    seen.put(what, standing.beside(call, true));
                 }
             }
         }

@@ -127,6 +127,30 @@ class WritePathCountsTest {
     }
 
     @Test
+    void noFurtherPathAsksTheTrackerWhileTheWorkRecordIsLocked() throws Exception {
+        // Harm: one slow answer of the tracker stops every save of the project, on one path more
+        // than is known, or a path freed of it falls back unseen.
+        final Pattern locked =
+                Pattern.compile("^  (one|four): .* in lock [1-9]\\d* ", Pattern.MULTILINE);
+        final Map<String, Long> rows = new LinkedHashMap<>();
+        expected()
+                .forEach(
+                        (path, both) -> {
+                            final long asking = locked.matcher(both).results().count();
+                            if (asking > 0) {
+                                rows.put(path, asking);
+                            }
+                        });
+
+        assertThat(rows.keySet())
+                .as("the paths with a call to the tracker inside the lock")
+                .containsExactlyElementsOf(SavesSideBySideGoals.ASK_IN_THE_LOCK);
+        assertThat(rows.values())
+                .as("the rows of each, for one item and for four")
+                .containsOnly(2L);
+    }
+
+    @Test
     void aSavesTimeIsTheSameEveryTimeThoughItsCallsRunSideBySide() throws Exception {
         // Harm: a path's time set by which thread the machine ran first, so a slower path passes
         // and a good one fails by chance.

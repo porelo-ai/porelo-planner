@@ -7,8 +7,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Basis;
@@ -139,6 +141,15 @@ final class WritePathRig implements AutoCloseable {
     private final java.util.concurrent.locks.ReentrantReadWriteLock turns =
             new java.util.concurrent.locks.ReentrantReadWriteLock();
 
+    /**
+     * Whether the calls leave the turns to the worker, so that a call and the worker's write run
+     * beside each other, as they do in the planner.
+     */
+    private final boolean sideBySide;
+
+    /** The workers of the projects opened before this rig's. */
+    private final Set<Thread> otherWorkers = workers();
+
     private final HeldSavesService saveStates;
     final WorkRecord records;
     final Projects projects;
@@ -168,7 +179,21 @@ final class WritePathRig implements AutoCloseable {
      * @param state the folder the work record and the outbox lie in
      */
     WritePathRig(final Path state) {
-        this(Map.of("XDG_STATE_HOME", state.toString()));
+        this(Map.of("XDG_STATE_HOME", state.toString()), false);
+    }
+
+    /**
+     * Opens the project as {@link #WritePathRig(Path)} does, its calls and its worker beside each
+     * other and the tracker answering one request at a time, as an adapter's one line does. The
+     * times on its clock tell nothing, since whoever asks moves it.
+     *
+     * @param state the folder the work record and the outbox lie in
+     * @return the rig
+     */
+    static WritePathRig sideBySide(final Path state) {
+        final WritePathRig rig = new WritePathRig(Map.of("XDG_STATE_HOME", state.toString()), true);
+        rig.tracker.answersOneAtATime();
+        return rig;
     }
 
     /**
@@ -178,6 +203,11 @@ final class WritePathRig implements AutoCloseable {
      * @param environment the planner's environment, which names the account's folders
      */
     WritePathRig(final Map<String, String> environment) {
+        this(environment, false);
+    }
+
+    private WritePathRig(final Map<String, String> environment, final boolean sideBySide) {
+        this.sideBySide = sideBySide;
         records = new WorkRecord(environment, clock::nanos);
         tracker =
                 new StandInTracker(
@@ -260,8 +290,11 @@ final class WritePathRig implements AutoCloseable {
         return counted(store);
     }
 
-    /** Runs as each save handed to the store begins. */
-    volatile Runnable atSave = () -> {};
+    /**
+     * Runs as each save handed to the store begins, with the name of the store's method: before the
+     * store takes a lock of its own and before the save asks the tracker anything.
+     */
+    volatile Consumer<String> atSave = method -> {};
 
     /** Counts the saves handed to the store. */
     private PlanningStore counted(final PlanningStore store) {
@@ -272,7 +305,7 @@ final class WritePathRig implements AutoCloseable {
                         (proxy, method, arguments) -> {
                             if (SAVES.contains(method.getName())) {
                                 saves.incrementAndGet();
-                                atSave.run();
+                                atSave.accept(method.getName());
                                 tracker.begins();
                             }
                             try {
@@ -361,6 +394,42 @@ final class WritePathRig implements AutoCloseable {
         board();
     }
 
+    /** The thread that writes this project's queued saves, once it started. */
+    Thread worker() throws InterruptedException {
+        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (true) {
+            final Set<Thread> own = workers();
+            own.removeAll(otherWorkers);
+            if (own.size() == 1) {
+                return own.iterator().next();
+            }
+            if (System.nanoTime() - until > 0) {
+                throw new AssertionError("The project has not one worker: " + own);
+            }
+            Thread.sleep(1);
+        }
+    }
+
+    private static Set<Thread> workers() {
+        final Set<Thread> workers = new java.util.HashSet<>();
+        for (final Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().equals("planner-command-worker")) {
+                workers.add(thread);
+            }
+        }
+        return workers;
+    }
+
+    /** Keeps the worker from beginning a queued save, which waits in the queue, until released. */
+    void holdWorker() {
+        turns.readLock().lock();
+    }
+
+    /** Lets the worker begin; called by the thread that held it. */
+    void releaseWorker() {
+        turns.readLock().unlock();
+    }
+
     // ---- the calls ----
 
     /** Takes the result a task handed back, as the planner does at the task's end. */
@@ -427,7 +496,9 @@ final class WritePathRig implements AutoCloseable {
             throws Exception {
         tracker.begins();
         final RequestAttributes before = RequestContextHolder.getRequestAttributes();
-        turns.readLock().lock();
+        if (!sideBySide) {
+            turns.readLock().lock();
+        }
         try {
             return mvc.perform(
                             MockMvcRequestBuilders.request(
@@ -442,7 +513,9 @@ final class WritePathRig implements AutoCloseable {
                     .andReturn()
                     .getResponse();
         } finally {
-            turns.readLock().unlock();
+            if (!sideBySide) {
+                turns.readLock().unlock();
+            }
             // A call that throws leaves its request, and so its caller, on this thread.
             RequestContextHolder.setRequestAttributes(before);
         }
