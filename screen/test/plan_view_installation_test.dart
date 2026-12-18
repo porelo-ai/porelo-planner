@@ -65,6 +65,7 @@ Future<void> _show(
   double width = 1600,
   PlanningHost? host,
   String provider = '',
+  String? plan,
 }) async {
   tester.view
     ..physicalSize = Size(width, 1000)
@@ -79,6 +80,7 @@ Future<void> _show(
           now: () => start.add(const Duration(minutes: 90)),
           host: host,
           provider: provider,
+          plan: plan,
         ),
       ),
     ),
@@ -121,7 +123,10 @@ void main() {
       final (source, board) = await _board(t, installation: _missing);
       await _show(t, board, width: width);
       _expectNeedsHomeserver();
-      expect(source.planReads, 0, reason: 'the board names the installation, so no plan route is asked');
+      expect(source.planReads, 1, reason: 'the board may be older than the installation, so the opening asks once');
+      source.push('demo', source.boards['demo']!);
+      await _wait(t);
+      expect(source.planReads, 1, reason: 'no change of the board asks again while it says missing');
       expect(source.planExtrasReads, 0);
     });
   }
@@ -224,7 +229,7 @@ void main() {
     await _show(t, board);
     await t.tap(find.byKey(const Key('plan-read-again')));
     await _wait(t);
-    expect(source.planReads, 1, reason: 'the person\'s read asks the planner');
+    expect(source.planReads, 2, reason: 'the person\'s read asks the planner, after the opening\'s');
     _expectNeedsHomeserver();
     // The planner has the homeserver now; no change of the board tells the view.
     source.planReadError = null;
@@ -236,6 +241,51 @@ void main() {
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
     expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
+  });
+
+  // Harm: the homeserver was installed since the board was read, and a new draft, or the project's plan, opens as
+  // if it were still missing until the person reads again.
+  testWidgets('a draft or plan opened on a board from before the installation is shown without reading again', (
+    t,
+  ) async {
+    final (source, board) = await _board(t, installation: _missing);
+    // The planner has the homeserver now; no change of the board tells the window.
+    source.boards['demo'] = {
+      ...source.boards['demo']!,
+      'installation': const {'kind': 'READY'},
+    };
+    final draft = (await t.runAsync(() => source.createDraft('demo', const [])))!;
+    expect(board.snapshot!.plansNeedHomeserver, isTrue, reason: 'the board is the one from before');
+    await _show(t, board);
+    expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the project\'s plan is drawn');
+    await _show(t, board, plan: draft.id);
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
+    expect(find.byKey(const Key('plan-draft-view')), findsOneWidget);
+    expect(find.byKey(const Key('plan-draft-add')), findsOneWidget, reason: 'the draft can be worked on');
+  });
+
+  // Harm: the homeserver was taken out while a draft is open, and the draft stays drawn as if it could be worked on,
+  // or its refusal is never said.
+  testWidgets('a draft open when the homeserver is taken out says so at its next read', (t) async {
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
+    final draft = (await t.runAsync(() => source.createDraft('demo', const [])))!;
+    await _show(t, board, plan: draft.id);
+    expect(find.byKey(const Key('plan-draft-view')), findsOneWidget);
+    final reads = source.planReads;
+    source.boards['demo'] = {...source.boards['demo']!, 'installation': _missing};
+    await t.tap(find.byKey(const Key('plan-draft-delete')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('plan-draft-delete-sure')));
+    await _wait(t);
+    _expectNeedsHomeserver();
+    expect(source.planReads, reads, reason: 'the draft\'s own answer says it');
+    source.boards['demo'] = {
+      ...source.boards['demo']!,
+      'installation': const {'kind': 'READY'},
+    };
+    await t.tap(find.byKey(const Key('plan-read-again')));
+    await _wait(t);
+    expect(find.byKey(const Key('plan-draft-view')), findsOneWidget, reason: 'the draft is shown again');
   });
 
   // Harm: a second press while the first read is still under way is lost, so the notice stays though the homeserver
@@ -337,10 +387,10 @@ void main() {
     final (other, second) = await _board(t, installation: _missing);
     await _show(t, second);
     _expectNeedsHomeserver();
-    expect(other.planReads, 0);
+    expect(other.planReads, 1, reason: 'the opening asks once');
     other.install('demo', const {'kind': 'READY'});
     await _wait(t);
-    expect(other.planReads, 1, reason: 'the other board at the same revision names another installation');
+    expect(other.planReads, 2, reason: 'the other board at the same revision names another installation');
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
   });
 

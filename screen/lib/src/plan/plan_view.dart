@@ -143,7 +143,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     widget.board.addListener(_boardChanged);
     _boardSeen = widget.board.snapshot?.revision;
     _installationSeen = widget.board.snapshot?.installation;
-    _read();
+    _read(asked: true);
   }
 
   /// Drops the plan, its extras, its open detail and why it could not be read, and every answer still in flight.
@@ -178,13 +178,13 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
       _planShown = widget.plan;
       _boardSeen = widget.board.snapshot?.revision;
       _installationSeen = widget.board.snapshot?.installation;
-      _read();
+      _read(asked: true);
     } else if (old.plan != widget.plan) {
       // Another plan named: nothing of the one drawn stays, and the one named is read.
       _drop();
       _draftShown = widget.plan;
       _planShown = widget.plan;
-      _read();
+      _read(asked: true);
     }
   }
 
@@ -265,7 +265,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     await Future.wait([events(), durations()]);
   }
 
-  /// Reads the plan; [asked] by the person even where the board says the homeserver is missing.
+  /// Reads the plan; [asked] by the person, by opening the view or by its button, even where the board says the
+  /// homeserver is missing, since the board may be older than the installation.
   Future<void> _read({bool asked = false}) async {
     final source = _source;
     if (source == null) return;
@@ -496,6 +497,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           // The plan named is no draft, or no longer: it is read as a plan, or the project's plan in its place.
           _read();
         },
+        onNeedsHomeserver: (refusal) => setState(() {
+          _drop();
+          _failed = refusal;
+        }),
         onShowPlan: () {
           setState(() => _draftShown = null);
           _read();

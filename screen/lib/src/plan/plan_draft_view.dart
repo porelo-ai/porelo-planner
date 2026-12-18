@@ -30,6 +30,7 @@ class PlanDraftView extends StatefulWidget {
     this.now,
     this.openLink,
     this.onGone,
+    this.onNeedsHomeserver,
     this.onShowPlan,
   });
 
@@ -50,6 +51,10 @@ class PlanDraftView extends StatefulWidget {
 
   /// Called when the planner answers that [plan] is no draft, or none it keeps, and after the person deleted it.
   final VoidCallback? onGone;
+
+  /// Called with the planner's refusal when it answers that the machine has no Matrix homeserver, which every plan
+  /// needs.
+  final void Function(PlanningRefusal refusal)? onNeedsHomeserver;
 
   /// Shows the project's plans after a release; without it the view offers no way there.
   final VoidCallback? onShowPlan;
@@ -116,6 +121,10 @@ class _PlanDraftViewState extends State<PlanDraftView> {
         widget.onGone?.call();
         return;
       }
+      if (widget.onNeedsHomeserver case final missing? when refusal.plansNeedHomeserver) {
+        missing(refusal);
+        return;
+      }
       setState(() => _failed = refusal);
     } on PlanningUnsupported {
       if (mounted && plan == widget.plan) widget.onGone?.call();
@@ -138,7 +147,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       if (mounted) setState(() => _draft = answer);
     } on PlanningRefusal catch (refusal) {
       if (mounted) setState(() => _said = 'The draft was not changed: ${_why(refusal)}');
-      if (refusal.name == 'PlanChanged') await _read();
+      if (refusal.name == 'PlanChanged' || refusal.plansNeedHomeserver) await _read();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -284,7 +293,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       if (mounted) widget.onGone?.call();
     } on PlanningRefusal catch (refusal) {
       if (mounted) setState(() => _said = 'The draft was not deleted: ${_why(refusal)}');
-      if (refusal.name == 'PlanChanged') await _read();
+      if (refusal.name == 'PlanChanged' || refusal.plansNeedHomeserver) await _read();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
