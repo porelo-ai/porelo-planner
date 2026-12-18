@@ -303,6 +303,7 @@ class PlanningScreen extends StatelessWidget {
                   host: host,
                   provider: boards.machinesOf(board)[board] ?? '',
                   plan: place.plan,
+                  onPlansChanged: () => unawaited(boards.plans.read()),
                 ),
                 PlanningView.plans => const SizedBox.shrink(),
               },

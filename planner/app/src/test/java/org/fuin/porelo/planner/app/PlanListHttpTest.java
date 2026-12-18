@@ -58,7 +58,7 @@ class PlanListHttpTest {
             {"project":"PROJECT","story":"ST1","to":"Building","mode":"AGENT","seen":"SEEN"}
             """;
 
-    private final WorkRecord records = new WorkRecord(Map.of(), true);
+    private WorkRecord records = new WorkRecord(Map.of(), true);
 
     /** Porelo's task records the stand-in answers, by project. */
     private final Map<String, List<TaskRecord>> tasks = new HashMap<>();
@@ -406,6 +406,69 @@ class PlanListHttpTest {
     }
 
     @Test
+    void aDeletedDraftIsLeftOutAlsoAfterAnotherStartWhileAPlanThatRanAndEndedStays(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path state) throws Exception {
+        // Harm: a draft the person deleted stays listed as an ended plan whose Open leads to none.
+        final Map<String, String> kept = Map.of("XDG_STATE_HOME", state.toString());
+        projects.forgetAll();
+        records = new WorkRecord(kept, false);
+        serveTwoProjectsThroughTheRealControllers();
+        final Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        final Scope scope = new Scope(List.of(new Scope.Entry("AA1", "ST1")));
+        commit(
+                "one",
+                PlanDrafts.drafted(
+                        "deleted",
+                        new Scope(List.of()),
+                        PlanRules.DEFAULT,
+                        Maker.PERSON,
+                        null,
+                        now));
+        final PlanEvent drafted =
+                PlanDrafts.drafted("ended", scope, PlanRules.DEFAULT, Maker.PERSON, null, now);
+        commit(
+                "one",
+                new PlanEvent(
+                        0,
+                        now,
+                        EventKind.PLAN_STARTED,
+                        Maker.PERSON,
+                        PlanReasons.RELEASED,
+                        null,
+                        "ended",
+                        drafted.change()));
+        commit(
+                "one",
+                new PlanEvent(
+                        0,
+                        now,
+                        EventKind.PLAN_ENDED,
+                        Maker.PERSON,
+                        PlanReasons.ENDED_BY_PERSON,
+                        null,
+                        "ended",
+                        Map.of()));
+        assertThat(ids()).as("the draft listed until it is deleted").contains("deleted", "ended");
+
+        projects.work("one").allPlans().stream()
+                .filter(each -> each.id().equals("deleted"))
+                .findFirst()
+                .orElseThrow()
+                .deleteDraft(1, "one");
+
+        assertThat(ids()).as("the plan that ran alone").containsExactly("ended");
+
+        projects.forgetAll();
+        records.close();
+        records = new WorkRecord(kept, false);
+        serveTwoProjectsThroughTheRealControllers();
+
+        assertThat(ids()).as("over the same record, started again").containsExactly("ended");
+        projects.forgetAll();
+        records.close();
+    }
+
+    @Test
     void theMinimalInstallationIsRefusedBeforeAnyPlanIsReadAndNamesNoProject() throws Exception {
         // Harm: a computer of the minimal installation is shown plans that no write keeps going,
         // or told of a project the read never named; or its plans and task records are read
@@ -507,6 +570,15 @@ class PlanListHttpTest {
 
     private MockHttpServletResponse read() throws Exception {
         return mvc.perform(get("/plans").with(PersonCalls.mvc())).andReturn().getResponse();
+    }
+
+    /** The ids of the plans listed, in their order. */
+    private List<String> ids() throws Exception {
+        return json(read(), 200)
+                .path("plans")
+                .valueStream()
+                .map(plan -> plan.path("id").asString())
+                .toList();
     }
 
     private MockHttpServletResponse start(final String project, final String story)

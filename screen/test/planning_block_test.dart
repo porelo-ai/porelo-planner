@@ -304,6 +304,42 @@ void main() {
     expect(block.above(block.above(filtered)!), isNull);
   });
 
+  /// Waits for [done], the source's answers arriving by the clock.
+  Future<void> until(WidgetTester tester, bool Function() done, String what) async {
+    for (var wait = 0; wait < 100; wait++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 50));
+      if (done()) return;
+    }
+    fail('$what did not come');
+  }
+
+  // Harm: a draft deleted on its own page stays in the number beside Plans until the Plans page is opened.
+  testWidgets('the number beside Plans drops as a draft is deleted on its own page', (tester) async {
+    source.boards['demo'] = mockPlanningBoard();
+    source.machinePlans = [];
+    final draft = (await tester.runAsync(() => source.createDraft('demo', const [])))!;
+    final client = FakePlanningClient([provider('here', source)]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    host.go(
+      BlockPlace(
+        place: planningPlaceWritten(PlanningPlace(project: 'demo', view: PlanningView.plan, plan: draft.id)),
+      ),
+    );
+    await tester.pumpWidget(_Window(block, host));
+    int? count() => block.entries('here').value.singleWhere((entry) => entry.id == 'plans').count;
+    await until(tester, () => find.byKey(const Key('plan-draft-delete')).evaluate().isNotEmpty, 'the draft');
+    await until(tester, () => count() == 1, 'the draft counted');
+
+    await tester.tap(find.byKey(const Key('plan-draft-delete')));
+    await until(tester, () => find.byKey(const Key('plan-draft-delete-sure')).evaluate().isNotEmpty, 'the question');
+    await tester.tap(find.byKey(const Key('plan-draft-delete-sure')));
+    await until(tester, () => source.deletedDrafts.isNotEmpty, 'the deletion');
+
+    await until(tester, () => (count() ?? 0) == 0, 'the draft gone from the count');
+  });
+
   // Harm: a saved place, or the count of reviews, shows another project's board than the one it names.
   testWidgets('a place shows the project it names, and a project chosen on the board stands', (tester) async {
     final client = FakePlanningClient([

@@ -181,7 +181,8 @@ public class PlanListService {
                 // The plan and when it ended from one snapshot of the work record, so an end it
                 // carries that the plan's log has not taken yet names when the plan ended.
                 final Plans.@Nullable Listed listed = each.listed();
-                if (listed != null) {
+                // A deleted draft is answered by no plan path, so its row would open nothing.
+                if (listed != null && !Plans.deleted(listed.plan())) {
                     read.add(new Read(listed.plan()));
                     ended.put(listed.plan().id(), listed.ended());
                 }

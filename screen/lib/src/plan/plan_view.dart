@@ -39,6 +39,7 @@ class PlanningPlanView extends StatefulWidget {
     this.host,
     this.provider = '',
     this.plan,
+    this.onPlansChanged,
   });
 
   final PlanningBoard board;
@@ -46,6 +47,9 @@ class PlanningPlanView extends StatefulWidget {
   /// The plan the place names, by its id; a draft is shown as a draft, and after it, as any other plan, running or
   /// ended, read and drawn by that id. None names the project's plan: its newest running one, else its newest.
   final String? plan;
+
+  /// Called once a draft was deleted here or is found gone, so the machine's plans are read anew for their count.
+  final VoidCallback? onPlansChanged;
 
   /// The window; under the minimal installation it offers the machine's Installation entry only when it is a
   /// [PlanningMachinePage].
@@ -471,6 +475,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         board: widget.board.snapshot,
         onGone: () {
           setState(() => _draftShown = null);
+          widget.onPlansChanged?.call();
           // The plan named is no draft, or no longer: it is read as a plan, or the project's plan in its place.
           _read();
         },

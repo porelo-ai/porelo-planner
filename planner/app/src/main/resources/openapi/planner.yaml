@@ -2723,7 +2723,8 @@ paths:
         names the checks that stand before its release, each as a code and its words. Titles, the built count and a
         draft's checks come from the board the project's store holds and are absent while it holds none; the read
         never waits for a board or a writer. The plans are ordered by project name, then in the order they started
-        or were drafted, the oldest first; several plans of one project, two running among them, stand side by side.
+        or were drafted, the oldest first; several plans of one project, two running among them, stand side by side. A
+        deleted draft is left out.
         A project whose plans' files cannot be read answers WorkRecordUnavailable (503) for the whole list. The mock
         mode answers five plans of its two open projects, its times counted from the read. Under the minimal
         installation it answers PlansNeedFullInstallation (403), naming no project, and while the installation cannot
@@ -3209,9 +3210,9 @@ paths:
       description: >-
         Deletes the draft the path names, at the revision `seen` names; another revision is refused as PlanChanged
         (409). The draft ends as one PLAN_ENDED event of the person's with the reason DRAFT_DELETED before it ever ran;
-        its log is kept, and no plan path answers it after: getProjectPlans leaves it out, and every other path answers
-        NoPlan (404). Nothing is written on the board. Answers NoPlan (404) for a plan the project does not hold, one
-        that is no draft, and a draft already deleted. Under the minimal installation it answers
+        its log is kept, and no plan path answers it after: getProjectPlans and listPlans leave it out, and every other
+        path answers NoPlan (404). Nothing is written on the board. Answers NoPlan (404) for a plan the project does
+        not hold, one that is no draft, and a draft already deleted. Under the minimal installation it answers
         PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
         (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
