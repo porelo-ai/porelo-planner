@@ -38,7 +38,10 @@ class LoadProgress extends StatelessWidget {
 /// A failure above the board reads as one, in the theme's error color behind an error icon.
 class FailureLine extends StatelessWidget {
   /// Takes the words and the key their text carries.
-  const FailureLine(this.words, {this.textKey, super.key});
+  const FailureLine(this.words, {this.textKey, this.failed = true, super.key});
+
+  /// Whether it failed; a line on what nobody can tell is drawn as a question.
+  final bool failed;
 
   /// What failed.
   final String words;
@@ -48,11 +51,11 @@ class FailureLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.error;
+    final color = failed ? Theme.of(context).colorScheme.error : null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.error_outline, size: PlanningStyle.mark, color: color),
+        Icon(failed ? Icons.error_outline : Icons.help_outline, size: PlanningStyle.mark, color: color),
         const SizedBox(width: Space.small),
         Flexible(
           child: Text(

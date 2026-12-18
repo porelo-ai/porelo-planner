@@ -103,6 +103,7 @@ class _Source extends MockPlanningSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     if (previewChangesOnce) {
       previewChangesOnce = false;
@@ -128,7 +129,7 @@ class _Source extends MockPlanningSource {
     _muted = unshown;
     final SaveQueued saved;
     try {
-      saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+      saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm, requestKey: requestKey);
     } finally {
       _muted = false;
     }
@@ -137,13 +138,19 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
+  Future<String> setStoryIssues(
+    String project,
+    String story,
+    List<String> issues,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     lists.add((project, story, List.of(issues), board(project)['revision'] as String));
     if (editFailure case final error?) throw error;
     if (listStands) return board(project)['revision'] as String;
     _muted = unshown;
     try {
-      return await super.setStoryIssues(project, story, issues, seen);
+      return await super.setStoryIssues(project, story, issues, seen, requestKey: requestKey);
     } finally {
       _muted = false;
     }

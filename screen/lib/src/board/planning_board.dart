@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../shared/client.dart';
+import '../shared/http/planner_http.dart';
 import 'issue_filter.dart';
 import 'board_models.dart';
 import 'held_models.dart';
@@ -15,12 +16,16 @@ import 'ui/planning_state_kind.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
 import 'board_client.dart';
 import 'board_work.dart';
+import 'save_keys.dart';
 import 'tracker_source.dart';
 import '../shared/planning_load.dart';
 
 part 'board_commands.dart';
 part 'board_view_state.dart';
 part 'save_tracker.dart';
+
+/// What the screen says while it asks the planner what became of a save whose answer was lost.
+const planningLookUpWords = 'looking up the save';
 
 /// The priority limits offered above a board.
 enum PriorityLimit {
@@ -113,6 +118,10 @@ class PendingMove {
 
   /// Whether a save of this move went unanswered in time and may still land.
   bool unanswered = false;
+
+  /// Whether the planner is being asked what became of this move's save, whose answer was lost; it counts as
+  /// [unanswered] meanwhile.
+  bool lookedUp = false;
 
   /// Whether the move is being sent to the planner now.
   bool sending = false;
@@ -276,6 +285,15 @@ class ProjectBoard extends ChangeNotifier {
   /// How long a save waits for the watch to show its change before the board is read whole instead, and how long a
   /// read beside the moves may take before it is told as failed, so a hang holds no Reload and no queued move for good.
   final Duration readWait;
+
+  /// Sends this board's saves, each under a key of its own, and looks up one whose answer was lost for as long as a
+  /// save may take, pausing between two looks as between two openings of the stream.
+  late final SaveKeys saveKeys = SaveKeys(
+    within: limits.servicesOf(PlannerHttp.defaultWriteTimeout),
+    firstPause: limits.retryPauseOf(PlannerHttp.defaultBackoff),
+    longestPause: limits.retryPauseOf(PlannerHttp.defaultBackoffMost),
+    changed: _changed,
+  );
 
   Timer? _unansweredDeadline;
 
@@ -491,7 +509,12 @@ class ProjectBoard extends ChangeNotifier {
     certifyAgain = null;
     heldSavesProblem = null;
     moveNotice = null;
+    saveUntold = null;
   }
+
+  /// The words on saves the planner cannot say anything of, which may stand or not: no failure, and a hint to look at
+  /// the board read again before the change is made once more. Null without one, and once the next action begins.
+  String? saveUntold;
 
   /// Confirmation or revision-change feedback from the shared save.
   String? moveNotice;
@@ -1194,6 +1217,7 @@ class ProjectBoard extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    saveKeys.close();
     for (final end in _closing) {
       end();
     }
@@ -1321,6 +1345,7 @@ class MachineBoards extends ChangeNotifier {
       bind?.call(board, entry.value);
       board.selectThis = () => select(board.project, source: sourceOf(board), retry: true);
       board.notedSaves = _notedSaves;
+      board.saveKeys.kept = _saveKeys.putIfAbsent(entry.key.$1, () => {});
       board.addListener(_changed);
       _boards[entry.key] = board;
     }
@@ -1459,6 +1484,9 @@ class MachineBoards extends ChangeNotifier {
   /// The held saves whose state its boards read once they left the list, kept for every board these boards make, so a
   /// board made anew for a provider reached again shows no note twice.
   final Set<String> _notedSaves = {};
+
+  /// The keys of the saves not answered, by provider: a planner reached anew brings a new source and a new board.
+  final Map<String, Map<String, String>> _saveKeys = {};
 
   @override
   void dispose() {

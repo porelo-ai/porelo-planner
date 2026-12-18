@@ -148,7 +148,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
                       item: story.id,
                       labels: story.labels,
                       unavailable: detail.labelsSaving
-                          ? 'waiting for the planner'
+                          ? detail.board.waitingWords
                           : detail.board.labelsUnavailable(story.id, story: true),
                       onSave: (labels) => unawaited(detail.setLabels(story.id, labels, story: true)),
                     ),
@@ -158,7 +158,9 @@ class _BoardStoryViewState extends State<BoardStoryView> {
                   Text(
                     problem,
                     key: const Key('planning-labels-problem'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style: problem == detail.board.saveUntold
+                        ? null
+                        : TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 Text(
                   planningValue(story.title),
@@ -641,7 +643,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
   String? _moveUnavailable(BoardIssue issue) =>
       detail.moveUnavailable ??
       (detail.board.waitsOnItsSave('issue ${issue.id}')
-          ? 'Saving…'
+          ? detail.board.movingWords('issue ${issue.id}') ?? 'Saving…'
           : issue.id.isEmpty
           ? 'Issue identifier not reported.'
           : issue.state.isEmpty
@@ -679,7 +681,8 @@ class _BoardStoryViewState extends State<BoardStoryView> {
           ),
         ),
       ),
-      if (_moveUnavailable(issue) case final reason?) Text(reason),
+      // A move under way says so in its own line.
+      if (_moveUnavailable(issue) case final reason? when !detail.pendingMoves.containsKey(issue.id)) Text(reason),
       if (detail.pendingMoves[issue.id] case final move?)
         Text(switch (detail.board.movingWords('issue ${issue.id}')) {
           'Saving…' || null => 'Saving… ${move.to}',

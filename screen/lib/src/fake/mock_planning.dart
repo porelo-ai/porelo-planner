@@ -1099,7 +1099,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   final List<(String, String)> ideas = [];
 
   @override
-  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
+  Future<PlanningDiscussion> discussIdea(
+    String project,
+    String idea, {
+    String? agent,
+    String? model,
+    String? requestKey,
+  }) => _saved(project, 'discussIdea', requestKey, [idea, agent, model], () async {
     board(project);
     ideas.add((project, idea));
     final offer = work.nextOffer();
@@ -1107,7 +1113,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       _discussion(offer, idea, agent ?? 'codex', model ?? 'mock-model'),
       PlanningStartedTask.from(work.startOf(offer)),
     );
-  }
+  });
 
   PlanningTaskOrder _discussion(String offer, String idea, String agent, String model) {
     return PlanningTaskOrder.from({
@@ -1151,76 +1157,88 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
-  }) async {
-    final listed = moves.map((move) => move.toMap()).toList();
-    moveCalls.add({'project': project, 'moves': List.of(listed), 'seen': seen, 'digest': digest, 'confirm': confirm});
-    final current = board(project);
-    final left = _left(project, current);
-    final chained = <String>{
-      for (final save in _queued.values)
-        if (save.project == project)
-          for (final change in save.changes) change['target'] as String,
-      for (final save in _queued.values)
-        if (save.project == project) ...save.written,
-    };
-    final previewed = _previewOrNull(current, listed);
-    final previewedLeft = _previewOrNull(left, listed);
-    if (previewed?['digest'] != digest && previewedLeft?['digest'] != digest) {
-      throw mockRefusal('PreviewChanged', const {});
-    }
-    final targets = [
-      for (final target in ((previewedLeft ?? previewed)!['targets'] as List).cast<Map<String, dynamic>>())
-        target['id'] as String,
-    ];
-    String? stale;
-    try {
-      mockCheckSeen(current, seen, targets.where((id) => !chained.contains(id)));
-    } on PlanningRefusal catch (refusal) {
-      stale = _heldReason(refusal);
-    }
-    if (moveGate case final gate?) await gate.future;
-    if (moveHeld case final held?) await held.future;
-    if (refusedStory != null && listed.any((move) => move['story'] == refusedStory)) {
-      throw mockRefusal('org.fuin.porelo.Tasks1.WorkNotAllowed', {'story': refusedStory, 'detail': refusalDetail});
-    }
-    if (moveFailure case final failure?) throw failure;
-    // A move to the state its item already holds, on the board the earlier saves leave, changes nothing: it is
-    // answered UNCHANGED, and a batch of such moves alone queues no save, as the planner answers.
-    final standing = board(project);
-    final unchanged = {
-      for (final move in listed)
-        if (_stateOf(_left(project, standing), (move['story'] ?? move['issue']) as String) == move['to'])
-          (move['story'] ?? move['issue']) as String,
-    };
-    if (unchanged.length == listed.length) {
+    String? requestKey,
+  }) => _saved(
+    project,
+    'saveMoves',
+    requestKey,
+    [
+      [for (final move in moves) move.toMap()],
+      seen,
+      digest,
+      confirm,
+    ],
+    () async {
+      final listed = moves.map((move) => move.toMap()).toList();
+      moveCalls.add({'project': project, 'moves': List.of(listed), 'seen': seen, 'digest': digest, 'confirm': confirm});
+      final current = board(project);
+      final left = _left(project, current);
+      final chained = <String>{
+        for (final save in _queued.values)
+          if (save.project == project)
+            for (final change in save.changes) change['target'] as String,
+        for (final save in _queued.values)
+          if (save.project == project) ...save.written,
+      };
+      final previewed = _previewOrNull(current, listed);
+      final previewedLeft = _previewOrNull(left, listed);
+      if (previewed?['digest'] != digest && previewedLeft?['digest'] != digest) {
+        throw mockRefusal('PreviewChanged', const {});
+      }
+      final targets = [
+        for (final target in ((previewedLeft ?? previewed)!['targets'] as List).cast<Map<String, dynamic>>())
+          target['id'] as String,
+      ];
+      String? stale;
+      try {
+        mockCheckSeen(current, seen, targets.where((id) => !chained.contains(id)));
+      } on PlanningRefusal catch (refusal) {
+        stale = _heldReason(refusal);
+      }
+      if (moveGate case final gate?) await gate.future;
+      if (moveHeld case final held?) await held.future;
+      if (refusedStory != null && listed.any((move) => move['story'] == refusedStory)) {
+        throw mockRefusal('org.fuin.porelo.Tasks1.WorkNotAllowed', {'story': refusedStory, 'detail': refusalDetail});
+      }
+      if (moveFailure case final failure?) throw failure;
+      // A move to the state its item already holds, on the board the earlier saves leave, changes nothing: it is
+      // answered UNCHANGED, and a batch of such moves alone queues no save, as the planner answers.
+      final standing = board(project);
+      final unchanged = {
+        for (final move in listed)
+          if (_stateOf(_left(project, standing), (move['story'] ?? move['issue']) as String) == move['to'])
+            (move['story'] ?? move['issue']) as String,
+      };
+      if (unchanged.length == listed.length) {
+        return SaveQueued.from({
+          'items': [
+            for (final id in unchanged) {'id': id, 'state': 'UNCHANGED'},
+          ],
+          'stopped': <Object>[],
+        });
+      }
+      listed.removeWhere((move) => unchanged.contains(move['story'] ?? move['issue']));
+      // The rules judge the batch at once, on the board the earlier saves leave.
+      final after = applyPlanningMove(left, {'moves': listed, 'confirm': confirm});
+      final written = (after['moved'] as List).cast<String>();
+      final id = 'save-${++_saveCount}';
+      _queued[id] = _MockSave(project, listed, confirm, Map.of(seen), chained, stale, [
+        for (final move in listed)
+          {'target': (move['story'] ?? move['issue']) as String, 'field': 'state', 'saved': move['to']},
+      ], written);
+      _announce(project);
+      if (!queueMoves) endSaveWritten(id);
       return SaveQueued.from({
+        'save': id,
         'items': [
-          for (final id in unchanged) {'id': id, 'state': 'UNCHANGED'},
+          for (final item in {for (final move in listed) (move['story'] ?? move['issue']) as String, ...written})
+            {'id': item, 'state': 'QUEUED'},
+          for (final item in unchanged) {'id': item, 'state': 'UNCHANGED'},
         ],
         'stopped': <Object>[],
       });
-    }
-    listed.removeWhere((move) => unchanged.contains(move['story'] ?? move['issue']));
-    // The rules judge the batch at once, on the board the earlier saves leave.
-    final after = applyPlanningMove(left, {'moves': listed, 'confirm': confirm});
-    final written = (after['moved'] as List).cast<String>();
-    final id = 'save-${++_saveCount}';
-    _queued[id] = _MockSave(project, listed, confirm, Map.of(seen), chained, stale, [
-      for (final move in listed)
-        {'target': (move['story'] ?? move['issue']) as String, 'field': 'state', 'saved': move['to']},
-    ], written);
-    _announce(project);
-    if (!queueMoves) endSaveWritten(id);
-    return SaveQueued.from({
-      'save': id,
-      'items': [
-        for (final item in {for (final move in listed) (move['story'] ?? move['issue']) as String, ...written})
-          {'id': item, 'state': 'QUEUED'},
-        for (final item in unchanged) {'id': item, 'state': 'UNCHANGED'},
-      ],
-      'stopped': <Object>[],
-    });
-  }
+    },
+  );
 
   /// The state the story or issue [id] holds on [board], or null where the board holds no such item.
   static String? _stateOf(Map<String, dynamic> board, String id) {
@@ -1442,70 +1460,77 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     IssueWorker worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
-  }) async {
-    issueCalls.add({
-      'project': project,
-      'repository': repository,
-      'title': title,
-      'mustBeTrue': mustBeTrue,
-      'size': size,
-      'worker': worker.wire,
-      'seen': seen,
-      'proposedBy': proposedBy,
-    });
-    final current = board(project);
-    // A new issue in no story changes no item that stands.
-    mockCheckSeen(current, seen, const []);
-    if (moveFailure case final failure?) throw failure;
-    final numbers = <String, int>{};
-    final counts = <String, int>{};
-    final issues = [
-      for (final story in (current['stories'] as List).cast<Map<String, dynamic>>())
-        ...(story['issues'] as List? ?? const []).cast<Map<String, dynamic>>(),
-      ...(current['issues'] as List? ?? const []).cast<Map<String, dynamic>>(),
-    ];
-    for (final issue in issues) {
-      if (issue['repository'] != repository) continue;
-      final match = RegExp(r'^([A-Z]{1,4})([0-9]{1,5})').firstMatch(issue['id'] as String);
-      if (match == null) continue;
-      final number = int.parse(match.group(2)!);
-      if (number > (numbers[match.group(1)!] ?? 0)) numbers[match.group(1)!] = number;
-      counts.update(match.group(1)!, (count) => count + 1, ifAbsent: () => 1);
-    }
-    if (numbers.isEmpty) throw mockRefusal('IssueNotAllowed', {'field': '', 'reason': 'no prefix for $repository'});
-    // An issue moved in from another repository keeps its prefix, so the repository's own is the one most carry.
-    final prefix = counts.entries.reduce((most, each) => each.value > most.value ? each : most).key;
-    final id = '$prefix${(numbers[prefix]! + 1).toString().padLeft(2, '0')}';
-    final next = '${current['revision']}:added';
-    push(project, {
-      ...current,
-      'revision': next,
-      'issues': [
+    String? requestKey,
+  }) => _saved(
+    project,
+    'createIssue',
+    requestKey,
+    [repository, title, mustBeTrue, size, seen, worker.wire, proposedBy, confirm],
+    () async {
+      issueCalls.add({
+        'project': project,
+        'repository': repository,
+        'title': title,
+        'mustBeTrue': mustBeTrue,
+        'size': size,
+        'worker': worker.wire,
+        'seen': seen,
+        'proposedBy': proposedBy,
+      });
+      final current = board(project);
+      // A new issue in no story changes no item that stands.
+      mockCheckSeen(current, seen, const []);
+      if (moveFailure case final failure?) throw failure;
+      final numbers = <String, int>{};
+      final counts = <String, int>{};
+      final issues = [
+        for (final story in (current['stories'] as List).cast<Map<String, dynamic>>())
+          ...(story['issues'] as List? ?? const []).cast<Map<String, dynamic>>(),
         ...(current['issues'] as List? ?? const []).cast<Map<String, dynamic>>(),
-        {
-          'id': id,
-          'repository': repository,
-          'title': title,
-          'state': 'New',
-          'size': size,
-          'blockedBy': <String>[],
-          'waitsOn': <Map<String, dynamic>>[],
-          'parent': null,
-          'link': 'https://example.org/issues/$id',
-          'worker': worker.wire,
-          'whatMustBeTrue': mustBeTrue,
-          'subIssues': <String>[],
-          'text': '**What must be true.** $mustBeTrue\n',
-          'atWork': false,
-          'needsYou': false,
-          'readingStopped': false,
-          'noRunHere': false,
-          'attention': 'NONE',
-        },
-      ],
-    });
-    return IssueAdded(id: id, revision: next);
-  }
+      ];
+      for (final issue in issues) {
+        if (issue['repository'] != repository) continue;
+        final match = RegExp(r'^([A-Z]{1,4})([0-9]{1,5})').firstMatch(issue['id'] as String);
+        if (match == null) continue;
+        final number = int.parse(match.group(2)!);
+        if (number > (numbers[match.group(1)!] ?? 0)) numbers[match.group(1)!] = number;
+        counts.update(match.group(1)!, (count) => count + 1, ifAbsent: () => 1);
+      }
+      if (numbers.isEmpty) throw mockRefusal('IssueNotAllowed', {'field': '', 'reason': 'no prefix for $repository'});
+      // An issue moved in from another repository keeps its prefix, so the repository's own is the one most carry.
+      final prefix = counts.entries.reduce((most, each) => each.value > most.value ? each : most).key;
+      final id = '$prefix${(numbers[prefix]! + 1).toString().padLeft(2, '0')}';
+      final next = '${current['revision']}:added';
+      push(project, {
+        ...current,
+        'revision': next,
+        'issues': [
+          ...(current['issues'] as List? ?? const []).cast<Map<String, dynamic>>(),
+          {
+            'id': id,
+            'repository': repository,
+            'title': title,
+            'state': 'New',
+            'size': size,
+            'blockedBy': <String>[],
+            'waitsOn': <Map<String, dynamic>>[],
+            'parent': null,
+            'link': 'https://example.org/issues/$id',
+            'worker': worker.wire,
+            'whatMustBeTrue': mustBeTrue,
+            'subIssues': <String>[],
+            'text': '**What must be true.** $mustBeTrue\n',
+            'atWork': false,
+            'needsYou': false,
+            'readingStopped': false,
+            'noRunHere': false,
+            'attention': 'NONE',
+          },
+        ],
+      });
+      return IssueAdded(id: id, revision: next);
+    },
+  );
 
   /// Priorities asked of it, each with its project, story, priority and versions seen.
   final List<Map<String, dynamic>> priorityCalls = [];
@@ -1513,7 +1538,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// Sets the story's priority as the planner does and shows the board at a new revision; the same priority answers
   /// the revision it was asked at.
   @override
-  Future<String> setPriority(String project, String story, String priority, Map<String, String> seen) async {
+  Future<String> setPriority(
+    String project,
+    String story,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) => _saved(project, 'setPriority', requestKey, [story, priority, seen], () async {
     priorityCalls.add({'project': project, 'story': story, 'priority': priority, 'seen': seen});
     if (moveGate case final gate?) await gate.future;
     final current = board(project);
@@ -1542,7 +1573,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       ],
     });
     return next;
-  }
+  });
 
   /// Issue priorities asked of it, each with its project, issue, priority and versions seen.
   final List<Map<String, dynamic>> issuePriorityCalls = [];
@@ -1550,7 +1581,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// Sets an issue's priority as the planner does, raising its story when the issue's is higher, and shows the board
   /// at a new revision; the same priority answers the revision it was asked at.
   @override
-  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen) async {
+  Future<String> setIssuePriority(
+    String project,
+    String issue,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) => _saved(project, 'setIssuePriority', requestKey, [issue, priority, seen], () async {
     issuePriorityCalls.add({'project': project, 'issue': issue, 'priority': priority, 'seen': seen});
     if (moveGate case final gate?) await gate.future;
     final current = board(project);
@@ -1589,7 +1626,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       if (story == null) 'issues': withPriority(loose),
     });
     return next;
-  }
+  });
 
   /// Correction previews asked of it, each with its project and correction.
   final List<Map<String, dynamic>> correctionPreviews = [];
@@ -1610,14 +1647,15 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
-  }) async {
+    String? requestKey,
+  }) => _saved(project, 'saveCorrection', requestKey, [correction.toMap(), seen, digest], () async {
     correctionCalls.add({'project': project, 'correction': correction.toMap(), 'seen': seen, 'digest': digest});
     if (moveGate case final gate?) await gate.future;
     final next = applyPlanningCorrection(board(project), correction.toMap(), seen, digest);
     if (moveFailure case final failure?) throw failure;
     push(project, next);
     return CorrectionSaved.from({'revision': next['revision']});
-  }
+  });
 
   /// Labels changes asked of it, each with its project, item, whether it is a story, the labels and versions seen.
   final List<Map<String, dynamic>> labelsCalls = [];
@@ -1632,27 +1670,34 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     List<String> labels,
     Map<String, String> seen, {
     required bool story,
-  }) async {
+    String? requestKey,
+  }) => _saved(project, 'setLabels', requestKey, [item, labels, seen, story], () async {
     labelsCalls.add({'project': project, 'item': item, 'story': story, 'labels': labels, 'seen': seen});
     if (labelsFailure ?? moveFailure case final failure?) throw failure;
     final current = board(project);
     final next = applyPlanningLabels(current, item, labels, seen, story: story);
     if (next['revision'] != current['revision']) push(project, next);
     return next['revision'] as String;
-  }
+  });
 
   /// Worker changes asked of it, each with its project, issue, worker and versions seen.
   final List<Map<String, dynamic>> workerCalls = [];
 
   @override
-  Future<WorkerSaved> setWorker(String project, String issue, IssueWorker worker, Map<String, String> seen) async {
+  Future<WorkerSaved> setWorker(
+    String project,
+    String issue,
+    IssueWorker worker,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) => _saved(project, 'setWorker', requestKey, [issue, worker.wire, seen], () async {
     workerCalls.add({'project': project, 'issue': issue, 'worker': worker.wire, 'seen': seen});
     if (moveFailure case final failure?) throw failure;
     final current = board(project);
     final next = applyPlanningWorker(current, issue, worker.wire, seen);
     if (next['revision'] != current['revision']) push(project, next);
     return WorkerSaved(revision: next['revision'] as String);
-  }
+  });
 
   @override
   Future<StoryDetail> getStory(String project, String story) async {
@@ -1688,13 +1733,19 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   }
 
   @override
-  Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
+  Future<String> setStoryIssues(
+    String project,
+    String story,
+    List<String> issues,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) => _saved(project, 'setStoryIssues', requestKey, [story, issues, seen], () async {
     if (moveFailure case final failure?) throw failure;
     final current = board(project);
     final next = applyPlanningStoryIssues(current, story, issues, seen);
     if (next['revision'] != current['revision']) push(project, next);
     return next['revision'] as String;
-  }
+  });
 
   /// The adds of an issue made outside the project the screen asked for, each with its project and versions seen.
   final listCalls = <Map<String, Object>>[];
@@ -1755,12 +1806,66 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     _announce(project);
   }
 
-  /// Answers a save this mock settled itself, a queued one as it stands and a held one as HELD; any other id is
-  /// refused as NoSuchSave.
+  /// Every save asked of it in order, each with the method's name and the key it was sent with.
+  final List<(String, String?)> savesAsked = [];
+
+  /// Whether the next save's answer is lost once the save was made, as over a connection that broke; taken back by that
+  /// save.
+  bool losesNextAnswer = false;
+
+  /// Whether the next save is lost before it is made, so nothing of it ever came; taken back by that save.
+  bool losesNextCall = false;
+
+  /// Whether no save can be told by its key, as by a planner that lost what it kept: [readSave] refuses as SaveNotTold.
+  bool tellsNoSave = false;
+
+  /// A failure of every read of one save's state, set by a test, as of a planner that cannot answer it now.
+  Object? saveReadFailure;
+
+  /// The keyed saves, each with what it was sent with and its answer.
+  final Map<(String, String), (String, Future<Object?>)> _keyed = {};
+
+  /// Makes a save once for its key, as the planner does: the same key answers as the first call did, also while that
+  /// one still runs, other content is refused, and a refused save frees its key, since nothing of it was written.
+  Future<T> _saved<T>(String project, String method, String? key, List<Object?> content, Future<T> Function() save) {
+    savesAsked.add((method, key));
+    Never broken() => throw const PlanningRefusal('TimedOut', {}, 'the planner did not answer within 120 s');
+    if (losesNextCall) {
+      losesNextCall = false;
+      return Future.sync(broken);
+    }
+    final lost = losesNextAnswer;
+    losesNextAnswer = false;
+    final Future<T> answer;
+    if (key == null) {
+      answer = save();
+    } else {
+      final name = (project, key);
+      final sent = jsonEncode([method, ...content]);
+      if (_keyed[name] case (final before, final first)) {
+        if (before != sent) return Future.error(mockRefusal('RequestKeyReused', {'requestKey': key}));
+        answer = first.then((value) => value as T);
+      } else {
+        final made = save();
+        _keyed[name] = (sent, made);
+        answer = made.onError<Object>((error, stack) {
+          _keyed.remove(name);
+          return Future.error(error, stack);
+        });
+      }
+    }
+    if (!lost) return answer;
+    return answer.then((_) => broken(), onError: (_) => broken());
+  }
+
+  /// Answers a save this mock settled itself, a queued one as it stands and a held one as HELD, by its id or by the key
+  /// it was sent with; any other is refused as NeverTaken.
   @override
   Future<SaveState> readSave(String project, String save) async {
     saveReads.add(save);
     if (failure case final failure?) throw failure;
+    if (saveReadFailure case final failure?) throw failure;
+    if (tellsNoSave) throw mockRefusal('SaveNotTold', {'save': save});
     if (_saveStates[save] case final state?) return SaveState.from(state);
     if (_queued[save] case final queued? when queued.project == project) {
       return SaveState.from({'id': save, 'state': queued.state, 'items': <String>[]});
@@ -1768,7 +1873,23 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     if (_held[save] case final held? when held.project == project) {
       return SaveState.from({'id': save, 'state': 'HELD', 'items': <String>[]});
     }
-    throw mockRefusal('NoSuchSave', {'save': save});
+    if (_keyed[(project, save)] case (_, final first)) {
+      var ended = false;
+      Object? answer;
+      unawaited(first.then((value) => (ended, answer) = (true, value), onError: (_) => null));
+      await Future<void>.delayed(Duration.zero);
+      if (!ended) return SaveState.from({'id': save, 'state': 'SAVING', 'items': <String>[]});
+      if (answer case SaveQueued(save: final id?) when _queued.containsKey(id) || _held.containsKey(id)) {
+        return readSave(project, id);
+      }
+      return SaveState.from({
+        'id': save,
+        'state': 'SAVED',
+        'revision': board(project)['revision'],
+        'items': [if (answer case IssueAdded(:final id)) id],
+      });
+    }
+    throw mockRefusal('NeverTaken', {'save': save});
   }
 
   /// Takes a held save of this mock off its list; any other id is refused as NoSuchSave.
@@ -1791,15 +1912,16 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   };
 
   @override
-  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen) async {
-    listCalls.add({'project': project, 'issue': issue, 'seen': seen});
-    if (moveGate case final gate?) await gate.future;
-    if (moveFailure case final failure?) throw failure;
-    final current = board(project);
-    final next = applyPlanningAddUnlisted(current, issue, seen);
-    push(project, next);
-    return next['revision'] as String;
-  }
+  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen, {String? requestKey}) =>
+      _saved(project, 'addUnlistedIssue', requestKey, [issue, seen], () async {
+        listCalls.add({'project': project, 'issue': issue, 'seen': seen});
+        if (moveGate case final gate?) await gate.future;
+        if (moveFailure case final failure?) throw failure;
+        final current = board(project);
+        final next = applyPlanningAddUnlisted(current, issue, seen);
+        push(project, next);
+        return next['revision'] as String;
+      });
 
   @override
   Future<IssueDetail> getIssue(String project, String issue) async {

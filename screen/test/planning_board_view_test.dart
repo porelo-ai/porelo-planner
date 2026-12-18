@@ -295,6 +295,7 @@ void main() {
     // The row stands where its move takes it while the move is not ended.
     plans.boards.selected!.expandNoStory('Done');
     backend.moveFailure = const PlanningRefusal('TimedOut');
+    backend.saveReadFailure = const PlanningUnsupported('no read of a save');
     await plans.boards.selected!.moveIssue('B900', 'Done');
     await settle(tester);
     PopupMenuButton<(String, String, int)> menu() =>
@@ -612,6 +613,7 @@ void main() {
     tester.view.physicalSize = const Size(1280, 2400);
     await settle(tester);
     backend.moveFailure = const PlanningRefusal('TimedOut', {}, 'the planner did not answer within 120 s');
+    backend.saveReadFailure = const PlanningUnsupported('no read of a save');
     await _dropOnBox(tester, 'StoryOne', 'Done');
     expect(plans.boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'its save went unanswered');
     backend.moveFailure = null;

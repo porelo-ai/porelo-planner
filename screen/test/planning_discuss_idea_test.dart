@@ -25,9 +25,15 @@ class _Source extends MockPlanningSource {
   final answered = <PlanningTaskOrder>[];
 
   @override
-  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
+  Future<PlanningDiscussion> discussIdea(
+    String project,
+    String idea, {
+    String? agent,
+    String? model,
+    String? requestKey,
+  }) async {
     asked.add((agent, model));
-    final order = await super.discussIdea(project, idea, agent: agent, model: model);
+    final order = await super.discussIdea(project, idea, agent: agent, model: model, requestKey: requestKey);
     if (refusal case final refusal?) throw refusal;
     if (gate case final gate?) await gate.future;
     answered.add(order.task);

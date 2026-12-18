@@ -441,14 +441,20 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
   }
 
   @override
-  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
+  Future<PlanningDiscussion> discussIdea(
+    String project,
+    String idea, {
+    String? agent,
+    String? model,
+    String? requestKey,
+  }) async {
     // The offer is not bound to the store, so its answer carries no revision. A blank agent or model is left out, so
     // the planner's work rule chooses, as for one never given.
     String? named(String? value) => value == null || value.trim().isEmpty ? null : value.trim();
     final answer = await _calls.write(
       project,
       ['ideas', 'discussion'],
-      {'idea': idea, 'agent': ?named(agent), 'model': ?named(model)},
+      {'requestKey': ?requestKey, 'idea': idea, 'agent': ?named(agent), 'model': ?named(model)},
       revision: false,
     );
     try {

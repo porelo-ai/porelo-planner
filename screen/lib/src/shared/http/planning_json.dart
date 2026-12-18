@@ -23,8 +23,11 @@ abstract final class PlanningJson {
   // An issue's or a story's id, as the versions seen name them.
   static final itemId = RegExp('${issueId.pattern}|${storyId.pattern}');
   // A tracker's reference alone, as an issue made outside the project is named.
-  static final saveId = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
   static final trackerId = RegExp(r'^(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}$');
+  static final saveId = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
+  /// A save's id, or the key its caller gave it.
+  static final saveName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$');
 
   static final digestHex = RegExp(r'^[0-9a-f]{64}$');
 

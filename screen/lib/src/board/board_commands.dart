@@ -2,6 +2,97 @@ part of 'planning_board.dart';
 
 /// What the person asks of the board: moves, corrections, choices, creating and reloading; each is saved through the board.
 extension BoardCommands on ProjectBoard {
+  /// Whether a save of this board whose answer was lost is being looked up at the planner: any, or one of [method], as
+  /// [TrackerSource] names it.
+  bool looksUpSave([String? method]) => saveKeys.looksUp(tracker, project, method);
+
+  /// What a button says that waits for another call of this board.
+  String get waitingWords => looksUpSave() ? planningLookUpWords : 'waiting for the planner';
+
+  /// Sends a save of this board that writes at once under a key of its own, as [SaveKeys.send] does; [stood] makes its
+  /// answer from the state of a save the planner wrote whole.
+  Future<T> _send<T>(
+    TrackerSource source,
+    String name,
+    String method,
+    List<Object?> content,
+    Future<T> Function(String key) call, {
+    required T? Function(SaveState state) stood,
+  }) => sendSave(
+    source: source,
+    name: name,
+    method: method,
+    content: content,
+    stands: () => _sameBoard(source, name),
+    call: call,
+    stood: (state) => state.state == 'SAVED' ? stood(state) : null,
+  );
+
+  /// Sends a save by [SaveKeys.send]. Where the planner cannot say whether it was made, the board is read again, and
+  /// the save fails with the words on it, which [reportActionProblem] says as [ProjectBoard.saveUntold].
+  Future<T> sendSave<T>({
+    required TrackerSource source,
+    required String name,
+    required String method,
+    required List<Object?> content,
+    required bool Function() stands,
+    required Future<T> Function(String key) call,
+    T? Function(SaveState state)? stood,
+  }) async {
+    try {
+      return await saveKeys.send(
+        source: source,
+        project: name,
+        method: method,
+        content: content,
+        stands: stands,
+        call: call,
+        stood: stood,
+      );
+    } on SaveUntold catch (untold) {
+      final unread = await _readForUntold(source, name);
+      final read = unread == null
+          ? 'The board was read again: look there before you send it again.'
+          : 'The board could not be read again: $unread Look at it before you send it again.';
+      throw PlanningRefusal(_untold, const {}, switch ((untold.state, method)) {
+        ('HELD', _) => 'The planner holds the change for you; see the held saves.',
+        ('SAVED', _) => 'The planner saved the change, but no longer knows its answer. $read',
+        (_, 'createIssue') => 'The planner cannot tell whether the issue was written. $read',
+        (_, 'discussIdea') =>
+          'The planner cannot tell whether the discussion was started. Look in Porelo whether it runs before you '
+              'start it again.',
+        _ => 'The planner cannot tell whether the change was saved. $read',
+      });
+    }
+  }
+
+  static const _untold = 'SaveUntold';
+
+  /// Reads the board again for a save nobody can tell of; answers why it could not be read, or null.
+  Future<String?> _readForUntold(TrackerSource source, String name) async {
+    if (!_sameBoard(source, name)) return null;
+    try {
+      final reply = await _read(fresh: true);
+      if (_sameBoard(source, name)) _acceptNewest(reply.$1, reply.$2);
+      return null;
+    } catch (error) {
+      return '${planningFailureWords(error).replaceFirst(RegExp(r'[.]$'), '')}.';
+    }
+  }
+
+  /// Says [error] as [ProjectBoard.saveUntold] where it is of a save nobody can tell of; answers whether it was.
+  bool _saysUntold(Object error) {
+    if (!planningRefused(error, _untold)) return false;
+    _addUntold(planningFailureWords(error));
+    return true;
+  }
+
+  void _addUntold(String words) {
+    final now = saveUntold;
+    if (now == null || !now.split('\n').contains(words)) saveUntold = now == null ? words : '$now\n$words';
+    _changed();
+  }
+
   /// Why a new issue cannot be added now, or null when it can.
   String? get newIssueUnavailable =>
       unavailableActions['CreateIssue'] ??
@@ -10,7 +101,7 @@ extension BoardCommands on ProjectBoard {
           : snapshot == null || snapshot!.revision.trim().isEmpty
           ? 'the planning revision was not reported'
           : actionBusy || saving
-          ? 'waiting for the planner'
+          ? waitingWords
           : repositories.isEmpty
           ? 'no repository was reported'
           : null);
@@ -39,17 +130,26 @@ extension BoardCommands on ProjectBoard {
     _changed();
     try {
       // A new issue in no story changes no item that stands, so it names no versions.
-      return (await source.createIssue(
+      final added = await _send(
+        source,
         name,
-        repository,
-        title,
-        mustBeTrue,
-        size,
-        const {},
-        worker: worker,
-        proposedBy: proposedBy,
-        confirm: confirm,
-      )).id;
+        'createIssue',
+        [repository, title, mustBeTrue, size, worker.wire, proposedBy, confirm],
+        (key) => source.createIssue(
+          name,
+          repository,
+          title,
+          mustBeTrue,
+          size,
+          const {},
+          worker: worker,
+          proposedBy: proposedBy,
+          confirm: confirm,
+          requestKey: key,
+        ),
+        stood: (state) => state.items.isEmpty ? null : IssueAdded(id: state.items.first, revision: state.revision),
+      );
+      return added.id;
     } catch (error) {
       if (_sameBoard(source, name)) {
         reportActionProblem(error);
@@ -118,7 +218,7 @@ extension BoardCommands on ProjectBoard {
           : snapshot == null || snapshot!.revision.trim().isEmpty
           ? 'the planning revision was not reported'
           : actionBusy || saving
-          ? 'waiting for the planner'
+          ? waitingWords
           : story.isEmpty || !snapshot!.stories.any((reported) => reported.id == story)
           ? 'the story is not on the board'
           : ProjectBoard.heldBy(
@@ -166,7 +266,14 @@ extension BoardCommands on ProjectBoard {
         },
         save: (seen) async {
           pending.revision = snapshot?.revision ?? revision;
-          await source.setPriority(name, story, priority, seen);
+          await _send(
+            source,
+            name,
+            'setPriority',
+            [story, priority, seen],
+            (key) => source.setPriority(name, story, priority, seen, requestKey: key),
+            stood: (state) => state.revision,
+          );
         },
       );
       if (!saved) {
@@ -246,7 +353,7 @@ extension BoardCommands on ProjectBoard {
           : snapshot == null || snapshot!.revision.trim().isEmpty
           ? 'the planning revision was not reported'
           : actionBusy || saving
-          ? 'waiting for the planner'
+          ? waitingWords
           : seenOf([issue.id]).isEmpty
           ? 'the issue is not on the board'
           : ProjectBoard.heldBy(issue.warnings, change: true) ??
@@ -287,7 +394,14 @@ extension BoardCommands on ProjectBoard {
         },
         save: (seen) async {
           pending.revision = snapshot?.revision ?? revision;
-          await source.setIssuePriority(name, issue.id, priority, seen);
+          await _send(
+            source,
+            name,
+            'setIssuePriority',
+            [issue.id, priority, seen],
+            (key) => source.setIssuePriority(name, issue.id, priority, seen, requestKey: key),
+            stood: (state) => state.revision,
+          );
         },
       );
       if (_sameBoard(source, name) && identical(_issuePriorities[issue.id], pending)) {
@@ -319,7 +433,7 @@ extension BoardCommands on ProjectBoard {
   String? heldSaveUnavailable(String save) {
     if (_disposed || !live) return 'the planning board is not live';
     if (!heldSavesReported) return 'the held saves have not been read';
-    if (actionBusy || saving) return 'waiting for the planner';
+    if (actionBusy || saving) return waitingWords;
     final held = heldSaves.where((each) => each.id == save).firstOrNull;
     if (held == null) return 'the save is no longer held';
     return held.savesUnreadable ? 'the planner\'s list of the saves in this line cannot be read' : null;
@@ -400,7 +514,7 @@ extension BoardCommands on ProjectBoard {
           : snapshot!.revision.trim().isEmpty
           ? 'the planning revision was not reported'
           : actionBusy || saving
-          ? 'waiting for the planner'
+          ? waitingWords
           : switch (_labelled(snapshot!, item, story: story)) {
               null => story ? 'the story is not on the board' : 'the issue is not on the board',
               final found => ProjectBoard.heldBy(found.warnings, change: true),
@@ -463,7 +577,14 @@ extension BoardCommands on ProjectBoard {
           null => null,
         },
         save: (seen) async {
-          await source.setLabels(name, item, chosen, seen, story: story);
+          await _send(
+            source,
+            name,
+            'setLabels',
+            [item, chosen, seen, story],
+            (key) => source.setLabels(name, item, chosen, seen, story: story, requestKey: key),
+            stood: (state) => state.revision,
+          );
         },
       );
       if (!saved) return actionProblem ?? 'The board changed before the labels could be saved.';
@@ -497,7 +618,7 @@ extension BoardCommands on ProjectBoard {
           : snapshot!.revision.trim().isEmpty
           ? 'the planning revision was not reported'
           : actionBusy || saving
-          ? 'waiting for the planner'
+          ? waitingWords
           : _moving(issue)
           ? 'it or a sub-issue has a move being saved'
           : null);
@@ -541,7 +662,14 @@ extension BoardCommands on ProjectBoard {
           null => null,
         },
         save: (seen) async {
-          await source.setWorker(name, issue.id, worker, seen);
+          await _send(
+            source,
+            name,
+            'setWorker',
+            [issue.id, worker.wire, seen],
+            (key) => source.setWorker(name, issue.id, worker, seen, requestKey: key),
+            stood: (state) => WorkerSaved(revision: state.revision),
+          );
         },
       );
       if (!saved) return actionProblem ?? 'The board changed before the worker could be saved.';
@@ -562,7 +690,7 @@ extension BoardCommands on ProjectBoard {
   /// Reports an action error, in the words [said] where given, and redraws every consumer of this board; with [again]
   /// the board offers to do the refused part once more.
   void reportActionProblem(Object error, {String? said, Future<void> Function()? again}) {
-    if (_disposed) return;
+    if (_disposed || _saysUntold(error)) return;
     _keepRefusal(error, action: true);
     sayActionProblem(said ?? planningFailureWords(error), again: again);
   }
@@ -678,6 +806,7 @@ extension BoardCommands on ProjectBoard {
       unavailableActions.clear();
       _clearRefusal(action: true);
       actionProblem = null;
+      saveUntold = null;
       heldSavesProblem = null;
       _listedSaves.clear();
       _cardRefusals.clear();
@@ -961,11 +1090,19 @@ extension BoardCommands on ProjectBoard {
     final id = asked.correction.id;
     final write = _beginWrite(source, name);
     try {
-      final saved = await source.saveCorrection(
+      final saved = await _send(
+        source,
         name,
-        asked.correction,
-        asked.preview.targets,
-        digest: asked.preview.digest,
+        'saveCorrection',
+        [asked.correction.toMap(), asked.preview.targets, asked.preview.digest],
+        (key) => source.saveCorrection(
+          name,
+          asked.correction,
+          asked.preview.targets,
+          digest: asked.preview.digest,
+          requestKey: key,
+        ),
+        stood: (state) => CorrectionSaved.from({'revision': state.revision}),
       );
       if (!_sameBoard(source, name)) return _endWrite(write);
       _addNotice(planningShown('$id was set right.'));
@@ -978,7 +1115,7 @@ extension BoardCommands on ProjectBoard {
       }
     } catch (error) {
       _endWrite(write);
-      if (_sameBoard(source, name)) await _correctionFailed(source, name, id, error);
+      if (_sameBoard(source, name) && !_saysUntold(error)) await _correctionFailed(source, name, id, error);
     } finally {
       if (_sameBoard(source, name)) _endAction();
     }
@@ -1061,7 +1198,14 @@ extension BoardCommands on ProjectBoard {
     var refused = false;
     final write = _beginWrite(source, name);
     try {
-      final saved = await source.setStoryIssues(name, story, issues, seen);
+      final saved = await _send(
+        source,
+        name,
+        'setStoryIssues',
+        [story, issues, seen],
+        (key) => source.setStoryIssues(name, story, issues, seen, requestKey: key),
+        stood: (state) => state.revision,
+      );
       if (!_sameBoard(source, name)) return _endWrite(write);
       moveNotice = 'Issue changes saved.';
       // The watch shows the list once the save has ended, so it holds no move; the queue waits for it.
@@ -1070,6 +1214,7 @@ extension BoardCommands on ProjectBoard {
       _endWrite(write);
       if (!_sameBoard(source, name)) return;
       refused = true;
+      if (_saysUntold(error)) return;
       moveProblem = planningFailureWords(error);
       if (error is PlanningRefusal && {'ItemChanged', 'BasisIncomplete', 'PartlySaved'}.contains(error.name)) {
         try {
@@ -1120,7 +1265,14 @@ extension BoardCommands on ProjectBoard {
     var refused = false;
     final write = _beginWrite(source, name);
     try {
-      final saved = await source.addUnlistedIssue(name, issue, seen);
+      final saved = await _send(
+        source,
+        name,
+        'addUnlistedIssue',
+        [issue, seen],
+        (key) => source.addUnlistedIssue(name, issue, seen, requestKey: key),
+        stood: (state) => state.revision,
+      );
       if (!_sameBoard(source, name)) return _endWrite(write);
       moveNotice = '$issue added to the project.';
       _awaitShown(write, revision: saved);
@@ -1128,6 +1280,7 @@ extension BoardCommands on ProjectBoard {
       _endWrite(write);
       if (!_sameBoard(source, name)) return;
       refused = true;
+      if (_saysUntold(error)) return;
       final words = planningFailureWords(error);
       final refusedAs = error is PlanningRefusal ? error.name : null;
       moveProblem = refusedAs != 'PartlySaved'

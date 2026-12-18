@@ -19,9 +19,10 @@ class _HeldSource extends FakePlanningSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     await gate.future;
-    return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+    return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm, requestKey: requestKey);
   }
 }
 

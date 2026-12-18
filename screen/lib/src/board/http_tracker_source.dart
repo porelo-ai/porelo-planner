@@ -112,11 +112,18 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   }
 
   @override
-  Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
+  Future<String> setStoryIssues(
+    String project,
+    String story,
+    List<String> issues,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     final answer = await _calls.write(
       project,
       ['stories', PlanningJson.checked('story', story, PlanningJson.storyId), 'issues'],
       {
+        'requestKey': ?requestKey,
         'issues': [for (final issue in issues) PlanningJson.checked('issue', issue, PlanningJson.issueId)],
         'seen': PlanningJson.seenOf(seen),
       },
@@ -126,11 +133,15 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   }
 
   @override
-  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen) async {
+  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen, {String? requestKey}) async {
     final answer = await _calls.write(
       project,
       ['items'],
-      {'issue': PlanningJson.checked('issue', issue, PlanningJson.trackerId), 'seen': PlanningJson.seenOf(seen)},
+      {
+        'requestKey': ?requestKey,
+        'issue': PlanningJson.checked('issue', issue, PlanningJson.trackerId),
+        'seen': PlanningJson.seenOf(seen),
+      },
     );
     return answer['revision'] as String;
   }
@@ -174,7 +185,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   Future<SaveState> readSave(String project, String save) async {
     final answer = await _calls.read(project, [
       'saves',
-      PlanningJson.checked('save', save, PlanningJson.saveId),
+      PlanningJson.checked('save', save, PlanningJson.saveName),
     ], revision: false);
     if (answer['id'] is! String || answer['state'] is! String) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner answered a save state that cannot be read');
@@ -252,11 +263,13 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     final answer = await _calls.write(
       project,
       ['moves'],
       {
+        'requestKey': ?requestKey,
         'seen': PlanningJson.seenOf(seen),
         'moves': [for (final move in moves) move.toMap()],
         'digest': digest,
@@ -310,11 +323,13 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
+    String? requestKey,
   }) async {
     final answer = await _calls.write(
       project,
       ['corrections'],
       {
+        'requestKey': ?requestKey,
         ...BoardJson.correction(correction),
         'seen': PlanningJson.seenOf(seen),
         'digest': PlanningJson.checked('digest', digest, PlanningJson.digestHex),
@@ -337,11 +352,13 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     IssueWorker worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
+    String? requestKey,
   }) async {
     final answer = await _calls.write(
       project,
       ['issues'],
       {
+        'requestKey': ?requestKey,
         'repository': PlanningJson.checked('repository', repository, PlanningJson.projectName),
         'title': title,
         'mustBeTrue': mustBeTrue,
@@ -360,28 +377,40 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   }
 
   @override
-  Future<String> setPriority(String project, String story, String priority, Map<String, String> seen) async {
+  Future<String> setPriority(
+    String project,
+    String story,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     if (!planningPriorities.contains(priority)) {
       throw PlanningRefusal('PriorityNotAllowed', {'story': story}, 'the priority is none of $planningPriorities');
     }
     final answer = await _calls.write(
       project,
       ['stories', PlanningJson.checked('story', story, PlanningJson.storyId), 'priority'],
-      {'priority': priority, 'seen': PlanningJson.seenOf(seen)},
+      {'requestKey': ?requestKey, 'priority': priority, 'seen': PlanningJson.seenOf(seen)},
       method: 'PUT',
     );
     return answer['revision'] as String;
   }
 
   @override
-  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen) async {
+  Future<String> setIssuePriority(
+    String project,
+    String issue,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     if (!planningPriorities.contains(priority)) {
       throw PlanningRefusal('PriorityNotAllowed', {'issue': issue}, 'the priority is none of $planningPriorities');
     }
     final answer = await _calls.write(
       project,
       ['issues', PlanningJson.checked('issue', issue, PlanningJson.issueId), 'fields'],
-      {'priority': priority, 'seen': PlanningJson.seenOf(seen)},
+      {'requestKey': ?requestKey, 'priority': priority, 'seen': PlanningJson.seenOf(seen)},
       method: 'PUT',
     );
     return answer['revision'] as String;
@@ -394,6 +423,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     List<String> labels,
     Map<String, String> seen, {
     required bool story,
+    String? requestKey,
   }) async {
     final id = story
         ? PlanningJson.checked('story', item, PlanningJson.storyId)
@@ -411,18 +441,24 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     final answer = await _calls.write(
       project,
       [story ? 'stories' : 'issues', id, 'text'],
-      {'labels': labels, 'seen': PlanningJson.seenOf(seen)},
+      {'requestKey': ?requestKey, 'labels': labels, 'seen': PlanningJson.seenOf(seen)},
       method: 'PUT',
     );
     return answer['revision'] as String;
   }
 
   @override
-  Future<WorkerSaved> setWorker(String project, String issue, IssueWorker worker, Map<String, String> seen) async {
+  Future<WorkerSaved> setWorker(
+    String project,
+    String issue,
+    IssueWorker worker,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     final answer = await _calls.write(
       project,
       ['issues', PlanningJson.checked('issue', issue, PlanningJson.issueId), 'worker'],
-      {'worker': worker.wire, 'seen': PlanningJson.seenOf(seen)},
+      {'requestKey': ?requestKey, 'worker': worker.wire, 'seen': PlanningJson.seenOf(seen)},
       method: 'PUT',
     );
     return WorkerSaved(revision: answer['revision'] as String);

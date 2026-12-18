@@ -235,7 +235,13 @@ class UnlistedColumn extends StatelessWidget {
                             onPressed: board.takesMoves && !board.holdsMoves && !board.actionBusy
                                 ? () => unawaited(board.addUnlistedIssue(issue.id, revision: board.snapshot?.revision))
                                 : null,
-                            child: Text(board.listing == issue.id ? 'Adding…' : 'Add'),
+                            child: Text(
+                              board.listing != issue.id
+                                  ? 'Add'
+                                  : board.looksUpSave('addUnlistedIssue')
+                                  ? 'Looking up the save…'
+                                  : 'Adding…',
+                            ),
                           ),
                         ],
                       ),

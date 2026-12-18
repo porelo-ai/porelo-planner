@@ -152,7 +152,7 @@ extension SaveTracker on ProjectBoard {
   /// What [key]'s card says of its move: being saved, as this window's move or as a save the planner's queue holds
   /// for its item; null without one.
   String? movingWords(String key) {
-    if (_pending.containsKey(key)) return 'Saving…';
+    if (_pending[key] case final move?) return move.lookedUp ? 'Looking up the save…' : 'Saving…';
     final id = key.startsWith('issue ') ? key.substring('issue '.length) : key;
     final queued = pendingSaves.any(
       (save) => save.changes.any((change) => change.target == id && change.field == 'state'),
@@ -335,8 +335,11 @@ extension SaveTracker on ProjectBoard {
     });
   }
 
+  /// Whether only the board can still tell of [move]'s save, since the planner could not.
+  static bool _waitsOnBoard(PendingMove move) => move.unanswered && !move.lookedUp;
+
   void _awaitUnanswered() {
-    if (_disposed || _unansweredDeadline != null || !_pending.values.any((move) => move.unanswered)) return;
+    if (_disposed || _unansweredDeadline != null || !_pending.values.any(_waitsOnBoard)) return;
     _unansweredDeadline = Timer(unansweredWait, _unansweredTooLong);
   }
 
@@ -344,7 +347,7 @@ extension SaveTracker on ProjectBoard {
     _unansweredDeadline = null;
     // A save running now arms the deadline again when it ends.
     if (_disposed || saving) return;
-    final late = _pending.entries.where((entry) => entry.value.unanswered).map((entry) => entry.key).toList();
+    final late = _pending.entries.where((entry) => _waitsOnBoard(entry.value)).map((entry) => entry.key).toList();
     if (late.isEmpty) return;
     _giveUp(late);
   }
@@ -386,6 +389,9 @@ extension SaveTracker on ProjectBoard {
   /// Sends the one move as its preview showed it, sending the preview's digest and its targets as seen. The planner
   /// takes it into its queue at once and answers the save's id; the board shows when it was written or held. A
   /// refusal at once takes the card back; one for a board changed meanwhile reads the board again and asks anew.
+  ///
+  /// When the answer is lost, its card waits on the board and holds nothing else while the planner is asked what
+  /// became of the save, which goes on after this returns.
   Future<void> _save(
     String key,
     BoardMove move,
@@ -394,18 +400,68 @@ extension SaveTracker on ProjectBoard {
     TrackerSource source,
     String name, {
     bool confirmed = false,
+  }) {
+    final lost = Completer<void>();
+    return Future.any([
+      _saveToEnd(key, move, preview, revision, source, name, confirmed: confirmed, onLost: lost.complete),
+      lost.future,
+    ]);
+  }
+
+  Future<void> _saveToEnd(
+    String key,
+    BoardMove move,
+    MovePreview preview,
+    String revision,
+    TrackerSource source,
+    String name, {
+    required bool confirmed,
+    required void Function() onLost,
   }) async {
     final shown = _pending[key];
     shown?.sending = true;
     _changed();
-    try {
-      final reply = await source.saveMoves(name, [move], preview.targets, digest: preview.digest, confirm: confirmed);
+    // A board that showed the move meanwhile took the card's move back already.
+    var wasLost = false;
+    bool ended() => wasLost && !identical(_pending[key], shown);
+    void answered() {
       shown?.sending = false;
+      shown?.lookedUp = false;
+      shown?.unanswered = false;
+    }
+
+    try {
+      final reply = await saveKeys.send(
+        source: source,
+        project: name,
+        method: 'saveMoves',
+        content: [move.toMap(), preview.targets, preview.digest, confirmed],
+        stands: () => _sameBoard(source, name) && !ended(),
+        call: (requestKey) => source.saveMoves(
+          name,
+          [move],
+          preview.targets,
+          digest: preview.digest,
+          confirm: confirmed,
+          requestKey: requestKey,
+        ),
+        // Whether it was written, waits or is held shows on the board by the save's id.
+        stood: (state) => SaveQueued.from({'save': state.id}),
+        onLost: () {
+          wasLost = true;
+          shown?.sending = false;
+          shown?.lookedUp = true;
+          shown?.unanswered = true;
+          onLost();
+        },
+      );
+      answered();
       // The planner stops the runs' tasks itself.
       for (final each in reply.stopped) {
         work.stopping(each.story);
       }
       if (!_sameBoard(source, name)) return;
+      if (ended()) return;
       final save = reply.save;
       if (save == null) {
         // Nothing to save: planning already shows the move, so the card stays where it was put.
@@ -418,18 +474,38 @@ extension SaveTracker on ProjectBoard {
       shown?.answeredAt = snapshot?.revision;
       _settleSaves();
       _changed();
-    } on PlanningRefusal catch (error) {
-      shown?.sending = false;
-      if (!_sameBoard(source, name)) return;
-      if (error.name == 'TimedOut') {
-        // Only the screen stopped waiting; the planner may have queued it, and the streamed board shows when it
-        // landed.
-        _pending[key]?.unanswered = true;
-        _addNotice('Still saving. The move shows as saved once planning shows it.');
+    } on SaveUntold catch (untold) {
+      // Whatever the lost answer was, the move may stand: the board read again tells it, not a word of a failure.
+      final unread = await _readForUntold(source, name);
+      if (!_sameBoard(source, name) || ended()) return;
+      answered();
+      final read = unread == null ? 'Planning was read again' : 'Planning could not be read again: $unread';
+      if (untold.kept) {
+        // The planner may still write it, so its card waits for the board.
+        shown?.unanswered = true;
+        _addNotice(
+          planningShown(
+            'The planner cannot tell yet whether ${move.id} was moved to ${move.to}. '
+            '${unread == null ? '$read.' : read} The card shows it as saved once planning does.',
+          ),
+        );
         _awaitUnanswered();
-        _changed();
-        return;
+      } else {
+        _pending.remove(key);
+        _dropQuestionsOf(key);
+        _addUntold(
+          planningShown(
+            'The planner cannot tell whether ${move.id} was moved to ${move.to}. '
+            '${unread == null ? '$read:' : read} ${unread == null ? 'look' : 'Look'} where it stands before you move '
+            'it again.',
+          ),
+        );
       }
+      _changed();
+    } on PlanningRefusal catch (error) {
+      answered();
+      if (!_sameBoard(source, name)) return;
+      if (ended()) return;
       final detail = planningFailureWords(error);
       if (error.name == 'ItemChanged' || error.name == 'BasisIncomplete' || error.name == 'PreviewChanged') {
         // Never saved unseen: the stream is opened anew, its first board taken, and the move previewed and asked
@@ -493,8 +569,8 @@ extension SaveTracker on ProjectBoard {
         _changed();
       }
     } catch (error) {
-      shown?.sending = false;
-      if (_sameBoard(source, name)) {
+      answered();
+      if (_sameBoard(source, name) && !ended()) {
         _keepRefusal(error, action: true);
         final words = planningShown('${move.id} was not moved: ${planningFailureWords(error)}');
         _addProblem(identical(_pending[key], shown) ? _refuseCard(key, words) : words);

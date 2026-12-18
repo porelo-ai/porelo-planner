@@ -59,8 +59,9 @@ class _Unshown extends _Counting {
     ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
+    String? requestKey,
   }) async {
-    final saved = await super.saveCorrection(project, correction, seen, digest: digest);
+    final saved = await super.saveCorrection(project, correction, seen, digest: digest, requestKey: requestKey);
     if (answerGate case final gate?) await gate.future;
     return saved;
   }

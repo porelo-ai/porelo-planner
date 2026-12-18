@@ -97,7 +97,7 @@ class RunPlaces implements BoardPlaces {
   BoardAction? discussion(BuildContext context) => BoardAction(
     id: 'planning-discuss-idea',
     label: 'Start discussion',
-    unavailable: board.unavailableActions['DiscussIdea'] ?? (_runs.discussing ? 'waiting for the planner' : null),
+    unavailable: board.unavailableActions['DiscussIdea'] ?? (_runs.discussing ? board.waitingWords : null),
     run: () => unawaited(_discuss(context)),
   );
 

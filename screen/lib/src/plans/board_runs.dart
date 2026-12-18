@@ -301,7 +301,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     // Unlike a move, kept on a live watch: a stop ends the tasks of the run shown, which a board whose watch opens
     // anew may show at work after it ended or another started.
     if (_disposed || !board.live) return 'the planning board is not live';
-    if (board.actionBusy) return 'waiting for the planner';
+    if (board.actionBusy) return board.waitingWords;
     final work = workOf(story);
     if (work == null) return 'no run was reported';
     final open =
@@ -410,7 +410,15 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       } else {
         chosen = null;
       }
-      final discussion = await source.discussIdea(name, idea, agent: chosen?.agent, model: chosen?.model);
+      final tracker = board.tracker;
+      final discussion = await board.sendSave(
+        source: tracker,
+        name: name,
+        method: 'discussIdea',
+        content: [idea, chosen?.agent, chosen?.model],
+        stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
+        call: (key) => source.discussIdea(name, idea, agent: chosen?.agent, model: chosen?.model, requestKey: key),
+      );
       // A board that moved to another project meanwhile asks nothing more of the person for this discussion.
       if (!_sameRuns(source, name)) return discussion.start;
       if (discussion.start.refusal case final refusal?) {

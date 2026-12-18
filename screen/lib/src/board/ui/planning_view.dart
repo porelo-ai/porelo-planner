@@ -111,6 +111,8 @@ class _BoardPageState extends State<BoardPage> {
                           'Planning is not live. Reload planning shows the current state.',
                           key: Key('planning-not-live'),
                         ),
+                      if (board.saveUntold case final words?)
+                        FailureLine(words, textKey: const Key('planning-save-untold'), failed: false),
                       if (board.actionProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-action-error')),
                       ...model.places.head(context, BoardHead.problems),
@@ -126,6 +128,11 @@ class _BoardPageState extends State<BoardPage> {
                         const Text('The planner did not report the complete planning workflow and story list.'),
                       if (board.moveProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-move-error')),
+                      if (board.looksUpSave())
+                        const Text(
+                          'The answer to a save did not come. Asking the planner what became of it…',
+                          key: Key('planning-save-looked-up'),
+                        ),
                       if (board.moveNotice case final notice?) Text(notice, key: const Key('planning-move-notice')),
                       ForgeAccessOffer(board: board, host: model.settings.host, provider: model.settings.machine),
                       VaultUnlockOffer(board: board, host: model.settings.host, provider: model.settings.machine),

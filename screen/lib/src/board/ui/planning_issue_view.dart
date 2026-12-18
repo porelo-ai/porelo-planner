@@ -137,9 +137,7 @@ class BoardIssueView extends StatelessWidget {
             BoardLabelsEdit(
               item: issue.id,
               labels: issue.labels,
-              unavailable: detail.labelsSaving
-                  ? 'waiting for the planner'
-                  : board.labelsUnavailable(issue.id, story: false),
+              unavailable: detail.labelsSaving ? board.waitingWords : board.labelsUnavailable(issue.id, story: false),
               onSave: (labels) => unawaited(detail.setLabels(issue.id, labels, story: false)),
             ),
             BoardWebLink(link: issue.link, label: 'Open issue', openLink: openLink),
@@ -151,13 +149,13 @@ class BoardIssueView extends StatelessWidget {
           Text(
             problem,
             key: const Key('planning-worker-problem'),
-            style: TextStyle(color: theme.colorScheme.error),
+            style: problem == detail.board.saveUntold ? null : TextStyle(color: theme.colorScheme.error),
           ),
         if (detail.labelsProblem case final problem?)
           Text(
             problem,
             key: const Key('planning-labels-problem'),
-            style: TextStyle(color: theme.colorScheme.error),
+            style: problem == detail.board.saveUntold ? null : TextStyle(color: theme.colorScheme.error),
           ),
         const Divider(),
       ],
@@ -402,7 +400,7 @@ class BoardIssueView extends StatelessWidget {
       ?.id;
 
   Widget _workerSwitch(BoardIssue issue) {
-    final unavailable = detail.workerSaving ? 'waiting for the planner' : detail.board.workerUnavailable(issue);
+    final unavailable = detail.workerSaving ? detail.board.waitingWords : detail.board.workerUnavailable(issue);
     final next = issue.byHand ? IssueWorker.agent : IssueWorker.manual;
     return Tooltip(
       message: planningShown(
@@ -412,7 +410,9 @@ class BoardIssueView extends StatelessWidget {
       child: TextButton(
         key: const Key('planning-worker-switch'),
         onPressed: unavailable == null ? () => unawaited(detail.setWorker(next)) : null,
-        child: Text('Switch to ${planningWorker(next)}'),
+        child: Text(
+          detail.board.looksUpSave('setWorker') ? 'Looking up the save…' : 'Switch to ${planningWorker(next)}',
+        ),
       ),
     );
   }

@@ -843,4 +843,48 @@ void main() {
       expect(planningUnsupported(github!), isTrue, reason: 'not offered for GitHub');
     },
   );
+
+  // Harm: the window's tests of a lost answer run against a stand-in that writes a save sent again twice, or tells a
+  // save that stands as one that never came.
+  group('a save sent with a key', () {
+    late MockPlanningSource source;
+
+    setUp(() {
+      source = MockPlanningSource();
+      addTearDown(source.end);
+    });
+
+    Future<IssueAdded> create(String title) =>
+        source.createIssue('demo', 'porelo', title, 'It works.', 'M', const {}, requestKey: 'one-press');
+
+    Future<String?> refused(Future<Object?> call) =>
+        call.then<String?>((_) => null, onError: (Object error) => (error as PlanningRefusal).name);
+
+    test('stands once though its answer was lost, and is told by its key', () async {
+      source.losesNextAnswer = true;
+      expect(await refused(create('New idea')), 'TimedOut');
+
+      expect((await source.readSave('demo', 'one-press')).state, 'SAVED');
+      final again = await create('New idea');
+      expect(source.issueCalls, hasLength(1), reason: 'the issues made');
+      expect(again.id, isNotEmpty, reason: 'the first answer, given again');
+      expect(source.savesAsked, [('createIssue', 'one-press'), ('createIssue', 'one-press')]);
+    });
+
+    test('is refused with other content, and one never sent is told so', () async {
+      await create('New idea');
+
+      expect(await refused(create('Another idea')), 'RequestKeyReused');
+      expect(await refused(source.readSave('demo', 'never-sent')), 'NeverTaken');
+      expect(source.issueCalls, hasLength(1));
+    });
+
+    test('may be sent again once it was refused, since nothing of it was written', () async {
+      source.moveFailure = const PlanningRefusal('Busy');
+      expect(await refused(create('New idea')), 'Busy');
+      source.moveFailure = null;
+
+      expect((await create('New idea')).id, isNotEmpty);
+    });
+  });
 }

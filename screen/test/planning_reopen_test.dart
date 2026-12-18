@@ -16,6 +16,7 @@ class _ReplyOnlySource extends FakePlanningSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     saves.add((project, moves, board['revision'] as String));
     seens.add(seen);

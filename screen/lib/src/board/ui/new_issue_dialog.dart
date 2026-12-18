@@ -35,6 +35,13 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
   String? _problem;
   bool _sending = false;
 
+  /// The board's words on an issue nobody can tell of, which is no failure; null without them.
+  String? _untold;
+
+  static const _connectionLost =
+      'The planner was lost before it told whether the issue was written. Look at the board once it is reached again, '
+      'before you send it again.';
+
   /// The lines the planner warned of for the text as it stands, each with its place; empty when none waits.
   List<String> _warnings = const [];
 
@@ -73,6 +80,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
       Navigator.pop(context, id);
       return;
     }
+    _untold = widget.board.saveUntold;
     final refusal = widget.board.refusal;
     final warned = refusal?.name == 'TextNeedsConfirm'
         ? [if (refusal!.parameters['warnings'] case final List<dynamic> lines) ...lines.whereType<String>()]
@@ -82,7 +90,9 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
       _warnings = warned;
       _problem = warned.isNotEmpty
           ? 'The planner warns of these lines. Add the issue anyway, or change the text.'
-          : widget.board.actionProblem ?? 'The planner did not add the issue.';
+          : _untold ??
+                widget.board.actionProblem ??
+                (widget.board.disposed ? _connectionLost : 'The planner did not add the issue.');
     });
   }
 
@@ -158,7 +168,9 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
                 child: Text(
                   problem,
                   key: const Key('new-issue-error'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: problem == _untold || problem == _connectionLost
+                      ? null
+                      : TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
             if (_warnings.isNotEmpty)
@@ -183,7 +195,14 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
       FilledButton(
         key: const Key('new-issue-create'),
         onPressed: _sending || !_complete ? null : _create,
-        child: Text(_sending ? 'Adding…' : (_warnings.isEmpty ? 'Add issue' : 'Add anyway')),
+        child: ListenableBuilder(
+          listenable: widget.board,
+          builder: (_, _) => Text(
+            _sending
+                ? (widget.board.looksUpSave('createIssue') ? 'Looking up the save…' : 'Adding…')
+                : (_warnings.isEmpty ? 'Add issue' : 'Add anyway'),
+          ),
+        ),
       ),
     ],
   );

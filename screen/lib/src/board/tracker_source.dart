@@ -56,6 +56,10 @@ class PlanningWatch extends StreamView<BoardSnapshot> {
 /// The board of a project's tracker at one provider: its reads and writes, each answering with the tracker's records.
 ///
 /// A refusal arrives as a [PlanningRefusal], a call the provider does not offer as a [PlanningUnsupported].
+///
+/// A method that saves takes a `requestKey`, drawn once for one press and the same when that save is sent again: the
+/// planner answers a key it took with the first answer and writes nothing, and refuses one sent with other content as
+/// `RequestKeyReused`. [readSave] tells by it what became of a save whose answer was lost.
 abstract interface class TrackerSource {
   /// The provider's name for a person, shown beside its answers.
   String get label;
@@ -88,6 +92,7 @@ abstract interface class TrackerSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   });
 
   /// Answers what [correction] of a warning would write against the board as the planner holds it and the items it
@@ -102,6 +107,7 @@ abstract interface class TrackerSource {
     ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
+    String? requestKey,
   });
 
   /// Adds an idea as a new issue in state New of [repository], against the versions [seen]; [size] is one of
@@ -118,18 +124,37 @@ abstract interface class TrackerSource {
     IssueWorker worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
+    String? requestKey,
   });
 
   /// Sets who works [issue], against the versions [seen]; a sub-issue is refused, as it takes its parent's.
-  Future<WorkerSaved> setWorker(String project, String issue, IssueWorker worker, Map<String, String> seen);
+  Future<WorkerSaved> setWorker(
+    String project,
+    String issue,
+    IssueWorker worker,
+    Map<String, String> seen, {
+    String? requestKey,
+  });
 
   /// Sets [story]'s priority, one of [planningPriorities], against the versions [seen]; saved as a move is, it
   /// answers the board's revision after the save, the same one when the story had that priority already.
-  Future<String> setPriority(String project, String story, String priority, Map<String, String> seen);
+  Future<String> setPriority(
+    String project,
+    String story,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  });
 
   /// Sets [issue]'s priority, one of [planningPriorities], checked against the versions [seen]; a priority above its
   /// story's raises the story in the same save. Answers the board's revision.
-  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen);
+  Future<String> setIssuePriority(
+    String project,
+    String issue,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  });
 
   /// Sets the topic labels [item], a story when [story] holds and an issue otherwise, carries after the save, each of
   /// [planningTopicLabels], against the versions [seen]; a label of the person's own on it stays. It answers the
@@ -140,6 +165,7 @@ abstract interface class TrackerSource {
     List<String> labels,
     Map<String, String> seen, {
     required bool story,
+    String? requestKey,
   });
 
   /// Reads one story and its source text.
@@ -149,7 +175,13 @@ abstract interface class TrackerSource {
   Future<IssueList> listStoryIssues(String project, String story);
 
   /// Replaces a story's whole issue list, preserving its supplied order, against the versions [seen].
-  Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen);
+  Future<String> setStoryIssues(
+    String project,
+    String story,
+    List<String> issues,
+    Map<String, String> seen, {
+    String? requestKey,
+  });
 
   /// Keeps [directory], a path [planningDirectory] takes, as where the planner keeps local [project]'s stories and
   /// issues, or the default directory again for null, against the versions [seen], which name no target; answers
@@ -160,7 +192,7 @@ abstract interface class TrackerSource {
 
   /// Adds an issue the board offers as made outside the project to the project, against the versions [seen];
   /// answers the board's revision after the save.
-  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen);
+  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen, {String? requestKey});
 
   /// Sends a save of the board's held saves that is resendable again, as its id [save] names it; answers the board's
   /// revision once it is written. A save that runs, was sent again or is gone is refused, as is one the planner
@@ -170,7 +202,9 @@ abstract interface class TrackerSource {
   /// Reads the held saves in the planner's line order.
   Future<List<HeldSave>> listHeldSaves(String project);
 
-  /// Reads where the save [save] stands, by its id; one no longer kept, or never taken, is refused as `NoSuchSave`.
+  /// Reads where the save [save] stands, by its id or by the `requestKey` it was sent with. One the planner does not
+  /// hold is refused as `NeverTaken` when it surely never came and may be sent, as `NoLongerKept` when it was taken and
+  /// has left, and as `SaveNotTold` when the planner cannot tell which.
   Future<SaveState> readSave(String project, String save);
 
   /// Drops a save of the board's held saves, as its id [save] names it, writing nothing; one that runs, was sent again

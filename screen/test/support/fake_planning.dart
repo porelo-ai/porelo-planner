@@ -227,6 +227,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
+    String? requestKey,
   }) async {
     corrections.add((project, correction, seen, digest));
     replace(applyPlanningCorrection(board, correction.toMap(), seen, digest));
@@ -242,6 +243,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     saves.add((project, moves, board['revision'] as String));
     seens.add(seen);
@@ -297,7 +299,13 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   final List<(String, String, IssueWorker, String)> workers = [];
 
   @override
-  Future<WorkerSaved> setWorker(String project, String issue, IssueWorker worker, Map<String, String> seen) async {
+  Future<WorkerSaved> setWorker(
+    String project,
+    String issue,
+    IssueWorker worker,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     workers.add((project, issue, worker, board['revision'] as String));
     final next = applyPlanningWorker(board, issue, worker.wire, seen);
     if (next['revision'] != board['revision']) replace(next);
@@ -321,6 +329,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     IssueWorker worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
+    String? requestKey,
   }) async {
     addedConfirmed.add(confirm);
     added.add((project, repository, title, mustBeTrue, size, board['revision'] as String));
@@ -342,7 +351,13 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Completer<void>? priorityHeld;
 
   @override
-  Future<String> setPriority(String project, String story, String priority, Map<String, String> seen) async {
+  Future<String> setPriority(
+    String project,
+    String story,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     priorities.add((project, story, priority, board['revision'] as String));
     if (priorityHeld case final held?) await held.future;
     if (priorityFailure case final failure?) throw failure;
@@ -366,7 +381,13 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Object? issuePriorityFailure;
 
   @override
-  Future<String> setIssuePriority(String project, String issue, String priority, Map<String, String> seen) async {
+  Future<String> setIssuePriority(
+    String project,
+    String issue,
+    String priority,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     issuePriorities.add((project, issue, priority, board['revision'] as String));
     if (issuePriorityFailure case final failure?) throw failure;
     mockCheckSeen(board, seen, [issue]);
@@ -411,6 +432,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     List<String> labels,
     Map<String, String> seen, {
     required bool story,
+    String? requestKey,
   }) async {
     labelChanges.add((project, item, story, labels));
     final next = applyPlanningLabels(board, item, labels, seen, story: story);
@@ -427,11 +449,16 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Future<IssueList> listStoryIssues(String project, String story) async => _notServed('ListStoryIssues');
 
   @override
-  Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async =>
-      _notServed('SetStoryIssues');
+  Future<String> setStoryIssues(
+    String project,
+    String story,
+    List<String> issues,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async => _notServed('SetStoryIssues');
 
   @override
-  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen) async =>
+  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen, {String? requestKey}) async =>
       _notServed('ListIssue');
 
   @override
@@ -468,8 +495,13 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Future<String?> refreshProject(String project) async => board['revision'] as String;
 
   @override
-  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async =>
-      _notServed('DiscussIdea');
+  Future<PlanningDiscussion> discussIdea(
+    String project,
+    String idea, {
+    String? agent,
+    String? model,
+    String? requestKey,
+  }) async => _notServed('DiscussIdea');
 
   @override
   Future<StoryWorkStatus> getStoryWork(String project, String story) async => _notServed('GetStoryWork');

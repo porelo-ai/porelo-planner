@@ -46,6 +46,7 @@ class _HeldSource extends _Source {
     IssueWorker worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
+    String? requestKey,
   }) async {
     await answer.future;
     return super.createIssue(
@@ -58,6 +59,7 @@ class _HeldSource extends _Source {
       worker: worker,
       proposedBy: proposedBy,
       confirm: confirm,
+      requestKey: requestKey,
     );
   }
 }
@@ -124,6 +126,7 @@ class _WarningSource extends _Source {
     IssueWorker worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
+    String? requestKey,
   }) {
     if (!confirm) {
       addedConfirmed.add(confirm);
@@ -144,6 +147,7 @@ class _WarningSource extends _Source {
       worker: worker,
       proposedBy: proposedBy,
       confirm: confirm,
+      requestKey: requestKey,
     );
   }
 }
@@ -423,5 +427,24 @@ void main() {
     await settle(tester);
 
     expect(find.text('Added I3 in state New.'), findsOneWidget, reason: 'the answer is shown once it comes');
+  });
+
+  // Harm: the planner is lost while the issue is out, and the form says it was not added, so it is made twice.
+  testWidgets('an issue out when the planner is lost is told as unknown, not as refused', (tester) async {
+    final source = _HeldSource();
+    final plans = await _show(tester, source);
+    await _openForm(tester);
+    await _pick(tester, 'repo');
+    await _fill(tester);
+    await tester.tap(find.byKey(const Key('new-issue-create')));
+    await settle(tester);
+
+    (plans.boards.client as FakePlanningClient).providers = const [];
+    source.answer.completeError(const PlanningRefusal('PlannerUnreachable', {}, 'the planner is away'));
+    await settle(tester);
+
+    final words = tester.widget<Text>(find.byKey(const Key('new-issue-error')));
+    expect(words.data, contains('lost before it told whether the issue was written'));
+    expect(words.style?.color, isNull, reason: 'no failure');
   });
 }

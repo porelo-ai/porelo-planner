@@ -40,7 +40,13 @@ abstract interface class PlannerSource {
   /// The offer belongs to no story: the planner records no run for it. The planner starts it with [agent] and [model],
   /// or its work rule's where null, answers what became of the start, reads the reports of the task and saves the idea
   /// it reports, which the changes stream then shows like any save.
-  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model});
+  Future<PlanningDiscussion> discussIdea(
+    String project,
+    String idea, {
+    String? agent,
+    String? model,
+    String? requestKey,
+  });
 
   /// Reads current work and any ended outcome for a story.
   Future<StoryWorkStatus> getStoryWork(String project, String story);

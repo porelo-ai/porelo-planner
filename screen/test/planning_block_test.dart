@@ -69,17 +69,24 @@ class _HeldSource extends FakePlanningSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     await gate.future;
-    return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+    return super.saveMoves(project, moves, seen, digest: digest, confirm: confirm, requestKey: requestKey);
   }
 }
 
 /// A planner whose discussions are offered with a start that waits for the person's key.
 class _WaitingDiscussion extends MockPlanningSource {
   @override
-  Future<PlanningDiscussion> discussIdea(String project, String idea, {String? agent, String? model}) async {
-    final offered = await super.discussIdea(project, idea, agent: agent, model: model);
+  Future<PlanningDiscussion> discussIdea(
+    String project,
+    String idea, {
+    String? agent,
+    String? model,
+    String? requestKey,
+  }) async {
+    final offered = await super.discussIdea(project, idea, agent: agent, model: model, requestKey: requestKey);
     final offer = offered.task.offer!;
     return PlanningDiscussion(
       offered.task,

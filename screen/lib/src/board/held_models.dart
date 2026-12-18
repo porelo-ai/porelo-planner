@@ -208,6 +208,7 @@ class SaveState {
     : id = readText(map, 'id'),
       state = readText(map, 'state'),
       revision = readText(map, 'revision'),
+      items = List.unmodifiable([if (map['items'] case final List<dynamic> items) ...items.whereType<String>()]),
       note = map['state'] == 'SAVED' && map['note'] is String && (map['note'] as String).trim().isNotEmpty
           ? map['note'] as String
           : null;
@@ -220,6 +221,9 @@ class SaveState {
 
   /// The revision a written save left; empty otherwise.
   final String revision;
+
+  /// The items the save writes, each once, a new issue by the id it was given.
+  final List<String> items;
 
   /// What the planner says of a held save it settled or resent itself, which it then wrote whole; null otherwise.
   final String? note;

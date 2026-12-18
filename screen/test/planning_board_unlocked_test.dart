@@ -93,6 +93,7 @@ class _Source extends FakePlanningSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     if (saveHeld case final held?) await held.future;
     if (saveFailure case final failure?) {
@@ -103,7 +104,7 @@ class _Source extends FakePlanningSource {
       saves.add((project, moves, board['revision'] as String));
       throw PlanningRefusal(name, {}, '${moves.single.id} was refused at its save.');
     }
-    final saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+    final saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm, requestKey: requestKey);
     if (shows) send();
     return saved;
   }
@@ -139,7 +140,13 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<String> setStoryIssues(String project, String story, List<String> issues, Map<String, String> seen) async {
+  Future<String> setStoryIssues(
+    String project,
+    String story,
+    List<String> issues,
+    Map<String, String> seen, {
+    String? requestKey,
+  }) async {
     lists.add((story, List.of(issues), board['revision'] as String));
     board = applyPlanningStoryIssues(board, story, issues, seen);
     if (shows) send();

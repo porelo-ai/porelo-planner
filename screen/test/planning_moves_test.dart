@@ -176,6 +176,7 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     final parameters = {
       'project': project,
@@ -235,6 +236,7 @@ class _SlowSource extends FakePlanningSource {
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
+    String? requestKey,
   }) async {
     if (_timesOut) {
       _timesOut = false;
@@ -245,7 +247,7 @@ class _SlowSource extends FakePlanningSource {
       refuseNext = null;
       throw refusal;
     }
-    final saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
+    final saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm, requestKey: requestKey);
     written++;
     return saved;
   }
@@ -291,6 +293,8 @@ void main() {
     await pumpEventQueue();
 
     await slow.move('S1', 'Finished');
+    // The planner cannot tell of the save by its key.
+    await pumpEventQueue();
 
     expect(slow.moveProblem, isNull, reason: 'a save the screen stopped waiting for has not failed');
     expect(slow.moveNotice, isNotNull, reason: 'the person is told the save still runs');
@@ -352,7 +356,7 @@ void main() {
     addTearDown(slow.dispose);
     await pumpEventQueue();
     await slow.move('S1', 'Finished');
-    source.refuseNext = const PlanningRefusal('Unreachable', {}, 'The remote cannot be reached.');
+    source.refuseNext = const PlanningRefusal('Busy', {}, 'The remote cannot be reached.');
 
     await slow.move('S2', 'Finished');
     expect(slow.moveProblem, contains('The remote cannot be reached.'), reason: 'refused at once');
