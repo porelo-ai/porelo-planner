@@ -119,14 +119,6 @@ public class BoardService {
         TrackerProblem refused(RuntimeException refusal);
 
         /**
-         * Answers an item the store refused or failed.
-         *
-         * @param failure the store's refusal
-         * @return the problem
-         */
-        TrackerProblem failed(StoreException failure);
-
-        /**
          * Answers an item the store refused or failed, an ItemChanged refusal showing the items it
          * names as the board holds them now.
          *

@@ -38,7 +38,9 @@ public final class MoveIssues {
      * @param through the states the issue passes before {@code to}, in order, each saved as a move
      *     of its own; empty for a move of one step
      * @param from the state the caller saw the issue in, or null when it moves from any; an issue
-     *     in any other state than it, a state passed or the target is refused as changed
+     *     in any other state is refused as changed, a state it would pass included; the target is
+     *     no change for a move of one step, and one for a move through states, which would take the
+     *     issue back
      */
     public record Ask(
             String issue,
@@ -458,7 +460,11 @@ public final class MoveIssues {
         return new Moves.Move(story(board, ask), ask.issue(), ask.to(), ask.reason());
     }
 
-    /** Whether the issue stands in a state the caller did not see it in nor asks it through. */
+    /**
+     * Whether the issue stands in a state the caller did not see it in. A state it would pass
+     * counts: someone else put it there, since a call's own stages are never judged by the state
+     * seen before them. The target counts only where stages would take the issue back from it.
+     */
     private static boolean movedSince(final Board board, final Ask ask) {
         final String from = ask.from();
         if (from == null) {
@@ -467,8 +473,7 @@ public final class MoveIssues {
         final String now = stateOf(board, ask.issue()).orElse(null);
         return now != null
                 && !now.equals(from)
-                && !now.equals(ask.to())
-                && !ask.through().contains(now);
+                && (!now.equals(ask.to()) || !ask.through().isEmpty());
     }
 
     private static boolean story(final Board board, final Ask ask) {

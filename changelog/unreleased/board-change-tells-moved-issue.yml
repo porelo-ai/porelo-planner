@@ -1,0 +1,2 @@
+title: A board change answers an issue someone moved since it was read as ItemChanged with the issue as it stands, also when it stands in a state the move would pass, and never moves it on.
+type: fixed

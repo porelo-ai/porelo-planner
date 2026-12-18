@@ -465,10 +465,13 @@ public class MoveService {
                                                 refused != null
                                                         ? queued(refused)
                                                         : queued(
+                                                                store,
                                                                 judged.items()
                                                                         .get(left.indexOf(at)));
                                         answered.add(
-                                                stopped == null ? item : stoppedAt(item, stopped));
+                                                stopped == null
+                                                        ? item
+                                                        : stoppedAt(store, item, stopped));
                                     }
                                     return new org.fuin.porelo.planner.app.answers.MovesQueued(
                                             save, answered);
@@ -484,6 +487,7 @@ public class MoveService {
      * unless its command stands written.
      */
     private org.fuin.porelo.planner.app.answers.MoveQueued stoppedAt(
+            final PlanningStore store,
             final org.fuin.porelo.planner.app.answers.MoveQueued item,
             final CommandOutcome.Refused refused) {
         if (item.state() != org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED
@@ -498,11 +502,22 @@ public class MoveService {
         return new org.fuin.porelo.planner.app.answers.MoveQueued(
                 item.id(),
                 org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED,
-                why instanceof StoreException failure ? items.failed(failure) : items.refused(why));
+                refusal(store, why));
+    }
+
+    /**
+     * An item's refusal as the call alone would answer it: the store's in its words, a changed item
+     * shown as the board holds it now.
+     */
+    private TrackerProblem refusal(final PlanningStore store, final RuntimeException why) {
+        return why instanceof StoreException failure
+                ? items.failed(failure, changed -> BoardViews.changed(store.board(), changed.ids()))
+                : items.refused(why);
     }
 
     /** A move judged at queue time: queued when it stands in the save, else as judged. */
-    private org.fuin.porelo.planner.app.answers.MoveQueued queued(final MoveIssues.Item item) {
+    private org.fuin.porelo.planner.app.answers.MoveQueued queued(
+            final PlanningStore store, final MoveIssues.Item item) {
         final @Nullable RuntimeException refusal = item.refusal();
         return new org.fuin.porelo.planner.app.answers.MoveQueued(
                 item.issue(),
@@ -513,7 +528,7 @@ public class MoveService {
                     case REFUSED ->
                             org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED;
                 },
-                refusal == null ? null : items.refused(refusal));
+                refusal == null ? null : refusal(store, refusal));
     }
 
     /** A move answered as a batch answers it, a written one as queued. */
@@ -760,7 +775,7 @@ public class MoveService {
         for (int at = 0; at < asks.size(); at++) {
             final MoveIssues.Item item = judged.items().get(at);
             if (item.refusal() != null) {
-                answered.put(at, itemResult(item, Map.of()));
+                answered.put(at, itemResult(store, item, Map.of()));
                 continue;
             }
             stood.put(at, new ArrayList<>());
@@ -790,7 +805,11 @@ public class MoveService {
                                                             new MoveIssues.Ask(
                                                                     asks.get(one).issue(),
                                                                     state,
-                                                                    null))
+                                                                    null,
+                                                                    List.of(),
+                                                                    seen(
+                                                                            asks.get(one),
+                                                                            stood.get(one))))
                                             .toList(),
                                     running,
                                     runs,
@@ -799,9 +818,16 @@ public class MoveService {
                     versions.putAll(saved.answer().versions());
                     final Map<String, Issue> stepped = new LinkedHashMap<>();
                     for (int i = 0; i < at.size(); i++) {
-                        final @Nullable TrackerProblem refusal =
-                                saved.answer().results().get(i).refusal();
+                        final ItemResult result = saved.answer().results().get(i);
                         final String issue = asks.get(at.get(i)).issue();
+                        // Found in the stage without a write of this call, someone else put it
+                        // there since the caller saw it.
+                        final @Nullable TrackerProblem refusal =
+                                result.outcome() == ItemResult.OutcomeEnum.UNCHANGED
+                                                && seen(asks.get(at.get(i)), stood.get(at.get(i)))
+                                                        != null
+                                        ? refusal(store, new StoreException.Changed(List.of(issue)))
+                                        : result.refusal();
                         if (refusal == null) {
                             java.util.Objects.requireNonNull(stood.get(at.get(i))).add(state);
                             moved.add(issue);
@@ -815,7 +841,7 @@ public class MoveService {
                                         asks,
                                         at.get(i),
                                         stood,
-                                        items.failed(unknown),
+                                        refusal(store, unknown),
                                         answered,
                                         written);
                                 live.remove(at.get(i));
@@ -829,7 +855,7 @@ public class MoveService {
                     }
                     held = advanced(held, saved, stepped);
                 } catch (final StoreException failure) {
-                    stopped = items.failed(failure);
+                    stopped = refusal(store, failure);
                     halted = failure;
                     for (final int one : at) {
                         if (stands(failure, asks.get(one).issue())) {
@@ -845,7 +871,13 @@ public class MoveService {
         }
         for (final int at : live) {
             final MoveIssues.Ask ask = asks.get(at);
-            targets.add(new MoveIssues.Ask(ask.issue(), ask.to(), ask.reason()));
+            targets.add(
+                    new MoveIssues.Ask(
+                            ask.issue(),
+                            ask.to(),
+                            ask.reason(),
+                            List.of(),
+                            seen(ask, stood.get(at))));
             targetAt.add(at);
         }
         SavedMoves last = null;
@@ -854,7 +886,7 @@ public class MoveService {
                 last = movedIssues(name, store, targets, running, runs, held, moved);
                 versions.putAll(last.answer().versions());
             } catch (final StoreException failure) {
-                stopped = items.failed(failure);
+                stopped = refusal(store, failure);
                 halted = failure;
                 for (final int at : targetAt) {
                     if (stands(failure, asks.get(at).issue())) {
@@ -915,6 +947,12 @@ public class MoveService {
                 new BatchSaved(after.revision().value(), results, Map.copyOf(versions)),
                 wrote,
                 halted == null ? null : SaveFailure.of(halted));
+    }
+
+    /** The state the caller saw an issue in, or null once a stage of this call moved it on. */
+    private static @Nullable String seen(
+            final MoveIssues.Ask ask, final @Nullable List<String> stood) {
+        return stood == null || stood.isEmpty() ? ask.from() : null;
     }
 
     /** Whether a save that failed part way names the issue among those whose write stands. */
@@ -1183,7 +1221,8 @@ public class MoveService {
                                     at,
                                     refused(
                                             issue,
-                                            items.failed(
+                                            refusal(
+                                                    store,
                                                     new StoreException.Changed(List.of(issue)))));
                             left.remove(Integer.valueOf(at));
                             refusedOne = true;
@@ -1401,7 +1440,7 @@ public class MoveService {
             final MovePreview preview = judged.preview();
             if (preview == null) {
                 // Nothing changes, so no repository is locked or asked.
-                return new SavedMoves(board, batch(board, board, judged));
+                return new SavedMoves(board, batch(store, board, board, judged));
             }
             final List<Moves.Move> moves = judged.moves();
             final Set<String> from = new java.util.TreeSet<>(Moves.touched(board, moves));
@@ -1441,7 +1480,7 @@ public class MoveService {
                         LogText.of(name),
                         LogText.of(saved.revision()));
                 return new SavedMoves(
-                        saved.board(), batch(saved.board(), judged, saved.versions()));
+                        saved.board(), batch(store, saved.board(), judged, saved.versions()));
             } catch (final StoreException.Changed changed) {
                 if (held != null || attempt > 0) {
                     throw changed;
@@ -1469,8 +1508,12 @@ public class MoveService {
 
     /** Answers a batch that changed nothing from the board it was judged on. */
     private BatchSaved batch(
-            final Board before, final Board after, final MoveIssues.Judged judged) {
+            final PlanningStore store,
+            final Board before,
+            final Board after,
+            final MoveIssues.Judged judged) {
         return batch(
+                store,
                 after,
                 judged,
                 WrittenVersions.of(before, after, moveTargets(judged), Basis.none()));
@@ -1478,17 +1521,23 @@ public class MoveService {
 
     /** Answers only the versions known from the completed save. */
     private BatchSaved batch(
-            final Board after, final MoveIssues.Judged judged, final Map<String, String> versions) {
+            final PlanningStore store,
+            final Board after,
+            final MoveIssues.Judged judged,
+            final Map<String, String> versions) {
         return new BatchSaved(
                 after.revision().value(),
                 judged.items().stream()
-                        .map(item -> itemResult(after, judged, item, versions))
+                        .map(item -> itemResult(store, after, judged, item, versions))
                         .toList(),
                 versions);
     }
 
     /** An item judged but not saved, so no story was raised with it. */
-    private ItemResult itemResult(final MoveIssues.Item item, final Map<String, String> versions) {
+    private ItemResult itemResult(
+            final PlanningStore store,
+            final MoveIssues.Item item,
+            final Map<String, String> versions) {
         final @Nullable RuntimeException refusal = item.refusal();
         return new ItemResult(
                 item.issue(),
@@ -1497,10 +1546,11 @@ public class MoveService {
                 item.state(),
                 refusal == null ? versions.get(item.issue()) : null,
                 null,
-                refusal == null ? null : items.refused(refusal));
+                refusal == null ? null : refusal(store, refusal));
     }
 
     private ItemResult itemResult(
+            final PlanningStore store,
             final Board after,
             final MoveIssues.Judged judged,
             final MoveIssues.Item item,
@@ -1522,6 +1572,6 @@ public class MoveService {
                 item.state(),
                 refusal == null ? versions.get(item.issue()) : null,
                 raised.isEmpty() ? null : raised,
-                refusal == null ? null : items.refused(refusal));
+                refusal == null ? null : refusal(store, refusal));
     }
 }

@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -243,6 +244,59 @@ class MoveIssuesTest {
     private static MoveIssues.Ask through(
             final String issue, final List<String> through, final String to) {
         return new MoveIssues.Ask(issue, to, null, through);
+    }
+
+    @Test
+    void anIssueFoundInAStateItWouldPassIsChangedSinceTheCallerSawIt() {
+        // Harm: a state a person set since the read is refused as a wrong way, so the caller
+        // repairs its way instead of reading the issue again.
+        final MoveIssues.Judged judged =
+                judge(
+                        false,
+                        new MoveIssues.Ask("PL1", "Review", null, List.of("Backlog"), "Idea"),
+                        new MoveIssues.Ask("PL5", "Review", null, List.of("Backlog"), "Idea"));
+
+        changed(judged.items().get(0));
+        assertThat(judged.items().get(1).outcome())
+                .as("PL5 stands where the caller saw it")
+                .isEqualTo(MoveIssues.Outcome.SAVED);
+    }
+
+    @Test
+    void anIssueFoundAtItsTargetIsNotTakenBackThroughItsStages() {
+        // Harm: an issue a person moved to the target already is taken back to a stage over the
+        // person's move; or a plain move someone made already is told as a change.
+        final MoveIssues.Judged judged =
+                judge(
+                        false,
+                        new MoveIssues.Ask("PL2", "Review", null, List.of("Backlog"), "Idea"),
+                        new MoveIssues.Ask("PL3", "Review", null, List.of(), "Idea"));
+
+        changed(judged.items().get(0));
+        assertThat(judged.items().get(1).outcome())
+                .as("PL3 stands at its target and passes nothing")
+                .isEqualTo(MoveIssues.Outcome.UNCHANGED);
+    }
+
+    @Test
+    void anIssueWhoseStateTheCallerDidNotSayIsNotToldAsChanged() {
+        // Harm: a caller that names no state it saw is told of a change nobody made, and its
+        // repeated call is refused.
+        final MoveIssues.Judged judged =
+                judge(false, new MoveIssues.Ask("PL3", "Review", null, List.of(), null));
+
+        assertThat(judged.items().getFirst().refusal()).as("no refusal").isNull();
+        assertThat(judged.items().getFirst().outcome())
+                .as("PL3 stands at its target")
+                .isEqualTo(MoveIssues.Outcome.UNCHANGED);
+    }
+
+    private static void changed(final MoveIssues.Item item) {
+        assertThat(item.refusal())
+                .as("%s stands elsewhere than the caller saw it", item.issue())
+                .isInstanceOfSatisfying(
+                        StoreException.Changed.class,
+                        changed -> assertThat(changed.ids()).containsExactly(item.issue()));
     }
 
     @Test

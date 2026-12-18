@@ -529,6 +529,12 @@ class MoveIssuesEndpointTest {
                         .andExpect(
                                 jsonPath("$.items[0].refusal.type")
                                         .value("urn:porelo-planner:ItemChanged"))
+                        // Harm: told of a change without what stands now, the agent reads again.
+                        .andExpect(
+                                jsonPath("$.items[0].refusal.parameters.items[0].id").value("AB1"))
+                        .andExpect(
+                                jsonPath("$.items[0].refusal.parameters.items[0].issue.state")
+                                        .value("Backlog"))
                         .andReturn()
                         .getResponse()
                         .getContentAsString();

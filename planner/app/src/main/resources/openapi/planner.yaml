@@ -9950,7 +9950,8 @@ components:
             step the rules refuse refuses the whole move with that step named (its from and to), and no step of it is
             saved, while the update's other members written before it stand and answer PartlySaved; a store
             failure after a step stood answers the issue PartlySaved, naming the steps that stand. No closed state is
-            passed, none twice, and neither the issue's own state nor its target.
+            passed, none twice, and neither the issue's own state nor its target. An issue someone else moved since
+            the call read it, into a state passed or the target too, is answered ItemChanged and not moved.
           type: array
           maxItems: 20
           uniqueItems: true

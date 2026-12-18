@@ -70,6 +70,12 @@ class BoardChangeEndpointTest {
 
     private int stateSaveCalls;
 
+    /** The state a person sets on AB1 right after the next write of fields stood; null for none. */
+    private @org.jspecify.annotations.Nullable String personAfterFields;
+
+    /** The state a person sets on AB1 right before the next save of a move; null for none. */
+    private @org.jspecify.annotations.Nullable String personBeforeSave;
+
     /** What the failing save throws; unreadable when none is set. */
     private @org.jspecify.annotations.Nullable StoreException stateSaveFailure;
 
@@ -257,6 +263,11 @@ class BoardChangeEndpointTest {
                                         priority,
                                         List.of(),
                                         List.of()));
+                        final String person = personAfterFields;
+                        if (person != null) {
+                            personAfterFields = null;
+                            issues.put("AB1", issues.get("AB1").withState(person));
+                        }
                         revision++;
                         final Board base = snapshotBase;
                         if (base != null) {
@@ -283,6 +294,13 @@ class BoardChangeEndpointTest {
                             throw stateSaveFailure != null
                                     ? stateSaveFailure
                                     : new StoreException.Unreadable("porelo-store", "gone");
+                        }
+                        final String person = personBeforeSave;
+                        if (person != null) {
+                            personBeforeSave = null;
+                            issues.put("AB1", issues.get("AB1").withState(person));
+                            revision++;
+                            throw new StoreException.Changed(List.of("AB1"));
                         }
                         writes.issues()
                                 .forEach(
@@ -1216,6 +1234,74 @@ class BoardChangeEndpointTest {
                 .as("the stage, then the target")
                 .containsExactly("Backlog", "Review");
         assertThat(issues.get("AB1").state()).as("the target stands").isEqualTo("Review");
+    }
+
+    @Test
+    void anIssueAPersonMovedSinceTheReadIsAnsweredAsChangedAndTheOtherItemIsSaved()
+            throws Exception {
+        // Harm: the agent is told its way is wrong, not that a person moved the issue, or loses
+        // the version of the item that was saved.
+        issues.put("AB2", stored("AB2", "Other", null, List.of()));
+        personAfterFields = "Backlog";
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB2\", \"size\": \"S\"},"
+                                + " {\"issue\": \"AB1\", \"through\": [\"Backlog\"],"
+                                + " \"state\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("SAVED"))
+                .andExpect(
+                        jsonPath("$.results[0].version").value(issues.get("AB2").version().value()))
+                .andExpect(jsonPath("$.results[1].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[1].refusal.title").value("ItemChanged"))
+                .andExpect(
+                        jsonPath("$.results[1].refusal.parameters.items[0].issue.state")
+                                .value("Backlog"));
+
+        assertThat(stateSaves).as("nothing saved over the person's state").isEmpty();
+    }
+
+    @Test
+    void aMoveRefusedAsChangedKeepsTheVersionsOfWhatTheUpdateWroteBeforeIt() throws Exception {
+        // Harm: the agent is not told the version of the story its update changed, so its next
+        // write of the story is made on none.
+        stories.add(new Story("ST1", "Story", "Idea", "Low", null, List.of(), "", null));
+        personAfterFields = "Finished";
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"size\": \"S\","
+                                + " \"story\": \"ST1\", \"state\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].refusal.title").value("PartlySaved"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.detail")
+                                .value(containsString("ItemChanged")))
+                .andExpect(jsonPath("$.versions.ST1").exists())
+                .andExpect(jsonPath("$.versions.AB1").value(issues.get("AB1").version().value()));
+
+        assertThat(stateSaves).as("the person's state stands").isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Backlog", "Review", "Finished"})
+    void anIssueAPersonMovesRightBeforeItsFirstStageIsNotMovedOverIt(final String person)
+            throws Exception {
+        // Harm: the stage is judged again on the state the person set and the issue is carried on
+        // to the target, over the person's move.
+        personBeforeSave = person;
+
+        change(
+                        "{\"updates\": [{\"issue\": \"AB1\", \"through\": [\"Backlog\"],"
+                                + " \"state\": \"Review\"}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REFUSED"))
+                .andExpect(jsonPath("$.results[0].refusal.title").value("ItemChanged"))
+                .andExpect(
+                        jsonPath("$.results[0].refusal.parameters.items[0].issue.state")
+                                .value(person));
+
+        assertThat(stateSaves).as("no stage and no target saved").isEmpty();
+        assertThat(issues.get("AB1").state()).as("the person's state stands").isEqualTo(person);
     }
 
     @Test

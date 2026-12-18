@@ -124,12 +124,6 @@ public class Problems {
 
                 @Override
                 public org.fuin.porelo.planner.app.answers.TrackerProblem failed(
-                        final StoreException failure) {
-                    return answer(failure, changed -> List.of());
-                }
-
-                @Override
-                public org.fuin.porelo.planner.app.answers.TrackerProblem failed(
                         final StoreException failure,
                         final Function<StoreException.Changed, List<ChangedItem>> changed) {
                     return answer(failure, changed);
