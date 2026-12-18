@@ -3,7 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 /// The planner's mock mode as recorded by the planner's own test, which fails when the mock answers otherwise.
 final _served = Directory('test/served/mock');

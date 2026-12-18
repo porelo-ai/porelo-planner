@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../client.dart';
-import '../hooks.dart';
-import '../planning_board.dart';
+import '../shared/client.dart';
+import '../shared/hooks.dart';
+import '../board/planning_board.dart';
 
 /// Opens the tasks the planner started through the window: on the machine whose planner carries the board's project.
 ///

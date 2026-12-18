@@ -4,7 +4,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/block.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 import 'hook_log.dart';
 

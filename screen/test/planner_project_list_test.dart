@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_project_list.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/planning_machines.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/own_planner.dart';
 

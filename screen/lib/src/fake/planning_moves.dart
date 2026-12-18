@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import '../client.dart' show planningPriorities, planningTopicLabelOf, planningTopicLabels;
-import '../models.dart';
+import '../shared/client.dart' show planningPriorities, planningTopicLabelOf, planningTopicLabels;
+import '../shared/models.dart';
 import 'planning_data.dart';
 import 'refusal.dart';
 import 'story_state.dart';

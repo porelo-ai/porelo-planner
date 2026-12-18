@@ -4,9 +4,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/plan/plan_view.dart';
-import 'package:porelo_planning/src/planning_board.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/plans/plan_view.dart';
+import 'package:porelo_planning/src/board/planning_board.dart';
 
 /// The Plan view of [project] over a board of its own on [source], as the block shows it.
 class PlanPage extends StatefulWidget {

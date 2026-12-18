@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../client.dart';
-import '../http/planner_source.dart';
-import '../models.dart';
-import '../planning_limits.dart';
-import '../planning_machines.dart';
+import '../shared/client.dart';
+import '../shared/http/planner_source.dart';
+import '../shared/models.dart';
+import '../shared/planning_limits.dart';
+import '../shared/planning_machines.dart';
 import 'planner_build.dart';
 import 'planner_log_level.dart';
 import 'planner_project_list.dart';

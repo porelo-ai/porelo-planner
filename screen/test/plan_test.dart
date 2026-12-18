@@ -7,12 +7,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/plan/plan_draft.dart';
-import 'package:porelo_planning/src/plan/plan_gantt.dart';
-import 'package:porelo_planning/src/plan/plan_list.dart';
-import 'package:porelo_planning/src/plan/plan_pick.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/plans/plan_draft.dart';
+import 'package:porelo_planning/src/plans/plan_gantt.dart';
+import 'package:porelo_planning/src/plans/plan_list.dart';
+import 'package:porelo_planning/src/plans/plan_pick.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
 
 import 'support/plan_support.dart';
 

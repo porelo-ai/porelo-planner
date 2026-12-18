@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/project_work.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/plans/project_work.dart';
 
 Map<String, dynamic> _board(String revision) => {
   'revision': revision,

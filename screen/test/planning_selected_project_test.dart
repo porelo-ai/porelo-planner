@@ -7,8 +7,10 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/needs_you.dart';
-import 'package:porelo_planning/src/planning.dart';
-import 'package:porelo_planning/src/planning_machines.dart';
+import 'package:porelo_planning/src/block.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
+import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/fake_planning.dart';
 import 'support/own_planner.dart';

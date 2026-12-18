@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../client.dart';
-import '../http/planner_source.dart';
-import '../planning_limits.dart';
+import '../shared/client.dart';
+import '../shared/http/planner_source.dart';
+import '../shared/planning_limits.dart';
 import 'local_planner.dart' show LocalPlanner;
 import 'planner_call.dart';
 

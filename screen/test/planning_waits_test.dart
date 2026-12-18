@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/planning.dart';
-import 'package:porelo_planning/src/ui/planning_issue_row.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/board/ui/planning_issue_row.dart';
 
 Map<String, dynamic> _issue({Object? waitsOn = const <Map<String, dynamic>>[], bool sayWaits = true}) => {
   'id': 'PL1',

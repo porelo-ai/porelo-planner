@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 void main() {
   // Harm: omitted fields manufacture low priority, stopped work, or completed progress.

@@ -1,5 +1,5 @@
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 /// What the planner answers of a start that waits for the person's key.
 Map<String, dynamic> waitsForKey(String offer, int index) => {'state': 'waiting', 'waitsOn': 'noCertifiedKey'};

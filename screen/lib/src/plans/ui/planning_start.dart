@@ -1,0 +1,42 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../shared/hooks.dart';
+import '../../shared/models.dart';
+import '../../board/planning_board.dart';
+import '../story_work.dart';
+import 'story_work_wizard.dart';
+
+/// Opens the start dialog for [story]'s work toward [target], or for [issues] of it alone; nothing is staged, so
+/// closing the dialog before a task starts leaves everything where it stood.
+Future<void> openPlanningStart(
+  BuildContext context,
+  PlanningBoard board,
+  PlanStory story,
+  PlanState target, {
+  required PlanningPress? press,
+  required PlanningAgents agents,
+  required PlanningWizards? wizards,
+  required Map<PlanningBoard, String> machines,
+  required List<String> unavailableMachines,
+  List<String>? issues,
+}) async {
+  if (board.startUnavailable(story) != null) return;
+  final work = StoryWork(
+    board,
+    story,
+    target.name,
+    press: press,
+    keys: board.keys,
+    agentChoices: agents,
+    machines: machines,
+    unavailableMachines: unavailableMachines,
+    issues: issues,
+  );
+  try {
+    await showStoryWork(context, work, wizards: wizards);
+  } finally {
+    work.dispose();
+  }
+}

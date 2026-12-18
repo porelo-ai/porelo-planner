@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../ui/style.dart';
+import '../shared/ui/style.dart';
 import 'local_planner.dart';
 import 'planner_service.dart';
 

@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../client.dart';
-import '../hooks.dart';
-import '../planning_limits.dart';
-import '../planning_machines.dart';
+import '../shared/client.dart';
+import '../shared/hooks.dart';
+import '../shared/planning_limits.dart';
+import '../shared/planning_machines.dart';
 import 'block_place.dart';
 import 'machine_planner.dart' show listedMachine;
 import 'planner_project_list.dart';

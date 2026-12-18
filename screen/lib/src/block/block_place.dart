@@ -1,4 +1,4 @@
-import '../hooks.dart';
+import '../shared/hooks.dart';
 
 /// The version the text of a place starts with; a text of another version opens the board.
 const _version = '1';

@@ -3,7 +3,9 @@ import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/block.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/block/discussion_start_dialog.dart';
 
 void main() {

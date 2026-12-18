@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../http/planner_source.dart' show plannerService;
+import '../shared/http/planner_source.dart' show plannerService;
 import 'block_window.dart';
 import 'local_planner.dart';
 import 'planner_service.dart';

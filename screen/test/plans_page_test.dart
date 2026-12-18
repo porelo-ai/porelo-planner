@@ -3,13 +3,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/hooks.dart';
-import 'package:porelo_planning/src/plan/plan_draft.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
-import 'package:porelo_planning/src/plan/plans_need_homeserver.dart';
-import 'package:porelo_planning/src/plan/plans_page.dart';
-import 'package:porelo_planning/src/plan/plans_read.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/shared/hooks.dart';
+import 'package:porelo_planning/src/plans/plan_draft.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
+import 'package:porelo_planning/src/plans/plans_page.dart';
+import 'package:porelo_planning/src/plans/plans_read.dart';
 
 import 'support/story_work_support.dart';
 

@@ -8,7 +8,9 @@ import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/block.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 import 'support/own_planner.dart';
 

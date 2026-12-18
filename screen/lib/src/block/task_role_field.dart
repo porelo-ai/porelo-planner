@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../models.dart';
-import '../ui/style.dart';
+import '../shared/models.dart';
+import '../shared/ui/style.dart';
 
 /// A planned task's role among the fields of its page.
 class TaskRoleField extends StatelessWidget {

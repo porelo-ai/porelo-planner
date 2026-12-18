@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../client.dart';
-import '../planning_machines.dart';
+import '../shared/client.dart';
+import '../shared/planning_machines.dart';
 
 /// Reads the projects a planner lists.
 typedef ReadProjects = Future<List<PlanningProjectEntry>> Function();

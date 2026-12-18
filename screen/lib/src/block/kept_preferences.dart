@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:porelo_block/porelo_block.dart';
 
-import '../planning_board.dart';
+import '../board/planning_board.dart';
 
 /// The boards' view choices by project, kept in the window's store: the priority limit and what is folded or unfolded;
 /// and the Plans page's sort by machine. A search and a scroll position stay this window's own.

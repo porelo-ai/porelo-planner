@@ -1,4 +1,4 @@
-import '../plan_keys.dart';
+import '../plans/plan_keys.dart';
 
 /// One call of [FakeKeyCertifier.certify].
 typedef CertifyCall = ({String machine, String project, String purpose, int count, DateTime until});

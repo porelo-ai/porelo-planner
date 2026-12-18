@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/planning.dart';
-import 'package:porelo_planning/src/story_groups.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/board/story_groups.dart';
 
 import 'support/porelo_workflow.dart';
 

@@ -6,8 +6,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/block.dart';
+import 'package:porelo_planning/src/board.dart';
 
 import 'mock_address.dart';
 import 'plan_page.dart';

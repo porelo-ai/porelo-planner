@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/plan/plan_events.dart';
-import 'package:porelo_planning/src/plan/plan_events_view.dart';
+import 'package:porelo_planning/src/plans/plan_events.dart';
+import 'package:porelo_planning/src/plans/plan_events_view.dart';
 
 PlanEventRead _event(
   int revision,

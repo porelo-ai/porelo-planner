@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_planning/src/planning_machines.dart';
+import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'story_work_support.dart';
 

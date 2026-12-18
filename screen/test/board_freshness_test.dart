@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/models.dart';
-import 'package:porelo_planning/src/ui/board_freshness.dart';
+import 'package:porelo_planning/src/shared/models.dart';
+import 'package:porelo_planning/src/board/ui/board_freshness.dart';
 
 /// The board's freshness line: a look that failed keeps the board and says so beside it, and a board the source has
 /// not confirmed says so; a confirmed board says nothing.

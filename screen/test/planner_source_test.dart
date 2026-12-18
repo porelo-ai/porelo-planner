@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_planning/src/plan/plan_draft.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
-import 'package:porelo_planning/src/planning.dart';
+import 'package:porelo_planning/src/plans/plan_draft.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/board.dart';
 
 import 'support/served_story_work.dart';
 

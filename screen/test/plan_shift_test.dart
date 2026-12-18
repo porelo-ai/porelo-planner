@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/plan/plan_events.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
-import 'package:porelo_planning/src/plan/plan_shift.dart';
+import 'package:porelo_planning/src/plans/plan_events.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/plans/plan_shift.dart';
 
 PlanEventRead _event(int revision, String kind, String subject, [Map<String, String> change = const {}]) =>
     PlanEventRead.from({

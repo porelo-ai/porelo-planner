@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/ui/actions.dart';
-import 'package:porelo_planning/src/ui/planning_menu.dart';
+import 'package:porelo_planning/src/board/ui/actions.dart';
+import 'package:porelo_planning/src/shared/ui/planning_menu.dart';
 
 import 'support/story_work_support.dart';
 

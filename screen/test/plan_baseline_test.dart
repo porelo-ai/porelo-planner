@@ -1,10 +1,10 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/plan/plan_durations.dart';
-import 'package:porelo_planning/src/plan/plan_events.dart';
-import 'package:porelo_planning/src/plan/plan_gantt.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
+import 'package:porelo_planning/src/plans/plan_durations.dart';
+import 'package:porelo_planning/src/plans/plan_events.dart';
+import 'package:porelo_planning/src/plans/plan_gantt.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
 
 final _now = DateTime.utc(2026, 1, 1, 16);
 

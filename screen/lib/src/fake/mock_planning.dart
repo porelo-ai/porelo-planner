@@ -3,14 +3,14 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../client.dart';
-import '../models.dart';
-import '../plan/plan_draft.dart';
-import '../plan/plan_durations.dart';
-import '../plan/plan_events.dart';
-import '../plan/plan_read.dart';
-import '../project_work.dart';
-import '../story_work_order.dart';
+import '../shared/client.dart';
+import '../shared/models.dart';
+import '../plans/plan_draft.dart';
+import '../plans/plan_durations.dart';
+import '../plans/plan_events.dart';
+import '../plans/plan_read.dart';
+import '../plans/project_work.dart';
+import '../plans/story_work_order.dart';
 import 'planning_data.dart';
 import 'planning_moves.dart';
 import 'refusal.dart';

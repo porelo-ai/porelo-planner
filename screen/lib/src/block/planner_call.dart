@@ -1,5 +1,5 @@
-import '../http/planner_source.dart';
-import '../planning_limits.dart';
+import '../shared/http/planner_source.dart';
+import '../shared/planning_limits.dart';
 
 /// Calls this account's planner once over a socket [open] gives, through the planning package's [callPlanner],
 /// waiting [within] times [limits]' `services`; a refusal of the package is thrown as it is.

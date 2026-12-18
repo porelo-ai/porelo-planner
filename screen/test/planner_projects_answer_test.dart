@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/http/planner_source.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/shared/http/planner_source.dart';
 
 import 'support/own_planner.dart';
 

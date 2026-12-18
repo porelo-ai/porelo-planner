@@ -1,6 +1,6 @@
 import 'package:porelo_block/porelo_block.dart';
 
-import '../plan_keys.dart';
+import '../plans/plan_keys.dart';
 
 /// [KeyCertifier] over the window's certify: the machine is named by its id in the window, and the window's steps are
 /// followed to the last, which tells how many keys the plan's stock holds.

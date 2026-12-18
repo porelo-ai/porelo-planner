@@ -5,15 +5,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/client.dart';
-import 'package:porelo_planning/src/hooks.dart';
-import 'package:porelo_planning/src/http/planning_json.dart';
-import 'package:porelo_planning/src/models.dart';
-import 'package:porelo_planning/src/plan/plan_gantt.dart';
-import 'package:porelo_planning/src/plan/plan_read.dart';
-import 'package:porelo_planning/src/plan/plan_view.dart';
-import 'package:porelo_planning/src/plan/plans_need_homeserver.dart';
-import 'package:porelo_planning/src/planning_board.dart';
+import 'package:porelo_planning/src/shared/client.dart';
+import 'package:porelo_planning/src/shared/hooks.dart';
+import 'package:porelo_planning/src/shared/http/planning_json.dart';
+import 'package:porelo_planning/src/shared/models.dart';
+import 'package:porelo_planning/src/plans/plan_gantt.dart';
+import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/plans/plan_view.dart';
+import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
+import 'package:porelo_planning/src/board/planning_board.dart';
 
 import 'support/story_work_support.dart';
 

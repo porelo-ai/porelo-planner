@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/planning.dart';
-import 'package:porelo_planning/src/ui/board_filter_state.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/board/ui/board_filter_state.dart';
 
 import 'support/story_work_support.dart';
 

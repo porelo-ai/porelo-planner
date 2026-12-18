@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../story_work.dart';
+import '../plans/story_work.dart';
 
 /// What the person marked seen in Needs you, kept in the window's store.
 ///

@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:porelo_block/porelo_block.dart';
 
-import '../client.dart';
-import '../http/planner_source.dart';
-import '../planning_limits.dart';
+import '../shared/client.dart';
+import '../shared/http/planner_source.dart';
+import '../shared/planning_limits.dart';
 import 'planner_call.dart';
 
 /// Tells the planner of this account to log at [level] from now on, and answers the level its log is at then.

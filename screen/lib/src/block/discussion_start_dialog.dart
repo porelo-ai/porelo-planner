@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../hooks.dart';
-import '../ui/style.dart';
+import '../shared/hooks.dart';
+import '../shared/ui/style.dart';
 
 /// The form for a discussion of an idea, before the planner is asked for it: the project fixed, every repository of it
 /// read only, the agent and the model the person's to choose; a model left empty is the planner's work rule's.
