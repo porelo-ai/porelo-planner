@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block/planning_block.dart';
+
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
   id: id,
@@ -32,11 +33,11 @@ void main() {
   });
   tearDown(() => host.dispose());
 
-  Future<PlanningBlock> opened(WidgetTester tester, String? machine) async {
+  Future<BothBlocks> opened(WidgetTester tester, String? machine) async {
     tester.view.physicalSize = const Size(900, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final block = PlanningBlock(host);
+    final block = BothBlocks(host);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -55,7 +56,7 @@ void main() {
   }
 
   // The planners poll on timers of their own, which a test must not leave running.
-  Future<void> closed(WidgetTester tester, PlanningBlock block) async {
+  Future<void> closed(WidgetTester tester, BothBlocks block) async {
     await tester.pumpWidget(const SizedBox());
     block.dispose();
     await tester.pump(const Duration(seconds: 1));

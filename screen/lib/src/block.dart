@@ -4,5 +4,7 @@ library;
 
 export 'package:porelo_block/porelo_block.dart' show BlockAgent, BlockAgents;
 
-export 'block/planning_block.dart';
+export 'block/board_block.dart';
+export 'block/planning_blocks.dart';
 export 'block/planning_screen.dart';
+export 'block/plans_block.dart';

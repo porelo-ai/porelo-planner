@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/http_sources.dart';
@@ -21,6 +20,7 @@ import 'package:porelo_planning/src/block/seen_marks.dart';
 import 'support/planned_orders.dart';
 import 'support/planned_window.dart';
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 Map<String, dynamic> _snapshot(
   String revision, {
@@ -211,9 +211,9 @@ class _Environment {
 
   /// The projects the provider plans.
   List<String> projects = const ['demo'];
-  late PlanningBlock block;
+  late BothBlocks block;
 
-  void open() => block = PlanningBlock(window, client: client);
+  void open() => block = BothBlocks(window, client: client);
 
   /// The window is closed and opened again over the same store.
   Future<void> restart() async {

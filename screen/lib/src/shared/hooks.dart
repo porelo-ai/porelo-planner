@@ -19,6 +19,9 @@ abstract class PlanningPlace {
   /// The issue opened under [story], or null for the story itself.
   final String? issue;
 
+  /// The place as its block's own text, which the window keeps and never reads.
+  String get written;
+
   /// This page with [story], or [issue] of it, of [project] opened from it; both null is the page itself, to which the
   /// way back returns.
   PlanningPlace to({String? project, String? source, String? story, String? issue});

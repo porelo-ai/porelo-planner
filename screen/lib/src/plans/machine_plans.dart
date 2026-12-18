@@ -87,7 +87,9 @@ class MachinePlans extends ChangeNotifier {
   final PlanningTaskChanges? taskChanges;
 
   final _works = <ProjectBoard, ProjectWork>{};
-  final _places = <ProjectBoard, RunPlaces>{};
+
+  /// What fills each board's places, for each window's side its pages stand in.
+  final _places = <(ProjectBoard, PlanningHost), RunPlaces>{};
 
   /// The `needsYou` and `atWork` each board's project was listed with last.
   final _listedCounts = <ProjectBoard, (int?, int?)>{};
@@ -116,9 +118,9 @@ class MachinePlans extends ChangeNotifier {
 
   /// What fills the places of [board]'s pages, whose window's parts are [hooks] and which stand under [host].
   RunPlaces placesOf(ProjectBoard board, {required PlanningStartHooks hooks, required PlanningHost host}) {
-    final held = _places[board];
-    if (held != null && identical(held.host, host) && identical(held.work, _works[board])) return held..hooks = hooks;
-    return _places[board] = RunPlaces(
+    final held = _places[(board, host)];
+    if (held != null && identical(held.work, _works[board])) return held..hooks = hooks;
+    return _places[(board, host)] = RunPlaces(
       board,
       hooks: hooks,
       host: host,
@@ -185,7 +187,7 @@ class MachinePlans extends ChangeNotifier {
     for (final gone in [..._works.keys.where((board) => !sources.contains(board))]) {
       _works.remove(gone)?.dispose();
       _listedCounts.remove(gone);
-      _places.remove(gone);
+      _places.removeWhere((key, _) => identical(key.$1, gone));
     }
     final next = boards.following;
     if (!identical(next, _following)) {

@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block.dart';
+import 'package:porelo_planning/src/board/ui/board_pages.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
 
 import 'support/fake_planning.dart';
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 /// A window that counts what its terminal and status line were given.
 class _Host extends FakeBlockHost {
@@ -52,7 +53,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     addTearDown(service.dispose);
-    final block = PlanningBlock(host, client: service);
+    final block = BothBlocks(host, client: service);
     addTearDown(block.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -145,7 +146,7 @@ void main() {
     expect(find.byKey(const Key('planning-start-service')), findsOneWidget);
     await tap(tester, 'planning-look-again');
     expect(service.reaches, 1);
-    final block = PlanningBlock(host, client: service);
+    final block = BothBlocks(host, client: service);
     addTearDown(block.dispose);
     await block.refresh();
     expect(service.reaches, 2);
@@ -236,7 +237,7 @@ void main() {
     await tap(tester, 'planning-restart-yes');
     expect(service.restarts, 1);
     expect(host.said.single.$1, 'Access denied');
-    expect(find.byType(PlanningScreen), findsOneWidget);
+    expect(find.byType(BoardPages), findsOneWidget);
   });
 
   // Harm: a restart that cuts off the board and a save under way, asked by one stray tap.
@@ -267,17 +268,17 @@ void main() {
   testWidgets('a planner of the installed build is offered no restart', (tester) async {
     await opened(tester, _Service(const PlannerServiceRunning(mainPid: 7), null));
     expect(find.byKey(const Key('planning-restart-offer')), findsNothing);
-    expect(find.byType(PlanningScreen), findsOneWidget);
+    expect(find.byType(BoardPages), findsOneWidget);
   });
 
   group('the block\'s own planner', () {
     /// The block over its own planner, its window asked for its factors within the test's own time.
-    PlanningBlock own() {
+    BothBlocks own() {
       host.limitsAsked = Future.value();
-      return PlanningBlock(host);
+      return BothBlocks(host);
     }
 
-    Future<void> pumped(WidgetTester tester, PlanningBlock block) async {
+    Future<void> pumped(WidgetTester tester, BothBlocks block) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -307,9 +308,9 @@ void main() {
       expect(find.text(plannerServiceStopped), findsOneWidget);
       expect(find.text(plannerNotInstalled), findsNothing);
       expect(find.byKey(const Key('planning-start-service')), findsOneWidget);
-      expect(find.byType(PlanningScreen), findsNothing);
+      expect(find.byType(BoardPages), findsNothing);
       expect(block.entries('here').value.map((entry) => entry.count), everyElement(isNull));
-      expect(block.entries('here').value.singleWhere((entry) => entry.id == 'planning').countWords, isNull);
+      expect(block.entries('here').value.singleWhere((entry) => entry.id == 'board').countWords, isNull);
       expect(service.changes, isEmpty, reason: 'nothing is started by itself');
       expect(block.about.value, ['planner: not reached']);
       expect(block.logFiles, isEmpty);
@@ -339,7 +340,7 @@ void main() {
       host.runningOn = (machine, argv) => service.run(argv);
       final asked = Future<void>.delayed(const Duration(seconds: 5));
       host.limitsAsked = asked;
-      final block = PlanningBlock(host);
+      final block = BothBlocks(host);
       await pumped(tester, block);
       expect(find.text(plannerWaitsForLimits), findsOneWidget);
       expect(service.ran, isEmpty);
@@ -363,7 +364,7 @@ void main() {
         service: PlannerService(run: UserService(UserService.missing).run),
         connect: () async => throw StateError('no planner is reached'),
       );
-      PlanningBlock(host, client: given).dispose();
+      BothBlocks(host, client: given).dispose();
       given.addListener(() {});
       given.dispose();
     });

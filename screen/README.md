@@ -5,14 +5,16 @@ story's work and the reading choice, read from the planner through a client the 
 by a Git ref and the path `screen`; it is no part of the planner's native executable, and Maven builds it only under
 the root's profile `all`.
 
-`PlanningBlock` is the screen as one building block of the window, over the contract `porelo_block`: the window draws
-its entries with their counts and the count of reviews, keeps its place, an opaque text with a version, shows its pages
-and runs its commands, and the block asks the window through `BlockHost` alone. A window that does not offer a function
-leaves out what needs it and nothing else.
+`planningBlocks` gives the screen as two building blocks of the window, over the contract `porelo_block`: `BoardBlock`
+with the stories, their moves and held saves, and `PlansBlock` with the plans, the runs, their keys and the tasks the
+planner started. Each can be shown alone; together they share one connection to each machine's planner, and the plans'
+block fills the board's pages with what works its stories. The window draws their entries with their counts, keeps
+their places, opaque texts with a version, shows their pages and runs their commands, and each block asks the window
+through its own `BlockHost` alone. A window that does not offer a function leaves out what needs it and nothing else.
 
-Given no client, the block makes its own, `LocalPlanner`: a machine's planner, reached over the window's connection
+Given no client, the blocks make their own, `LocalPlanner`: a machine's planner, reached over the window's connection
 (`BlockHost.connect`) to its socket, with its user unit's start and restart and the install line, run and typed on
-that machine. A test gives the block a client and no process is run.
+that machine. A test gives the blocks a client and no process is run.
 
 The screen starts no task and reports none: the planner starts the tasks of an order it took and follows them in
 Porelo, and its answer names each start. Where a start waits for the person's key, the screen has the window's

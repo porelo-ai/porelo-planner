@@ -5,17 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
-import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 
 import 'support/answering_source.dart';
 import 'support/fake_planning.dart';
 import 'support/planned_window.dart';
 import 'support/story_work_support.dart';
+import 'support/both_blocks.dart';
 
 /// A window that knows the block by the contract alone.
 class _Window extends StatelessWidget {
@@ -142,8 +141,8 @@ BlockMachine _machine(
   projects: projects,
 );
 
-PlanningBlock _block(FakeBlockHost host, PlanningClient client, {String? planner}) =>
-    PlanningBlock(host, client: client, planner: planner);
+BothBlocks _block(FakeBlockHost host, PlanningClient client, {String? planner}) =>
+    BothBlocks(host, client: client, planner: planner);
 
 /// The agents of [client]'s machines, as the block resolves a source of this computer's client.
 BlockPlanningAgents _agentsOf(BlockHost host, PlanningClient client, String? Function() project) => BlockPlanningAgents(
@@ -171,7 +170,7 @@ void main() {
     host.machines.value = [_machine('here', here: true), _machine('box', kind: 'host')];
     final block = _block(host, MockPlanningClient.of(source));
     addTearDown(block.dispose);
-    final story = planningPlaceWritten(const BoardPlace(project: 'demo', story: 'ST1'));
+    final story = const BoardPlace(project: 'demo', story: 'ST1').written;
     expect(block.above(BlockPlace(place: story))!.machine, 'here', reason: 'no machine is this computer');
     expect(
       block.above(BlockPlace(place: story, machine: 'box'))!.machine,
@@ -185,12 +184,12 @@ void main() {
     host.machines.value = [_machine('here', here: true)];
     await tester.pump(const Duration(seconds: 1));
     expect(host.place!.machine, 'here', reason: 'the place takes this computer once the window lists it');
-    expect(planningPlaceOf(host.place!.place).story, 'ST1', reason: 'the place itself stays');
+    expect(placeOf(host.place!.place).story, 'ST1', reason: 'the place itself stays');
   });
 
   // Harm: the board of another project than the one chosen in the window is worked on.
   test('a block that reaches its planner itself follows the project chosen in the window', () async {
-    final block = PlanningBlock(host);
+    final block = BothBlocks(host);
     addTearDown(block.dispose);
     expect(block.client.chosenProject, isNull);
     var told = 0;
@@ -209,15 +208,25 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     final rows = block.entries('here').value;
-    expect(rows.map((entry) => entry.id), ['planning', 'board', 'plans'], reason: 'the three rows');
+    expect(rows.map((entry) => entry.id), ['board', 'plans'], reason: 'the two rows');
     expect(rows.map((entry) => (entry.count, entry.countWords)), everyElement((null, null)), reason: 'never 0');
     expect(
-      (planningPlaceOf(rows.first.place) as BoardPlace).filter,
+      (placeOf(rows.first.place) as BoardPlace).filter,
       PlanningFilter.review,
       reason: 'the row opens the reviews',
     );
-    final board = rows.singleWhere((entry) => entry.id == 'board');
-    expect((planningPlaceOf(board.place) as BoardPlace).filter, isNull, reason: 'the Board row opens the plain board');
+    host.go(
+      BlockPlace(
+        machine: 'here',
+        place: const BoardPlace(project: 'demo').written,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      block.entries('here').value.first.place,
+      host.place!.place,
+      reason: 'while the board is shown its row stands at that place, so the window selects it',
+    );
     expect(block.entries(null).value, isEmpty, reason: 'nothing of planning stands at the top');
     expect(block.entries('a machine').value, isEmpty, reason: 'a machine the window does not list has none');
   });
@@ -233,14 +242,14 @@ void main() {
       '1?view=gone&filter=gone',
       '?',
     ]) {
-      final place = planningPlaceOf(text);
+      final place = placeOf(text);
       expect(
         place,
         isA<BoardPlace>().having((each) => (each.story, each.filter), 'what it opens', (null, null)),
         reason: text,
       );
     }
-    expect(planningPlaceOf(null), const BoardPlace());
+    expect(placeOf(null), const BoardPlace());
   });
 
   test('a place is read back as it was written', () {
@@ -249,7 +258,7 @@ void main() {
       PlansPlace(project: 'a&b=c d', source: 'mü?', story: 'r#1', issue: 'r#2'),
       BoardPlace(project: 'p', filter: PlanningFilter.review),
     ]) {
-      expect(planningPlaceOf(planningPlaceWritten(place)), place);
+      expect(placeOf(place.written), place);
     }
   });
 
@@ -269,12 +278,12 @@ void main() {
     final open = block.commands(null).where((command) => command.unavailable == null);
     await open.firstWhere((command) => command.label.contains(issue.id)).run();
     await tester.pump(const Duration(seconds: 1));
-    expect(planningPlaceOf(host.place!.place).issue, issue.id);
+    expect(placeOf(host.place!.place).issue, issue.id);
     expect(find.textContaining(issue.id), findsWidgets);
 
     host.go(block.above(host.place!)!);
     await tester.pump(const Duration(seconds: 1));
-    final at = planningPlaceOf(host.place!.place);
+    final at = placeOf(host.place!.place);
     expect((at.story, at.issue), (story.id, null));
     expect(block.entries('here').value.map((entry) => entry.id), contains('story'));
 
@@ -286,16 +295,16 @@ void main() {
 
     // Harm: an issue of no story goes up to an empty story's page instead of the board it was opened from.
     final alone = BlockPlace(
-      place: planningPlaceWritten(const BoardPlace(project: 'demo', story: '', issue: 'B900')),
+      place: const BoardPlace(project: 'demo', story: '', issue: 'B900').written,
     );
-    final up = planningPlaceOf(block.above(alone)!.place);
+    final up = placeOf(block.above(alone)!.place);
     expect(up, const BoardPlace(project: 'demo'));
 
     // Harm: the list of the review count stands under no row, so the window selects and unfolds none.
     final filtered = BlockPlace(
-      place: planningPlaceWritten(const BoardPlace(project: 'demo', filter: PlanningFilter.review)),
+      place: const BoardPlace(project: 'demo', filter: PlanningFilter.review).written,
     );
-    final under = planningPlaceOf(block.above(filtered)!.place);
+    final under = placeOf(block.above(filtered)!.place);
     expect(under, const BoardPlace(project: 'demo'));
     expect(block.above(block.above(filtered)!), isNull);
   });
@@ -320,7 +329,7 @@ void main() {
     addTearDown(block.dispose);
     host.go(
       BlockPlace(
-        place: planningPlaceWritten(PlansPlace(project: 'demo', plan: draft.id, view: PlansView.plan)),
+        place: PlansPlace(project: 'demo', plan: draft.id, view: PlansView.plan).written,
       ),
     );
     await tester.pumpWidget(_Window(block, host));
@@ -354,22 +363,20 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first');
 
-    host.go(BlockPlace(place: block.entries('here').value.singleWhere((entry) => entry.id == 'planning').place));
+    host.go(BlockPlace(place: block.entries('here').value.singleWhere((entry) => entry.id == 'board').place));
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'second');
 
     block.boards.select('first');
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first', reason: 'one place is applied once');
-    host.go(BlockPlace(place: planningPlaceWritten(const BoardPlace(project: 'first'))));
+    host.go(BlockPlace(place: const BoardPlace(project: 'first').written));
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first');
   });
 
-  // Harm: the Planning row opens the reviews of a project other than the one shown while that one has some too.
-  testWidgets('the Planning row opens the reviews of the shown project first, and follows the shown one', (
-    tester,
-  ) async {
+  // Harm: the Board row opens the reviews of a project other than the one shown while that one has some too.
+  testWidgets('the Board row opens the reviews of the shown project first, and follows the shown one', (tester) async {
     final client = FakePlanningClient([
       provider('one', FakePlanningSource(_figures(review: 1), label: 'one'), project: 'first'),
       provider('two', FakePlanningSource(_figures(review: 1), label: 'two'), project: 'second'),
@@ -378,8 +385,7 @@ void main() {
     addTearDown(block.dispose);
     await tester.pumpWidget(_Window(block, host));
     await tester.pump(const Duration(seconds: 1));
-    PlanningPlace row() =>
-        planningPlaceOf(block.entries('here').value.singleWhere((entry) => entry.id == 'planning').place);
+    PlanningPlace row() => placeOf(block.entries('here').value.singleWhere((entry) => entry.id == 'board').place);
     expect(block.boards.selected!.project, 'first');
     expect((row().project, (row() as BoardPlace).filter), ('first', PlanningFilter.review));
 
@@ -706,13 +712,13 @@ void main() {
 
   // Harm: a card on this computer opens a place of no machine, so the window selects no row under this computer.
   test('a place this computer\'s planning goes to names this computer, as listed when it goes', () {
-    final window = BlockPlanningHost(host, planner: 'planner');
+    final window = boardWindow(host, planner: 'planner');
     host.machines.value = [_machine('away', current: true), _machine('here', here: true)];
 
     window.go(const BoardPlace(project: 'checkout', story: 'ST291'));
 
     expect(host.place?.machine, 'here');
-    expect(planningPlaceOf(host.place?.place).story, 'ST291');
+    expect(placeOf(host.place?.place).story, 'ST291');
   });
 
   // Harm: the person's token or vault offered to a planner that is not this computer's.
@@ -729,7 +735,7 @@ void main() {
         unlocked.add(machine);
         return true;
       };
-    final window = BlockPlanningHost(host, planner: 'planner');
+    final window = boardWindow(host, planner: 'planner');
 
     expect(await window.handOnForgeToken(provider: 'other', address: 'https://forge.example'), isFalse);
     expect(await window.unlockVault(provider: 'other'), isFalse);
@@ -819,20 +825,20 @@ void main() {
   });
 
   // Harm: the row opens the reviews where none wait, or the plain board where some do.
-  testWidgets('the Planning row opens the reviews where stories wait and the plain board where none waits', (
+  testWidgets('the Board row opens the reviews where stories wait and the plain board where none waits', (
     tester,
   ) async {
     final block = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 1)))]));
     addTearDown(block.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect((planningPlaceOf(block.entries('here').value.first.place) as BoardPlace).filter, PlanningFilter.review);
+    expect((placeOf(block.entries('here').value.first.place) as BoardPlace).filter, PlanningFilter.review);
 
     final none = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 0)))]));
     addTearDown(none.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect((planningPlaceOf(none.entries('here').value.first.place) as BoardPlace).filter, isNull);
+    expect((placeOf(none.entries('here').value.first.place) as BoardPlace).filter, isNull);
   });
 
   // Harm: the window's closing is asked as a move to another page.

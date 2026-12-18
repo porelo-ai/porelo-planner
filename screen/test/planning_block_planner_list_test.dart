@@ -8,11 +8,10 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/block/planning_block.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
-import 'package:porelo_planning/src/block.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, {bool here = false, List<String> listed = const []}) => BlockMachine(
   id: id,
@@ -66,7 +65,7 @@ void main() {
     return made;
   }
 
-  PlanningBlock block() {
+  BothBlocks block() {
     final local = LocalPlanner(
       service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
       packagesChangedAt: () async => null,
@@ -76,7 +75,7 @@ void main() {
       poll: const Duration(milliseconds: 20),
       follow: const Duration(milliseconds: 40),
     );
-    final made = PlanningBlock(host, client: local);
+    final made = BothBlocks(host, client: local);
     disposables
       ..add(made.dispose)
       ..add(local.dispose);
@@ -84,7 +83,7 @@ void main() {
     return made;
   }
 
-  List<String> boardsOf(PlanningBlock planning) => [for (final board in planning.boards.sources) board.project]..sort();
+  List<String> boardsOf(BothBlocks planning) => [for (final board in planning.boards.sources) board.project]..sort();
 
   // Harm: a board opens for a project the planner answers elsewhere or unknown, and answers NoSuchProject.
   test('opens no board for a project the window lists but the planner answers elsewhere or unknown', () async {
@@ -208,7 +207,7 @@ void main() {
     // The block's own planner, reached through the window as it is in use.
     host.runningOn = (machine, argv) async => const BlockRun(1, '', 'no');
     host.connecting = (machine, service) => here.connect();
-    final planning = PlanningBlock(host);
+    final planning = BothBlocks(host);
     disposables.add(planning.dispose);
     await _until(() => boardsOf(planning).contains('demo'), 'the board of the planner\'s project');
     await Future<void>.delayed(const Duration(milliseconds: 150));

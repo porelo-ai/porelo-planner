@@ -8,9 +8,9 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/block.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _laptop() => const BlockMachine(
   id: 'laptop',
@@ -108,7 +108,7 @@ void main() {
       follow: const Duration(milliseconds: 40),
       machineName: () => 'Laptop',
     );
-    final block = PlanningBlock(host, client: local);
+    final block = BothBlocks(host, client: local);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

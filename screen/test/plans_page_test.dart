@@ -3,7 +3,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
@@ -11,6 +10,7 @@ import 'package:porelo_planning/src/plans/plans_page.dart';
 import 'package:porelo_planning/src/plans/plans_read.dart';
 
 import 'support/story_work_support.dart';
+import 'support/both_blocks.dart';
 
 /// The clock the page and the mock's plans are set against: late morning, so each plan's times fall on today or
 /// tomorrow alike on every run.
@@ -152,10 +152,10 @@ void _wraps(WidgetTester tester) {
 void main() {
   // Harm: a place naming one plan opens another, or the Plans page is reached by no place at all.
   test('a place keeps the Plans view and the plan it opens', () {
-    final plans = planningPlaceWritten(const PlansPlace());
-    expect(planningPlaceOf(plans), const PlansPlace());
-    final one = planningPlaceWritten(const PlansPlace(project: 'porelo', plan: 'ccng-8-9', view: PlansView.plan));
-    expect(planningPlaceOf(one), const PlansPlace(project: 'porelo', plan: 'ccng-8-9', view: PlansView.plan));
+    final plans = const PlansPlace().written;
+    expect(placeOf(plans), const PlansPlace());
+    final one = const PlansPlace(project: 'porelo', plan: 'ccng-8-9', view: PlansView.plan).written;
+    expect(placeOf(one), const PlansPlace(project: 'porelo', plan: 'ccng-8-9', view: PlansView.plan));
   });
 
   // Harm: a plan of the planner's answer read with a figure it does not have, shown as 0.

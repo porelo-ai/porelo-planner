@@ -10,10 +10,10 @@ import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/block.dart';
 
 import 'support/fake_planning.dart';
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _laptop({bool here = true}) => BlockMachine(
   id: 'laptop',
@@ -93,7 +93,7 @@ void main() {
     fail('$what did not come');
   }
 
-  Future<PlanningBlock> opened(WidgetTester tester, {String view = 'board'}) async {
+  Future<BothBlocks> opened(WidgetTester tester, {String view = 'board'}) async {
     tester.view
       ..physicalSize = const Size(1000, 900)
       ..devicePixelRatio = 1;
@@ -108,7 +108,7 @@ void main() {
       follow: const Duration(milliseconds: 40),
       machineName: () => 'Laptop',
     );
-    final block = PlanningBlock(host, client: local);
+    final block = BothBlocks(host, client: local);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -270,7 +270,7 @@ void main() {
     final client = FakePlanningClient([
       PlanningProvider(name: 'Laptop', connected: true, projects: ['demo', 'other'], tracker: source, planner: source),
     ]);
-    final block = PlanningBlock(host, client: client);
+    final block = BothBlocks(host, client: client);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

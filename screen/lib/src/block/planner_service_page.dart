@@ -19,6 +19,7 @@ class PlannerServicePage extends StatelessWidget {
     required this.title,
     required this.frame,
     required this.screen,
+    this.offers = true,
   });
 
   /// The planner.
@@ -35,6 +36,10 @@ class PlannerServicePage extends StatelessWidget {
 
   /// The window's note and info.
   final BlockPageFrame frame;
+
+  /// Whether the page offers the service's commands; without them it says where the service stands and that the board's
+  /// page starts it.
+  final bool offers;
 
   /// The planning screen.
   final Widget Function() screen;
@@ -62,7 +67,7 @@ class PlannerServicePage extends StatelessWidget {
       null => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (service.restartOffered case final offered?) _restartOffer(context, offered),
+          if (service.restartOffered case final offered? when offers) _restartOffer(context, offered),
           Expanded(child: screen()),
         ],
       ),
@@ -207,7 +212,13 @@ class PlannerServicePage extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: Space.wide),
-          if (service.serviceBusy)
+          if (!offers)
+            const Text(
+              'The Board of this machine says how to reach it.',
+              key: Key('planning-service-on-board'),
+              textAlign: TextAlign.center,
+            )
+          else if (service.serviceBusy)
             const CircularProgressIndicator(key: Key('planning-service-busy'))
           else
             Wrap(

@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
   id: id,
@@ -121,11 +121,11 @@ void main() {
     host.dispose();
   });
 
-  Future<(PlanningBlock, ProjectBoard)> opened(WidgetTester tester) async {
+  Future<(BothBlocks, ProjectBoard)> opened(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final block = PlanningBlock(host);
+    final block = BothBlocks(host);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -146,7 +146,7 @@ void main() {
     return (block, board!);
   }
 
-  Future<void> closed(WidgetTester tester, PlanningBlock block) async {
+  Future<void> closed(WidgetTester tester, BothBlocks block) async {
     await tester.pumpWidget(const SizedBox());
     block.dispose();
     await tester.pump(const Duration(seconds: 1));

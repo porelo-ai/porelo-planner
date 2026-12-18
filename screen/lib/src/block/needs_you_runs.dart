@@ -1,0 +1,330 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:porelo_block/porelo_block.dart';
+
+import '../board/planning_board.dart';
+import '../plans/board_runs.dart';
+import '../plans/machine_plans.dart';
+import '../plans/plans_place.dart';
+import '../plans/project_work.dart';
+import '../plans/story_work.dart';
+import '../plans/ui/story_work_attention.dart';
+import '../shared/reading.dart';
+import 'needs_you.dart';
+import 'seen_marks.dart';
+
+/// A story's ended work, or an issue that waits for the person.
+class NeedsYouWork extends NeedsYouPanel {
+  /// Shows [row]; [onSeen] marks it seen.
+  NeedsYouWork({
+    required super.id,
+    required super.machine,
+    required super.provider,
+    required super.since,
+    required this.row,
+    required this.onSeen,
+  });
+
+  /// What the board said.
+  final PlanningAttention row;
+
+  /// Marks it seen.
+  final VoidCallback onSeen;
+
+  @override
+  String get project => row.project;
+
+  @override
+  String get words =>
+      '${row.story.id} ${row.story.title} ${row.issue?.id ?? ''} ${row.ended?.reason ?? ''} ${row.project} $provider';
+
+  @override
+  BlockUrgency get urgency => switch ((row.issue, row.ended)) {
+    (null, final ended?) when ended.finished == true && !ended.declaredStop => BlockUrgency.finishedWell,
+    (null, _?) => BlockUrgency.finishedBadly,
+    _ => BlockUrgency.waiting,
+  };
+
+  @override
+  String get title => planningShown(
+    '${row.issue?.id ?? row.story.id} — ${row.issue?.title ?? row.story.title}'
+    '${row.issue == null ? ': its work ended' : ' needs you'}',
+    multiline: false,
+  );
+
+  @override
+  Object get shown => (
+    id,
+    machine,
+    since,
+    title,
+    urgency,
+    identityHashCode(row.board),
+    row.board.isDisposed,
+    !row.board.isDisposed && row.board.live,
+    row.revision,
+    row.reason,
+    row.ended?.at,
+    row.ended?.outcome,
+    row.ended?.reason,
+    row.issue?.state,
+    row.issue?.attention,
+    row.issue?.readingStopped,
+    row.issue?.rounds,
+  );
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StoryWorkAttentionView(row: row, machine: provider, resolved: false),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(key: ValueKey('story-seen $id'), onPressed: onSeen, child: const Text('Seen')),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget? resolved(BuildContext context) => SingleChildScrollView(
+    child: StoryWorkAttentionView(row: row, machine: provider, resolved: true),
+  );
+}
+
+/// An item read from a hidden project's work; opening it selects its project before reading the story.
+class NeedsYouProjectItem extends NeedsYouPanel {
+  /// Shows the planner's item and opens its story through the window.
+  NeedsYouProjectItem({
+    required super.id,
+    required super.machine,
+    required super.provider,
+    required super.since,
+    required this.project,
+    required this.item,
+    required this.open,
+  });
+
+  @override
+  final String project;
+
+  /// The item the project's work names.
+  final ProjectWorkNeed item;
+
+  /// Opens the item's story on its own board.
+  final VoidCallback open;
+
+  @override
+  String get title => planningShown('${item.issue} needs you', multiline: false);
+
+  @override
+  String get words => '${item.issue} ${item.story} ${item.reason} $project $provider';
+
+  @override
+  BlockUrgency get urgency => BlockUrgency.waiting;
+
+  @override
+  Object get shown => (id, machine, since, title, item.story, item.reason);
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(planningShown('${item.issue} · ${item.story} · $project on $provider')),
+        Text(planningShown(item.reason)),
+        TextButton(onPressed: open, child: const Text('Open story')),
+      ],
+    ),
+  );
+
+  @override
+  Widget? resolved(BuildContext context) => Text(planningShown('${item.issue} no longer needs you.'));
+}
+
+/// The runs that ended and the issues that wait for the person.
+class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
+  /// Follows the runs of [plans] and [marks].
+  NeedsYouRuns(BlockHost host, this.plans, this.marks, {super.clock}) : super(host, plans.client, plans.boards, plans) {
+    marks.addListener(changed);
+    changed();
+  }
+
+  /// The runs and plans beside the boards.
+  final MachinePlans plans;
+
+  /// What the person marked seen.
+  final SeenMarks marks;
+
+  bool _forgetting = false;
+
+  @override
+  Iterable<NeedsYouPanel> said() sync* {
+    for (final entry in plans.needsYou) {
+      final board = entry.attention.board;
+      yield NeedsYouWork(
+        id: entry.id,
+        machine: machineOf(entry.id, board),
+        provider: entry.machine,
+        since: sinceOf(entry.id, entry.attention.ended?.at),
+        row: entry.attention,
+        onSeen: () => _seen(entry.id, entry.machine, entry.attention),
+      );
+    }
+    // A project not shown has the items its work read names, while its listed count says any.
+    for (final board in boards.sources) {
+      if (board.live || boards.entryOf(board)?.needsYou == 0) continue;
+      final work = plans.workOf(board)?.value;
+      if (work is! ProjectWorkKnown) continue;
+      final provider = boards.machineOf(board);
+      for (final item in work.read.needsYou) {
+        final id = 'reading $provider/${board.project}/${item.issue}';
+        yield NeedsYouProjectItem(
+          id: id,
+          machine: machineOf(id, board),
+          provider: provider,
+          since: sinceOf(id),
+          project: board.project,
+          item: item,
+          open: () => host.go(
+            BlockPlace(
+              machine: machineOf(id, board),
+              place: PlansPlace(
+                project: board.project,
+                source: boards.sourceOf(board),
+                story: item.story,
+                issue: item.issue,
+              ).written,
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void changed() {
+    super.changed();
+    _forget();
+  }
+
+  @override
+  void ended(NeedsYouPanel old) {
+    // The window's own line names the row's title alone; the planner's code says why it stood.
+    if (old case NeedsYouWork(row: PlanningAttention(:final reason))) {
+      host.log(BlockLogLevel.info, planningShown('Needs you: resolved ${old.id}: $reason', multiline: false));
+    }
+  }
+
+  @override
+  bool over(NeedsYouPanel old, ProjectBoard? board) {
+    if (old is NeedsYouWork && _marked(old.provider, old.row)) return true;
+    // A project not shown answers for its items by its listed count and its work read, not by a board it no longer
+    // reads.
+    if (board == null || board.live || old is NeedsYouWork && old.row.issue == null) return false;
+    return boards.entryOf(board)?.needsYou == 0 || plans.workOf(board)?.value is ProjectWorkKnown;
+  }
+
+  /// A story's end is unread while its work cannot be read.
+  @override
+  bool unread(NeedsYouPanel old, ProjectBoard board) {
+    if (old is! NeedsYouWork) return false;
+    final story = board.stories.where((each) => each.id == old.row.story.id).firstOrNull;
+    return story != null && !board.runs.endedCurrent(story);
+  }
+
+  bool _marked(String provider, PlanningAttention row) => switch ((row.endOn(provider), row.putAwayOn(provider))) {
+    (final end?, _) => marks.endSeen(end),
+    (_, final reading?) => marks.putAwaySeen(reading),
+    _ => false,
+  };
+
+  void _seen(String id, String provider, PlanningAttention row) {
+    // What a person put away may be looked for later; never a text a task or a person wrote.
+    host.log(BlockLogLevel.info, planningShown('Needs you: put away $id', multiline: false));
+    if (row.endOn(provider) case final end?) {
+      marks.markEnd(end);
+    } else if (row.putAwayOn(provider) case final reading?) {
+      marks.markReading(reading);
+    }
+  }
+
+  /// Drops each mark that no longer hides anything, after this round of changes, since dropping one tells the boards.
+  void _forget() {
+    if (_forgetting || marks.ends.isEmpty && marks.readings.isEmpty) return;
+    _forgetting = true;
+    scheduleMicrotask(() {
+      _forgetting = false;
+      if (disposed) return;
+      marks.forget(end: _endGone(), reading: _readingGone());
+    });
+  }
+
+  /// Every row the boards say, those marked seen too: what a mark is judged gone against.
+  Iterable<(String, PlanningAttention)> get _said sync* {
+    for (final board in boards.sources) {
+      for (final story in board.stories) {
+        for (final row in board.runs.storyAttention(story)) {
+          yield (boards.machineOf(board), row);
+        }
+      }
+    }
+  }
+
+  /// The provider and project of each board read whole: live, complete, and every story's work read.
+  Set<(String, String)> get _readWhole => {
+    for (final board in boards.sources)
+      if (board.live && board.snapshot?.complete == true && board.stories.every(board.runs.endedCurrent))
+        (boards.machineOf(board), board.project),
+  };
+
+  bool Function(PlanningStoryEnd) _endGone() {
+    final said = {for (final (provider, row) in _said) ?row.endOn(provider)};
+    final whole = _readWhole;
+    final gone = _placeGone();
+    return (mark) =>
+        gone(mark.machine, mark.project) || !said.contains(mark) && whole.contains((mark.machine, mark.project));
+  }
+
+  /// Whether a row put away hides nothing any more: its board, read whole, says it no longer or otherwise; no machine
+  /// lists its project, each having answered with its whole list; or its provider is neither a machine nor a provider
+  /// any more. What cannot be read now keeps it.
+  bool Function(PlanningPutAway) _readingGone() {
+    final said = {for (final (provider, row) in _said) ?row.putAwayOn(provider)};
+    final whole = _readWhole;
+    final gone = _placeGone();
+    return (mark) =>
+        gone(mark.machine, mark.project) || whole.contains((mark.machine, mark.project)) && !said.contains(mark);
+  }
+
+  /// Whether a mark's provider or its project is gone, once the machines, or their lists, are read.
+  bool Function(String provider, String project) _placeGone() {
+    final machines = host.machines.value;
+    final listed = machines.isNotEmpty && machines.every((each) => each.reached && each.projects != null)
+        ? {
+            for (final machine in machines)
+              for (final project in machine.projects!) project.name,
+          }
+        : null;
+    final providers = client.providers;
+    final known = providers.isEmpty || machines.isEmpty
+        ? null
+        : {
+            for (final machine in machines) machine.name,
+            for (final provider in providers) provider.name,
+            for (final board in boards.sources) boards.machineOf(board),
+          };
+    return (provider, project) =>
+        known != null && !known.contains(provider) || listed != null && !listed.contains(project);
+  }
+
+  @override
+  void dispose() {
+    if (!disposed) marks.removeListener(changed);
+    super.dispose();
+  }
+}

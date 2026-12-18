@@ -226,7 +226,7 @@ class _PlansPageState extends State<_PlansView> {
     spacing: 6,
     children: [
       Text(_where, style: const TextStyle(fontSize: 15, color: _Colors.muted)),
-      const Text('› Planning ›', style: TextStyle(fontSize: 15, color: _Colors.faint)),
+      const Text('›', style: TextStyle(fontSize: 15, color: _Colors.faint)),
       const Text(
         'Plans',
         style: TextStyle(fontSize: 15, color: _Colors.ink, fontWeight: FontWeight.w500),

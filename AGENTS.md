@@ -20,8 +20,8 @@ follows it.
   Spring, proven by unit tests over fakes; the app only wires it to HTTP.
 - **The OpenAPI description is the contract with the window**, written first; the app serves exactly what it describes.
 - **The window's planning screen is a Flutter package in `screen/`**, because the window is Flutter and embeds it by a
-  Git ref and the path `screen`. It is one building block of the window, `PlanningBlock`: it implements the window's
-  contract `porelo_block` and asks the window through that contract alone. Maven drives Flutter there as the window's build does; the module is listed only
+  Git ref and the path `screen`. It is two building blocks of the window, `BoardBlock` and `PlansBlock`, over one
+  connection: they implement the window's contract `porelo_block` and ask the window through that contract alone. Maven drives Flutter there as the window's build does; the module is listed only
   under the root's profile `all`, so a Java build needs no Flutter, and the Build workflow runs it in a job of its own.
 - **A change that shows something on the planning screen is looked at, not only tested**, before it is handed over:
   the screen is rendered headless with real fonts and each screenshot is checked by eye for clipping, overlap, wrong

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../shared/hooks.dart';
+import '../shared/place_text.dart';
 
 /// What the plans' pages show.
 enum PlansView {
@@ -17,6 +18,30 @@ enum PlansView {
 class PlansPlace extends PlanningPlace {
   /// Takes the place; all absent is every plan the machine's planner keeps.
   const PlansPlace({super.project, super.source, super.story, super.issue, this.view = PlansView.plans, this.plan});
+
+  /// The place [text] names; the machine's plans for a text of another version or one that names none.
+  factory PlansPlace.of(String? text) {
+    final parts = placeParts(text);
+    final story = parts['story'];
+    return PlansPlace(
+      project: parts['project'],
+      source: parts['source'],
+      story: story,
+      issue: story == null ? null : parts['issue'],
+      view: PlansView.values.where((each) => each.name == parts['view']).firstOrNull ?? PlansView.plans,
+      plan: parts['plan'],
+    );
+  }
+
+  @override
+  String get written => placeText({
+    'project': ?project,
+    'source': ?source,
+    'story': ?story,
+    'issue': ?issue,
+    'view': view.name,
+    'plan': ?plan,
+  });
 
   /// The view shown; on a story or an issue, the view it was opened from.
   final PlansView view;

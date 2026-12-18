@@ -4,9 +4,9 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block/block_place.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
+
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, {bool here = false}) => BlockMachine(
   id: id,
@@ -45,12 +45,12 @@ void main() {
       changes: host.machines,
       currentProvider: () => host.machines.value.where((each) => each.current).firstOrNull?.name,
     );
-    final block = PlanningBlock(host, client: client);
+    final block = BothBlocks(host, client: client);
     addTearDown(block.dispose);
     final story = (laptop.boards['demo']!['stories'] as List).cast<Map<String, dynamic>>().first['id'] as String;
     final place = BlockPlace(
       machine: 'laptop',
-      place: planningPlaceWritten(BoardPlace(project: 'demo', source: 'laptop', story: story)),
+      place: BoardPlace(project: 'demo', source: 'laptop', story: story).written,
     );
     host.go(place);
     const frame = BlockPageFrame(note: SizedBox(), help: SizedBox());

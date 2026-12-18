@@ -5,10 +5,8 @@ import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
-import 'block_place.dart';
 import 'machine_planner.dart' show listedMachine;
 import 'planner_project_list.dart';
-import '../board/board_place.dart';
 import '../plans/planning_client.dart';
 import '../plans/planner_source.dart';
 import '../plans/start_hooks.dart';
@@ -34,8 +32,20 @@ BlockMachine? planningMachineOf(
   PlanningClient client,
   PlannerSource source, {
   String? project,
+}) => providerMachineOf(
+  machines,
+  client,
+  client.providers.where((provider) => identical(provider.planner, source)).firstOrNull,
+  project: project,
+);
+
+/// The machine [provider] of [client] stands for, as [planningMachineOf] names it.
+BlockMachine? providerMachineOf(
+  Iterable<BlockMachine> machines,
+  PlanningClient client,
+  PlanningProvider? provider, {
+  String? project,
 }) {
-  final provider = client.providers.where((provider) => identical(provider.planner, source)).firstOrNull;
   if (provider == null) return null;
   final named = machines.where((machine) => machine.name == provider.name).firstOrNull;
   if (named != null) return named;
@@ -60,7 +70,22 @@ Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
 class BlockPlanningHost
     implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock, PlanningMachineProjects, PlanningMachinePage {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
-  BlockPlanningHost(this.window, {required this.planner, this.listed, this.machineId});
+  ///
+  /// [read] gives the place a text of the window names, and [open] the block's first page of a project.
+  BlockPlanningHost(
+    this.window, {
+    required this.planner,
+    required this.read,
+    required this.open,
+    this.listed,
+    this.machineId,
+  });
+
+  /// The place of the block's own pages a text of the window names.
+  final PlanningPlace Function(String? text) read;
+
+  /// The block's first page of a project.
+  final PlanningPlace Function(String project) open;
 
   /// The machine whose planner this host stands for; null for this computer's.
   final String? machineId;
@@ -109,21 +134,17 @@ class BlockPlanningHost
   PlanningProjectsGap get gap => listed?.gap ?? PlanningProjectsGap.noAnswer;
 
   @override
-  void goTo(BlockMachine machine, String project) => window.go(
-    BlockPlace(
-      place: planningPlaceWritten(BoardPlace(project: project)),
-      machine: machine.id,
-    ),
-  );
+  void goTo(BlockMachine machine, String project) =>
+      window.go(BlockPlace(place: open(project).written, machine: machine.id));
 
   @override
-  PlanningPlace get place => planningPlaceOf((window.place ?? drawn)?.place);
+  PlanningPlace get place => read((window.place ?? drawn)?.place);
 
   /// Names the machine of every place, this computer's as the window lists it when the screen goes there: the rows
   /// stand under each machine, and a place of no machine selects none.
   @override
   void go(PlanningPlace place) =>
-      window.go(BlockPlace(place: planningPlaceWritten(place), machine: machineId ?? listedMachine(window, null)?.id));
+      window.go(BlockPlace(place: place.written, machine: machineId ?? listedMachine(window, null)?.id));
 
   @override
   Future<void> openLink(Uri address) => window.openLink(address);

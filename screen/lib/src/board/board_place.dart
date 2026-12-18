@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../shared/hooks.dart';
+import '../shared/place_text.dart';
 
 /// Which stories the board shows by where their issues stand; each value keeps the stories with at least one issue of
 /// it.
@@ -35,6 +36,23 @@ enum PlanningFilter {
 class BoardPlace extends PlanningPlace {
   /// Takes the place; all absent is the board of the chosen project, unfiltered.
   const BoardPlace({super.project, super.source, super.story, super.issue, this.filter});
+
+  /// The place [text] names; the board for a text of another version or one that names none.
+  factory BoardPlace.of(String? text) {
+    final parts = placeParts(text);
+    final story = parts['story'];
+    return BoardPlace(
+      project: parts['project'],
+      source: parts['source'],
+      story: story,
+      issue: story == null ? null : parts['issue'],
+      filter: PlanningFilter.values.where((each) => each.name == parts['filter']).firstOrNull,
+    );
+  }
+
+  @override
+  String get written =>
+      placeText({'project': ?project, 'source': ?source, 'story': ?story, 'issue': ?issue, 'filter': ?filter?.name});
 
   /// The board's filter, or null to show every story; kept on a story or an issue for the way back.
   final PlanningFilter? filter;

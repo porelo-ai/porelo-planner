@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block/planning_block.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, {bool here = false, List<String> listed = const []}) => BlockMachine(
   id: id,
@@ -61,7 +61,7 @@ void main() {
     tester.view.physicalSize = const Size(900, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final planning = PlanningBlock(host);
+    final planning = BothBlocks(host);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

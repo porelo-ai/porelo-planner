@@ -8,7 +8,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
@@ -17,6 +16,7 @@ import 'package:porelo_planning/src/board/planning_board.dart';
 
 import 'support/plan_support.dart';
 import 'support/story_work_support.dart';
+import 'support/both_blocks.dart';
 
 /// The planner's mock plan, over the mock board's own made-up stories and issues.
 Map<String, dynamic> _plan() =>
@@ -78,8 +78,8 @@ List<String> _draftIssues(MockPlanningSource source) => [
 void main() {
   // Harm: the window has no way to the plan, or a place naming it opens the board.
   test('the block names a Plan view, kept in the text of its place', () {
-    final text = planningPlaceWritten(const PlansPlace(project: 'demo', view: PlansView.plan));
-    expect(planningPlaceOf(text), const PlansPlace(project: 'demo', view: PlansView.plan));
+    final text = const PlansPlace(project: 'demo', view: PlansView.plan).written;
+    expect(placeOf(text), const PlansPlace(project: 'demo', view: PlansView.plan));
   });
 
   // Harm: the plan the planner computed is not what the person sees, by lane and name.

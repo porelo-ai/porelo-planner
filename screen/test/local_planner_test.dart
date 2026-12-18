@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
@@ -14,6 +13,7 @@ import 'package:porelo_planning/src/block/planner_log_level.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 void main() {
   late PlannerPlace here;
@@ -241,7 +241,7 @@ void main() {
     await local.reach();
     final host = FakeBlockHost();
     addTearDown(host.dispose);
-    final block = PlanningBlock(host, client: local);
+    final block = BothBlocks(host, client: local);
     addTearDown(block.dispose);
     final before = running.calls.length;
 

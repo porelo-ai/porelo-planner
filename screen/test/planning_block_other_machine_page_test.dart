@@ -5,12 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block/block_window.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
   id: id,
@@ -95,11 +94,11 @@ void main() {
     host.dispose();
   });
 
-  Future<PlanningBlock> opened(WidgetTester tester) async {
+  Future<BothBlocks> opened(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final block = PlanningBlock(host);
+    final block = BothBlocks(host);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -118,7 +117,7 @@ void main() {
     return block;
   }
 
-  Future<void> closed(WidgetTester tester, PlanningBlock block) async {
+  Future<void> closed(WidgetTester tester, BothBlocks block) async {
     // The requests the open page still has in flight end before the page goes.
     for (var turn = 0; turn < 5; turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -148,7 +147,7 @@ void main() {
 
   // Harm: this computer's hold sent to another machine's page.
   test('this computer\'s planner opens this computer\'s page', () {
-    final planning = BlockPlanningHost(host, planner: 'planner-here');
+    final planning = boardWindow(host, planner: 'planner-here');
 
     expect(planning.openMachinePage(provider: 'planner-here'), isTrue, reason: 'this computer is listed');
     expect(host.openedMachines, ['a-id'], reason: 'this computer\'s page');
@@ -157,7 +156,7 @@ void main() {
   // Harm: the plan view's way to the installation opens the machine's page but not its Installation entry, or
   // a hold's page opens at that entry.
   test('the installation\'s section reaches the window, a plain page opens without one', () {
-    final planning = BlockPlanningHost(host, planner: 'planner-here');
+    final planning = boardWindow(host, planner: 'planner-here');
 
     expect(
       planning.openMachinePage(provider: 'planner-here', section: PlanningMachinePage.installation),
@@ -172,7 +171,7 @@ void main() {
   // Harm: a machine the window no longer lists opened as nothing while the line says nothing, so the person thinks
   // the hold was lifted; or the page of another machine opened in its stead.
   test('a machine the window no longer lists opens nothing and says so', () {
-    final planning = BlockPlanningHost(host, planner: null, machineId: 'gone-id');
+    final planning = boardWindow(host, planner: null, machineId: 'gone-id');
 
     expect(planning.openMachinePage(provider: 'Build box'), isFalse, reason: 'its machine is not listed');
     expect(host.openedMachines, isEmpty, reason: 'no other machine\'s page opens in its stead');

@@ -5,7 +5,7 @@ sub-agents, and time running from left to right. The planner computes the plan; 
 
 ## You want to see every plan of the machine
 
-Open Plans under Planning in the Porelo window; the row carries how many plans the machine's planner keeps. The page
+Open Plans under the machine in the Porelo window; the row carries how many plans the machine's planner keeps. The page
 lists each plan of every project planned there: running, drafted and ended. A row says the plan's project, its stories
 and issues, how many are built, since when it runs and when it ends, and for a running plan how much of its time and of
 its tokens it used; a draft says its open checks or that it is ready to release.

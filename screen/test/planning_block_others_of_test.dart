@@ -3,8 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
+
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
   id: id,
@@ -59,7 +60,7 @@ void main() {
     final hereClient = MockPlanningClient.of(here);
     final thereClient = MockPlanningClient.of(there, name: 'b');
     final asked = <String>[];
-    final block = PlanningBlock(
+    final block = BothBlocks(
       host,
       client: hereClient,
       othersOf: (machine) {

@@ -5,13 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block/block_place.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/both_blocks.dart';
 
 /// The title the second machine reports for the story both machines plan.
 const _elsewhereTitle = 'Story supplied by another machine';
@@ -190,7 +189,7 @@ void main() {
       changes: host.machines,
       currentProvider: () => 'laptop',
     );
-    final block = PlanningBlock(host, client: client);
+    final block = BothBlocks(host, client: client);
     addTearDown(block.dispose);
     addTearDown(
       () => tester.runAsync(() async {
@@ -200,7 +199,7 @@ void main() {
     );
     const frame = BlockPageFrame(note: SizedBox(), help: SizedBox());
     Future<void> show(PlanningPlace at) async {
-      final place = BlockPlace(machine: 'laptop', place: planningPlaceWritten(at));
+      final place = BlockPlace(machine: 'laptop', place: at.written);
       host.go(place);
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: block.page(place, frame))));
       await _turns(tester);

@@ -5,14 +5,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/own_planner.dart';
+import 'support/both_blocks.dart';
 
 BlockMachine _machine(String id, {bool here = false, bool watched = true}) => BlockMachine(
   id: id,
@@ -71,7 +70,7 @@ void main() {
     return made;
   }
 
-  PlanningBlock block() {
+  BothBlocks block() {
     final local = LocalPlanner(
       service: PlannerService(run: UserService(UserService.missing).run, osRelease: () async => null),
       packagesChangedAt: () async => null,
@@ -81,7 +80,7 @@ void main() {
       poll: const Duration(milliseconds: 20),
       follow: const Duration(milliseconds: 40),
     );
-    final made = PlanningBlock(host, client: local);
+    final made = BothBlocks(host, client: local);
     disposables
       ..add(made.dispose)
       ..add(local.dispose);
@@ -89,7 +88,7 @@ void main() {
     return made;
   }
 
-  Map<String, (int?, String?)> rows(PlanningBlock block, String? machine) => {
+  Map<String, (int?, String?)> rows(BothBlocks block, String? machine) => {
     for (final entry in block.entries(machine).value) entry.id: (entry.count, entry.countWords),
   };
 
@@ -101,12 +100,12 @@ void main() {
     host.machines.value = [_machine('laptop', here: true), _machine('build'), _machine('asleep', watched: false)];
     final planning = block();
 
-    await _until(() => rows(planning, 'laptop')['planning']?.$1 != null, 'this computer\'s count');
-    await _until(() => rows(planning, 'build')['planning']?.$1 != null, 'the other machine\'s count');
+    await _until(() => rows(planning, 'laptop')['board']?.$1 != null, 'this computer\'s count');
+    await _until(() => rows(planning, 'build')['board']?.$1 != null, 'the other machine\'s count');
 
-    expect(rows(planning, 'laptop').keys, ['planning', 'board', 'plans'], reason: 'the three rows, in order');
-    expect(rows(planning, 'laptop')['planning'], (5, '5 items need you'), reason: 'the sum of its rows');
-    expect(rows(planning, 'build')['planning'], (1, '1 item needs you'), reason: 'its own planner\'s sum');
+    expect(rows(planning, 'laptop').keys, ['board', 'plans'], reason: 'the two rows, in order');
+    expect(rows(planning, 'laptop')['board'], (5, '5 items need you'), reason: 'the sum of its rows');
+    expect(rows(planning, 'build')['board'], (1, '1 item needs you'), reason: 'its own planner\'s sum');
     expect(rows(planning, 'laptop')['board'], (5, '5 items need you'), reason: 'each of the rows carries it');
     expect(planning.entries(null).value, isEmpty, reason: 'nothing of planning stands at the top of the tree');
     expect(planning.entries('asleep').value, isEmpty, reason: 'a machine that is not watched has none');
@@ -121,11 +120,11 @@ void main() {
     host.machines.value = [_machine('laptop', here: true), _machine('build')];
     final planning = block();
 
-    await _until(() => rows(planning, 'laptop')['planning']?.$1 != null, 'this computer\'s count');
+    await _until(() => rows(planning, 'laptop')['board']?.$1 != null, 'this computer\'s count');
     await Future<void>.delayed(const Duration(milliseconds: 200));
 
-    expect(rows(planning, 'build').keys, ['planning', 'board', 'plans'], reason: 'the rows stand all the same');
-    expect(rows(planning, 'build')['planning'], (null, null), reason: 'unknown is no count, never 0');
+    expect(rows(planning, 'build').keys, ['board', 'plans'], reason: 'the rows stand all the same');
+    expect(rows(planning, 'build')['board'], (null, null), reason: 'unknown is no count, never 0');
   });
 
   // Harm: a count that stays as it was when the person's items change at the planner.
@@ -134,13 +133,13 @@ void main() {
     here.serve(served);
     host.machines.value = [_machine('laptop', here: true)];
     final planning = block();
-    await _until(() => rows(planning, 'laptop')['planning']?.$1 == 2, 'the first count');
+    await _until(() => rows(planning, 'laptop')['board']?.$1 == 2, 'the first count');
 
     served.answer = (method, path, _) => (HttpStatus.ok, jsonEncode(_rows(7)));
     (planning.client as LocalPlanner).projectList.renew();
-    await _until(() => rows(planning, 'laptop')['planning']?.$1 == 7, 'the new count');
+    await _until(() => rows(planning, 'laptop')['board']?.$1 == 7, 'the new count');
 
-    expect(rows(planning, 'laptop')['planning'], (7, '7 items need you'), reason: 'the words follow the count');
+    expect(rows(planning, 'laptop')['board'], (7, '7 items need you'), reason: 'the words follow the count');
   });
 
   // Harm: two rows of one machine with one place, of which the window leaves the second out.
@@ -157,7 +156,7 @@ void main() {
     ]) {
       host.go(
         BlockPlace(
-          place: planningPlaceWritten(view.to(project: 'demo', story: 'ST1')),
+          place: view.to(project: 'demo', story: 'ST1').written,
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -192,7 +191,7 @@ void main() {
       await counting(await serving(_rows(1)));
       host.machines.value = [_machine('laptop', here: true), _machine('build')];
       final planning = block();
-      await _until(() => rows(planning, 'build')['planning']?.$1 != null, 'the other machine\'s count');
+      await _until(() => rows(planning, 'build')['board']?.$1 != null, 'the other machine\'s count');
 
       host.machines.value = [_machine('laptop', here: true), _machine('build', watched: false)];
 
@@ -206,7 +205,7 @@ void main() {
       await counting(await serving(_rows(1)));
       host.machines.value = [_machine('laptop', here: true), _machine('build')];
       final planning = block();
-      await _until(() => rows(planning, 'build')['planning']?.$1 != null, 'the other machine\'s count');
+      await _until(() => rows(planning, 'build')['board']?.$1 != null, 'the other machine\'s count');
 
       host.machines.value = [_machine('laptop', here: true)];
 
@@ -225,7 +224,7 @@ void main() {
       await _until(() => remote.calls.any((call) => call.$2 == '/projects'), 'the failed read');
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      expect(rows(planning, 'build')['planning'], (null, null), reason: 'a failed read is no count');
+      expect(rows(planning, 'build')['board'], (null, null), reason: 'a failed read is no count');
       expect(ways.every((way) => !way.closed), isTrue, reason: 'the planner holds its way while the window keeps it');
     });
 
@@ -234,7 +233,7 @@ void main() {
       await counting(await serving(_rows(1)));
       host.machines.value = [_machine('laptop', here: true), _machine('build')];
       final planning = block();
-      await _until(() => rows(planning, 'build')['planning']?.$1 != null, 'the other machine\'s count');
+      await _until(() => rows(planning, 'build')['board']?.$1 != null, 'the other machine\'s count');
       expect(ways.any((way) => !way.closed), isTrue, reason: 'a way is held while the machine is followed');
 
       planning.dispose();
@@ -250,18 +249,16 @@ void main() {
     host.connecting = (machine, service) async => PlannerWay(remote);
     host.machines.value = [_machine('laptop', here: true), _machine('build')];
     final planning = block();
-    await _until(() => rows(planning, 'build')['planning']?.$1 != null, 'the other machine\'s count');
+    await _until(() => rows(planning, 'build')['board']?.$1 != null, 'the other machine\'s count');
     Map<String, String> places(String machine) => {
       for (final entry in planning.entries(machine).value) entry.id: entry.place,
     };
 
     expect(places('laptop'), {
-      'planning': '1?view=board',
       'board': '1',
       'plans': '1?view=plans',
     }, reason: 'this computer with no project chosen and no reviews waiting');
     expect(places('build'), {
-      'planning': '1?view=board',
       'board': '1',
       'plans': '1?view=plans',
     }, reason: 'another machine opens its own boards, with no project chosen');
@@ -270,12 +267,10 @@ void main() {
     await _until(() => places('laptop')['board'] == '1?project=demo&source=local', 'the project shown');
 
     expect(places('laptop'), {
-      'planning': '1?view=board',
       'board': '1?project=demo&source=local',
       'plans': '1?view=plans',
     }, reason: 'this computer\'s rows follow the project shown');
     expect(places('build'), {
-      'planning': '1?view=board',
       'board': '1',
       'plans': '1?view=plans',
     }, reason: 'another machine\'s rows never take this computer\'s project');

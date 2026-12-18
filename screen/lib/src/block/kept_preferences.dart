@@ -5,8 +5,8 @@ import 'package:porelo_block/porelo_block.dart';
 
 import '../board/planning_board.dart';
 
-/// The boards' view choices by project, kept in the window's store: the priority limit and what is folded or unfolded;
-/// and the Plans page's sort by machine. A search and a scroll position stay this window's own.
+/// The boards' view choices by project, kept in the window's store: the priority limit and what is folded or unfolded.
+/// A search and a scroll position stay this window's own.
 class KeptPreferences {
   /// Reads the choices of [store]; [onProblem] takes what could not be read or kept.
   KeptPreferences(this.store, {this.onProblem}) {
@@ -17,36 +17,6 @@ class KeptPreferences {
     } on Object catch (error) {
       onProblem?.call("The board's view choices cannot be read: ${error.runtimeType}.");
     }
-    try {
-      final text = store.read(plansKey);
-      if (text != null) {
-        for (final MapEntry(:key, :value) in (jsonDecode(text) as Map<String, dynamic>).entries) {
-          if (value is String) _plansSorts[key] = value;
-        }
-      }
-    } on Object catch (error) {
-      onProblem?.call("The Plans page's sort cannot be read: ${error.runtimeType}.");
-    }
-  }
-
-  /// The key the Plans page's sorts are kept under, by machine.
-  static const plansKey = 'plansSort';
-
-  final _plansSorts = <String, String>{};
-
-  /// The Plans page's sort kept for [machine], by its name; null where none was chosen there.
-  String? plansSortOf(String machine) => _plansSorts[machine];
-
-  /// Keeps [sort] as the Plans page's sort for [machine].
-  void keepPlansSort(String machine, String sort) {
-    if (_plansSorts[machine] == sort) return;
-    _plansSorts[machine] = sort;
-    final text = jsonEncode(_plansSorts);
-    _tail = _tail
-        .then((_) => store.write(plansKey, text))
-        .catchError(
-          (Object error) => onProblem?.call("The Plans page's sort could not be kept: ${error.runtimeType}."),
-        );
   }
 
   /// The window's store.
