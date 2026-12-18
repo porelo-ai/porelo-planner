@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -61,6 +62,52 @@ public interface CommandQueue {
      */
     default @Nullable Board readAfter(final Set<String> written) {
         return null;
+    }
+
+    /** What a queue tells of a group by its id alone, as after a stop of the planner. */
+    sealed interface Known {
+
+        /**
+         * It is written whole.
+         *
+         * @param items the items it wrote or made, a new idea's story first
+         */
+        record Written(List<String> items) implements Known {
+
+            /** Copies the items. */
+            public Written {
+                items = List.copyOf(items);
+            }
+        }
+
+        /** The queue surely never took it, so nothing of it was sent. */
+        record NeverTaken() implements Known {}
+
+        /** It waits, runs, is held or left, or the queue cannot tell. */
+        record Untold() implements Known {}
+    }
+
+    /**
+     * Tells what the queue knows of a group it may have taken. A queue that keeps no groups cannot
+     * tell.
+     *
+     * @param group the group's id
+     * @return what it knows
+     */
+    default Known known(final String group) {
+        return new Known.Untold();
+    }
+
+    /**
+     * Lets go of a group kept refused of which surely nothing was written, so its caller may make
+     * the same save anew and no copy of it is sent beside. A queue that cannot tell lets go of
+     * none.
+     *
+     * @param group the group's id
+     * @return whether it is let go; false when any of it may stand, waits or runs
+     */
+    default boolean letGo(final String group) {
+        return false;
     }
 
     /**

@@ -1021,7 +1021,7 @@ final class WritePaths {
                 path(
                         "the report reader, an idea",
                         "",
-                        "ReportTaking.take ReportTaking.drain",
+                        "ReportTaking.take ReportTaking.mark HandedIdeas.save HandedIdeas.ended",
                         (rig, n) -> {
                             final Reports reports = new Reports();
                             for (int at = 0; at < n; at++) {

@@ -918,6 +918,38 @@ final class CommandRunner implements CommandQueue {
         }
     }
 
+    @Override
+    public boolean letGo(final String group) {
+        enter();
+        try {
+            if (!take(group)) {
+                return false;
+            }
+            try {
+                return outbox.letGo(group);
+            } finally {
+                hand(group);
+            }
+        } finally {
+            leave();
+        }
+    }
+
+    /**
+     * Tells what the runner and its outbox hold of a group.
+     *
+     * @param group the group's id
+     * @return what they hold, or null when nothing of it is here
+     */
+    @Nullable Known held(final String group) {
+        synchronized (gate) {
+            if (running.contains(group)) {
+                return new Known.Untold();
+            }
+        }
+        return outbox.known(group);
+    }
+
     /** Takes a group for this thread alone; false when another thread runs it. */
     private boolean take(final String group) {
         synchronized (gate) {

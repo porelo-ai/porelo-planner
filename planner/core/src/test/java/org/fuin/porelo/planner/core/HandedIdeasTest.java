@@ -134,6 +134,180 @@ class HandedIdeasTest {
         assertThat(store.attempts).as("no save is tried").isZero();
     }
 
+    /** A queue that stops before it sends its first group and then tells what it is given. */
+    private final class Stopping implements org.fuin.porelo.planner.store.CommandQueue {
+
+        private final org.fuin.porelo.planner.store.DirectQueue direct =
+                new org.fuin.porelo.planner.store.DirectQueue(store);
+
+        private final List<String> submitted = new ArrayList<>();
+
+        private final List<String> asked = new ArrayList<>();
+
+        private final Known tells;
+
+        /** Whether the group asked about is kept refused with nothing of it written. */
+        private boolean lets;
+
+        private Stopping(final Known tells) {
+            this.tells = tells;
+        }
+
+        @Override
+        public org.fuin.porelo.planner.store.CommandOutcome submit(
+                final org.fuin.porelo.planner.store.CommandGroup group) {
+            submitted.add(group.id());
+            if (submitted.size() == 1) {
+                throw new StoreException.Busy("porelo-project");
+            }
+            return direct.submit(group);
+        }
+
+        @Override
+        public Known known(final String group) {
+            asked.add(group);
+            return tells;
+        }
+
+        @Override
+        public boolean letGo(final String group) {
+            return lets;
+        }
+    }
+
+    @Test
+    void anIdeaNotedAndNeverSentBeforeAStopIsSavedByTheNextRead() {
+        // Harm: the planner stops between the note and the write, and the person's idea is refused
+        // for ever though nothing of it was ever sent.
+        final Stopping queue =
+                new Stopping(new org.fuin.porelo.planner.store.CommandQueue.Known.NeverTaken());
+        run = new WorkRun(store, store.rules, record, Clock.systemUTC(), why -> {}, queue);
+        reported();
+        assertThat(take().stories()).as("stopped before it was sent").isEmpty();
+        assertThat(record.value.ideas().get(KEY).status()).isEqualTo(HandedIdeas.PENDING);
+
+        final ReportTaking.Outcome again = take();
+
+        assertThat(again.stories()).as("saved now").containsExactly(KEY + " ST1");
+        assertThat(store.saved).as("once").hasSize(1);
+        assertThat(queue.asked)
+                .as("the queue asked about the very save noted")
+                .containsExactly(queue.submitted.getFirst());
+        assertThat(record.value.reports().get(TASK).seq()).isEqualTo(1);
+    }
+
+    @Test
+    void anIdeaRefusedBeforeAStopWithNothingWrittenIsSavedByTheNextRead() {
+        // Harm: the planner stops between the refusal and its note, and the person's idea is
+        // refused for ever though surely nothing of it was written.
+        final Stopping queue =
+                new Stopping(new org.fuin.porelo.planner.store.CommandQueue.Known.Untold());
+        queue.lets = true;
+        run = new WorkRun(store, store.rules, record, Clock.systemUTC(), why -> {}, queue);
+        reported();
+        take();
+
+        final ReportTaking.Outcome again = take();
+
+        assertThat(again.stories()).as("saved now").containsExactly(KEY + " ST1");
+        assertThat(store.saved).as("once").hasSize(1);
+    }
+
+    @Test
+    void anIdeaThatCannotBeToldNeverKeepsTheReportsAfterItFromBeingTaken() {
+        // Harm: one idea whose save no one can tell of hides every later idea of its task.
+        final Stopping queue =
+                new Stopping(new org.fuin.porelo.planner.store.CommandQueue.Known.Untold());
+        run = new WorkRun(store, store.rules, record, Clock.systemUTC(), why -> {}, queue);
+        reported();
+        take();
+        porelo.report(TASK, "idea", "good");
+
+        final ReportTaking.Outcome again = take();
+
+        assertThat(again.refused()).as("the one in doubt").singleElement().asString().contains(KEY);
+        assertThat(again.stories()).as("the next one").containsExactly(TASK + "#2 ST1");
+        assertThat(record.value.reports().get(TASK).seq()).isEqualTo(2);
+    }
+
+    @Test
+    void theFirstReadOfTheBoardForAnIdeaHoldsNoLockOfTheRecord() {
+        // Harm: on a project whose board is not read yet, every save waits for the whole read.
+        final List<Boolean> locked = new ArrayList<>();
+        store.unread = () -> locked.add(Thread.holdsLock(record));
+        reported();
+
+        assertThat(take().stories()).containsExactly(KEY + " ST1");
+
+        assertThat(locked).as("the read, and whether the record was locked").containsExactly(false);
+    }
+
+    @Test
+    void anIdeaWrittenBeforeAStopAndNotNotedAsSuchIsTakenWithItsStory() {
+        // Harm: the story stands on the board, and the person is told its report was refused.
+        final Stopping queue =
+                new Stopping(
+                        new org.fuin.porelo.planner.store.CommandQueue.Known.Written(
+                                List.of("ST4", "AA1")));
+        run = new WorkRun(store, store.rules, record, Clock.systemUTC(), why -> {}, queue);
+        reported();
+        take();
+
+        final ReportTaking.Outcome again = take();
+
+        assertThat(again.stories()).as("the story that stands").containsExactly(KEY + " ST4");
+        assertThat(store.attempts).as("no second idea").isZero();
+        assertThat(record.value.ideas().get(KEY).status()).isEqualTo(HandedIdeas.DONE);
+        assertThat(record.value.reports().get(TASK).seq()).isEqualTo(1);
+    }
+
+    @Test
+    void anotherSaveOfTheRecordEndsWhileAnIdeaIsWritten() {
+        // Harm: every save of the project hangs for as long as the tracker takes over an idea.
+        store.during =
+                () -> {
+                    try {
+                        return java.util.concurrent.CompletableFuture.supplyAsync(
+                                        () -> {
+                                            run.discussed("6f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f");
+                                            return "ended";
+                                        })
+                                .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (final java.util.concurrent.TimeoutException waits) {
+                        return "waits";
+                    } catch (final InterruptedException
+                            | java.util.concurrent.ExecutionException failed) {
+                        throw new AssertionError(failed);
+                    }
+                };
+        reported();
+
+        final ReportTaking.Outcome outcome = take();
+
+        assertThat(store.seen).as("the other save").containsExactly("ended");
+        assertThat(outcome.stories()).as("the idea saved").containsExactly(KEY + " ST1");
+        assertThat(record.value.followed())
+                .as("what the other wrote is kept")
+                .containsKeys(OFFER, "6f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f");
+        assertThat(record.wentBack).as("no generation written twice").isFalse();
+    }
+
+    @Test
+    void aMarkMovedOnWhileAnIdeaIsWrittenNeverMovesBack() {
+        // Harm: reports taken already are read again and refused or saved once more.
+        store.during =
+                () -> {
+                    record.value = ReportTaking.marked(record.value, TASK, 9);
+                    return "moved";
+                };
+        reported();
+
+        take();
+
+        assertThat(record.value.reports().get(TASK).seq()).as("the mark").isEqualTo(9);
+        assertThat(record.value.ideas().get(KEY).status()).isEqualTo(HandedIdeas.DONE);
+    }
+
     @Test
     void anIdeaIsSavedOnABoardAnotherSaveMovedWithoutReadingItWhole() {
         // Harm: every idea taken after another save reads the whole project inside the work
@@ -425,6 +599,9 @@ class HandedIdeasTest {
 
         java.util.function.@org.jspecify.annotations.Nullable Supplier<String> during;
 
+        /** Run once by the first call for the board, as a whole read of the tracker. */
+        @org.jspecify.annotations.Nullable Runnable unread;
+
         int attempts;
 
         int refreshes;
@@ -439,6 +616,11 @@ class HandedIdeasTest {
 
         @Override
         public Board board() {
+            final Runnable read = unread;
+            if (read != null) {
+                unread = null;
+                read.run();
+            }
             return shown;
         }
 

@@ -24,7 +24,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Saves an idea a task reported once per report, keyed by the task's name and the report's number:
  * the key is written as pending before the store saves and as done with the story's id after, so
- * neither a report read again nor a planner stopped mid-save makes a second story.
+ * neither a report read again nor a planner stopped mid-save makes a second story. The record is
+ * free while the store saves. A key a stop left pending is settled by what the queue tells of the
+ * save: its story is taken, one never sent is saved, and one the queue cannot tell of is refused.
  */
 public final class HandedIdeas {
 
@@ -102,6 +104,11 @@ public final class HandedIdeas {
         }
     }
 
+    /** Whether an id may be a new story's, as {@link #validate} takes it. */
+    private static boolean isStory(final String id) {
+        return Ids.isReference(id) || id.matches("ST[1-9][0-9]{0,4}");
+    }
+
     /**
      * Checks a report's idea as the record keeps it.
      *
@@ -121,8 +128,7 @@ public final class HandedIdeas {
         switch (handed.status()) {
             case DONE -> {
                 // A tracker answers the new story's reference, the mock board an ST number.
-                if (story == null
-                        || !Ids.isReference(story) && !story.matches("ST[1-9][0-9]{0,4}")) {
+                if (story == null || !isStory(story)) {
                     throw new IllegalArgumentException("a handed idea fails its check");
                 }
                 Ids.story(story);
@@ -138,12 +144,12 @@ public final class HandedIdeas {
     }
 
     /**
-     * Saves a report's idea under the record's lock.
+     * Saves a report's idea, the record's lock held to note its begin and its end alone. One caller
+     * at a time: a key found pending is one a stop left, never one being saved now.
      *
      * @param store the project's store
      * @param queue the project's command queue, which writes the idea
-     * @param session the locked record
-     * @param snapshot the record as read under the lock
+     * @param record the work record, not locked
      * @param key the report's key, checked
      * @param idea the idea
      * @param shape the faults of the idea's shape its reader found
@@ -151,54 +157,48 @@ public final class HandedIdeas {
      *     in the same write
      * @return the story's id
      * @throws WorkRefusal {@code IdeaRefused} for an idea its check refuses, or a report whose save
-     *     is pending or partly pushed; others as the record or the store refuse
+     *     is partly pushed, or pending with nothing the queue can tell of it; others as the record
+     *     or the store refuse
      */
     static String save(
             final PlanningStore store,
             final CommandQueue queue,
-            final WorkRun.Session session,
-            final Snapshot snapshot,
+            final WorkRun.Record record,
             final String key,
             final NewIdeas.Idea idea,
             final List<String> shape,
             final java.util.function.UnaryOperator<Snapshot> taken) {
-        final Handed known = snapshot.ideas().get(key);
-        if (known != null) {
-            return known(known);
+        final Handed noted = record.latest().ideas().get(key);
+        if (noted == null || PENDING.equals(noted.status())) {
+            // A board not read yet is read whole here, where no other save waits for it.
+            store.board();
         }
-        final Board board = store.board();
-        final NewIdea checked = NewIdeas.check(board, idea, shape);
-        // A run whose story is gone would be taken over by a new story saved under its ID; it goes
-        // in the same write that records the save as pending, so no stop between them keeps it.
-        final Snapshot pending =
-                with(
-                        RunSaves.withoutGoneRuns(snapshot, board),
-                        key,
-                        new Handed(PENDING, null, List.of(), next(snapshot)));
-        session.preflight(pending);
-        session.write(pending);
+        final Begun begun =
+                record.locked(session -> begin(store, queue, session, key, idea, shape, taken));
+        if (begun instanceof Stands stands) {
+            return stands.story();
+        }
+        final Due due = (Due) begun;
         // An idea changes no item held, so no other save refuses it and no board is read whole;
         // its own check runs once more where the store saves it.
         // The command's id is the group's own, so an idea held in the outbox never blocks a later
         // idea's save under the same id.
-        final String group = UUID.randomUUID().toString();
+        final String group = group(key, due.pending());
         final Command.CreateIdea create =
                 new Command.CreateIdea(
                         group + "/0",
-                        checked,
+                        due.idea(),
                         Basis.none(),
                         new Recheck(
                                 Set.of(),
                                 Set.of(),
                                 dependencies -> NewIdeas.check(dependencies.board(), idea, shape)));
-        // A queue that fails to answer may have written the idea: the report stays pending, so a
-        // report read again is refused rather than saved a second time.
+        // A queue that fails to answer may have written the idea: the report stays pending, and
+        // the next read asks the queue what became of it.
         final CommandOutcome outcome = queue.submit(new CommandGroup(group, List.of(create)));
         if (outcome instanceof CommandOutcome.Done done) {
             final String story = Objects.requireNonNull(done.created().get(create.id())).item();
-            session.write(
-                    taken.apply(
-                            with(pending, key, new Handed(DONE, story, List.of(), next(pending)))));
+            ended(record, key, due.pending(), now -> taken.apply(done(now, key, story)));
             return story;
         }
         final Throwable refused;
@@ -214,14 +214,109 @@ public final class HandedIdeas {
             unwritten = false;
         }
         if (refused instanceof StoreException.PartlySaved partly) {
-            session.write(
-                    with(pending, key, new Handed(PARTLY, null, partly.pushed(), next(pending))));
+            ended(
+                    record,
+                    key,
+                    due.pending(),
+                    now -> with(now, key, new Handed(PARTLY, null, partly.pushed(), next(now))));
         } else if (unwritten) {
-            session.write(without(pending, key));
+            ended(record, key, due.pending(), now -> without(now, key));
         }
         // A refusal that may have written keeps the report pending, so no read again makes a
         // second idea.
         throw RunSaves.passedOn(refused);
+    }
+
+    /** What the record's first step found of a report's idea. */
+    private sealed interface Begun {}
+
+    /** Its story stands. */
+    private record Stands(String story) implements Begun {}
+
+    /** It is noted as pending and to be saved now. */
+    private record Due(NewIdea idea, Handed pending) implements Begun {}
+
+    /**
+     * Notes the save's begin under the lock, or answers the story that stands: a key a stop left
+     * pending is settled first.
+     */
+    private static Begun begin(
+            final PlanningStore store,
+            final CommandQueue queue,
+            final WorkRun.Session session,
+            final String key,
+            final NewIdeas.Idea idea,
+            final List<String> shape,
+            final java.util.function.UnaryOperator<Snapshot> taken) {
+        Snapshot snapshot = session.read();
+        final Handed known = snapshot.ideas().get(key);
+        if (known != null) {
+            if (!PENDING.equals(known.status())) {
+                return new Stands(known(known));
+            }
+            final String before = group(key, known);
+            switch (queue.known(before)) {
+                case CommandQueue.Known.Written written
+                        when !written.items().isEmpty() && isStory(written.items().getFirst()) -> {
+                    final String story = written.items().getFirst();
+                    session.write(taken.apply(done(snapshot, key, story)));
+                    return new Stands(story);
+                }
+                case CommandQueue.Known.NeverTaken _ -> {
+                    snapshot = without(snapshot, key);
+                    session.write(snapshot);
+                }
+                default -> {
+                    // Refused before the stop with nothing written: it is saved as if never sent.
+                    if (!queue.letGo(before)) {
+                        known(known);
+                    }
+                    snapshot = without(snapshot, key);
+                    session.write(snapshot);
+                }
+            }
+        }
+        // The board held, read where no other writer of the record can begin a run beside it.
+        final Board board = store.board();
+        final NewIdea checked = NewIdeas.check(board, idea, shape);
+        final Handed noted = new Handed(PENDING, null, List.of(), next(snapshot));
+        // A run whose story is gone would be taken over by a new story saved under its ID; it goes
+        // in the same write that records the save as pending, so no stop between them keeps it.
+        final Snapshot pending = with(RunSaves.withoutGoneRuns(snapshot, board), key, noted);
+        session.preflight(pending);
+        session.write(pending);
+        return new Due(checked, noted);
+    }
+
+    /** Notes a save's end on the record as it stands then, unless the key is another's by now. */
+    private static void ended(
+            final WorkRun.Record record,
+            final String key,
+            final Handed pending,
+            final java.util.function.UnaryOperator<Snapshot> change) {
+        record.locked(
+                session -> {
+                    final Snapshot now = session.read();
+                    if (pending.equals(now.ideas().get(key))) {
+                        session.write(change.apply(now));
+                    }
+                    return Boolean.TRUE;
+                });
+    }
+
+    private static Snapshot done(final Snapshot snapshot, final String key, final String story) {
+        return with(snapshot, key, new Handed(DONE, story, List.of(), next(snapshot)));
+    }
+
+    /**
+     * The id of the save of a pending report: drawn from its key and the note's own number, so the
+     * record alone names it after a stop, and a save begun anew never meets the one before it.
+     */
+    private static String group(final String key, final Handed pending) {
+        return UUID.nameUUIDFromBytes(
+                        (key + "/" + pending.order())
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString();
     }
 
     private static String known(final Handed known) {

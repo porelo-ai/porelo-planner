@@ -78,6 +78,33 @@ class SavesSideBySideTest {
     }
 
     @Test
+    void anEditBesideAReportsIdeaUnderWayWaitsForNoRecord() throws Exception {
+        // Harm: a person's edit hangs for as long as the tracker takes over a task's idea.
+        try (WritePathRig rig = rig("idea")) {
+            final WritePathRig.Call idea =
+                    java.util.Objects.requireNonNull(
+                                    WritePaths.ALL.stream()
+                                            .filter(
+                                                    each ->
+                                                            each.name()
+                                                                    .equals(
+                                                                            "the report reader, an"
+                                                                                    + " idea"))
+                                            .findFirst()
+                                            .orElseThrow()
+                                            .drive())
+                            .prepare(rig, 1);
+            final WritePathRig.Call edit = SaveKind.EDIT.prepare(rig, 0);
+            try (StandingSave standing =
+                    new StandingSave(rig, StandingSave.Hold.AT_ITS_CALL, idea)) {
+                assertThat(standing.beside(edit, false))
+                        .as("what the edit does, whose call alone waits for the line")
+                        .isEqualTo(StandingSave.CALL);
+            }
+        }
+    }
+
+    @Test
     void anEditOfAnIssueWhoseMoveIsQueuedStandsInTheOrderSaid() throws Exception {
         // Harm: a save overtakes an earlier one of the same issue, so the earlier one is refused as
         // changed or stands over the later.

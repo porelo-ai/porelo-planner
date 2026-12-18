@@ -110,7 +110,6 @@ final class SavesSideBySideGoals {
                     "orderStoryWork, a rework from Review with findings",
                     "previewCorrection, labels (four: 4 calls)",
                     "opening, a group waits",
-                    "the report reader, an idea",
                     "setIssueFields, of an issue read off the project right after it was made (four: 4 calls)",
                     "setIssueFields, its look runs inside the save");
 

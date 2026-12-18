@@ -952,6 +952,78 @@ class CommandOutboxTest {
     }
 
     @Test
+    void anIdeaWrittenRightBeforeAStopIsToldWrittenWithItsStoryAtTheNextOpen() {
+        // Harm: a stop between the write and its keeping leaves no trace of the save, so the
+        // report's reader takes it for never sent and makes the idea a second time.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(idea("c1"))));
+        outbox.begin(List.of("c1"));
+        outbox.done(
+                List.of("c1"),
+                Map.of(
+                        "c1",
+                        new org.fuin.porelo.planner.store.CommandOutcome.Created(
+                                "porelo-lib#7", List.of("porelo-lib#8"))));
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+
+        assertThat(again.saved("g1").orElseThrow().items())
+                .as("the story made, then its issues")
+                .containsExactly("porelo-lib#7", "porelo-lib#8");
+    }
+
+    @Test
+    void anIdeaKeptWrittenStillTellsItsStoryFirst() {
+        // Harm: the keeping that follows the write forgets which story was made.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(idea("c1"))));
+        outbox.begin(List.of("c1"));
+        outbox.done(
+                List.of("c1"),
+                Map.of(
+                        "c1",
+                        new org.fuin.porelo.planner.store.CommandOutcome.Created(
+                                "porelo-lib#7", List.of())));
+
+        outbox.keep("g1", "", "r2", List.of("porelo-lib"), Map.of());
+
+        assertThat(outbox.saved("g1").orElseThrow().items())
+                .as("the story made, and no repository beside it")
+                .containsExactly("porelo-lib#7");
+        assertThat(outbox.saved("g1").orElseThrow().revision()).isEqualTo("r2");
+    }
+
+    @Test
+    void aSaveKeptWrittenForAnotherSourceIsToldToHaveLeft() {
+        // Harm: a save of the old repository is taken for one that never came and is sent again to
+        // the new one.
+        final CommandOutbox outbox = outbox("main");
+        outbox.open(ids -> BEFORE);
+        outbox.keep("g1", "", "r2", List.of(), Map.of());
+        outbox.close();
+        final List<String> left = new ArrayList<>();
+
+        final CommandOutbox other = outbox("next");
+        other.onLeft(left::addAll);
+        other.open(ids -> BEFORE);
+
+        assertThat(left).containsExactly("g1");
+    }
+
+    private static Command.CreateIdea idea(final String id) {
+        return new Command.CreateIdea(
+                id,
+                new org.fuin.porelo.planner.store.NewIdea(
+                        "Idea", "Gain", "Test", "Medium", List.of()),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    @Test
     void theTextsOfANewIssueLieInTheFileInTheOrderOfTheirNames() throws IOException {
         // Harm: one save is kept as another file at each start of the planner.
         final Map<TextEdit.Part, String> parts = new java.util.EnumMap<>(TextEdit.Part.class);

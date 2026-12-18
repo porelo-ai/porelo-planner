@@ -284,6 +284,23 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public boolean letGo(final String group) {
+            return runner.letGo(group);
+        }
+
+        @Override
+        public Known known(final String group) {
+            final @Nullable Known held = runner.held(group);
+            if (held != null) {
+                return held;
+            }
+            final @Nullable KeptKeys kept = keys;
+            return kept != null && kept.absent(group) == KeptKeys.Absent.NEVER
+                    ? new Known.NeverTaken()
+                    : new Known.Untold();
+        }
+
+        @Override
         public Map<String, CommandOutbox.State> open(final Function<Set<String>, Board> board) {
             final boolean before =
                     java.nio.file.Files.exists(

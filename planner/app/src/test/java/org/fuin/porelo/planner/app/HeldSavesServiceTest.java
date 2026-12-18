@@ -553,6 +553,64 @@ class HeldSavesServiceTest {
         assertThat(state.revision()).as("its revision").isEqualTo("r2");
     }
 
+    @Test
+    void aSaveEndedWhoseRevisionTheWorkerHasYetToKeepIsStillSaving() {
+        // Harm: an agent told that its save is saved, without the revision it left, works on with
+        // a board from before it.
+        final java.util.concurrent.atomic.AtomicReference<String> revision =
+                new java.util.concurrent.atomic.AtomicReference<>("");
+        final HeldSaves ending =
+                new HeldSaves() {
+                    @Override
+                    public List<CommandOutbox.Group> groups() {
+                        return List.of();
+                    }
+
+                    @Override
+                    public java.util.Optional<CommandOutbox.Saved> written(final String group) {
+                        return java.util.Optional.of(
+                                new CommandOutbox.Saved(
+                                        group,
+                                        WINDOW,
+                                        java.time.Instant.EPOCH,
+                                        java.util.Objects.requireNonNull(revision.get()),
+                                        List.of("ST1"),
+                                        Map.of()));
+                    }
+
+                    @Override
+                    public java.util.Optional<List<String>> working(final String group) {
+                        return "".equals(revision.get())
+                                ? java.util.Optional.of(List.of("ST1"))
+                                : java.util.Optional.empty();
+                    }
+
+                    @Override
+                    public CommandOutcome resend(final String group) {
+                        throw new AssertionError("no resend");
+                    }
+
+                    @Override
+                    public void drop(final String group) {
+                        throw new AssertionError("no drop");
+                    }
+
+                    @Override
+                    public RefusedEventResave runs() {
+                        throw new AssertionError("no run");
+                    }
+                };
+        final HeldSavesService asked = new HeldSavesService(projects, changes, project -> ending);
+
+        assertThat(asked.state("alpha", QUEUED).state())
+                .as("while the worker is on it")
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING);
+        revision.set("r2");
+        assertThat(asked.state("alpha", QUEUED).state())
+                .as("once the worker kept the revision")
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+    }
+
     /**
      * Checks that a call is refused by the core and that the refusal reaches the window with the
      * status, the words and the parameters the contract names for it.

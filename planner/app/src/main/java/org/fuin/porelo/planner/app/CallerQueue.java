@@ -86,6 +86,11 @@ final class CallerQueue implements CommandQueue {
     }
 
     @Override
+    public Known known(final String group) {
+        return queue.known(group);
+    }
+
+    @Override
     public org.fuin.porelo.planner.store.SaveTurns turns() {
         return queue.turns();
     }
@@ -157,5 +162,10 @@ final class CallerQueue implements CommandQueue {
     @Override
     public void forget(final String group) {
         queue.forget(group);
+    }
+
+    @Override
+    public boolean letGo(final String group) {
+        return queue.letGo(group);
     }
 }

@@ -703,12 +703,10 @@ final class RunSaves {
      * this save's mark is settled, on the record as it is then; a failure to settle it is added to
      * the store's refusal, which is thrown on as it is.
      *
-     * <p>Three owner account writes still submit under the record's lock, each for a hold it needs
-     * there: an idea, since its offer's record and its save stand as one against a resent hand-in,
-     * which outside the lock would meet a save not yet ended; a correction, since its check that no
-     * save in flight holds its targets stands only while no run save can mark one of them; and a
-     * labels correction, since its confirm checked against the labels read anew stands only until a
-     * second confirm of it reads them.
+     * <p>Two owner account writes still submit under the record's lock, each for a hold it needs
+     * there: a correction, since its check that no save in flight holds its targets stands only
+     * while no run save can mark one of them; and a labels correction, since its confirm checked
+     * against the labels read anew stands only until a second confirm of it reads them.
      */
     Run land(final Flight flight) {
         final CommandOutcome outcome;

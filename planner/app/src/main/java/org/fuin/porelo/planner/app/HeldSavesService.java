@@ -348,8 +348,9 @@ public class HeldSavesService {
                     refused.get().items());
         }
         java.util.Optional<CommandOutbox.Saved> kept = saves.written(id);
-        if (kept.isEmpty()) {
-            // Written and gone from the pending groups, but not kept written yet: still saving.
+        if (kept.filter(saved -> !saved.revision().isEmpty()).isEmpty()) {
+            // Written and gone from the pending groups, but not kept yet with the revision it
+            // left: still saving while the worker is on it.
             final java.util.Optional<List<String>> working = saves.working(id);
             if (working.isPresent()) {
                 return new org.fuin.porelo.planner.app.answers.SaveState(
@@ -360,7 +361,7 @@ public class HeldSavesService {
                         null,
                         working.get());
             }
-            // The worker kept it written between the two reads: read once more before refusing.
+            // The worker kept it written between the two reads: read once more before telling.
             kept = saves.written(id);
             if (kept.isEmpty()) {
                 return byKey(name, id, saves);

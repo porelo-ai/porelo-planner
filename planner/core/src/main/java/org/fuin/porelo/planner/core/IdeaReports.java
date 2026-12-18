@@ -16,6 +16,13 @@ final class IdeaReports {
     private final Clock clock;
     private final CommandQueue queue;
 
+    /**
+     * Held over one taking, never with the record's lock: an idea the record holds pending is then
+     * always one a stop left, never one another taking saves now.
+     */
+    private final java.util.concurrent.locks.Lock taking =
+            new java.util.concurrent.locks.ReentrantLock();
+
     IdeaReports(
             final PlanningStore store,
             final Record record,
@@ -59,6 +66,12 @@ final class IdeaReports {
             final TaskRecords records,
             final TaskReports reports,
             final ReportTaking.IdeaText ideas) {
-        return new ReportTaking(store, queue, record, clock).take(project, records, reports, ideas);
+        taking.lock();
+        try {
+            return new ReportTaking(store, queue, record, clock)
+                    .take(project, records, reports, ideas);
+        } finally {
+            taking.unlock();
+        }
     }
 }

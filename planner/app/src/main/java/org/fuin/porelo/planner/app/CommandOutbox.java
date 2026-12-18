@@ -1437,6 +1437,10 @@ final class CommandOutbox implements AutoCloseable {
         recordsDue = next.recordsDue();
         written = next.written();
         ended = next.ended();
+        // Those of another source are kept no more, which is not the same as never come.
+        went(
+                read != null && !read.source().equals(source) ? read.written() : ending.written(),
+                written);
         unnamed = List.copyOf(found);
         unrecorded = List.copyOf(toRecord);
         opened = true;
@@ -1901,6 +1905,32 @@ final class CommandOutbox implements AutoCloseable {
     }
 
     /**
+     * Tells what the outbox holds of a group, of this source or kept from another.
+     *
+     * @param group the group's id
+     * @return that it is written, or untold while it is not written whole; null when nothing of it
+     *     is here
+     */
+    synchronized org.fuin.porelo.planner.store.CommandQueue.@Nullable Known known(
+            final String group) {
+        final java.util.Optional<Saved> saved = saved(group);
+        if (saved.isPresent()) {
+            if (saved.get().stopped()) {
+                // Ended refused: what of it stands is told by no name of an item.
+                return new org.fuin.porelo.planner.store.CommandQueue.Known.Untold();
+            }
+            return new org.fuin.porelo.planner.store.CommandQueue.Known.Written(
+                    saved.get().items());
+        }
+        return java.util.stream.Stream.concat(
+                                entries.stream(),
+                                earlier.stream().flatMap(each -> each.entries().stream()))
+                        .anyMatch(entry -> entry.group().equals(group))
+                ? new org.fuin.porelo.planner.store.CommandQueue.Known.Untold()
+                : null;
+    }
+
+    /**
      * The version the newest group of a window written whole left of each item, of the groups the
      * file keeps: what the window's own last save made of the item.
      *
@@ -2016,7 +2046,9 @@ final class CommandOutbox implements AutoCloseable {
     /**
      * Marks several begun commands written in one write of the file, each of a task's group with
      * its record due, kept with what a create of them made, until {@link #recorded} is told, and
-     * each with moves the plan tells with its events due until {@link #planned} is told.
+     * each with moves the plan tells with its events due until {@link #planned} is told. A group
+     * whose new idea ends it is kept written in the same write, with the story made first: a stop
+     * before {@link #keep} then still tells that it stands, and as what.
      *
      * @param ids the commands' ids
      * @param created what each create of them made, by the command's id
@@ -2742,6 +2774,56 @@ final class CommandOutbox implements AutoCloseable {
         removed(group, kept);
         left(List.of(group));
         LOG.info("Dropped the held group {} of project {}", LogText.of(group), LogText.of(project));
+    }
+
+    /**
+     * Lets go of a group of this source refused with surely nothing of it written, kept for the
+     * person or as ended, as one that never came: its caller makes the same save anew.
+     *
+     * @param group the group's id
+     * @return whether it was let go; false when any of it stands or may stand, waits or is begun
+     */
+    synchronized boolean letGo(final String group) {
+        running();
+        final List<Entry> of = entries.stream().filter(e -> e.group().equals(group)).toList();
+        if (!of.isEmpty()) {
+            // One that may have written is held, never refused, also when a later try was refused.
+            if (!of.stream().allMatch(e -> e.state() == State.REFUSED)) {
+                return false;
+            }
+            removed(group, earlier);
+            return true;
+        }
+        final Saved ended = saved(group).orElse(null);
+        if (ended == null || !unwritten(ended)) {
+            return false;
+        }
+        final List<Saved> others =
+                written.stream().filter(saved -> !saved.group().equals(group)).toList();
+        disk.write(
+                new Document(
+                        FORMAT, project, source, entries, earlier, recordsDue, others, this.ended),
+                MOST,
+                () -> written = others);
+        return true;
+    }
+
+    /**
+     * Whether a group kept as refused had no command written: it then names what it would have
+     * written, and none of its commands stands behind one that is not kept refused beside it, as
+     * two commands of one item always do.
+     */
+    private static boolean unwritten(final Saved ended) {
+        final Set<String> refused = new HashSet<>();
+        final Set<String> targets = new java.util.LinkedHashSet<>();
+        for (final Entry entry : ended.refused()) {
+            refused.add(entry.id());
+            targets.add(entry.target());
+        }
+        return ended.stopped()
+                && !refused.isEmpty()
+                && ended.items().equals(List.copyOf(targets))
+                && ended.refused().stream().allMatch(entry -> refused.containsAll(entry.needs()));
     }
 
     /**

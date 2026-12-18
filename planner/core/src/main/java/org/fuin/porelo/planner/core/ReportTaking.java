@@ -430,13 +430,7 @@ public final class ReportTaking {
                                     + " was taken.");
                     return false;
                 }
-                if (!answered.reports().isEmpty()) {
-                    record.locked(
-                            session -> {
-                                taken(session, name, answered, ideas);
-                                return Boolean.TRUE;
-                            });
-                }
+                taken(name, answered, ideas);
                 if (!answered.more()) {
                     return true;
                 }
@@ -457,72 +451,74 @@ public final class ReportTaking {
         }
     }
 
-    /** Takes one page under the record's lock, each report once. */
-    private void taken(
-            final WorkRun.Session session,
-            final String name,
-            final TaskReports.Page page,
-            final IdeaText ideas) {
-        Snapshot snapshot = session.read();
-        final long start = mark(snapshot, name);
-        long mark = start;
+    /**
+     * Takes one page, each report once: each idea is a save of its own, and the record is locked
+     * only to note what was taken.
+     */
+    private void taken(final String name, final TaskReports.Page page, final IdeaText ideas) {
+        long mark = mark(record.latest(), name);
         for (final TaskReport report : page.reports()) {
-            if (report.seq() <= mark) {
-                continue;
-            }
-            if (!TaskReport.IDEA.equals(report.kind())) {
-                // Left to the window, which shows every report itself.
-                mark = report.seq();
-                continue;
-            }
-            if (mark != mark(snapshot, name)) {
-                snapshot = marked(snapshot, name, mark);
-                session.preflight(snapshot);
-                session.write(snapshot);
-            }
-            final String key = HandedIdeas.key(name, report.seq());
             final long seq = report.seq();
-            try {
-                final Read read = ideas.read(report.text());
-                final String story =
-                        HandedIdeas.save(
-                                store,
-                                queue,
-                                session,
-                                snapshot,
-                                key,
-                                read.idea(),
-                                read.shape(),
-                                written -> marked(written, name, seq));
-                stories.add(key + " " + story);
-                snapshot = session.read();
-                if (mark(snapshot, name) < seq) {
-                    // A report saved before a restart: its story stands, its mark is written now.
-                    snapshot = marked(snapshot, name, seq);
-                    session.preflight(snapshot);
-                    session.write(snapshot);
-                }
-            } catch (final WorkRefusal e) {
-                if (!NewIdeas.REFUSED.equals(e.name())) {
-                    throw e;
-                }
-                refused.add(key + ": " + e.getMessage() + " " + faults(e) + pushed(e));
-                snapshot = marked(session.read(), name, seq);
-                session.preflight(snapshot);
-                session.write(snapshot);
-            } catch (final StoreException.NotSavable e) {
-                refused.add(key + ": The store cannot write the idea: " + bounded(e.getMessage()));
-                snapshot = marked(session.read(), name, seq);
-                session.preflight(snapshot);
-                session.write(snapshot);
+            if (seq <= mark) {
+                continue;
+            }
+            if (TaskReport.IDEA.equals(report.kind())) {
+                // Those before it are left to the window, which shows every report itself.
+                mark(name, mark);
+                idea(name, report, ideas);
+                // A report saved before a restart: its story stands, its mark is written now.
+                mark(name, seq);
             }
             mark = seq;
         }
-        if (mark != mark(snapshot, name)) {
-            snapshot = marked(snapshot, name, mark);
-            session.preflight(snapshot);
-            session.write(snapshot);
+        mark(name, mark);
+    }
+
+    /** Saves one report's idea, or says why it is refused for good; any other failure is thrown. */
+    private void idea(final String name, final TaskReport report, final IdeaText ideas) {
+        final String key = HandedIdeas.key(name, report.seq());
+        try {
+            final Read read = ideas.read(report.text());
+            final String story =
+                    HandedIdeas.save(
+                            store,
+                            queue,
+                            record,
+                            key,
+                            read.idea(),
+                            read.shape(),
+                            written -> further(written, name, report.seq()));
+            stories.add(key + " " + story);
+        } catch (final WorkRefusal e) {
+            if (!NewIdeas.REFUSED.equals(e.name())) {
+                throw e;
+            }
+            refused.add(key + ": " + e.getMessage() + " " + faults(e) + pushed(e));
+        } catch (final StoreException.NotSavable e) {
+            refused.add(key + ": The store cannot write the idea: " + bounded(e.getMessage()));
         }
+    }
+
+    /** Moves a name's mark on in the record, when it does not stand there yet. */
+    private void mark(final String name, final long seq) {
+        if (mark(record.latest(), name) >= seq) {
+            return;
+        }
+        record.locked(
+                session -> {
+                    final Snapshot now = session.read();
+                    final Snapshot next = further(now, name, seq);
+                    if (next != now) {
+                        session.preflight(next);
+                        session.write(next);
+                    }
+                    return Boolean.TRUE;
+                });
+    }
+
+    /** The record with a name's mark moved on, never back: the same when it stands there. */
+    private static Snapshot further(final Snapshot snapshot, final String name, final long seq) {
+        return mark(snapshot, name) >= seq ? snapshot : marked(snapshot, name, seq);
     }
 
     /** A store's words, cut to a thousand characters so one refusal never floods the log. */
