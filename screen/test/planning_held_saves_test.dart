@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart' show mockVersionedStories;
 import 'package:porelo_planning/src/board.dart';
 
@@ -150,13 +151,13 @@ void main() {
     _desktop(tester);
     final source = _Source({...smallBoard(), 'heldSaves': _held()});
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await source.close();
     });
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: BoardHeldSavesView(board: board)),
@@ -210,16 +211,16 @@ void main() {
   testWidgets('held saves of a machine name it in their title', (tester) async {
     final source = _Source({...smallBoard(), 'heldSaves': _held()});
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await source.close();
     });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: BoardHeldSavesView(board: boards.sources.single, machine: 'laptop'),
+          body: BoardHeldSavesView(board: plans.boards.sources.single, machine: 'laptop'),
         ),
       ),
     );
@@ -746,13 +747,13 @@ void main() {
       ],
     });
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await source.close();
     });
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     await settle(tester);
 
     expect(await board.resendSave(_window), isFalse);
@@ -1017,16 +1018,16 @@ Future<_Source> _shown(WidgetTester tester, List<Map<String, dynamic>> held) asy
   _desktop(tester);
   final source = _Source({...smallBoard(), 'heldSaves': held});
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await source.close();
   });
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: SingleChildScrollView(child: BoardHeldSavesView(board: boards.sources.single)),
+        body: SingleChildScrollView(child: BoardHeldSavesView(board: plans.boards.sources.single)),
       ),
     ),
   );

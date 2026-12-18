@@ -26,7 +26,7 @@ void main() {
       {'number': 1, 'severity': 'NOTE', 'text': 'A small concern.'},
       {'number': 2, 'severity': 'BLOCKING', 'text': 'A credential would escape.'},
     ];
-    board = ProjectBoard(backend, 'checkout', planner: backend);
+    board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final shown = board.stories.firstWhere((story) => story.id == 'ST291');
     reading = ReadingDecision(PlanningAttention(board, shown, issue: raisedOf(board, shown.issues.first)));

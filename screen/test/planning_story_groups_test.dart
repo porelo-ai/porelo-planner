@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/board/story_groups.dart';
@@ -88,7 +89,7 @@ Map<String, dynamic> _board({
 
 Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, Map<String, dynamic> data) async {
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -118,8 +119,7 @@ Future<void> _show(
             builder: (_, _) => BoardStoryView(
               detail: detail,
               onIssue: onIssue ?? (_) {},
-              onTask: (_) {},
-              taskUnavailable: (_) => null,
+              places: runPlaces(detail.board),
               openLink: openLink ?? (_) async {},
             ),
           ),
@@ -291,22 +291,22 @@ void main() {
         ],
       );
     final host = TestHost();
-    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', source)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await tester.runAsync(source.end);
     });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await settle(tester);
 
-    final actions = {for (final action in planningActions(boards, host)) action.label: action};
+    final actions = {for (final action in planningActions(plans.boards, host)) action.label: action};
     expect(actions['Open other/file#2 in browser']?.available, isFalse, reason: 'no HTTPS link');
     final web = actions['Open other/web#1 in browser'];
     expect(web?.available, isTrue);

@@ -69,7 +69,7 @@ void main() {
     test('work rules that $what are not known until a later read answers them', () async {
       final (planner, source) = await startedSources(backoff: const Duration(milliseconds: 5));
       final streams = HttpStreams(planner, first: false);
-      final board = ProjectBoard(source.tracker, 'demo', planner: source.planner);
+      final board = ProjectBoard(source.tracker, 'demo')..runs.planner = source.planner;
       addTearDown(board.dispose);
       expect(board.runs.rules, isNull);
       await untilHolds(() => streams.opened.isNotEmpty, 'the stream');

@@ -35,6 +35,7 @@ import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
 import 'planner_source.dart';
+import 'run_places.dart';
 
 /// The plan of [board]'s project, read through its source.
 class PlanningPlanView extends StatefulWidget {
@@ -137,7 +138,17 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   double _panelWidth = 560;
   bool _panelWhole = false;
 
-  PlannerSource? get _source => switch (widget.board.planner) {
+  /// What the opened item's page says of its runs; the plan opens no tasks and starts none from there.
+  late final _places = RunPlaces(
+    widget.board,
+    hooks: null,
+    tasksClosed: 'The plan opens no tasks.',
+    host: widget.host,
+    machine: widget.provider,
+    work: null,
+  );
+
+  PlannerSource? get _source => switch (widget.board.runs.planner) {
     NoPlanner() => null,
     final plan => plan,
   };
@@ -757,8 +768,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                           ? BoardStoryView(
                               detail: detail,
                               onIssue: (issue) => _go(_story!, issue),
-                              onTask: (_) {},
-                              taskUnavailable: (_) => 'The plan opens no tasks.',
+                              places: _places,
                               openLink: open,
                             )
                           : BoardIssueView(
@@ -766,8 +776,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                               onStory: (story) => _go(story, null),
                               onIssue: (issue) => _go(_story!, issue),
                               onIssueOf: _go,
-                              onTask: (_) {},
-                              taskUnavailable: (_) => 'The plan opens no tasks.',
+                              places: _places,
                               openLink: open,
                             ),
                     ),

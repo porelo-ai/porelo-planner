@@ -86,26 +86,26 @@ Map<String, dynamic> _workChanged(Map<String, dynamic> board) {
   };
 }
 
-Future<(_Planner, MachineBoards, ProjectBoard)> _opened() async {
+Future<(_Planner, MachinePlans, ProjectBoard)> _opened() async {
   final planner = _Planner();
-  final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+  final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     await planner.end();
   });
   await pumpEventQueue();
-  final board = boards.selected!;
+  final board = plans.boards.selected!;
   expect(board.live, isTrue, reason: 'the stream brought the first board');
-  return (planner, boards, board);
+  return (planner, plans, board);
 }
 
 void main() {
   // Harm: the shown project's running work is read again on every frame, saves event and refresh, so each window asks
   // the planner for its work record over and over although no work changed.
   test('the shown project reads its work once on open, and not for a saves event, a refresh or issue moves', () async {
-    final (planner, boards, board) = await _opened();
+    final (planner, plans, board) = await _opened();
     expect(planner.workReads, 1, reason: 'read once the board is live');
-    expect(boards.workOf(board)?.value, isA<ProjectWorkKnown>());
+    expect(plans.workOf(board)?.value, isA<ProjectWorkKnown>());
 
     planner.savesTold.value++;
     await pumpEventQueue();
@@ -135,9 +135,9 @@ void main() {
   // Harm: each short loss of the shown board's stream reads the project's work again on its return, though the work
   // part of the board did not change, so a flaky connection asks the planner for its work record over and over.
   test('a board back live with the same work part shows its work again without reading it', () async {
-    final (planner, boards, board) = await _opened();
+    final (planner, plans, board) = await _opened();
     expect(planner.workReads, 1);
-    final work = boards.workOf(board)!;
+    final work = plans.workOf(board)!;
     expect(work.value, isA<ProjectWorkKnown>());
 
     planner.reconnecting.value = true;
@@ -163,7 +163,7 @@ void main() {
   // Harm: the held line reads the running work beside the boards' own read, so each frame costs a second read.
   testWidgets('a held line given the work reads nothing itself', (tester) async {
     final planner = _Planner();
-    final board = ProjectBoard(planner, 'demo', planner: planner);
+    final board = ProjectBoard(planner, 'demo')..runs.planner = planner;
     addTearDown(board.dispose);
     final work = ValueNotifier<ProjectWorkState>(const ProjectWorkUnknown('Not read in this test.'));
     addTearDown(work.dispose);

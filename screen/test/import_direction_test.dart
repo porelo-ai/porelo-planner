@@ -61,20 +61,8 @@ void main() {
   });
 
   // Harm: the board reaches into the plans again, unseen, and can no longer be shown without them.
-  test('the imports against the direction are exactly the frozen ones', () {
-    final found = _breaches(_sources());
-    Directory('target').createSync();
-    File('target/import_breaches.txt').writeAsStringSync(found.map((line) => '$line\n').join());
-    final frozen = File('test/support/import_breaches.txt')
-        .readAsLinesSync()
-        .where((line) => line.isNotEmpty && !line.startsWith('#'));
-    expect(
-      found,
-      frozen,
-      reason:
-          'take a new import out of the code, and one that is gone out of test/support/import_breaches.txt; '
-          'target/import_breaches.txt holds what was found',
-    );
+  test('no file uses a side its own may not', () {
+    expect(_breaches(_sources()), isEmpty);
   });
 
   test('a planted import is found in each form, directly and through a shared file', () {

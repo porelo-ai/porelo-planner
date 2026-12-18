@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../shared/client.dart';
-import '../shared/hooks.dart';
 import '../board/board_models.dart';
 import 'run_models.dart';
 import '../shared/reading.dart';
@@ -17,6 +16,9 @@ import '../board/story_issue_counts.dart';
 import 'story_work_order.dart';
 import 'task_runs.dart';
 import 'planner_source.dart';
+import 'start_hooks.dart';
+import '../shared/run_worker.dart';
+import 'work_rule.dart';
 
 /// The planner's answer of the starts of an order keeps the tasks it started alongside the one Porelo refused.
 class StoryWorkTask {
@@ -63,10 +65,10 @@ class StoryWork extends ChangeNotifier {
     this.issues,
     this.passOver,
     this.keys,
-  }) : backend = board.planner,
+  }) : backend = board.runs.planner,
        project = board.project,
        revision = board.snapshot?.revision ?? '',
-       machines = machines ?? {board: board.planner.label} {
+       machines = machines ?? {board: board.runs.planner.label} {
     _stopFollowing = board.follow(_changed);
   }
 
@@ -222,7 +224,7 @@ class StoryWork extends ChangeNotifier {
       !_disposed &&
       !board.isDisposed &&
       revision.isNotEmpty &&
-      identical(board.planner, backend) &&
+      identical(board.runs.planner, backend) &&
       board.project == project &&
       board.live &&
       board.snapshot?.complete == true &&
@@ -548,7 +550,7 @@ class StoryWork extends ChangeNotifier {
     _generation++;
     _stopFollowing();
     board = next;
-    backend = next.planner;
+    backend = next.runs.planner;
     project = next.project;
     proposal = null;
     repositories.clear();
@@ -791,7 +793,7 @@ class StoryWork extends ChangeNotifier {
     bool taken() =>
         run.epoch == epoch &&
         !origin.isDisposed &&
-        identical(origin.planner, source) &&
+        identical(origin.runs.planner, source) &&
         origin.project == name &&
         identical(board, origin) &&
         story.id == id;
@@ -859,7 +861,7 @@ class StoryWork extends ChangeNotifier {
     final press = this.press;
     if (press == null) return;
     bool standing() =>
-        !origin.isDisposed && run.epoch == epoch && identical(origin.planner, source) && origin.project == name;
+        !origin.isDisposed && run.epoch == epoch && identical(origin.runs.planner, source) && origin.project == name;
     for (final task in tasks) {
       if (task.order.mode != 'AGENT' || !task.start.waitsForKey) continue;
       if (!standing()) return;
@@ -893,7 +895,7 @@ class PlanningAttention {
   /// Keeps the source facts and choices for this view or decision.
   PlanningAttention(this.board, this.story, {this.issue, this.ended, this.reason = ''})
     : project = board.project,
-      source = board.planner,
+      source = board.runs.planner,
       revision = board.snapshot?.revision ?? '';
 
   /// The project identity when these facts were observed.
@@ -1113,7 +1115,7 @@ class ReadingDecision extends ChangeNotifier {
       !_disposed &&
       !row.board.isDisposed &&
       revision.isNotEmpty &&
-      identical(row.board.planner, backend) &&
+      identical(row.board.runs.planner, backend) &&
       row.board.project == project &&
       row.board.live &&
       row.board.snapshot?.complete == true &&

@@ -67,25 +67,25 @@ class _WorkUnread extends FakePlanningSource {
 }
 
 /// The board view over [source], at a size that shows every card.
-Future<MachineBoards> _showBoard(WidgetTester tester, FakePlanningSource source) async {
+Future<MachinePlans> _showBoard(WidgetTester tester, FakePlanningSource source) async {
   tester.view
     ..physicalSize = const Size(1600, 1200)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await source.close();
   });
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: planningView(boards: boards)),
+      home: Scaffold(body: planningView(plans: plans)),
     ),
   );
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 class _Source extends MockPlanningSource {
@@ -132,19 +132,19 @@ void main() {
     addTearDown(tester.view.reset);
     final source = FakePlanningSource(_hostile(smallBoard()) as Map<String, dynamic>);
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await source.close();
     });
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     board.preferences.expandedStories.add('S1$_bad');
     // A narrowed column shows its stories as marks with a tooltip.
     board.preferences.foldedPhases.add('Build$_bad');
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
@@ -161,7 +161,7 @@ void main() {
     addTearDown(tester.view.reset);
     final board = smallBoard()..['stories'] = [(smallBoard()['stories'] as List).first];
     final source = _Source(_hostile(board) as Map<String, dynamic>);
-    final planning = ProjectBoard(source, 'demo', planner: source);
+    final planning = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(pumpEventQueue);
     final work = planningStoryWork(planning, planning.stories.single, 'Building$_bad');
     addTearDown(() async {
@@ -235,7 +235,7 @@ void main() {
         ],
       };
     final source = _Source(_hostile(board) as Map<String, dynamic>);
-    final planning = ProjectBoard(source, 'demo', planner: source);
+    final planning = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(pumpEventQueue);
     addTearDown(() async {
       planning.dispose();
@@ -289,7 +289,7 @@ void main() {
           'skipped': ['Waiting$_bad'],
         },
     ];
-    final board = (await _showBoard(tester, source)).selected!;
+    final board = (await _showBoard(tester, source)).boards.selected!;
     await tester.runAsync(() => board.move('S1$_bad', 'Finished$_bad'));
     await settle(tester);
     expect(find.byKey(const Key('planning-move-warning')), findsOneWidget, reason: 'the move is asked about');
@@ -301,7 +301,7 @@ void main() {
   testWidgets('the Start dialog shows the agents that could not be read without control characters', (tester) async {
     final board = smallBoard()..['stories'] = [(smallBoard()['stories'] as List).first];
     final source = _Source(_hostile(board) as Map<String, dynamic>);
-    final planning = ProjectBoard(source, 'demo', planner: source);
+    final planning = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(pumpEventQueue);
     final agents = FakeAgents()..failures = {'agent$_bad': 'The manifest cannot be read.$_bad'};
     final work = planningStoryWork(planning, planning.stories.single, 'Building$_bad', agents: agents);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -59,7 +60,7 @@ Map<String, dynamic> _board({List<String> labels = const ['documentation', 'need
 
 Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, {Map<String, dynamic>? data}) async {
   final source = MockPlanningSource()..boards['demo'] = data ?? _board();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -85,16 +86,14 @@ Future<ItemDetail> _show(WidgetTester tester, ProjectBoard board, {String? issue
                 ? BoardStoryView(
                     detail: detail,
                     onIssue: (_) {},
-                    onTask: (_) {},
-                    taskUnavailable: (_) => null,
+                    places: runPlaces(detail.board),
                     openLink: (_) async {},
                   )
                 : BoardIssueView(
                     detail: detail,
                     onStory: (_) {},
                     onIssue: (_) {},
-                    onTask: (_) {},
-                    taskUnavailable: (_) => null,
+                    places: runPlaces(detail.board),
                     openLink: (_) async {},
                   ),
           ),
@@ -277,10 +276,10 @@ void main() {
     ];
     final source = FakePlanningSource(data);
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     final host = TestHost();
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       host.dispose();
       await source.close();
@@ -288,7 +287,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );
@@ -374,10 +373,10 @@ void main() {
     data['stories'][0]['labels'] = storyLabels;
     final source = FakePlanningSource(data);
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     final host = TestHost();
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       host.dispose();
       await source.close();
@@ -385,7 +384,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );

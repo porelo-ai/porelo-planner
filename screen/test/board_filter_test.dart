@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -71,9 +72,9 @@ Map<String, dynamic> _board() => {
   ],
 };
 
-late MachineBoards _boards;
+late MachinePlans _boards;
 
-Future<(MockPlanningSource, TestHost)> _show(WidgetTester tester, {PlanningPlace place = const PlanningPlace()}) async {
+Future<(MockPlanningSource, TestHost)> _show(WidgetTester tester, {PlanningPlace place = const BoardPlace()}) async {
   tester.view
     ..physicalSize = const Size(1600, 1400)
     ..devicePixelRatio = 1;
@@ -81,16 +82,16 @@ Future<(MockPlanningSource, TestHost)> _show(WidgetTester tester, {PlanningPlace
   final source = MockPlanningSource()..boards['demo'] = _board();
   final host = TestHost()..go(place);
   host.history.clear();
-  final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
-  _boards = boards;
+  final plans = MachinePlans(FakePlanningClient([provider('local', source)]));
+  _boards = plans;
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     await source.end();
   });
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
@@ -186,7 +187,7 @@ void main() {
   // Harm: the window's Needs you opening a board that still shows every story, or a tap on a filter lost from the
   // window's history, so Back and a restart do not keep it.
   testWidgets('the place\'s filter keeps only matching cards, and a tap reports the filter through go', (tester) async {
-    final (_, host) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.review));
+    final (_, host) = await _show(tester, place: const BoardPlace(filter: PlanningFilter.review));
 
     expect(find.byKey(const Key('planning-card SR')), findsOneWidget, reason: 'it waits for review');
     for (final other in ['SB', 'SI', 'SN', 'SU']) {
@@ -201,7 +202,7 @@ void main() {
     await tester.tap(find.byKey(const Key('planning-segment blocked')));
     await tester.pumpAndSettle();
 
-    expect(host.history.last.filter, PlanningFilter.blocked, reason: 'the window holds the new filter');
+    expect((host.history.last as BoardPlace).filter, PlanningFilter.blocked, reason: 'the window holds the new filter');
     expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'its issue is blocked');
     expect(find.byKey(const Key('planning-card SR')), findsNothing, reason: 'nothing of it is blocked');
 
@@ -209,37 +210,41 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('planning-filter all')));
     await tester.pumpAndSettle();
-    expect(host.history.last.filter, isNull, reason: 'All clears the filter');
+    expect((host.history.last as BoardPlace).filter, isNull, reason: 'All clears the filter');
     expect(find.byKey(const Key('planning-card SN')), findsOneWidget, reason: 'every story again');
   });
 
   // Harm: a story opened from a filtered board returning to the bare board, losing what the person chose.
   testWidgets('a story opened from a filtered board keeps the filter for the way back', (tester) async {
-    final (_, host) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.implementing));
+    final (_, host) = await _show(tester, place: const BoardPlace(filter: PlanningFilter.implementing));
 
     await tester.tap(find.byKey(const Key('planning-story SI')));
     await tester.pumpAndSettle();
     expect(host.place.story, 'SI', reason: 'the story is open');
-    expect(host.place.filter, PlanningFilter.implementing, reason: 'the filter stays on the story place');
+    expect(
+      (host.place as BoardPlace).filter,
+      PlanningFilter.implementing,
+      reason: 'the filter stays on the story place',
+    );
 
     await tester.tap(find.byKey(const Key('planning-crumb 0')));
     await tester.pumpAndSettle();
     expect(host.place.story, isNull, reason: 'back on the board');
-    expect(host.place.filter, PlanningFilter.implementing, reason: 'the board it came from, filtered');
+    expect((host.place as BoardPlace).filter, PlanningFilter.implementing, reason: 'the board it came from, filtered');
   });
 
   // Harm: a filter the screen cannot use kept by the window, so the board stays empty and the window's place lies.
   testWidgets('a filter the workflow cannot use falls back to none, reported through go', (tester) async {
-    final (_, host) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.estimated));
+    final (_, host) = await _show(tester, place: const BoardPlace(filter: PlanningFilter.estimated));
 
     expect(host.history, isNotEmpty, reason: 'the screen reported the fallback');
-    expect(host.history.last.filter, isNull, reason: 'no filter');
+    expect((host.history.last as BoardPlace).filter, isNull, reason: 'no filter');
     expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'every story is shown');
   });
 
   // Harm: the last counts shown as current once the board stopped answering, so a count reads as what is open now.
   testWidgets('a stale board tells no count as known and hides no story by it', (tester) async {
-    final (source, _) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.review));
+    final (source, _) = await _show(tester, place: const BoardPlace(filter: PlanningFilter.review));
     expect(_text(tester, 'planning-segment-count review'), contains('1'), reason: 'SR stands in review');
 
     source.fail(StateError('gone'));
@@ -272,7 +277,7 @@ void main() {
     expect(_text(tester, 'planning-segment-count blocked'), '1+', reason: 'SB, and SN is not known');
 
     source.moveHeld = Completer<void>();
-    unawaited(_boards.selected!.moveIssue('SU-1', 'Approval'));
+    unawaited(_boards.boards.selected!.moveIssue('SU-1', 'Approval'));
     await tester.pump();
     await tester.pump();
 
@@ -283,10 +288,10 @@ void main() {
 
   // Harm: the board keeps a story under Blocked after its blocker, which stands in another story, was built.
   testWidgets('a story leaves Blocked once its blocker in another story is in review', (tester) async {
-    await _show(tester, place: const PlanningPlace(filter: PlanningFilter.blocked));
+    await _show(tester, place: const BoardPlace(filter: PlanningFilter.blocked));
     expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'SI-1 is being built');
 
-    await tester.runAsync(() => _boards.selected!.moveIssue('SI-1', 'Approval'));
+    await tester.runAsync(() => _boards.boards.selected!.moveIssue('SI-1', 'Approval'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('planning-card SB')), findsNothing, reason: 'SI-1 holds nothing back any more');

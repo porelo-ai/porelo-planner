@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -75,7 +76,7 @@ Future<List<(String?, String)>> _page(
 }) async {
   final opened = <(String?, String)>[];
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   final detail = ItemDetail(board, story, issue);
   addTearDown(() async {
@@ -94,8 +95,11 @@ Future<List<(String?, String)>> _page(
               onStory: (_) {},
               onIssue: (id) => opened.add((null, id)),
               onIssueOf: (story, id) => opened.add((story, id)),
-              onTask: (task) => tasksOpened?.add(task),
-              taskUnavailable: taskUnavailable ?? (task) => 'This window does not know task $task on this machine',
+              places: runPlaces(
+                detail.board,
+                onTask: (task) => tasksOpened?.add(task),
+                unavailable: taskUnavailable ?? (task) => 'This window does not know task $task on this machine',
+              ),
               openLink: (_) async {},
             ),
           ),
@@ -153,6 +157,40 @@ List<String> _copies(WidgetTester tester) {
 }
 
 void main() {
+  // Harm: the person takes an issue for read clean whose findings the screen only could not read.
+  testWidgets('a findings list the screen cannot read is never shown as no findings', (tester) async {
+    Future<void> shows(Object? findings, {required bool complete}) async {
+      await _page(
+        tester,
+        _board(
+          first: [
+            _issue('PL1', more: {'atWork': true, 'findings': findings}),
+          ],
+        ),
+      );
+      expect(
+        find.text('No findings in the last reading.'),
+        complete ? findsOneWidget : findsNothing,
+        reason: 'no findings, for $findings',
+      );
+      expect(
+        find.text('Findings not reported completely'),
+        complete ? findsNothing : findsOneWidget,
+        reason: 'not reported completely, for $findings',
+      );
+    }
+
+    await shows(<Object>[], complete: true);
+    await shows([false], complete: false);
+    await shows('none', complete: false);
+    // What could be read still stands beside the words that it is not all.
+    await shows([
+      false,
+      {'number': 7, 'severity': 'BLOCKING', 'text': 'The key leaks.'},
+    ], complete: false);
+    expect(find.byKey(const Key('planning-finding 7')), findsOneWidget, reason: 'the finding that could be read');
+  });
+
   // Harm: the person copies a shortened revision, which can name another commit, and checks out the wrong work.
   testWidgets('the copy button puts the whole revision on the clipboard', (tester) async {
     final copied = _copies(tester);

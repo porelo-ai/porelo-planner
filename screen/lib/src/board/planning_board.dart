@@ -8,21 +8,15 @@ import 'board_models.dart';
 import 'held_models.dart';
 import 'move_models.dart';
 import '../shared/reading.dart';
-import '../plans/board_runs.dart';
-import '../plans/plan_keys.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
-import '../plans/plans_read.dart';
-import '../plans/project_work.dart';
-import '../shared/hooks.dart';
 import '../shared/seconds.dart';
-import '../plans/story_work.dart';
 import 'ui/planning_state_kind.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
-import 'planning_client.dart';
+import 'board_client.dart';
+import 'board_work.dart';
 import 'tracker_source.dart';
 import '../shared/planning_load.dart';
-import '../plans/planner_source.dart';
 
 part 'board_commands.dart';
 part 'board_view_state.dart';
@@ -240,14 +234,13 @@ class ProjectBoard extends ChangeNotifier {
   ProjectBoard(
     this.tracker,
     this.project, {
-    PlannerSource? planner,
+    this.work = const NoBoardWork(),
     BoardPreferences? preferences,
     this.limits = PlanningLimits.ones,
     Duration? unansweredWait,
     Duration? readWait,
     bool watching = true,
-  }) : planner = planner ?? NoPlanner(),
-       preferences = preferences ?? BoardPreferences(),
+  }) : preferences = preferences ?? BoardPreferences(),
        unansweredWait = unansweredWait ?? limits.servicesOf(defaultUnansweredWait),
        readWait = readWait ?? limits.servicesOf(defaultReadWait) {
     _following = watching;
@@ -268,9 +261,8 @@ class ProjectBoard extends ChangeNotifier {
   /// Where the board is read and written.
   TrackerSource tracker;
 
-  /// Where the runs and the plans of the board's project are; a [NoPlanner] where none are kept, and then no work is
-  /// started.
-  PlannerSource planner;
+  /// What works the board's stories, which its moves ask; [NoBoardWork] where nothing does.
+  BoardWork work;
 
   /// The project name sent to that machine.
   String project;
@@ -504,7 +496,7 @@ class ProjectBoard extends ChangeNotifier {
   /// Confirmation or revision-change feedback from the shared save.
   String? moveNotice;
 
-  (TrackerSource, String, PlannerSource?)? _queuedProject;
+  (TrackerSource, String, VoidCallback?)? _queuedProject;
 
   /// A board streamed during a save or reload, its order, and what its acceptance tells of the watch.
   (BoardSnapshot, int, VoidCallback)? _deferredSnapshot;
@@ -1224,76 +1216,22 @@ class ProjectBoard extends ChangeNotifier {
 
 /// Keeps boards for watched projects and selects an available planning provider.
 class MachineBoards extends ChangeNotifier {
-  /// Observes the client's providers without opening anything of its own; with [agents] each board it makes can order
-  /// work from its Needs you rows, on every board of the same project, through [wizards] when the window has them, and
-  /// [press] does the window's part of a start the person pressed.
-  ///
-  /// With [seen], the rows the person marked seen leave [needsYou] and each board's cards, following its changes.
-  /// With [taskChanges], each board it makes can open its tasks before any planning screen was shown.
+  /// Follows [client]'s providers; with [bind], what works the stories of each board it makes is handed to the board
+  /// before anybody hears of it, and again when its provider changes.
   ///
   /// Each board it makes follows the limits of its source when that is a [PlanningLimited], 1.0 otherwise, so a
   /// source the window makes after its `Limits()` read reaches every board made from it.
-  MachineBoards(
-    this.client, {
-    PlanningPress? press,
-    PlanningChooseDiscussion? chooseDiscussion,
-    PlanningAgents? agents,
-    PlanningWizards? wizards,
-    this.keys,
-    this.seen,
-    this.taskChanges,
-    this.preferencesOf,
-    bool watching = true,
-  }) {
+  MachineBoards(this.client, {this.bind, this.preferencesOf, bool watching = true}) {
     _watching = watching;
-    if (agents != null) {
-      startHooks = PlanningStartHooks(
-        press: press,
-        chooseDiscussion: chooseDiscussion,
-        agents: agents,
-        machines: machinesOf,
-        unavailableMachines: unavailableMachinesOf,
-        wizards: wizards,
-      );
-    }
     client.addListener(_sync);
-    seen?.addListener(_changed);
-    plans.addListener(_plansChanged);
     _sync();
   }
 
+  /// Hands a board what works its stories, as its provider names it.
+  final void Function(ProjectBoard board, BoardProvider provider)? bind;
+
   /// The providers of planning and what the window tells them.
-  final PlanningClient client;
-
-  /// Every plan of this machine, read through the first of its sources that reads plans; read when asked, never by
-  /// itself.
-  late final plans = PlanningPlans(
-    () => client.providers.map((provider) => provider.planner).whereType<PlannerSource>().firstOrNull,
-  );
-
-  /// The machine [plans] are read from, as the window's connection names it; empty where none is reached.
-  String get plansProvider =>
-      client.providers
-          .where((provider) => provider.planner != null && provider.planner is! NoPlanner)
-          .firstOrNull
-          ?.name ??
-      '';
-
-  void _plansChanged() {
-    if (!_disposed) notifyListeners();
-  }
-
-  /// What the person marked seen in Needs you, kept by the window; null when the window keeps no marks.
-  final PlanningSeen? seen;
-
-  /// What a start from a Needs you row asks of the window, handed to each board this makes; null without it.
-  PlanningStartHooks? startHooks;
-
-  /// Where the keys of the plans are certified, handed to each board this makes; null without it.
-  final PlanKeys? keys;
-
-  /// The window's task changes, which open a story's tasks, handed to each board this makes; null without them.
-  final PlanningTaskChanges? taskChanges;
+  final BoardClient client;
 
   /// Every board of [board]'s project, by its machine.
   Map<ProjectBoard, String> machinesOf(ProjectBoard board) => {
@@ -1306,10 +1244,7 @@ class MachineBoards extends ChangeNotifier {
       if (!sources.any((source) => source.project == board.project && machineOf(source) == machine)) machine,
   ];
   final Map<(String, String), ProjectBoard> _boards = {};
-  final Map<ProjectBoard, ProjectWork> _works = {};
 
-  /// The `needsYou` and `atWork` each board's project was listed with last.
-  final Map<ProjectBoard, (int?, int?)> _listedCounts = {};
   bool _watching = true;
   ProjectBoard? _following;
   String? _selectedSource;
@@ -1321,9 +1256,8 @@ class MachineBoards extends ChangeNotifier {
     _changed();
   }
 
-  /// The running work of [board]'s project: read on each new board while it is shown, else once its listed count
-  /// changed.
-  ProjectWork? workOf(ProjectBoard board) => _works[board];
+  /// The board shown, the only one that holds a stream; null while none does.
+  ProjectBoard? get following => _following;
 
   /// Whether [board] is the one shown, the only one that holds a stream.
   bool isShown(ProjectBoard board) => _watching && identical(board, _following);
@@ -1334,16 +1268,6 @@ class MachineBoards extends ChangeNotifier {
       .expand((provider) => provider.projectEntries)
       .where((entry) => entry.name == board.project)
       .firstOrNull;
-
-  /// How many items of [board]'s project need the person: for the one shown, the items its Needs-you rows show, those
-  /// of its stories and those in no story, and its held saves, null while the board is not live or read whole or its
-  /// held saves are not read yet; from the planner's list for every other.
-  int? needsCount(ProjectBoard board) {
-    if (!identical(board, _following)) return entryOf(board)?.needsYou;
-    if (!board.live || board.snapshot?.complete != true || !board.heldSavesReported) return null;
-    if (!board.runs.known && board.planner is! NoPlanner) return null;
-    return board.runs.needing + board.heldSaves.length;
-  }
 
   final Map<String, BoardPreferences> _preferences = {};
 
@@ -1356,7 +1280,7 @@ class MachineBoards extends ChangeNotifier {
   void _sync() {
     if (_disposed) return;
     final providers = client.providers;
-    final wanted = <(String, String), PlanningProvider>{
+    final wanted = <(String, String), BoardProvider>{
       for (final provider in providers)
         for (final project in provider.projects)
           if (provider.connected || _boards.containsKey((provider.name, project))) (provider.name, project): provider,
@@ -1364,8 +1288,6 @@ class MachineBoards extends ChangeNotifier {
     for (final key in _boards.keys.toList()) {
       if (!wanted.containsKey(key) || !identical(_boards[key]!.tracker, wanted[key]!.tracker)) {
         final removed = _boards.remove(key)!;
-        _works.remove(removed)?.dispose();
-        _listedCounts.remove(removed);
         removed.removeListener(_changed);
         removed.dispose();
       }
@@ -1377,14 +1299,15 @@ class MachineBoards extends ChangeNotifier {
         if (identical(existing, _following) &&
             connected &&
             (!existing.live && existing.problem != null || _connected[entry.key.$1] == false)) {
-          unawaited(existing.changeProject(entry.value.tracker, entry.key.$2, planner: entry.value.planner));
+          unawaited(
+            existing.changeProject(entry.value.tracker, entry.key.$2, bound: () => bind?.call(existing, entry.value)),
+          );
         }
         continue;
       }
       final board = ProjectBoard(
         entry.value.tracker,
         entry.key.$2,
-        planner: entry.value.planner,
         watching: false,
         preferences: _preferences.putIfAbsent(
           entry.key.$2,
@@ -1395,33 +1318,16 @@ class MachineBoards extends ChangeNotifier {
           _ => PlanningLimits.ones,
         },
       );
-      board.runs
-        ..startHooks = startHooks
-        ..taskChanges = taskChanges
-        ..keys = keys
-        ..rowSeen = (row) => _seenRow(board, row);
+      bind?.call(board, entry.value);
       board.selectThis = () => select(board.project, source: sourceOf(board), retry: true);
       board.notedSaves = _notedSaves;
       board.addListener(_changed);
       _boards[entry.key] = board;
-      _works[board] = ProjectWork(board.planner, board.project)..addListener(_changed);
     }
     _connected
       ..clear()
       ..addEntries(providers.map((provider) => MapEntry(provider.name, provider.connected)));
     _changed();
-    // A project not shown has its work read only when a listed count changed, never on each list: its items when
-    // `needsYou` changed to one above none, its runs and tasks when `atWork` changed while known.
-    for (final board in sources) {
-      final entry = entryOf(board);
-      final (needs, runs) = (entry?.needsYou, entry?.atWork);
-      final before = _listedCounts[board];
-      _listedCounts[board] = (needs, runs);
-      if (identical(board, _following)) continue;
-      final needsChanged = needs != null && needs > 0 && needs != before?.$1;
-      final runsChanged = runs != null && runs != before?.$2 && (before?.$2 != null || runs > 0);
-      if (needsChanged || runsChanged) _works[board]?.renew();
-    }
   }
 
   void _changed() {
@@ -1430,9 +1336,6 @@ class MachineBoards extends ChangeNotifier {
     final next = _watching && chosen?.unsupported != true ? chosen : null;
     if (!identical(next, _following)) {
       _following = next;
-      for (final board in sources) {
-        _works[board]?.followBoard(identical(board, next) ? board : null);
-      }
       // The stream of the board shown before is let go before the one shown now is opened.
       for (final board in sources) {
         if (!identical(board, next)) board.watch(false);
@@ -1468,31 +1371,6 @@ class MachineBoards extends ChangeNotifier {
   /// The provider names known now, for saying which did not supply a project.
   List<String> get providerNames => [for (final provider in client.providers) provider.name];
 
-  /// Ended story runs and stopped readings of the shown board that need a person, without the rows the window marks
-  /// seen in [seen]; the projects not shown give theirs through their [workOf].
-  List<PlanningNeedsYou> get needsYou => [
-    for (final board in sources)
-      if (identical(board, _following))
-        for (final story in board.stories)
-          for (final row in board.runs.storyAttention(story))
-            if (!_seenRow(board, row))
-              PlanningNeedsYou(
-                row.issue == null
-                    ? 'story ended ${machineOf(board)}/${board.project}/${story.id}'
-                    : 'reading ${machineOf(board)}/${board.project}/${row.issue!.id}',
-                machineOf(board),
-                row,
-              ),
-  ];
-
-  /// Whether the window marked [row] of [board] seen.
-  bool _seenRow(ProjectBoard board, PlanningAttention row) {
-    final machine = machineOf(board);
-    if (row.endOn(machine) case final end?) return seen?.endSeen(end) ?? false;
-    if (row.putAwayOn(machine) case final kept?) return seen?.putAwaySeen(kept) ?? false;
-    return false;
-  }
-
   /// The machine identity owning this exact source.
   String machineOf(ProjectBoard board) =>
       _boards.entries.where((entry) => identical(entry.value, board)).firstOrNull?.key.$1 ?? board.tracker.label;
@@ -1518,6 +1396,9 @@ class MachineBoards extends ChangeNotifier {
     }
     return _provider(name);
   }
+
+  /// The board of the project [name], of the provider chosen for it; null where none plans it.
+  ProjectBoard? boardOf(String name) => _provider(name);
 
   ProjectBoard? _provider(String name) {
     // A provider chosen for the project stands until its stream fails; then another provider's board is followed.
@@ -1579,42 +1460,16 @@ class MachineBoards extends ChangeNotifier {
   /// board made anew for a provider reached again shows no note twice.
   final Set<String> _notedSaves = {};
 
-  /// The runs at work over every project, one planning provider each: the shown board's own count, and each other
-  /// project's `atWork` from its planner's list; unknown while any of them is.
-  int? get workingCount {
-    var count = 0;
-    if (_boards.isEmpty || projects.isEmpty) return null;
-    for (final project in projects) {
-      final board = _provider(project);
-      final working = board == null
-          ? null
-          : identical(board, _following)
-          ? board.runs.workingCount
-          : entryOf(board)?.atWork;
-      if (working == null) return null;
-      count += working;
-    }
-    return count;
-  }
-
   @override
   void dispose() {
     _disposed = true;
     client.removeListener(_sync);
-    seen?.removeListener(_changed);
-    for (final work in _works.values) {
-      work.dispose();
-    }
-    _works.clear();
     for (final board in _boards.values) {
       board.removeListener(_changed);
       board.dispose();
     }
     _boards.clear();
     _review.dispose();
-    plans
-      ..removeListener(_plansChanged)
-      ..dispose();
     super.dispose();
   }
 }

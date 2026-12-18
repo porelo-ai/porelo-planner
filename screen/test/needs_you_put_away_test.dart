@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/story_work_support.dart';
@@ -67,18 +66,18 @@ void main() {
       final backend = MockPlanningSource()..boards['checkout'] = _board();
       final client = MockPlanningClient.of(backend, projects: ['checkout']);
       final seen = _Seen();
-      final boards = MachineBoards(client, seen: seen);
+      final plans = MachinePlans(client, seen: seen);
       addTearDown(() async {
-        boards.dispose();
+        plans.dispose();
         client.dispose();
         seen.dispose();
         await backend.end();
       });
       await settle(tester);
-      List<String?> raised() => [for (final row in boards.needsYou) row.attention.issue?.id];
+      List<String?> raised() => [for (final row in plans.needsYou) row.attention.issue?.id];
       expect(raised(), containsAll(['Broken', 'Unpushed']), reason: 'both issues are raised at first');
 
-      final row = boards.needsYou.firstWhere((row) => row.attention.issue?.id == 'Broken');
+      final row = plans.needsYou.firstWhere((row) => row.attention.issue?.id == 'Broken');
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

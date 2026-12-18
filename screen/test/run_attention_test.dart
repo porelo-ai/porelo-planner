@@ -90,7 +90,7 @@ void main() {
     late ProjectBoard board;
     setUp(() async {
       backend = MockPlanningSource()..boards['checkout'] = _board();
-      board = ProjectBoard(backend, 'checkout', planner: backend);
+      board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
       await Future<void>.delayed(Duration.zero);
     });
     tearDown(() async {
@@ -214,15 +214,15 @@ void main() {
 
   group('the way on', () {
     late MockPlanningSource backend;
-    late MachineBoards boards;
+    late MachinePlans plans;
     late MockPlanningClient client;
     setUp(() {
       backend = MockPlanningSource()..boards['checkout'] = _board();
       client = MockPlanningClient.of(backend, projects: ['checkout']);
-      boards = MachineBoards(client);
+      plans = MachinePlans(client);
     });
     tearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
@@ -234,7 +234,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: planningView(boards: boards, host: host),
+            body: planningView(plans: plans, host: host),
           ),
         ),
       );
@@ -271,7 +271,7 @@ void main() {
       _desktop(tester);
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: planningView(boards: boards)),
+          home: Scaffold(body: planningView(plans: plans)),
         ),
       );
       await settle(tester);
@@ -294,7 +294,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: planningView(boards: boards, host: host),
+            body: planningView(plans: plans, host: host),
           ),
         ),
       );
@@ -313,7 +313,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await settle(tester);
       expect(
-        boards.selected!.runs.startHold(boards.selected!.stories.first),
+        plans.boards.selected!.runs.startHold(plans.boards.selected!.stories.first),
         isNull,
         reason: 'the board took the settled run before the way on is tapped',
       );
@@ -328,7 +328,7 @@ void main() {
       _desktop(tester);
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: planningView(boards: boards)),
+          home: Scaffold(body: planningView(plans: plans)),
         ),
       );
       await settle(tester);
@@ -347,7 +347,7 @@ void main() {
     late ProjectBoard board;
     setUp(() {
       backend = _HeldResolve()..boards['checkout'] = _board();
-      board = ProjectBoard(backend, 'checkout', planner: backend);
+      board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     });
     tearDown(() async {
       board.dispose();

@@ -178,7 +178,7 @@ void main() {
   testWidgets('the agents offered for another machine\'s board are that machine\'s', (tester) async {
     final (block, board) = await opened(tester);
 
-    final offered = await tester.runAsync(() => board.runs.startHooks!.agents.on(board.planner));
+    final offered = await tester.runAsync(() => board.runs.startHooks!.agents.on(board.runs.planner));
 
     expect(offered?.agents.map((agent) => agent.name), ['agent-of-b-id'], reason: 'the agents of that machine');
     await closed(tester, block);

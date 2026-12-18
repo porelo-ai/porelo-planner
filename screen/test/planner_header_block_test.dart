@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
 import 'package:porelo_planning/src/block.dart';
-import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 import 'support/own_planner.dart';

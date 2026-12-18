@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -95,10 +96,10 @@ void main() {
   testWidgets('only a new read replaces a kept read refusal and its forge access offer', (tester) async {
     final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     final host = _ForgeWindow();
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       host.dispose();
       for (final watch in backend.watches) {
@@ -110,12 +111,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );
     await settle(tester);
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     final since = DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true);
     final oldRead = PlanningLoad(since: since, place: 'GitHub', read: 1, total: 4);
     const missing = PlanningRefusal('NoForgeAccess', {'address': 'https://github.com'}, 'Forge access refused.');
@@ -155,7 +156,7 @@ void main() {
   // Harm: progress hides an action that was refused, so the person believes their change was saved.
   test('a new read preserves an action refusal', () async {
     final backend = _ReadingFirst();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     addTearDown(() async {
       board.dispose();
       for (final watch in backend.watches) {
@@ -182,13 +183,13 @@ void main() {
     addTearDown(tester.view.reset);
     final backend = MockPlanningSource();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     final host = TestHost();
     final pending = Completer<StoryDetail>();
     final saved = Completer<void>();
     addTearDown(() async {
       if (!saved.isCompleted) saved.complete();
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       host.dispose();
       await backend.end();
@@ -196,16 +197,16 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );
     await settle(tester);
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     final row = board.stories.firstWhere((story) => story.issues.isNotEmpty);
     final moved = row.issues.first.id;
     backend.readStory = (_, _) => pending.future;
-    host.go(PlanningPlace(project: board.project, source: boards.sourceOf(board), story: row.id));
+    host.go(BoardPlace(project: board.project, source: plans.boards.sourceOf(board), story: row.id));
     await settle(tester);
 
     final page = find.byType(BoardStoryView);
@@ -269,16 +270,16 @@ void main() {
   testWidgets('a planning page waiting for its first answer has no endless animation', (tester) async {
     final backend = _SilentPlanning();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.waiting.close();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
@@ -294,16 +295,16 @@ void main() {
   testWidgets('a first read the planner tells is a bar with its share done and one plain sentence', (tester) async {
     final backend = _ReadingPlanning();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.waiting.close();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
@@ -340,15 +341,15 @@ void main() {
   testWidgets('a Reload shows the read over the board, and its button comes back when the read ends', (tester) async {
     final backend = _HeldReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
@@ -361,7 +362,7 @@ void main() {
 
     expect(find.byKey(const Key('planning-load-bar')), findsOneWidget, reason: 'a longer read shows over the board');
     expect(tester.widget<Text>(find.byKey(const Key('planning-waiting'))).data, 'Loading the planning…');
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     expect(board.fetching, isTrue);
     expect(board.saving, isFalse, reason: 'a change made during the read is saved at once');
     expect(tester.widget<IconButton>(find.byKey(const Key('planning-reload'))).onPressed, isNull);
@@ -393,15 +394,15 @@ void main() {
   testWidgets('a Reload whose read the watch never tells ends its bar after a while', (tester) async {
     final backend = _HeldReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
@@ -422,15 +423,15 @@ void main() {
   testWidgets('a read that failed over a shown board is said above it, and the board stays', (tester) async {
     final backend = _HeldReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
@@ -454,19 +455,19 @@ void main() {
     testWidgets('a $name Reload is taken back at the read\'s next progress', (tester) async {
       final backend = _RefusedReload(PlanningRefusal(name, const {}, 'the planner did not answer within 30 s'));
       final client = MockPlanningClient.of(backend, projects: ['checkout']);
-      final boards = MachineBoards(client);
+      final plans = MachinePlans(client);
       addTearDown(() async {
-        boards.dispose();
+        plans.dispose();
         client.dispose();
         await backend.end();
       });
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: planningView(boards: boards)),
+          home: Scaffold(body: planningView(plans: plans)),
         ),
       );
       await settle(tester);
-      final board = boards.sources.single;
+      final board = plans.boards.sources.single;
       await tester.tap(find.byKey(const Key('planning-reload')));
       await settle(tester);
       expect(board.refusal?.name, name, reason: 'the Reload\'s refusal is said first');
@@ -484,19 +485,19 @@ void main() {
   testWidgets('a Reload refused for another cause stays through the read\'s progress', (tester) async {
     final backend = _RefusedReload(const PlanningRefusal('NoSuchProject', {}, 'No project checkout.'));
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     await tester.tap(find.byKey(const Key('planning-reload')));
     await settle(tester);
 
@@ -512,19 +513,19 @@ void main() {
   testWidgets('a Reload before the first board opens the watch anew and shows the board it brings', (tester) async {
     final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await tester.pump();
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     backend.watches.single.addError(const PlanningRefusal('TimedOut', {}, 'the planner sent no board within 30 s'));
     await tester.pump();
     expect(board.snapshot, isNull, reason: 'no board yet');
@@ -548,21 +549,21 @@ void main() {
   ) async {
     final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await tester.pump();
     backend.watches.single.add(await backend.whole('demo'));
     await settle(tester);
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     expect(board.snapshot, isNotNull, reason: 'the first board');
     final opened = backend.watches.length;
     final refreshed = backend.refreshes.length;
@@ -583,20 +584,20 @@ void main() {
   ) async {
     final backend = _LateReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       backend.load.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
-    final board = boards.sources.single;
+    final board = plans.boards.sources.single;
     final since = DateTime.utc(2026, 11, 23, 5);
     unawaited(board.reloadPlanning());
     await tester.pump();
@@ -620,7 +621,7 @@ void main() {
   // Harm: a retry shows the old read's failure beside the new read's progress, as if the new read failed too.
   test('a retry clears the shown failure of a refusal that progress does not disprove', () async {
     final backend = _ReadingFirst();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     addTearDown(() async {
       board.dispose();
       for (final watch in backend.watches) {
@@ -646,7 +647,7 @@ void main() {
   // Harm: a read that began after the refusal was kept, told with the same start as the refused read, stays refused.
   test('a read that began no earlier than the refusal replaces it, at the refused read\'s start too', () async {
     final backend = _ReadingFirst();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     addTearDown(() async {
       board.dispose();
       for (final watch in backend.watches) {

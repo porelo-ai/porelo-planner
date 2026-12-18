@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -55,7 +56,7 @@ Map<String, dynamic> _board({bool rules = true}) => {
     ],
 };
 
-Future<(MockPlanningSource, MachineBoards)> _shown(WidgetTester tester, Map<String, dynamic> board) async {
+Future<(MockPlanningSource, MachinePlans)> _shown(WidgetTester tester, Map<String, dynamic> board) async {
   tester.view
     ..physicalSize = const Size(1600, 1200)
     ..devicePixelRatio = 1;
@@ -67,24 +68,24 @@ Future<(MockPlanningSource, MachineBoards)> _shown(WidgetTester tester, Map<Stri
     ],
     currentProvider: () => 'local',
   );
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: planningView(boards: boards)),
+      home: Scaffold(body: planningView(plans: plans)),
     ),
   );
   await settle(tester);
   // The breaches come with the watched whole board, which follows the first read.
-  for (var tries = 0; tries < 50 && boards.selected?.rules.isEmpty != false; tries++) {
+  for (var tries = 0; tries < 50 && plans.boards.selected?.rules.isEmpty != false; tries++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await settle(tester);
   }
-  return (backend, boards);
+  return (backend, plans);
 }
 
 void main() {
@@ -122,8 +123,8 @@ void main() {
 
   // Harm: the breaches vanish when the story list is read again on an unchanged board, so a breach looks mended.
   testWidgets('a read of the story list at the same revision keeps the breaches the whole board named', (tester) async {
-    final (_, boards) = await _shown(tester, _board());
-    final board = boards.selected!;
+    final (_, plans) = await _shown(tester, _board());
+    final board = plans.boards.selected!;
 
     await tester.runAsync(board.reload);
     await settle(tester);
@@ -137,8 +138,8 @@ void main() {
   testWidgets('a story with a breach moves as any other, and the breaches it showed are dropped with the save', (
     tester,
   ) async {
-    final (backend, boards) = await _shown(tester, _board());
-    final board = boards.selected!;
+    final (backend, plans) = await _shown(tester, _board());
+    final board = plans.boards.selected!;
 
     await tester.runAsync(() => board.move('ST1', 'Rejected'));
     await settle(tester);

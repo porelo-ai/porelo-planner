@@ -1,11 +1,8 @@
-import '../../plans/board_runs.dart';
-
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../board_models.dart';
 import '../planning_board.dart';
+import 'actions.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
 import 'board_view_model.dart';
@@ -35,7 +32,8 @@ class PhaseBoxes extends StatelessWidget {
     final first = board.reopenTo;
     final closed = board.states.where((state) => state.kind == 'CLOSED').firstOrNull;
     final children = <Widget>[
-      if (first != null && phase.states.contains(first.name)) _discussion(context),
+      if (first != null && phase.states.contains(first.name))
+        if (model.places.discussion(context) case final discussion?) _discussion(context, discussion),
       for (final state in board.states)
         if (phase.states.contains(state.name) && state.box != null && state.kind != 'WORKING')
           _box(context, target: state, label: state.box!, id: state.name),
@@ -53,22 +51,21 @@ class PhaseBoxes extends StatelessWidget {
     );
   }
 
-  Widget _discussion(BuildContext context) {
-    final unavailable =
-        board.unavailableActions['DiscussIdea'] ?? (board.runs.discussing ? 'waiting for the planner' : null);
+  Widget _discussion(BuildContext context, BoardAction discussion) {
+    final unavailable = discussion.unavailable;
     final style = FilledButton.styleFrom(
       backgroundColor: PlanningStyle.discussion(Theme.of(context).colorScheme),
       foregroundColor: Theme.of(context).colorScheme.onSurface,
       alignment: Alignment.centerLeft,
       padding: folded ? const EdgeInsets.symmetric(horizontal: Space.small) : null,
     );
-    final onPressed = unavailable == null ? () => unawaited(model.discuss()) : null;
+    final onPressed = unavailable == null ? discussion.run : null;
     // A folded column is too narrow for the icon beside the label, so it shows the label alone, wrapped if need be.
-    const label = Text('Start discussion', maxLines: 2, overflow: TextOverflow.ellipsis);
+    final label = Text(discussion.label, maxLines: 2, overflow: TextOverflow.ellipsis);
     final button = folded
-        ? FilledButton(key: const Key('planning-discuss-idea'), style: style, onPressed: onPressed, child: label)
+        ? FilledButton(key: Key(discussion.id), style: style, onPressed: onPressed, child: label)
         : FilledButton.icon(
-            key: const Key('planning-discuss-idea'),
+            key: Key(discussion.id),
             style: style,
             onPressed: onPressed,
             icon: const Icon(Icons.forum_outlined, size: PlanningStyle.rowIcon),

@@ -1,150 +1,11 @@
 import 'package:flutter/widgets.dart';
-import 'package:porelo_block/porelo_block.dart';
 
-import '../board/planning_board.dart';
-import '../plans/story_work_order.dart';
-import '../plans/planner_source.dart';
-
-/// What the window does for a start the person pressed, once the planner's answer names its offer: it certifies the
-/// key the planner draws for that start. The planner, not the window, starts the task.
-typedef PlanningPress = Future<void> Function(
-  PlannerSource source,
-  String project,
-  String story,
-  PlanningTaskOrder task,
-);
-
-/// The agent and model a person chose for a discussion of an idea; a model of null is the planner's work rule's.
-typedef PlanningDiscussionChoice = ({String agent, String? model});
-
-/// Asks the person which agent and model discuss an idea in [project] of [source]; null where they turned it away.
-typedef PlanningChooseDiscussion = Future<PlanningDiscussionChoice?> Function(PlannerSource source, String project);
-
-/// A task the planner started, named by its container; never inferred from a prepared order.
-class PlanningTaskStarted {
-  const PlanningTaskStarted({required this.task, required this.container});
-
-  final String task;
-  final String container;
-}
-
-/// What the screen shows of a run, and what the window does with it.
-abstract interface class PlanningTaskChanges {
-  /// Why the window cannot open the task in [container] of [board]'s project now, or null when it can.
-  String? unavailable(ProjectBoard board, String container);
-
-  /// Opens the task in [container] of [board]'s project in the window.
-  void open(ProjectBoard board, String container);
-}
-
-/// How the window shows a wizard of the screen's steps with its own wizard frame.
-abstract interface class PlanningWizards {
-  /// Shows [steps] and a review with a Change per step, redrawn on each of [changes], and ends with the button
-  /// [startLabel] names, read on each redraw, which runs [start] and closes when it answers true; answers whether it
-  /// was started. Cancel is offered while [canCancel] answers true.
-  Future<bool> show(
-    BuildContext context, {
-    required String title,
-    required List<BlockWizardStep> steps,
-    required Listenable changes,
-    required String Function() startLabel,
-    required Future<bool> Function() start,
-    required bool Function() canCancel,
-  });
-}
-
-/// The agents and models a start may choose. A model is typed as it is named; agents come from the window.
-abstract interface class PlanningAgents {
-  /// The agents [source]'s provider offers a start.
-  Future<BlockAgents> on(PlannerSource source);
-}
-
-/// What a start from a Needs you row asks of the window, held by the row's board before the screen was ever shown.
-class PlanningStartHooks {
-  /// Takes what the window does for a pressed start, the agents it may choose, the machines it may run on and, when the
-  /// window has one, the wizard that shows its steps.
-  const PlanningStartHooks({
-    this.press,
-    this.chooseDiscussion,
-    required this.agents,
-    required this.machines,
-    required this.unavailableMachines,
-    this.wizards,
-  });
-
-  /// What the window does for a start the person pressed; null where it does nothing.
-  final PlanningPress? press;
-
-  /// Asks the person which agent and model discuss an idea; null where the planner's work rule chooses.
-  final PlanningChooseDiscussion? chooseDiscussion;
-
-  /// The agents a start may choose.
-  final PlanningAgents agents;
-
-  /// The machines a start from a board may choose, each with the name the person knows it by, the board among them.
-  final Map<ProjectBoard, String> Function(ProjectBoard board) machines;
-
-  /// The machines that have not supplied a board's project, by name.
-  final List<String> Function(ProjectBoard board) unavailableMachines;
-
-  /// The window's wizard that shows Start work's steps, or null for the screen's own frame.
-  final PlanningWizards? wizards;
-}
-
-/// Which list the planning screen shows: a project's board, one of its plans, or every plan of the machine.
-enum PlanningView {
-  /// The board, its stories by state in columns.
-  board,
-
-  /// The plan: each agent's lane over time, with the issues placed on it.
-  plan,
-
-  /// Every plan the machine's planner keeps, of every project it plans, from which a plan is opened.
-  plans,
-}
-
-/// Which stories the board shows by where their issues stand; each value keeps the stories with at least one issue of
-/// it.
-///
-/// A state group gathers the workflow's states by what they mean, since a workflow names its states itself; a group
-/// the workflow has no state for cannot be used, and the screen then falls back to no filter.
-enum PlanningFilter {
-  /// Stories with issues being built, in a working state of building.
-  implementing,
-
-  /// Stories with issues in analysis or estimation.
-  analysis,
-
-  /// Stories with issues an open issue blocks.
-  blocked,
-
-  /// Stories with issues waiting for the person's review, as the work rules define review.
-  review,
-
-  /// Stories with issues in the backlog.
-  backlog,
-
-  /// Stories with estimated issues.
-  estimated,
-
-  /// Stories with issues that are ideas.
-  idea,
-}
-
-/// Where the screen stands: the board, a story, or one of its issues, on the provider that supplied it, with the
-/// view and the board's filter it was reached from.
+/// Where the screen stands: on a story or one of its issues, or on the page they are opened from, on the provider that
+/// supplied it. Each side adds what its own pages need to be found again.
 @immutable
-class PlanningPlace {
-  /// Takes the place; all absent is the board of the chosen project, unfiltered.
-  const PlanningPlace({
-    this.project,
-    this.source,
-    this.story,
-    this.issue,
-    this.view = PlanningView.board,
-    this.filter,
-    this.plan,
-  });
+abstract class PlanningPlace {
+  /// Takes what every place may name.
+  const PlanningPlace({this.project, this.source, this.story, this.issue});
 
   /// The project's name.
   final String? project;
@@ -152,58 +13,15 @@ class PlanningPlace {
   /// The provider's name supplying a story or issue.
   final String? source;
 
-  /// The story opened, or null for the view.
+  /// The story opened, or null for the page it is opened from.
   final String? story;
 
   /// The issue opened under [story], or null for the story itself.
   final String? issue;
 
-  /// The view shown; on a story or an issue, the view it was opened from, to which the way back returns.
-  final PlanningView view;
-
-  /// The board's filter, or null to show every story; kept on a story or an issue for the way back.
-  final PlanningFilter? filter;
-
-  /// The plan opened from the machine's plans, by its id, or null for none named.
-  final String? plan;
-
-  /// This place with the fields given changed; a nullable field is given as a function, so it can be cleared.
-  PlanningPlace copyWith({
-    ValueGetter<String?>? project,
-    ValueGetter<String?>? source,
-    ValueGetter<String?>? story,
-    ValueGetter<String?>? issue,
-    PlanningView? view,
-    ValueGetter<PlanningFilter?>? filter,
-    ValueGetter<String?>? plan,
-  }) => PlanningPlace(
-    project: project == null ? this.project : project(),
-    source: source == null ? this.source : source(),
-    story: story == null ? this.story : story(),
-    issue: issue == null ? this.issue : issue(),
-    view: view ?? this.view,
-    filter: filter == null ? this.filter : filter(),
-    plan: plan == null ? this.plan : plan(),
-  );
-
-  @override
-  bool operator ==(Object other) =>
-      other is PlanningPlace &&
-      other.project == project &&
-      other.source == source &&
-      other.story == story &&
-      other.issue == issue &&
-      other.view == view &&
-      other.filter == filter &&
-      other.plan == plan;
-
-  @override
-  int get hashCode => Object.hash(project, source, story, issue, view, filter, plan);
-
-  @override
-  String toString() =>
-      'PlanningPlace(project: $project, source: $source, story: $story, issue: $issue, view: ${view.name}, '
-      'filter: ${filter?.name}, plan: $plan)';
+  /// This page with [story], or [issue] of it, of [project] opened from it; both null is the page itself, to which the
+  /// way back returns.
+  PlanningPlace to({String? project, String? source, String? story, String? issue});
 }
 
 /// What the window does for the screen: where it stands, how it moves and what it opens.

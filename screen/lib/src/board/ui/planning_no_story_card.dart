@@ -1,5 +1,3 @@
-import '../../plans/board_runs.dart';
-
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -23,6 +21,7 @@ class BoardNoStoryCard extends StatelessWidget {
     required this.onIssue,
     required this.sizeBadge,
     required this.openLink,
+    required this.noRunHere,
     this.phaseFolded = false,
     super.key,
   });
@@ -41,6 +40,9 @@ class BoardNoStoryCard extends StatelessWidget {
 
   /// Opens an address in the person's browser.
   final Future<void> Function(Uri) openLink;
+
+  /// Whether an issue stands in a working state that nothing here works.
+  final bool Function(BoardIssue) noRunHere;
 
   /// Draws the board's reported size badge.
   final Widget? Function(BoardIssue) sizeBadge;
@@ -101,7 +103,7 @@ class BoardNoStoryCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: Space.small),
                   child: BoardIssueRow(
                     issue: issue,
-                    noRunHere: board.runs.issueWork(issue.id).noRunHere,
+                    noRunHere: noRunHere(issue),
                     refusal: board.refusalOf('issue ${issue.id}'),
                     onOpen: () => onIssue(issue.id),
                     sizeBadge: sizeBadge(issue),

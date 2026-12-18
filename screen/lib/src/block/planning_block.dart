@@ -27,7 +27,13 @@ import 'local_planner.dart';
 import 'machine_planner.dart';
 import 'planner_project_list.dart';
 import 'planner_service_page.dart';
-import '../board/planning_client.dart';
+import '../board/board_place.dart';
+import '../board/ui/planning_leave.dart';
+import '../plans/board_runs.dart';
+import '../plans/machine_plans.dart';
+import '../plans/planning_client.dart';
+import '../plans/plans_place.dart';
+import '../plans/start_hooks.dart';
 import '../plans/planner_source.dart';
 
 /// The planning screen as one building block of the window: its pages, its rows under each watched machine with that
@@ -57,7 +63,7 @@ class PlanningBlock implements Block {
         planner: planner,
         listed: client is LocalPlanner ? client.projectList : null,
       ) {
-    boards.addListener(_changed);
+    plans.addListener(_changed);
     boards.review.addListener(_changed);
     host.machines.addListener(_changed);
     if (client case final LocalPlanner local) local.projectList.addListener(_changed);
@@ -104,7 +110,7 @@ class PlanningBlock implements Block {
 
   late final _preferences = KeptPreferences(host.store, onProblem: _logged);
 
-  late final _needsYou = NeedsYou(host, boards, seen);
+  late final _needsYou = NeedsYou(host, plans, seen);
 
   /// How many items ask the person on [machine], from its planner's list of projects: null where that planner does
   /// not answer.
@@ -113,11 +119,11 @@ class PlanningBlock implements Block {
         ? (client is LocalPlanner ? (client as LocalPlanner).projectList.value : null)
         : _others[machine.id]?.projectList?.value;
     if (rows == null) return null;
-    final shown = machine.isThisComputer ? boards : _others[machine.id]?.boards;
+    final shown = machine.isThisComputer ? plans : _others[machine.id]?.plans;
     var total = 0;
     for (final row in rows.where((row) => row.state.plannedHere)) {
-      final board = shown?.selected;
-      final count = board != null && board.project == row.name && board.live && shown!.isShown(board)
+      final board = shown?.boards.selected;
+      final count = board != null && board.project == row.name && board.live && shown!.boards.isShown(board)
           ? shown.needsCount(board)
           : row.needsYou;
       if (count == null) return null;
@@ -153,7 +159,10 @@ class PlanningBlock implements Block {
   late final PlanningPress _press = keys.pressing(runLength: (_) => pressRunLength);
 
   /// The boards, kept while the page is not shown.
-  late final boards = MachineBoards(
+  MachineBoards get boards => plans.boards;
+
+  /// The boards' runs and plans, kept with them.
+  late final plans = MachinePlans(
     client,
     watching: false,
     press: _press,
@@ -281,7 +290,7 @@ class PlanningBlock implements Block {
     // The place shown is this computer's board; another machine's rows open its own, with no project chosen yet.
     final shown = machine.isThisComputer;
     // How many plans the machine's planner keeps, once read; an unread count is none, never 0.
-    final plans = (shown ? boards : _others[machine.id]?.boards)?.plans.count;
+    final kept = (shown ? plans : _others[machine.id]?.plans)?.plans.count;
     return [
       BlockEntry(
         id: 'planning',
@@ -291,65 +300,60 @@ class PlanningBlock implements Block {
             shown &&
                 _reached &&
                 ((boards.review.value ?? 0) > 0 ||
-                    boards.sources.any((board) => !boards.isShown(board) && (boards.needsCount(board) ?? 0) > 0))
+                    boards.sources.any((board) => !boards.isShown(board) && (plans.needsCount(board) ?? 0) > 0))
             ? planningPlaceWritten(_reviewPlace())
-            : '${planningPlaceWritten(const PlanningPlace())}?view=board',
+            : '${planningPlaceWritten(const BoardPlace())}?view=board',
         label: name,
         count: count,
         countWords: words,
         icon: Icons.view_kanban_outlined,
         startsOpen: true,
       ),
+      BlockEntry(
+        id: 'board',
+        parent: 'planning',
+        place: planningPlaceWritten(BoardPlace(project: shown ? project : null, source: shown ? place.source : null)),
+        label: 'Board',
+        icon: Icons.view_column_outlined,
+        count: count,
+        countWords: words,
+      ),
+      if (shown && place is BoardPlace) ?_openedUnder('board', place),
       // One plan is opened from the machine's Plans, which stand for every project, so they name none.
-      for (final view in const [PlanningView.board, PlanningView.plans]) ...[
-        if (view == PlanningView.plans)
-          BlockEntry(
-            id: view.name,
-            parent: 'planning',
-            place: planningPlaceWritten(const PlanningPlace(view: PlanningView.plans)),
-            label: _viewName(view),
-            icon: Icons.view_timeline_outlined,
-            count: plans,
-            countWords: switch (plans) {
-              null => null,
-              1 => '1 plan',
-              _ => '$plans plans',
-            },
-          )
-        else
-          BlockEntry(
-            id: view.name,
-            parent: 'planning',
-            place: planningPlaceWritten(
-              PlanningPlace(project: shown ? project : null, source: shown ? place.source : null, view: view),
-            ),
-            label: _viewName(view),
-            icon: Icons.view_column_outlined,
-            count: count,
-            countWords: words,
-          ),
-        // A story opened from one plan stands under the Plans it was opened from.
-        if (shown &&
-            host.place != null &&
-            place.story != null &&
-            (place.view == view || view == PlanningView.plans && place.view == PlanningView.plan))
-          BlockEntry(
-            id: 'story',
-            parent: view.name,
-            place: planningPlaceWritten(place.copyWith(issue: () => null)),
-            label: '› ${place.story}',
-            icon: Icons.article_outlined,
-          ),
-      ],
+      BlockEntry(
+        id: 'plans',
+        parent: 'planning',
+        place: planningPlaceWritten(const PlansPlace()),
+        label: 'Plans',
+        icon: Icons.view_timeline_outlined,
+        count: kept,
+        countWords: switch (kept) {
+          null => null,
+          1 => '1 plan',
+          _ => '$kept plans',
+        },
+      ),
+      if (shown && place is PlansPlace) ?_openedUnder('plans', place),
     ];
   }
+
+  /// The row of the story [place] opens, under the row [parent] of the page it was opened from; null for none.
+  BlockEntry? _openedUnder(String parent, PlanningPlace place) => host.place == null || place.story == null
+      ? null
+      : BlockEntry(
+          id: 'story',
+          parent: parent,
+          place: planningPlaceWritten(place.to(project: place.project, source: place.source, story: place.story)),
+          label: '› ${place.story}',
+          icon: Icons.article_outlined,
+        );
 
   static Object _row(BlockEntry entry) =>
       (entry.id, entry.parent, entry.place, entry.label, entry.count, entry.countWords);
 
   /// The board filtered to the stories waiting for review: on the project shown when it has some, else on the first
   /// project that has some, since the count covers every project and a board shows one.
-  PlanningPlace _reviewPlace() {
+  BoardPlace _reviewPlace() {
     // Only a board the count was taken from, live or reopening after a save; a stale one may still say reviews that
     // are gone.
     bool reviewing(ProjectBoard board) {
@@ -361,19 +365,13 @@ class PlanningBlock implements Block {
     final shown = boards.selected;
     final board = shown != null && reviewing(shown)
         ? shown
-        : boards.sources.where((board) => (boards.needsCount(board) ?? 0) > 0).firstOrNull;
-    return PlanningPlace(
+        : boards.sources.where((board) => (plans.needsCount(board) ?? 0) > 0).firstOrNull;
+    return BoardPlace(
       project: board?.project,
       source: board == null ? null : boards.sourceOf(board),
       filter: PlanningFilter.review,
     );
   }
-
-  static String _viewName(PlanningView view) => switch (view) {
-    PlanningView.board => 'Board',
-    PlanningView.plan => 'Plan',
-    PlanningView.plans => 'Plans',
-  };
 
   @override
   List<BlockHelp> get help => const [
@@ -394,14 +392,13 @@ class PlanningBlock implements Block {
     _selectKept(at.project, at);
     // The machine's plans are read once its planning page is first shown, so the rail counts them from then on; the
     // Plans page reads them anew each time it opens. A block whose page was never shown asks for none.
-    final plans = (other?.boards ?? boards).plans;
-    if (plans.offered && plans.readAt == null && plans.failed == null && !plans.reading) unawaited(plans.read());
+    final list = (other?.plans ?? plans).plans;
+    if (list.offered && list.readAt == null && list.failed == null && !list.reading) unawaited(list.read());
     return Builder(
       builder: (context) {
         _page = context;
-        final shown = other?.boards ?? boards;
         Widget screen() => PlanningScreen(
-          boards: shown,
+          plans: other?.plans ?? plans,
           host: planning,
           press: _press,
           chooseDiscussion: _chooseDiscussion,
@@ -487,30 +484,31 @@ class PlanningBlock implements Block {
   }
 
   @override
-  String title(BlockPlace place) => _viewName(planningPlaceOf(place.place).view);
+  String title(BlockPlace place) => switch (planningPlaceOf(place.place)) {
+    PlansPlace(view: PlansView.plan) => 'Plan',
+    PlansPlace() => 'Plans',
+    _ => 'Board',
+  };
 
   @override
   BlockPlace? above(BlockPlace place) {
     final at = planningPlaceOf(place.place);
-    // One plan stands under the machine's Plans, from which it was opened.
-    if (at.story == null && at.view == PlanningView.plan) {
-      return BlockPlace(
-        machine: _placeMachine(place),
-        place: planningPlaceWritten(const PlanningPlace(view: PlanningView.plans)),
-      );
-    }
     if (at.story == null) {
-      // A filtered list stands under its view, whose row the window selects for it.
-      if (at.filter == null) return null;
-      return BlockPlace(
-        machine: _placeMachine(place),
-        place: planningPlaceWritten(at.copyWith(filter: () => null)),
-      );
+      final PlanningPlace? up = switch (at) {
+        // One plan stands under the machine's Plans, from which it was opened.
+        PlansPlace(view: PlansView.plan) => const PlansPlace(),
+        // A filtered list stands under its view, whose row the window selects for it.
+        BoardPlace(filter: _?) => at.filtered(null),
+        _ => null,
+      };
+      return up == null ? null : BlockPlace(machine: _placeMachine(place), place: planningPlaceWritten(up));
     }
     // An issue of no story, named under the empty story, stands under the view, as a story does.
-    final up = at.issue == null || at.story!.isEmpty
-        ? at.copyWith(story: () => null, issue: () => null)
-        : at.copyWith(issue: () => null);
+    final up = at.to(
+      project: at.project,
+      source: at.source,
+      story: at.issue == null || at.story!.isEmpty ? null : at.story,
+    );
     return BlockPlace(machine: _placeMachine(place), place: planningPlaceWritten(up));
   }
 
@@ -562,9 +560,9 @@ class PlanningBlock implements Block {
   /// since a project it never plans would be asked for again and again.
   ProjectWork? _workOf(PlannerSource source, String project) {
     if (!_plans(source, project)) return null;
-    for (final shown in [boards, for (final other in _others.values) other.boards]) {
-      final board = shown.sources
-          .where((board) => identical(board.planner, source) && board.project == project)
+    for (final shown in [plans, for (final other in _others.values) other.plans]) {
+      final board = shown.boards.sources
+          .where((board) => identical(board.runs.planner, source) && board.project == project)
           .firstOrNull;
       if (board == null) continue;
       final work = shown.workOf(board);
@@ -604,7 +602,7 @@ class PlanningBlock implements Block {
     _sweepWorks();
     for (final shown in [boards, for (final other in _others.values) other.boards]) {
       for (final board in shown.sources) {
-        _workOf(board.planner, board.project);
+        _workOf(board.runs.planner, board.project);
       }
     }
   }
@@ -719,8 +717,8 @@ class PlanningBlock implements Block {
     for (final work in _works.values) {
       _letGoOfWork(work);
     }
-    boards.removeListener(_changed);
-    boards.dispose();
+    plans.removeListener(_changed);
+    plans.dispose();
     keys.dispose();
     seen.dispose();
     work.dispose();
@@ -753,7 +751,7 @@ class _MachineBoards {
       project: () => planning.place.project,
       machineOf: block._machineOf,
     );
-    boards = MachineBoards(
+    plans = MachinePlans(
       planner,
       watching: false,
       press: block._press,
@@ -767,7 +765,7 @@ class _MachineBoards {
     );
     projectList?.addListener(block._changed);
     // A board opened or closed on this machine's page changes which works the block follows.
-    boards.addListener(block._changed);
+    plans.addListener(block._changed);
     unawaited(_reach());
   }
 
@@ -793,8 +791,11 @@ class _MachineBoards {
 
   late final BlockPlanningAgents agents;
 
+  /// The boards of its projects with their runs and plans.
+  late final MachinePlans plans;
+
   /// The boards of its projects.
-  late final MachineBoards boards;
+  MachineBoards get boards => plans.boards;
 
   Future<void> _reach() async {
     try {
@@ -806,7 +807,7 @@ class _MachineBoards {
 
   void dispose() {
     _unheard();
-    boards.dispose();
+    plans.dispose();
     if (planner case final LocalPlanner local when _own) local.dispose();
   }
 
@@ -815,13 +816,13 @@ class _MachineBoards {
   void leave() {
     _unheard();
     scheduleMicrotask(() {
-      boards.dispose();
+      plans.dispose();
       if (planner case final LocalPlanner local when _own) local.dispose();
     });
   }
 
   void _unheard() {
     projectList?.removeListener(_block._changed);
-    boards.removeListener(_block._changed);
+    plans.removeListener(_block._changed);
   }
 }

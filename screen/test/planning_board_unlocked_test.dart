@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -218,9 +219,8 @@ Future<void> _turns() async {
 /// A source and the board on it, whose watch has not yet been given its first board.
 (_Source, ProjectBoard) _watched({Map<String, dynamic>? data, Duration? readWait}) {
   final source = _Source(data);
-  final board = readWait == null
-      ? ProjectBoard(source, 'demo', planner: source)
-      : ProjectBoard(source, 'demo', planner: source, readWait: readWait);
+  final board = readWait == null ? ProjectBoard(source, 'demo') : ProjectBoard(source, 'demo', readWait: readWait);
+  board.runs.planner = source;
   addTearDown(() {
     if (!board.disposed) board.dispose();
   });
@@ -515,7 +515,7 @@ void main() {
     test('when another project is shown', () async {
       final (source, board) = await _downBoard();
       await _reloadHeld(source, board);
-      await board.changeProject(source, 'other', planner: source);
+      await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
       expect(board.reopening, isFalse);
       expect(board.takesMoves, isFalse);
       source.refreshHeld!.complete();
@@ -525,7 +525,7 @@ void main() {
 
     test('when the board is closed', () async {
       final source = _Source();
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       source.send();
       await _turns();
       source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'Down.'));
@@ -543,7 +543,7 @@ void main() {
     source.saveHeld = Completer<void>();
     unawaited(board.move('S1', 'Finished'));
     await _turns();
-    unawaited(board.changeProject(source, 'other', planner: source));
+    unawaited(board.changeProject(source, 'other', bound: () => board.runs.planner = source));
     await _turns();
     expect(board.project, 'other', reason: 'a move sent holds no switch: the planner writes it all the same');
     source.saveHeld!.complete();

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../shared/hooks.dart';
 import '../planning_board.dart';
 import '../../shared/planning_machines.dart';
 import 'actions.dart';
@@ -11,7 +10,8 @@ import 'board_filter_menu.dart';
 import 'board_filter_state.dart';
 import 'board_view_model.dart';
 import '../../shared/ui/planner_header.dart';
-import '../../block/planning_screen.dart';
+import '../board_place.dart';
+import 'planning_leave.dart';
 import '../../shared/ui/style.dart';
 
 /// The board's one toolbar row: the window's page button, or the board's own info where no window gives one, the state

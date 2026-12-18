@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -43,19 +44,19 @@ void main() {
       ],
       currentProvider: () => 'local',
     );
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
-    final ready = boards.selected!.cards('Ready').first.id;
+    final ready = plans.boards.selected!.cards('Ready').first.id;
     expect(find.byKey(Key('planning-card $ready')), findsOneWidget, reason: 'a card of Ready is in view');
 
     // A card built again is a new widget; one taken from the board's cache is the very same.

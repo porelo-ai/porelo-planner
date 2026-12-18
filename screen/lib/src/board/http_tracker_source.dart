@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../shared/client.dart';
+import '../shared/directory_path.dart';
 import '../shared/http/planner_connection.dart';
 import '../shared/http/planning_json.dart';
+import 'board_json.dart';
 import '../shared/http/project_calls.dart';
 import '../shared/planning_limits.dart';
 import 'board_models.dart';
@@ -96,7 +98,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
         'the planner answered a story that cannot be read: ${error.message}',
       );
     }
-    PlanningJson.workersNamed(detail.story?.issues ?? const []);
+    BoardJson.workersNamed(detail.story?.issues ?? const []);
     return detail;
   }
 
@@ -105,7 +107,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     final list = IssueList.from(
       await _calls.read(project, ['stories', PlanningJson.checked('story', story, PlanningJson.storyId), 'issues']),
     );
-    PlanningJson.workersNamed(list.issues);
+    BoardJson.workersNamed(list.issues);
     return list;
   }
 
@@ -217,7 +219,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     final detail = IssueDetail.from(
       await _calls.read(project, ['issues', PlanningJson.checked('issue', issue, PlanningJson.issueId)]),
     );
-    PlanningJson.workersNamed([?detail.issue]);
+    BoardJson.workersNamed([?detail.issue]);
     return detail;
   }
 
@@ -286,7 +288,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
 
   @override
   Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction) async {
-    final answer = await _calls.write(project, ['corrections', 'preview'], PlanningJson.correction(correction));
+    final answer = await _calls.write(project, ['corrections', 'preview'], BoardJson.correction(correction));
     final preview = CorrectionPreview.from(answer);
     // A preview the window cannot read, or one of another change than asked, must never let a correction go out.
     if (!PlanningJson.digestHex.hasMatch(preview.digest) ||
@@ -313,7 +315,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
       project,
       ['corrections'],
       {
-        ...PlanningJson.correction(correction),
+        ...BoardJson.correction(correction),
         'seen': PlanningJson.seenOf(seen),
         'digest': PlanningJson.checked('digest', digest, PlanningJson.digestHex),
       },

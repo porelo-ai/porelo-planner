@@ -1,0 +1,430 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../board/board_models.dart';
+import '../board/planning_board.dart';
+import '../board/planning_detail.dart';
+import '../board/ui/actions.dart';
+import '../board/ui/board_marks.dart';
+import '../board/ui/board_places.dart';
+import '../board/ui/board_problems.dart';
+import '../board/ui/planning_detail_widgets.dart';
+import '../shared/hooks.dart';
+import '../shared/reading.dart';
+import '../shared/ui/style.dart';
+import 'board_runs.dart';
+import 'plan_held_line.dart';
+import 'planner_source.dart';
+import 'project_work.dart';
+import 'run_attention.dart';
+import 'run_models.dart';
+import 'start_hooks.dart';
+import 'story_work.dart';
+import 'story_work_order.dart';
+import 'ui/idea_dialog.dart';
+import 'ui/plan_keys_notice.dart';
+import 'ui/planning_start.dart';
+import 'ui/run_widgets.dart';
+import 'ui/story_work_attention.dart';
+import '../board/story_issue_counts.dart';
+
+/// Fills the places of a board's pages with its runs: Start and Stop work, what a run is at, its keys and what in it
+/// needs the person.
+class RunPlaces implements BoardPlaces {
+  /// Fills the places of [board], whose page stands under [host]; [machine] names the provider supplying it, and
+  /// [work] is its project's running work, or null where none is read.
+  RunPlaces(
+    this.board, {
+    required this.hooks,
+    required this.host,
+    required this.machine,
+    required this.work,
+    this.tasksClosed,
+  });
+
+  /// The board whose places are filled.
+  final ProjectBoard board;
+
+  /// What a start asks of the window; null where the page starts none.
+  PlanningStartHooks? hooks;
+
+  /// Why the page opens no task at all; null where the window is asked of each.
+  final String? tasksClosed;
+
+  /// What the window opens for the held line; null where no page of it stands.
+  final PlanningHost? host;
+
+  /// The provider supplying the board.
+  final String machine;
+
+  /// The running work of the board's project, or null where none is read.
+  final ValueListenable<ProjectWorkState>? work;
+
+  /// Why the last discussion waits for something the person does in Porelo, shown until the next one.
+  String? _discussionWaits;
+
+  BoardRuns get _runs => board.runs;
+
+  @override
+  bool get starts => hooks != null;
+
+  @override
+  List<Widget> head(BuildContext context, BoardHead at) => switch (at) {
+    BoardHead.asked => [
+      if (_discussionWaits case final waits?) Text(waits, key: const Key('planning-discussion-waits')),
+      for (final MapEntry(:key, :value) in _runs.startWaits.entries) Text(value, key: Key('planning-start-waits $key')),
+    ],
+    BoardHead.problems => [
+      if (board.certifyAgain != null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const Key('planning-certify-again'),
+            onPressed: () => unawaited(board.retryCertify()),
+            child: const Text('Certify again'),
+          ),
+        ),
+      for (final MapEntry(:key, :value) in _runs.problems.entries) FailureLine(value, textKey: Key(key)),
+    ],
+    BoardHead.last => [
+      if (host case final host?) PlanHeldLine(board: board, host: host, provider: machine, work: work),
+    ],
+  };
+
+  @override
+  BoardAction? discussion(BuildContext context) => BoardAction(
+    id: 'planning-discuss-idea',
+    label: 'Start discussion',
+    unavailable: board.unavailableActions['DiscussIdea'] ?? (_runs.discussing ? 'waiting for the planner' : null),
+    run: () => unawaited(_discuss(context)),
+  );
+
+  Future<void> _discuss(BuildContext context) async {
+    final project = board.project;
+    final idea = await showDialog<String>(context: context, builder: (_) => const IdeaDialog());
+    // The button may be gone by now, as a board drawn anew replaces it; only another project drops the idea.
+    if (idea == null || board.project != project) return;
+    _discussionWaits = null;
+    board.placesChanged();
+    final started = await _runs.discussIdea(idea, choose: hooks?.chooseDiscussion, press: hooks?.press);
+    if (board.project != project) return;
+    // A wait for the person's key is pressed by the window; these two only the person can lift, in Porelo.
+    final words = switch (started?.waitsOn) {
+      PlanningStartWait.vaultLocked when started?.state == PlanningStartState.waiting =>
+        'The discussion is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
+      PlanningStartWait.startsHeld when started?.state == PlanningStartState.waiting =>
+        'The discussion is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
+      _ => null,
+    };
+    if (words == null) return;
+    _discussionWaits = words;
+    board.placesChanged();
+  }
+
+  @override
+  List<BoardLine> lines(BoardStory story) {
+    final stopped =
+        !_runs.attentionSeen(story) && story.issues.any((issue) => _runs.issueWork(issue.id).readingStopped);
+    final reading = story.issues.where((issue) => issue.state == 'Reading' || issue.state == 'Reworking');
+    final words = _workWords(story);
+    return [
+      if (words != null && words.isNotEmpty) BoardLine([words], kind: BoardLineKind.note),
+      if (reading.isNotEmpty || story.issues.any((issue) => _runs.issueWork(issue.id).readingStopped))
+        BoardLine(
+          [
+            for (final work in reading.map((issue) => _runs.issueWork(issue.id)))
+              'reading ${work.rounds ?? '?'} of ${work.roundsMost ?? '?'}',
+            if (stopped) 'stopped in Reading - needs you',
+          ],
+          needsYou: stopped,
+          key: 'planning-reading ${story.id}',
+        ),
+      if (_raised(story))
+        BoardLine(
+          const ['needs you'],
+          kind: BoardLineKind.warning,
+          needsYou: true,
+          key: 'planning-warning ${story.id}',
+        ),
+    ];
+  }
+
+  String? _workWords(BoardStory story) {
+    // Said of every story left to finish, so no card reads as if nobody worked it while nobody can tell.
+    if (!_runs.known && _runs.planner is! NoPlanner) {
+      return board.state(story.state)?.kind == 'CLOSED' ? null : 'Its run is not known';
+    }
+    final work = _runs.workOf(story);
+    final working = board.state(story.state)?.kind == 'WORKING';
+    // The tasks that build the story's work; one that reads it is told by its reading.
+    final mainTasks = work?.tasks.where((task) => task.role.pushesWork && task.atWork == true).length ?? 0;
+    if (work == null) return working ? 'Work not reported' : null;
+    if (work.atWork == false && work.issues.any((issue) => issue.reason == 'STOPPED')) return 'stopped';
+    if (work.atWork == false) return working ? 'nobody at work' : null;
+    return [
+      if (work.atWork == null) 'Work status not reported',
+      if (work.coordinator?.isNotEmpty ?? false) planningLine(work.coordinator!),
+      if (mainTasks > 0) '$mainTasks ${mainTasks == 1 ? 'task' : 'tasks'}',
+      work.agent.isEmpty ? 'Agent not reported' : planningLine(work.agent),
+      work.model.isEmpty ? 'Model not reported' : planningLine(work.model),
+      if (work.mode.isNotEmpty)
+        switch (work.mode) {
+          'UNATTENDED' => 'unattended',
+          'AGENT' => 'shell with you',
+          _ => planningLine(work.mode),
+        },
+      if (work.since.isNotEmpty) 'since ${planningLine(planningLocalTime(work.since))}',
+    ].join(' · ');
+  }
+
+  @override
+  bool needsYou(BoardStory story) =>
+      !_runs.attentionSeen(story) &&
+      (_raised(story) || story.issues.any((issue) => _runs.issueWork(issue.id).readingStopped));
+
+  /// Whether an issue of the story was raised outside a stopped reading, such as by a task that failed.
+  bool _raised(BoardStory story) {
+    if (_runs.attentionSeen(story)) return false;
+    final stopped = {
+      for (final issue in story.issues)
+        if (_runs.issueWork(issue.id).readingStopped) issue.id,
+    };
+    return story.issues.any((issue) => _runs.issueWork(issue.id).needsYou && !stopped.contains(issue.id)) ||
+        (_runs.workOf(story)?.issues ?? const <RunIssue>[]).any(
+          (issue) =>
+              (planReasonNeedsAttention(issue.reason) || issue.needsYou == true) &&
+              issue.readingStopped != true &&
+              !stopped.contains(issue.issue),
+        );
+  }
+
+  @override
+  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open}) => [
+    BoardAction(
+      id: 'planning-start ${story.id}',
+      label: 'Start work…',
+      unavailable:
+          _runs.startUnavailable(story) ??
+          (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null),
+      run: () => unawaited(start(context(), story)),
+      wayOn: _runs.startHold(story)?.attention == null
+          ? null
+          : BoardWayOn(label: 'Open the run that needs attention', run: open),
+    ),
+    BoardAction(
+      id: 'planning-stop ${story.id}',
+      label: 'Stop work',
+      unavailable: _runs.stopUnavailable(story),
+      run: () => unawaited(_stop(context(), story)),
+    ),
+  ];
+
+  @override
+  Future<void> start(BuildContext context, BoardStory story, {BoardState? target, List<String>? issues}) async {
+    target ??=
+        board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
+        board.states.where((state) => state.kind == 'WORKING').firstOrNull;
+    final hooks = this.hooks;
+    if (target == null || hooks == null) return;
+    await openPlanningStart(
+      context,
+      board,
+      story,
+      target,
+      press: hooks.press,
+      agents: hooks.agents,
+      wizards: hooks.wizards,
+      machines: hooks.machines(board),
+      unavailableMachines: hooks.unavailableMachines(board),
+      issues: issues,
+    );
+  }
+
+  Future<void> _stop(BuildContext context, BoardStory story) async {
+    final planner = _runs.planner;
+    final project = board.project;
+    final revision = board.snapshot?.revision;
+    final run = _runs.workOf(story)?.run;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Stop work on ${planningLine(story.id)}?'),
+        content: const Text('The story stays in its working state with nobody at work until it is moved.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('story-work-stop-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Stop work'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true || revision == null) return;
+    await _runs.stopWork(story.id, run: run, revision: revision, source: planner, sourceProject: project);
+  }
+
+  @override
+  bool noRunHere(BoardIssue issue) => _runs.issueWork(issue.id).noRunHere;
+
+  @override
+  String? worker(BoardStory story, BoardIssue issue) => _runs
+      .workOf(story)
+      ?.tasks
+      .where((task) => task.ended == null && task.agent.isNotEmpty && task.issues.contains(issue.id))
+      .firstOrNull
+      ?.agent;
+
+  String? _taskUnavailable(String task) =>
+      tasksClosed ??
+      (_runs.taskChanges == null ? 'This window opens no tasks.' : _runs.taskChanges!.unavailable(board, task));
+
+  void _openTask(String task) => _runs.taskChanges?.open(board, task);
+
+  @override
+  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) {
+    final work = _runs.workOf(story);
+    return [
+      if (detail.story != null)
+        planningSection(context, 'Work', [
+          if (work == null)
+            Text(_runs.known ? 'Work not reported' : 'Its run is not known')
+          else ...[
+            Text(switch (work.atWork) {
+              true => 'At work',
+              false => 'Nobody at work',
+              null => 'Work status not reported',
+            }),
+            if (work.coordinator case final coordinator? when coordinator.trim().isNotEmpty)
+              Text('Coordinator: ${planningShown(coordinator, multiline: false)}'),
+            Text('Agent: ${planningValue(work.agent)} · Model: ${planningValue(work.model)}'),
+            Text('Mode: ${planningWorkMode(work.mode)}'),
+            if (work.since.isNotEmpty) Text('Since ${work.since}'),
+            if (work.run case final run?) PlanKeysNotice(board: board, run: run, minutes: storyMinutesLeft(story)),
+            for (final task in work.tasks)
+              BoardTaskLink(
+                name: task.task,
+                onOpen: () => _openTask(task.containerId),
+                unavailable: _taskUnavailable(task.containerId),
+                run: task,
+              ),
+          ],
+        ]),
+      ListenableBuilder(listenable: board, builder: (context, _) => _attention(context, detail.storyId)),
+    ];
+  }
+
+  /// The run's attention for the story [id], from its own board, each row read only once it is opened.
+  Widget _attention(BuildContext context, String id) {
+    final story = board.stories.where((story) => story.id == id).firstOrNull;
+    final rows = story == null ? const <PlanningAttention>[] : _runs.storyAttention(story);
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final causes = {
+      for (final issue in _runs.runAttention(story!)?.issues ?? const <PlanningIssueAttention>[])
+        issue.issue: issue.causes,
+    };
+    return planningSection(context, 'Needs attention', [
+      for (final row in rows)
+        ExpansionTile(
+          key: row.issue == null ? const Key('planning-story-ended') : Key('planning-story-attention ${row.issue!.id}'),
+          title: Text(
+            row.issue == null
+                ? 'The run ended'
+                : '${row.issue!.id}: ${(causes[row.issue!.id] ?? const ['it needs attention']).join(', ')}',
+          ),
+          children: [StoryWorkAttentionView(row: row, resolved: false, machine: board.tracker.label, openStory: false)],
+        ),
+    ]);
+  }
+
+  @override
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue) => [
+    planningSection(context, 'Last reader findings', [
+      if (!_runs.known)
+        const Text('Findings not reported')
+      else if (!_runs.issueWork(issue.id).findingsReported)
+        const Text('Findings not reported completely')
+      else if (_runs.issueWork(issue.id).findings.isEmpty)
+        const Text('No findings in the last reading.'),
+      for (final finding in _runs.issueWork(issue.id).orderedFindings)
+        Container(
+          padding: const EdgeInsets.all(Space.small),
+          child: Column(
+            key: finding.number == null ? null : Key('planning-finding ${finding.number}'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: Space.small,
+                children: [
+                  if (finding.severity == 'BLOCKING')
+                    Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
+                  Text(
+                    '${finding.number ?? '?'} · ${planningValue(finding.severity)}',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ],
+              ),
+              SelectableText(planningValue(finding.text)),
+              if (finding.file != null || finding.line != null)
+                SelectableText(
+                  [
+                    if (finding.file != null) planningShown(finding.file!, multiline: false),
+                    if (finding.line != null) 'line ${finding.line}',
+                  ].join(' · '),
+                ),
+            ],
+          ),
+        ),
+    ]),
+  ];
+
+  @override
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story}) {
+    final held = detail.story?.story;
+    final work = held == null ? null : _runs.workOf(held);
+    return [
+      if (story == null)
+        const Text('Owning story not reported')
+      else if (work == null && detail.storyProblem == null)
+        const Text('Not reported yet')
+      else if (work != null) ...[
+        Text(switch (work.atWork) {
+          true => 'At work on this story',
+          false => 'Nobody at work on this story',
+          null => 'Work status not reported',
+        }),
+        for (final task in work.tasks.where(
+          (task) => task.issues.contains(issue.id) || task.repository == issue.repository,
+        ))
+          BoardTaskLink(
+            name: task.task,
+            onOpen: () => _openTask(task.task),
+            machine: task.machine,
+            endedAt: task.ended?.at,
+            run: task,
+            opens: task.atWork == true && task.ended == null,
+            // Only a task at work is asked of the window, so an ended one carries no words of it.
+            unavailable: task.atWork == true && task.ended == null ? _taskUnavailable(task.task) : null,
+          ),
+        if (work.issues.where((item) => item.issue == issue.id).firstOrNull case final step?) ...[
+          // A step a person works by hand has no task, so no role and no rights to show.
+          if (step.reason == 'MANUAL') Text(planningByHandWords, key: Key('planning-by-hand ${issue.id}')),
+          if (step.startRefusal case final refusal?)
+            Text(planningStartRefusalWords(refusal), key: Key('planning-start-refused ${issue.id}')),
+          // The two reasons that ask the person for something no task of the issue can do.
+          if (const {'NO_CERTIFIED_KEY', 'RESULT_WAITS'}.contains(step.reason))
+            Text(planningReasonWords(step.reason), key: Key('planning-attention-reason ${issue.id}')),
+          if (step.reason == 'NO_CERTIFIED_KEY')
+            if (work.run case final run?)
+              PlanCertifyMore(
+                board: board,
+                run: run,
+                minutes: storyMinutesLeft(board.stories.where((story) => story.id == detail.storyId).firstOrNull),
+              ),
+        ],
+      ],
+    ];
+  }
+}

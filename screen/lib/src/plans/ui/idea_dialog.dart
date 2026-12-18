@@ -3,14 +3,14 @@ import 'package:flutter/material.dart';
 import '../../shared/ui/style.dart';
 
 /// Asks for the first words of an idea, as many as the planner takes.
-class BoardIdeaDialog extends StatefulWidget {
-  const BoardIdeaDialog({super.key});
+class IdeaDialog extends StatefulWidget {
+  const IdeaDialog({super.key});
 
   @override
-  State<BoardIdeaDialog> createState() => _BoardIdeaDialogState();
+  State<IdeaDialog> createState() => _IdeaDialogState();
 }
 
-class _BoardIdeaDialogState extends State<BoardIdeaDialog> {
+class _IdeaDialogState extends State<IdeaDialog> {
   static const _most = 4000;
   final _words = TextEditingController();
 

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -20,13 +21,13 @@ void main() {
   // stream, in place of opening the shown project's stream and taking its first board.
   test('a board read without a live stream opens the stream anew and takes its first board, paging nothing', () async {
     final planner = _Planner()..boards['demo'] = mockPlanningBoard();
-    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     expect(board.live, isTrue);
     expect(planner.opened, 1);
 
@@ -47,13 +48,13 @@ void main() {
   // stands in for the stream's own board.
   test('a stale refusal opens the stream anew and shows its first board', () async {
     final planner = _Planner()..boards['demo'] = mockPlanningBoard();
-    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     // The planner holds a board the stream has not told.
     planner.boards['demo'] = {...planner.boards['demo']!, 'revision': 'r-elsewhere'};
 

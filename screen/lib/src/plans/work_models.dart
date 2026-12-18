@@ -73,6 +73,7 @@ class IssueWork {
     this.noRunHere = false,
     this.attention = '',
     this.findings = const [],
+    this.findingsReported = true,
   });
 
   /// Reads [map]; a record without its issue or with a flag of another form is no work.
@@ -93,6 +94,12 @@ class IssueWork {
       noRunHere: flag('noRunHere'),
       attention: readText(map, 'attention'),
       findings: readRecords(map['findings'], RunFinding.from),
+      // Absent is how the planner says none.
+      findingsReported: switch (map['findings']) {
+        null => true,
+        final List<dynamic> listed => listed.every((finding) => finding is Map<String, dynamic>),
+        _ => false,
+      },
     );
   }
 
@@ -109,8 +116,11 @@ class IssueWork {
   /// Why the person must act, as the planner names it.
   final String attention;
 
-  /// The last reading's findings.
+  /// The last reading's findings, those that could be read.
   final List<RunFinding> findings;
+
+  /// Whether every finding reported could be read; only then do no [findings] mean that there are none.
+  final bool findingsReported;
 
   /// BLOCKING first, NOTE next, then unknown severities; report order within each group.
   List<RunFinding> get orderedFindings => [

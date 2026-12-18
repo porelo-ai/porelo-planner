@@ -3,20 +3,21 @@ library;
 
 import 'work_models.dart';
 
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart' show immutable, listEquals;
+import 'package:flutter/foundation.dart' show immutable;
 
 import '../board/board_models.dart';
 import '../shared/reading.dart';
 import 'story_work_order.dart';
 import 'work_reply.dart';
+import '../shared/run_worker.dart';
+import '../shared/task_role.dart';
+import 'work_rule.dart';
 
 /// Work reported for a story, without inferring whether anyone is working.
 class StoryRun {
   /// Reads the complete durable work record.
   StoryRun.from(Map<String, dynamic> map)
-    : basis = _planBasis(map),
+    : basis = recordBasis(map),
       run = map['run'] is String ? map['run'] as String : null,
       _tasksReported = mapsReported(map['tasks']),
       tasks = readRecords(map['tasks'], RunTask.from),
@@ -221,58 +222,6 @@ class RunFinding {
 
   /// The line, if given.
   final int? line;
-}
-
-/// A sub-agent reported for an issue.
-class RunWorker {
-  /// Preserves each field independently.
-  RunWorker.from(Map<String, dynamic> map)
-    : name = readText(map, 'name'),
-      role = PlanningTaskRole.read(map['role']),
-      agent = readText(map, 'agent'),
-      model = readText(map, 'model'),
-      brief = readText(map, 'brief'),
-      effort = map['effort'] is String ? map['effort'] as String : null,
-      chosenBy = map['chosenBy'] is String ? map['chosenBy'] as String : null,
-      offered = List.unmodifiable(
-        readRecords(map['offered'], RunOffer.from).where((offer) => offer.agent.isNotEmpty && offer.model.isNotEmpty),
-      );
-
-  /// The effort proposed, null for none.
-  final String? effort;
-
-  /// Where the rule's choice of agent, model and effort came from, as the planner says it; null when unsaid.
-  final String? chosenBy;
-
-  /// Every agent the rule offers with its model, in the rule's order, the proposed first; empty from an older planner.
-  final List<RunOffer> offered;
-
-  /// Its name.
-  final String name;
-
-  /// The role the work rule offers the task, as the project's work rules define it; null where it cannot be read.
-  final PlanningTaskRole? role;
-
-  /// Its agent.
-  final String agent;
-
-  /// Its model.
-  final String model;
-
-  /// Its brief.
-  final String brief;
-}
-
-/// An agent the rule offers a task, with the model it offers it.
-class RunOffer {
-  /// Reads the agent and model, empty when unsaid.
-  RunOffer.from(Map<String, dynamic> map) : agent = readText(map, 'agent'), model = readText(map, 'model');
-
-  /// The agent, as a start names it.
-  final String agent;
-
-  /// The model the rule offers the agent.
-  final String model;
 }
 
 /// The machine's reason for an ended story run.
@@ -722,89 +671,6 @@ class PlanningIssueDetail {
     ...findings.where((each) => each.severity != 'BLOCKING'),
   ];
 }
-
-/// Signed work settings for a working state.
-class WorkRule {
-  /// Reads the fields reported by the daemon.
-  WorkRule.from(Map<String, dynamic> map)
-    : basis = _planBasis(map),
-      state = readText(map, 'state'),
-      from = readStrings(map['from']),
-      done = readText(map, 'done'),
-      then = map['then'] is String ? map['then'] as String : null,
-      blocked = map['blocked'] is String ? map['blocked'] as String : null,
-      per = readText(map, 'per'),
-      modes = readStrings(map['modes']),
-      order = readText(map, 'order'),
-      models = {
-        if (map['models'] case final Map<String, dynamic> models)
-          for (final entry in models.entries)
-            if (entry.value case final String model) entry.key: model,
-      };
-
-  /// The state, done, per, order reported by the daemon.
-  final String state, done, per, order;
-
-  /// The then, blocked reported by the daemon.
-  final String? then, blocked;
-
-  /// The from, modes reported by the daemon.
-  final List<String> from, modes;
-
-  /// Each agent's model, in the rule's order of preference.
-  final Map<String, String> models;
-
-  /// The rule as the planner sent it, in one text: two rules are the same exactly when their texts are equal.
-  final String basis;
-}
-
-/// The project's work rules as the planner read them from its files: the sound ones and what it found wrong.
-@immutable
-class WorkRules {
-  /// Takes the sound [rules] and the [faults] found reading them.
-  const WorkRules(this.rules, {this.faults = const []}) : unread = null;
-
-  /// Stands for rules that could not be read, for the reason [unread]: no rule of them is known.
-  const WorkRules.unread(String this.unread) : rules = const [], faults = const [];
-
-  /// Reads the planner's [answer]; one that names its rules or its faults in another form is no answer.
-  factory WorkRules.from(Map<String, dynamic> answer) {
-    final (rules, faults) = (answer['rules'], answer['faults']);
-    if (!mapsReported(rules) || faults is! List || faults.any((fault) => fault is! String)) {
-      throw const FormatException('the work rules are named in another form');
-    }
-    return WorkRules(
-      List.unmodifiable(readRecords(rules, WorkRule.from)),
-      faults: List.unmodifiable(readStrings(faults)),
-    );
-  }
-
-  /// The sound rules, in the order of the project's file.
-  final List<WorkRule> rules;
-
-  /// What the planner found wrong reading the rules, in its words.
-  final List<String> faults;
-
-  /// Why the rules could not be read, in words for the person; null for rules the planner answered.
-  final String? unread;
-
-  /// The rule of the working state [state]; null where the project has no sound one.
-  WorkRule? of(String? state) => rules.where((rule) => rule.state == state).firstOrNull;
-
-  @override
-  bool operator ==(Object other) =>
-      other is WorkRules &&
-      other.unread == unread &&
-      listEquals([for (final rule in rules) rule.basis], [for (final rule in other.rules) rule.basis]) &&
-      listEquals(faults, other.faults);
-
-  @override
-  int get hashCode => Object.hash(unread, Object.hashAll(rules.map((rule) => rule.basis)), Object.hashAll(faults));
-}
-
-/// [map] in one text, for telling whether two answers of the planner are equal; a value JSON has no form for is
-/// written as its own text.
-String _planBasis(Map<String, dynamic> map) => jsonEncode(map, toEncodable: (value) => '$value');
 
 /// The authoritative outcome of a reading decision.
 class ReadingResolution {

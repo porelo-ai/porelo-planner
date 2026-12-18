@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -11,7 +12,7 @@ void main() {
   // different heights and its first item touching the bar above.
   testWidgets('the story header lines up with the cards below it', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = smallBoard();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -32,8 +33,7 @@ void main() {
               builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
-                onTask: (_) {},
-                taskUnavailable: (_) => null,
+                places: runPlaces(detail.board),
                 openLink: (_) async {},
               ),
             ),

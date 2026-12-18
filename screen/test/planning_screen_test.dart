@@ -7,7 +7,7 @@ import 'package:porelo_planning/src/board.dart';
 import 'support/fake_planning.dart';
 
 class _Host extends ChangeNotifier implements PlanningHost {
-  PlanningPlace _place = const PlanningPlace();
+  PlanningPlace _place = const BoardPlace();
   final List<PlanningPlace> history = [];
 
   @override
@@ -47,13 +47,13 @@ void main() {
       ..physicalSize = const Size(1280, 800)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final boards = MachineBoards(FakePlanningClient([provider('local', FakePlanningSource(smallBoard()))]));
-    addTearDown(boards.dispose);
+    final plans = MachinePlans(FakePlanningClient([provider('local', FakePlanningSource(smallBoard()))]));
+    addTearDown(plans.dispose);
     final host = _Host();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningScreen(boards: boards, host: host, press: null, taskChanges: _Tasks(), agents: _Agents()),
+          body: PlanningScreen(plans: plans, host: host, press: null, taskChanges: _Tasks(), agents: _Agents()),
         ),
       ),
     );
@@ -63,6 +63,6 @@ void main() {
     await tester.tap(find.byKey(const Key('planning-story S2')));
     await tester.pump();
 
-    expect(host.history, [const PlanningPlace(project: 'demo', source: 'local', story: 'S2')]);
+    expect(host.history, [const BoardPlace(project: 'demo', source: 'local', story: 'S2')]);
   });
 }

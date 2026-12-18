@@ -77,7 +77,7 @@ const _offer = Key('vault-unlock-offer');
 
 (_Source, ProjectBoard) _watched({required bool locked}) {
   final source = _Source();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   addTearDown(board.dispose);
   source.watches.single.add(_board(locked: locked));
   return (source, board);
@@ -144,7 +144,7 @@ void main() {
   // Harm: a refused save while the vault is locked told as a broken store, with nothing to do.
   testWidgets('a VaultLocked refusal is offered the unlock too', (tester) async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     source.watches.single.addError(
       const PlanningRefusal('VaultLocked', {'project': 'demo', 'retryAfter': 30}, 'The Porelo-Vault is locked'),

@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/hooks.dart';
 import '../../shared/reading.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
+import 'board_places.dart';
 import 'planning_issue_view.dart';
-import '../../plans/ui/planning_start.dart';
 import 'planning_story_view.dart';
 import '../../shared/ui/style.dart';
 
@@ -16,11 +15,6 @@ class BoardDetailView extends StatefulWidget {
   const BoardDetailView({
     required this.pageButton,
     required this.pageNote,
-    required this.press,
-    required this.agents,
-    required this.wizards,
-    required this.machines,
-    required this.unavailableMachines,
     required this.board,
     required this.story,
     required this.issue,
@@ -29,26 +23,22 @@ class BoardDetailView extends StatefulWidget {
     required this.onStory,
     required this.onIssue,
     required this.onIssueOf,
-    required this.onTask,
-    required this.taskUnavailable,
     required this.openLink,
+    this.places = const NoPlaces(),
     super.key,
   });
-  final PlanningPress? press;
-  final PlanningAgents agents;
-  final PlanningWizards? wizards;
-  final Map<ProjectBoard, String> machines;
-  final List<String> unavailableMachines;
   final ProjectBoard board;
+
+  /// What fills the places of the pages; each is empty without it.
+  final BoardPlaces places;
   final Future<void> Function(Uri) openLink;
   final String story;
   final String? issue;
   final Widget? pageButton;
   final Widget? pageNote;
   final VoidCallback onBoard, onParent;
-  final ValueChanged<String> onStory, onIssue, onTask;
+  final ValueChanged<String> onStory, onIssue;
   final void Function(String story, String issue) onIssueOf;
-  final String? Function(String) taskUnavailable;
 
   @override
   State<BoardDetailView> createState() => _BoardDetailViewState();
@@ -62,20 +52,7 @@ class _BoardDetailViewState extends State<BoardDetailView> {
     final story = widget.board.stories.where((story) => story.id == widget.story).firstOrNull;
     final target = widget.board.state(to);
     if (story == null || target == null) return;
-    unawaited(
-      openPlanningStart(
-        context,
-        widget.board,
-        story,
-        target,
-        press: widget.press,
-        agents: widget.agents,
-        wizards: widget.wizards,
-        machines: widget.machines,
-        unavailableMachines: widget.unavailableMachines,
-        issues: [issue],
-      ),
-    );
+    unawaited(widget.places.start(context, story, target: target, issues: [issue]));
   }
 
   @override
@@ -158,10 +135,9 @@ class _BoardDetailViewState extends State<BoardDetailView> {
           if (widget.issue == null)
             BoardStoryView(
               detail: detail,
-              onStartIssue: _startIssue,
+              onStartIssue: widget.places.starts ? _startIssue : null,
+              places: widget.places,
               onIssue: widget.onIssue,
-              onTask: widget.onTask,
-              taskUnavailable: widget.taskUnavailable,
               openLink: widget.openLink,
             )
           else
@@ -170,8 +146,7 @@ class _BoardDetailViewState extends State<BoardDetailView> {
               onStory: widget.onStory,
               onIssue: widget.onIssue,
               onIssueOf: widget.onIssueOf,
-              onTask: widget.onTask,
-              taskUnavailable: widget.taskUnavailable,
+              places: widget.places,
               openLink: widget.openLink,
             ),
         ],

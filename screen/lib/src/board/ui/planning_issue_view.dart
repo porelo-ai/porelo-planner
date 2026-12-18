@@ -1,20 +1,18 @@
 import 'dart:async';
 
 import '../board_models.dart';
-import '../../plans/board_runs.dart';
 import '../../shared/reading.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../planning_board.dart';
-import '../../plans/run_attention.dart';
-import '../story_issue_counts.dart';
 import '../planning_detail.dart';
-import '../../plans/ui/plan_keys_notice.dart' show PlanCertifyMore;
+import 'board_places.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_text.dart';
 import '../../shared/ui/style.dart';
+import '../../shared/task_role.dart';
 
 /// The issue as one page: a header of who and where, its text on the left, a panel of what it links to on the right.
 class BoardIssueView extends StatelessWidget {
@@ -23,10 +21,9 @@ class BoardIssueView extends StatelessWidget {
     required this.detail,
     required this.onStory,
     required this.onIssue,
-    required this.onTask,
-    required this.taskUnavailable,
     required this.openLink,
     this.onIssueOf,
+    this.places = const NoPlaces(),
     super.key,
   });
 
@@ -42,11 +39,8 @@ class BoardIssueView extends StatelessWidget {
   /// Opens another story's issue, such as one this issue waits on; without it, such an issue is named, not linked.
   final void Function(String story, String issue)? onIssueOf;
 
-  /// Opens a reported task on this machine.
-  final ValueChanged<String> onTask;
-
-  /// Why a task cannot be opened on its own provider.
-  final String? Function(String) taskUnavailable;
+  /// What fills the places of the page; each is empty without it.
+  final BoardPlaces places;
 
   /// Opens a web address in the person's browser.
   final Future<void> Function(Uri) openLink;
@@ -244,41 +238,7 @@ class BoardIssueView extends StatelessWidget {
             ),
           ),
         ]),
-      planningSection(context, 'Last reader findings', [
-        if (!detail.board.runs.known)
-          const Text('Findings not reported')
-        else if (detail.board.runs.issueWork(issue.id).findings.isEmpty)
-          const Text('No findings in the last reading.'),
-        for (final finding in detail.board.runs.issueWork(issue.id).orderedFindings)
-          Container(
-            padding: const EdgeInsets.all(Space.small),
-            child: Column(
-              key: finding.number == null ? null : Key('planning-finding ${finding.number}'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: Space.small,
-                  children: [
-                    if (finding.severity == 'BLOCKING')
-                      Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
-                    Text(
-                      '${finding.number ?? '?'} · ${planningValue(finding.severity)}',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ],
-                ),
-                SelectableText(planningValue(finding.text)),
-                if (finding.file != null || finding.line != null)
-                  SelectableText(
-                    [
-                      if (finding.file != null) planningShown(finding.file!, multiline: false),
-                      if (finding.line != null) 'line ${finding.line}',
-                    ].join(' · '),
-                  ),
-              ],
-            ),
-          ),
-      ]),
+      ...places.issueSections(context, detail, issue),
       planningSection(context, 'Sub-agents', [
         if (!reply.subAgentsReported)
           Text(reply.subAgentsSupplied ? 'Sub-agents not reported completely' : 'Sub-agents not reported')
@@ -311,8 +271,6 @@ class BoardIssueView extends StatelessWidget {
   /// One panel of what the issue links to: its story, its waits, its sub-issues, its repository and its work.
   Widget _details(BuildContext context, IssueDetail reply, BoardIssue issue) {
     final theme = Theme.of(context);
-    final held = detail.story?.story;
-    final work = held == null ? null : detail.board.runs.workOf(held);
     final owner = _ownerOf(issue.id);
     Widget link(String id, VoidCallback? open, {Key? key}) => open == null
         ? Text(planningShown(id, multiline: false))
@@ -395,53 +353,7 @@ class BoardIssueView extends StatelessWidget {
           ],
         ),
       ('Repository', [Text(planningValue(issue.repository))]),
-      (
-        'Work',
-        [
-          if (owner == null)
-            const Text('Owning story not reported')
-          else if (work == null && detail.storyProblem == null)
-            const Text('Not reported yet')
-          else if (work != null) ...[
-            Text(switch (work.atWork) {
-              true => 'At work on this story',
-              false => 'Nobody at work on this story',
-              null => 'Work status not reported',
-            }),
-            for (final task in work.tasks.where(
-              (task) => task.issues.contains(issue.id) || task.repository == issue.repository,
-            ))
-              BoardTaskLink(
-                name: task.task,
-                onOpen: () => onTask(task.task),
-                machine: task.machine,
-                endedAt: task.ended?.at,
-                run: task,
-                opens: task.atWork == true && task.ended == null,
-                // Only a task at work is asked of the window, so an ended one carries no words of it.
-                unavailable: task.atWork == true && task.ended == null ? taskUnavailable(task.task) : null,
-              ),
-            if (work.issues.where((item) => item.issue == issue.id).firstOrNull case final step?) ...[
-              // A step a person works by hand has no task, so no role and no rights to show.
-              if (step.reason == 'MANUAL') Text(planningByHandWords, key: Key('planning-by-hand ${issue.id}')),
-              if (step.startRefusal case final refusal?)
-                Text(planningStartRefusalWords(refusal), key: Key('planning-start-refused ${issue.id}')),
-              // The two reasons that ask the person for something no task of the issue can do.
-              if (const {'NO_CERTIFIED_KEY', 'RESULT_WAITS'}.contains(step.reason))
-                Text(planningReasonWords(step.reason), key: Key('planning-attention-reason ${issue.id}')),
-              if (step.reason == 'NO_CERTIFIED_KEY')
-                if (work.run case final run?)
-                  PlanCertifyMore(
-                    board: detail.board,
-                    run: run,
-                    minutes: storyMinutesLeft(
-                      detail.board.stories.where((story) => story.id == detail.storyId).firstOrNull,
-                    ),
-                  ),
-            ],
-          ],
-        ],
-      ),
+      if (places.issueWork(context, detail, issue, story: owner) case final work?) ('Work', work),
     ];
     return Card(
       key: const Key('planning-issue-details'),

@@ -2,11 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../shared/hooks.dart';
-import 'plan_keys.dart' show planEndWords;
 import '../board/planning_board.dart';
 import '../shared/planning_machines.dart';
 import 'project_work.dart';
 import '../shared/ui/style.dart';
+import '../shared/reading.dart';
 
 /// The board's held line: each reason why the project's plan starts nothing now, as the planner's running work names
 /// it, with the way to the machine's page of the window, where the person lifts a hold of the account's starts. A hold

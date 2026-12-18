@@ -309,7 +309,7 @@ void main() {
   // Harm: a rule changed on the stand-in never reaches the screen, so the window's tests pass over the old rules.
   test('a rule changed in a board the stand-in pushes reaches the screen\'s board', () async {
     final source = MockPlanningSource();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await source.end();

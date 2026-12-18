@@ -150,10 +150,14 @@ void main() {
     host.connecting = (machine, service) async => PlannerWay(remote);
     host.machines.value = [_machine('laptop', here: true), _machine('build')];
     final planning = block();
-    for (final view in PlanningView.values) {
+    for (final view in const [
+      BoardPlace(project: 'demo'),
+      PlansPlace(project: 'demo', view: PlansView.plan),
+      PlansPlace(project: 'demo'),
+    ]) {
       host.go(
         BlockPlace(
-          place: planningPlaceWritten(PlanningPlace(project: 'demo', story: 'ST1', view: view)),
+          place: planningPlaceWritten(view.to(project: 'demo', story: 'ST1')),
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 100));

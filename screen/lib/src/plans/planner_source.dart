@@ -7,6 +7,7 @@ import 'plan_events.dart';
 import 'plan_read.dart';
 import 'project_work.dart';
 import 'run_models.dart';
+import 'work_rule.dart';
 import 'story_work_order.dart';
 import 'work_models.dart';
 

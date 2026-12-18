@@ -5,10 +5,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import '../shared/directory_path.dart';
 import '../shared/client.dart';
 import 'board_models.dart';
 import '../shared/seconds.dart';
 import '../shared/http/planning_json.dart';
+import 'board_json.dart';
 import '../shared/http/project_calls.dart';
 import '../shared/http/planner_http.dart';
 import 'tracker_source.dart';
@@ -535,7 +537,7 @@ class PlannerWatch {
         // A change applies only to the board and frame it names; any other starts the stream again with a whole board.
         final merged = heldBoard == null || decoded is! Map<String, dynamic>
             ? null
-            : PlanningJson.merged(heldBoard!, frame, decoded);
+            : BoardJson.merged(heldBoard!, frame, decoded);
         if (merged == null) return gap();
         nextFrame = (decoded as Map<String, dynamic>)['frame'] as int;
         filesTold = decoded.containsKey('states');
@@ -543,7 +545,7 @@ class PlannerWatch {
       }
       final BoardSnapshot snapshot;
       try {
-        snapshot = PlanningJson.board(decoded);
+        snapshot = BoardJson.board(decoded);
       } on PlanningRefusal {
         // A merged board that fails the checks is a change that did not follow: the stream reads a whole board again.
         if (kind != 'change') rethrow;

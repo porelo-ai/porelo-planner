@@ -121,7 +121,9 @@ void main() {
   setUp(() async {
     source = _Source();
     client = FakePlanningClient([provider('origin', source)]);
-    board = ProjectBoard(source, 'demo', planner: source)..runs.taskChanges = const NoTasks();
+    board = ProjectBoard(source, 'demo')
+      ..runs.planner = source
+      ..runs.taskChanges = const NoTasks();
     await pumpEventQueue();
   });
   tearDown(() async {
@@ -209,8 +211,8 @@ void main() {
 
   // Harm: successful readers with invalid findings or refused saves disappear from Needs you with their raw answers.
   test('every durable issue reason remains in Needs you with the matching raw task answer', () async {
-    final boards = MachineBoards(client);
-    addTearDown(boards.dispose);
+    final plans = MachinePlans(client);
+    addTearDown(plans.dispose);
     for (final reason in [
       'ROUND_LIMIT',
       'UNPUSHED',
@@ -231,7 +233,7 @@ void main() {
           ..['issues'] = [_reason(reason)],
       );
       await pumpEventQueue();
-      final row = boards.needsYou.single.attention;
+      final row = plans.needsYou.single.attention;
       expect(row.reason, reason);
       expect(row.ended!.finished, isTrue);
       expect(row.ended!.answer, 'raw answer');

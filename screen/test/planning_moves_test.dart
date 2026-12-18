@@ -273,7 +273,7 @@ void main() {
   setUp(() async {
     disposed = false;
     backend = _Backend();
-    board = ProjectBoard(backend, 'demo', planner: backend);
+    board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     backend.changes.add(BoardSnapshot.from({...backend.data, 'stories': mockVersionedStories(backend.data)}));
     await Future<void>.delayed(Duration.zero);
     backend.workflowReads = 0;
@@ -286,7 +286,7 @@ void main() {
   // Harm: told a slow save failed, the person makes a saved move again.
   test('a save answered too late shows as saving and then as saved once the board shows it', () async {
     final source = _SlowSource();
-    final slow = ProjectBoard(source, 'demo', planner: source);
+    final slow = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(slow.dispose);
     await pumpEventQueue();
 
@@ -305,7 +305,7 @@ void main() {
   // Harm: a save that never lands is told as still saving, and the person leaves a lost change behind.
   test('an unanswered move the board never shows turns into a problem after the deadline', () async {
     final source = _SlowSource();
-    final slow = ProjectBoard(source, 'demo', planner: source, unansweredWait: const Duration(milliseconds: 1));
+    final slow = ProjectBoard(source, 'demo', unansweredWait: const Duration(milliseconds: 1))..runs.planner = source;
     addTearDown(slow.dispose);
     await pumpEventQueue();
 
@@ -323,7 +323,7 @@ void main() {
   // Every other card's move is sent at once.
   test('while a slow save is unanswered every other card moves at once, and its own waits for it', () async {
     final source = _SlowSource();
-    final slow = ProjectBoard(source, 'demo', planner: source);
+    final slow = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(slow.dispose);
     await pumpEventQueue();
     await slow.move('S1', 'Finished');
@@ -348,7 +348,7 @@ void main() {
   // The move is refused at once; the late save is told as not seen after its wait.
   test('a move refused while another save is unanswered says its refusal and holds nothing', () async {
     final source = _SlowSource();
-    final slow = ProjectBoard(source, 'demo', planner: source, unansweredWait: const Duration(milliseconds: 20));
+    final slow = ProjectBoard(source, 'demo', unansweredWait: const Duration(milliseconds: 20))..runs.planner = source;
     addTearDown(slow.dispose);
     await pumpEventQueue();
     await slow.move('S1', 'Finished');
@@ -868,7 +868,7 @@ void main() {
     backend.gate = Completer<void>();
     final saved = board.move('StoryOne', 'Rejected');
     await pumpEventQueue();
-    await board.changeProject(backend, 'demo', planner: backend);
+    await board.changeProject(backend, 'demo', bound: () => board.runs.planner = backend);
     expect(backend.watches, 2, reason: 'a move holds no reconnect');
     backend.gate!.complete();
     await saved;
@@ -935,7 +935,7 @@ void main() {
     await pumpEventQueue();
     expect(board.question?.key, 'StoryOne');
 
-    unawaited(board.changeProject(backend, 'demo', planner: backend));
+    unawaited(board.changeProject(backend, 'demo', bound: () => board.runs.planner = backend));
     await pumpEventQueue();
     expect(board.question, isNull, reason: 'the questions went');
     expect(board.pending, isEmpty, reason: 'their moves went');
@@ -1063,7 +1063,7 @@ void main() {
   test(
     'a failed read after a confirmed save the watch did not show says so and leaves moving offered',
     () => fakeAsync((async) {
-      final waiting = ProjectBoard(backend, 'demo', planner: backend, readWait: const Duration(milliseconds: 10));
+      final waiting = ProjectBoard(backend, 'demo', readWait: const Duration(milliseconds: 10))..runs.planner = backend;
       addTearDown(waiting.dispose);
       backend.changes.add(_versioned(backend.data));
       turns(async);

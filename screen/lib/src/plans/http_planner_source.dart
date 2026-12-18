@@ -8,6 +8,7 @@ import 'work_models.dart';
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
 import '../shared/http/planning_json.dart';
+import '../board/board_json.dart';
 import '../shared/http/project_calls.dart';
 import '../shared/planning_limits.dart';
 import 'plan_draft.dart';
@@ -18,6 +19,7 @@ import 'planner_source.dart';
 import 'project_work.dart';
 import 'rules_watch.dart';
 import 'run_models.dart';
+import 'work_rule.dart';
 import 'story_work_order.dart';
 import 'task_runs.dart';
 import 'work_reply.dart';
@@ -540,7 +542,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
       );
       final resolution = ReadingResolution.from(answer);
       resolution.checkDecision(issue, choice);
-      PlanningJson.workersNamed([?resolution.issue]);
+      BoardJson.workersNamed([?resolution.issue]);
       run.observe(resolution.work);
       return resolution;
     } on FormatException catch (error) {

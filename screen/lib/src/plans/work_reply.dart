@@ -1,10 +1,6 @@
 import 'run_models.dart';
 import 'story_work_order.dart';
-
-final _taskLabel = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$');
-
-/// Runtime task and container labels are safe to pass to the window's task operations.
-bool validTaskLabel(String value) => _taskLabel.hasMatch(value);
+import '../shared/task_role.dart';
 
 Never _bad(String field) => throw FormatException('The work answer has an invalid $field.');
 

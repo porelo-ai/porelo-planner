@@ -81,18 +81,18 @@ Map<String, dynamic> _board() => {
 };
 
 /// The planner of [_board] with S1's move held for the person, its held list read by the board: the planner, the
-/// boards, the board and the held save's id.
-Future<(_Planner, MachineBoards, ProjectBoard, String)> _heldMove() async {
+/// plans, the board and the held save's id.
+Future<(_Planner, MachinePlans, ProjectBoard, String)> _heldMove() async {
   final planner = _Planner()
     ..boards['demo'] = _board()
     ..queueMoves = true;
-  final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+  final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     await planner.end();
   });
   await pumpEventQueue();
-  final board = boards.selected!;
+  final board = plans.boards.selected!;
   await board.move('S1', 'Done');
   await pumpEventQueue();
   final save = planner.queuedSaves.single;
@@ -100,7 +100,7 @@ Future<(_Planner, MachineBoards, ProjectBoard, String)> _heldMove() async {
   planner.savesTold.value++;
   await pumpEventQueue();
   expect(board.heldSaves.map((held) => held.id), [save], reason: 'the board read the save held');
-  return (planner, boards, board, save);
+  return (planner, plans, board, save);
 }
 
 /// The held saves of [board] on a window.
@@ -205,19 +205,19 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     late _Planner planner;
-    late MachineBoards boards;
+    late MachinePlans plans;
     late ProjectBoard board;
     await tester.runAsync(() async {
       planner = _Planner()..boards['demo'] = _board();
-      boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+      plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
       await pumpEventQueue();
-      board = boards.selected!;
+      board = plans.boards.selected!;
       planner.listFailing = true;
       planner.savesTold.value++;
       await pumpEventQueue();
     });
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     expect(board.heldSaves, isEmpty);
@@ -293,13 +293,13 @@ void main() {
     final planner = _Planner()
       ..boards['demo'] = _board()
       ..queueMoves = true;
-    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     expect(board.live, isTrue);
 
     await board.move('S1', 'Done');
@@ -328,13 +328,13 @@ void main() {
         ...mockPlanningBoard(),
         'heldSaves': [_held('save-9')],
       };
-    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     expect(board.live, isTrue);
 
     planner.listFailure = const PlanningRefusal('PlannerUnreachable', {}, 'the planner cannot be reached');
@@ -365,19 +365,19 @@ void main() {
         'heldSaves': [_held('save-1'), _held('save-2')],
       }
       ..listHeld = Completer<void>();
-    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     expect(board.live, isTrue);
 
     planner.savesTold.value++;
     await pumpEventQueue();
     expect(board.heldSavesReported, isFalse);
-    expect(boards.needsCount(board), isNull, reason: 'the held saves are not read yet');
+    expect(plans.needsCount(board), isNull, reason: 'the held saves are not read yet');
 
     planner.listHeld!.complete();
     await pumpEventQueue();
@@ -387,6 +387,6 @@ void main() {
         board.noStory
             .where((issue) => board.runs.issueWork(issue.id).needsYou || board.runs.issueWork(issue.id).readingStopped)
             .length;
-    expect(boards.needsCount(board), items + 2, reason: 'the items of its Needs-you rows and the two held saves');
+    expect(plans.needsCount(board), items + 2, reason: 'the items of its Needs-you rows and the two held saves');
   });
 }

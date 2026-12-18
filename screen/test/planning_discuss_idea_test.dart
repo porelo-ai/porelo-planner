@@ -60,11 +60,11 @@ Future<(_Source, _Form, List<_Press>)> _showBoard(WidgetTester tester, {bool wit
   final source = _Source();
   final client = MockPlanningClient.of(source);
   // A window that gave the boards hooks of its own has them without a chooseDiscussion; the screen's still counts.
-  final boards = withHooks ? MachineBoards(client, agents: FakeAgents()) : MachineBoards(client);
+  final plans = withHooks ? MachinePlans(client, agents: FakeAgents()) : MachinePlans(client);
   final form = _Form();
   final presses = <_Press>[];
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await source.end();
   });
@@ -72,7 +72,7 @@ Future<(_Source, _Form, List<_Press>)> _showBoard(WidgetTester tester, {bool wit
     MaterialApp(
       home: Scaffold(
         body: PlanningScreen(
-          boards: boards,
+          plans: plans,
           host: TestHost(),
           press: (source, project, story, task) async =>
               presses.add((source: source, project: project, story: story, task: task)),
@@ -125,6 +125,28 @@ void main() {
     await settle(tester);
     expect(presses, isEmpty, reason: 'the planner started the discussion itself; nothing is pressed');
     expect(find.byKey(const Key('planning-action-error')), findsNothing);
+  });
+
+  // Harm: the idea a person typed is dropped without a word because the board drew itself anew under the dialog.
+  testWidgets('an idea sent while the board was drawn anew under the dialog still reaches the planner', (tester) async {
+    final (source, _, _) = await _showBoard(tester);
+    await _chooseDiscuss(tester);
+    await tester.enterText(find.byKey(const Key('planning-idea-words')), 'A board that remembers.');
+    final button = tester.element(find.byKey(const Key('planning-discuss-idea'), skipOffstage: false));
+    final board = source.board('demo');
+    source.push('demo', {
+      ...board,
+      'phases': [
+        for (final phase in (board['phases'] as List).cast<Map<String, dynamic>>())
+          {...phase, 'name': '${phase['name']} anew'},
+      ],
+      'revision': 'r-anew',
+    });
+    await settle(tester);
+    expect(button.mounted, isFalse, reason: 'the button the dialog was opened from is gone');
+    await tester.tap(find.byKey(const Key('planning-idea-discuss')));
+    await settle(tester);
+    expect(source.ideas, [('demo', 'A board that remembers.')]);
   });
 
   // Harm: a discussion the person turned away in the form is still ordered, or shown as a fault.
@@ -198,7 +220,7 @@ void main() {
         machine: 'm',
         waitsOn: PlanningStartWait.noCertifiedKey,
       ));
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     final presses = <String>[];
 
@@ -217,9 +239,9 @@ void main() {
     addTearDown(tester.view.reset);
     final source = _Source()..start = _waiting;
     final client = MockPlanningClient.of(source);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await source.end();
     });
@@ -228,7 +250,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: PlanningScreen(
-            boards: boards,
+            plans: plans,
             host: TestHost(),
             press: (source, project, story, task) async {
               if (++presses == 1) throw const PlanningRefusal('NotCertified', {}, 'Not certified: declined.');
@@ -282,7 +304,7 @@ void main() {
   // Harm: a caller asking twice while the first is pending starts two tasks for one idea.
   test('a board asks for one discussion at a time', () async {
     final source = _Source()..gate = Completer<void>();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     final first = board.runs.discussIdea('An idea');
     final second = board.runs.discussIdea('An idea');
@@ -296,7 +318,7 @@ void main() {
     final source = _Source()
       ..gate = Completer<void>()
       ..start = _waiting;
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     final presses = <String>[];
     final pending = board.runs.discussIdea(
@@ -304,7 +326,7 @@ void main() {
       press: (source, project, story, task) async => presses.add(project),
     );
     await pumpEventQueue();
-    await board.changeProject(source, 'other', planner: source);
+    await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
     expect(board.runs.discussing, isFalse, reason: 'the other project may discuss an idea of its own');
     source.gate!.complete();
     await pending;

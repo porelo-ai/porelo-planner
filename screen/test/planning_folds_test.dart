@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -48,7 +49,7 @@ Map<String, dynamic> _board(List<Map<String, dynamic>> stories) => {
   'revision': 'r${stories.length}',
 };
 
-Future<(MockPlanningSource, MachineBoards)> _show(
+Future<(MockPlanningSource, MachinePlans)> _show(
   WidgetTester tester,
   List<Map<String, dynamic>> stories, {
   Map<String, dynamic>? board,
@@ -64,19 +65,19 @@ Future<(MockPlanningSource, MachineBoards)> _show(
     ],
     currentProvider: () => 'local',
   );
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: planningView(boards: boards)),
+      home: Scaffold(body: planningView(plans: plans)),
     ),
   );
   await settle(tester);
-  return (backend, boards);
+  return (backend, plans);
 }
 
 Future<void> _press(WidgetTester tester, String key) async {
@@ -127,13 +128,13 @@ void main() {
   testWidgets('a box folded by its own chevron shows its heading alone at the column width, counting who needs you', (
     tester,
   ) async {
-    final (_, boards) = await _show(tester, [
+    final (_, plans) = await _show(tester, [
       _story('S1', 'Ready', needsYou: true),
       _story('S2', 'Ready'),
       _story('S3', 'Building'),
     ]);
     expect(find.byKey(const Key('planning-card S1')), findsOneWidget, reason: 'every box starts open');
-    expect(boards.selected!.preferences.foldedStates, isEmpty, reason: 'In analysis too');
+    expect(plans.boards.selected!.preferences.foldedStates, isEmpty, reason: 'In analysis too');
     final open = tester.getSize(find.byKey(const Key('planning-phase Work'))).width;
 
     await _press(tester, 'planning-fold-state Ready');
@@ -179,8 +180,8 @@ void main() {
         'states': ['Ready', 'Building', 'Review', 'Rejected'],
       },
     ];
-    final (backend, boards) = await _show(tester, stories, board: closing);
-    final board = boards.selected!;
+    final (backend, plans) = await _show(tester, stories, board: closing);
+    final board = plans.boards.selected!;
     await _press(tester, 'planning-fold-state Ready');
     // The story's issue is the project's own, so the close carrying it asks nothing.
     backend.boards['demo']!['repositories'] = ['repo'];
@@ -206,14 +207,14 @@ void main() {
 
   // Harm: a wrong size is planned on, or a server's text is shown as if it were a size.
   testWidgets('a story and an issue show their size as a badge, and nothing else as one', (tester) async {
-    final (_, boards) = await _show(tester, [
+    final (_, plans) = await _show(tester, [
       _story('S1', 'Ready', size: 'M', issueSize: 'M'),
       _story('S2', 'Ready', size: '-', issueSize: ''),
       _story('S3', 'Ready', size: 'HUGE', issueSize: 'HUGE'),
       _story('Story294', 'Ready', size: 'XL'),
     ]);
     for (final id in ['S1', 'S2', 'S3']) {
-      boards.selected!.expand(id);
+      plans.boards.selected!.expand(id);
     }
     await settle(tester);
 

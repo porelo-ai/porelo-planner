@@ -37,7 +37,7 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
     currentProvider: () => window.currentProvider,
     chosenProject: () => window.chosenProject,
   );
-  late final MachineBoards boards = MachineBoards(
+  late final MachinePlans plans = MachinePlans(
     client,
     press: window.press,
     chooseDiscussion: window.chooseDiscussion,
@@ -49,7 +49,7 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
 
   @override
   void dispose() {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     host.dispose();
     super.dispose();
@@ -91,7 +91,7 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
           const VerticalDivider(width: 1),
           Expanded(
             child: PlanningScreen(
-              boards: boards,
+              plans: plans,
               host: host,
               press: window.press,
               chooseDiscussion: window.chooseDiscussion,
@@ -289,7 +289,7 @@ class _WindowFormState extends State<_WindowForm> {
         TextButton(
           key: const Key('app-place-go'),
           onPressed: () => widget.host.setPlace(
-            PlanningPlace(
+            BoardPlace(
               project: _blank(placeProject.text),
               source: _blank(placeSource.text),
               story: _blank(placeStory.text),

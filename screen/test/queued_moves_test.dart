@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
 
@@ -31,27 +31,27 @@ Map<String, dynamic> _board() => {
 };
 
 /// The planning board of [source] shown on a wide window, with the boards that serve it.
-Future<MachineBoards> _show(WidgetTester tester, MockPlanningSource source) async {
+Future<MachinePlans> _show(WidgetTester tester, MockPlanningSource source) async {
   tester.view
     ..physicalSize = const Size(1280, 800)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final boards = MachineBoards(MockPlanningClient.of(source, name: 'local', projects: ['checkout']));
+  final plans = MachinePlans(MockPlanningClient.of(source, name: 'local', projects: ['checkout']));
   final host = MachineHost(
     machine: machineOf('m1', 'Laptop', host: 'laptop'),
     machines: [machineOf('m1', 'Laptop', host: 'laptop')],
     projects: [PlanningProjectEntry(name: 'checkout', state: PlanningProjectState.open, needsYou: 0)],
   );
-  addTearDown(boards.dispose);
+  addTearDown(plans.dispose);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 /// [_board] as a planner that keeps a field it derives sends it: each story names a least priority the planner would
@@ -86,8 +86,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     for (final story in ['S1', 'S2', 'S3']) {
       await board.move(story, 'Done');
@@ -130,8 +130,8 @@ void main() {
       ..boards['checkout'] = _board()
       ..queueMoves = true
       ..moveGate = gate;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     unawaited(board.move('S1', 'Done'));
     await settle(tester);
@@ -154,8 +154,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     await board.move('S1', 'Done');
     await settle(tester);
@@ -183,8 +183,8 @@ void main() {
     final source = _CountedSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
     final opened = source.opened;
 
     await board.move('S1', 'Done');
@@ -208,8 +208,8 @@ void main() {
       ..boards['checkout'] = _board()
       ..queueMoves = true
       ..quiet = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     await board.move('S1', 'Done');
     await settle(tester);
@@ -231,8 +231,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     await board.move('S1', 'Done');
     await settle(tester);
@@ -257,8 +257,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
     await board.move('S2', 'Done');
     await settle(tester);
     final save = source.queuedSaves.single;
@@ -288,7 +288,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: BoardHeldSavesView(board: again.selected!)),
+        home: Scaffold(body: BoardHeldSavesView(board: again.boards.selected!)),
       ),
     );
     await settle(tester);
@@ -302,12 +302,12 @@ void main() {
       ..boards['checkout'] = _board()
       ..queueMoves = true;
     final first = await _show(tester, source);
-    await first.selected!.move('S3', 'Done');
+    await first.boards.selected!.move('S3', 'Done');
     await settle(tester);
     await tester.pumpWidget(const SizedBox());
 
-    final boards = await _show(tester, source);
-    expect(boards.selected!.pending, isEmpty, reason: 'the new board sent nothing itself');
+    final plans = await _show(tester, source);
+    expect(plans.boards.selected!.pending, isEmpty, reason: 'the new board sent nothing itself');
     expect(_cardText('S3', 'Saving…'), findsOneWidget, reason: 'the queued save shows on its card');
     source.endSaveWritten(source.queuedSaves.single);
     await settle(tester);
@@ -319,14 +319,14 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    await boards.selected!.move('S1', 'Done');
+    final plans = await _show(tester, source);
+    await plans.boards.selected!.move('S1', 'Done');
     await settle(tester);
     expect(source.queuedSaves, hasLength(1), reason: 'the save is pending');
 
-    expect(boards.hasPendingMoves, isFalse, reason: 'a queued save holds no leave');
+    expect(plans.boards.hasPendingMoves, isFalse, reason: 'a queued save holds no leave');
     final context = tester.element(find.byType(Scaffold).first);
-    final leaving = confirmPlanningLeave(context, boards.sources);
+    final leaving = confirmPlanningLeave(context, plans.boards.sources);
     await settle(tester);
     expect(find.byType(AlertDialog), findsNothing, reason: 'no dialog asks');
     expect(await leaving, isTrue, reason: 'the leave goes on');
@@ -343,8 +343,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _derivedBoard()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     await board.move('S1', 'Done');
     await settle(tester);
@@ -369,8 +369,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
     await board.move('S1', 'Done');
     await settle(tester);
     // The planner derives a field of S2 anew that the board shown does not carry yet.
@@ -392,8 +392,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
     await board.move('S1', 'Done');
     await settle(tester);
     ((source.boards['checkout']!['stories'] as List)[1] as Map<String, dynamic>)['state'] = 'Building';
@@ -415,12 +415,12 @@ void main() {
       ..boards['checkout'] = _board()
       ..queueMoves = true
       ..moveGate = gate;
-    final boards = await _show(tester, source);
-    final moving = boards.selected!.move('S1', 'Done');
+    final plans = await _show(tester, source);
+    final moving = plans.boards.selected!.move('S1', 'Done');
     await tester.pump();
     final context = tester.element(find.byType(Scaffold).first);
 
-    final asked = confirmPlanningLeave(context, boards.sources);
+    final asked = confirmPlanningLeave(context, plans.boards.sources);
     await settle(tester);
     expect(find.text('Planning is saving'), findsOneWidget, reason: 'the planner has not answered the move yet');
     expect(find.byKey(const Key('planning-leave')), findsNothing);
@@ -432,14 +432,14 @@ void main() {
     await moving;
     await settle(tester);
     expect(source.queuedSaves, hasLength(1), reason: 'the planner took the move into its queue');
-    final queued = confirmPlanningLeave(context, boards.sources);
+    final queued = confirmPlanningLeave(context, plans.boards.sources);
     await settle(tester);
     expect(find.byType(AlertDialog), findsNothing, reason: 'a queued save asks nothing');
     expect(await queued, isTrue);
 
     source.startSave(source.queuedSaves.single);
     await settle(tester);
-    final saving = confirmPlanningLeave(context, boards.sources);
+    final saving = confirmPlanningLeave(context, plans.boards.sources);
     await settle(tester);
     expect(find.byType(AlertDialog), findsNothing, reason: 'a save being written asks nothing');
     expect(await saving, isTrue);
@@ -455,8 +455,8 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..queueMoves = true;
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     await board.move('S2', 'Done');
     await settle(tester);

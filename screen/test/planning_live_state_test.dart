@@ -87,7 +87,7 @@ class _Source extends FakePlanningSource implements PlanningReconnect {
   }
 }
 
-Future<(MachineBoards, TestHost)> _show(
+Future<(MachinePlans, TestHost)> _show(
   WidgetTester tester,
   _Source source, {
   bool answer = true,
@@ -99,10 +99,10 @@ Future<(MachineBoards, TestHost)> _show(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   final host = TestHost();
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     host.dispose();
     await source.close();
@@ -110,21 +110,21 @@ Future<(MachineBoards, TestHost)> _show(
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host, pageButton: pageButton, pageNote: pageNote),
+        body: planningView(plans: plans, host: host, pageButton: pageButton, pageNote: pageNote),
       ),
     ),
   );
   if (answer) source.send('demo');
   await settle(tester);
-  return (boards, host);
+  return (plans, host);
 }
 
 void main() {
   // Harm: reconnecting planning continues to authorize moves and work against an obsolete board.
   testWidgets('catching up lasts until a replacement board and belongs to its project', (tester) async {
     final source = _Source();
-    final (boards, _) = await _show(tester, source);
-    final board = boards.selected!;
+    final (plans, _) = await _show(tester, source);
+    final board = plans.boards.selected!;
     expect(board.live, isTrue);
     source.reconnect('other', true);
     await settle(tester);
@@ -157,8 +157,8 @@ void main() {
     tester,
   ) async {
     final source = _Source();
-    final (boards, _) = await _show(tester, source);
-    final board = boards.selected!;
+    final (plans, _) = await _show(tester, source);
+    final board = plans.boards.selected!;
     expect(board.runs.startUnavailable(board.stories.first), isNull);
 
     final rules = source.rules.value;
@@ -193,7 +193,7 @@ void main() {
   // Harm: a closed watch looks current and hides how to bring planning back to the planner's current state.
   testWidgets('an ended watch retains its board and its reload opens the watch anew', (tester) async {
     final source = _Source();
-    final (boards, _) = await _show(tester, source);
+    final (plans, _) = await _show(tester, source);
     source.reconnect('demo', true);
     await settle(tester);
     await source.watches['demo']!.close();
@@ -201,10 +201,10 @@ void main() {
     expect(source.watches['demo']!.hasListener, isFalse);
     expect(source.changes.listening, isFalse);
     expect(find.byKey(const Key('planning-catching-up')), findsNothing);
-    expect(boards.selected!.live, isFalse);
-    boards.selected!.move('S1', 'Finished');
-    expect(boards.selected!.pending, isEmpty);
-    expect(boards.selected!.runs.startUnavailable(boards.selected!.stories.first), isNotNull);
+    expect(plans.boards.selected!.live, isFalse);
+    plans.boards.selected!.move('S1', 'Finished');
+    expect(plans.boards.selected!.pending, isEmpty);
+    expect(plans.boards.selected!.runs.startUnavailable(plans.boards.selected!.stories.first), isNotNull);
     expect(find.byKey(const Key('planning-card S1')), findsOneWidget);
     final stale = tester.widget<Text>(find.byKey(const Key('planning-not-live'))).data!.toLowerCase();
     expect(stale, contains('reload'));
@@ -218,8 +218,8 @@ void main() {
     source.reconnect('demo', false);
     source.send('demo');
     await settle(tester);
-    expect(boards.selected!.snapshot!.revision, 'r2', reason: 'the new watch answers the current board');
-    expect(boards.selected!.live, isTrue, reason: 'planning is live again');
+    expect(plans.boards.selected!.snapshot!.revision, 'r2', reason: 'the new watch answers the current board');
+    expect(plans.boards.selected!.live, isTrue, reason: 'planning is live again');
   });
 
   for (final answered in [false, true]) {
@@ -243,7 +243,7 @@ void main() {
   test('a workflow read finishing after stream completion cannot restore live state', () async {
     final workflow = Completer<BoardSnapshot>();
     final source = _DelayedWorkflow(workflow.future);
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await source.close();
@@ -261,9 +261,9 @@ void main() {
   test('reconnect listeners follow source replacement and are released', () async {
     final first = _Source();
     final next = _Source();
-    final board = ProjectBoard(first, 'first', planner: first);
+    final board = ProjectBoard(first, 'first')..runs.planner = first;
     expect(first.changes.listening, isTrue);
-    await board.changeProject(next, 'second', planner: next);
+    await board.changeProject(next, 'second', bound: () => board.runs.planner = next);
     expect(first.changes.listening, isFalse);
     expect(first.watches['first']!.hasListener, isFalse);
     expect(next.changes.listening, isTrue);
@@ -282,7 +282,7 @@ void main() {
   // Harm: a move or a Start offered on a board that is not the one shown.
   test('a reload during a reconnect waits for the stream\'s next board and offers no move until it is shown', () async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     source.send('demo');
     await pumpEventQueue();
     expect(board.live, isTrue, reason: 'the first board makes the watch live');
@@ -310,8 +310,8 @@ void main() {
   // Harm: a board held stale, its moves and Starts refused, with nothing wrong on its own watch.
   test('a board follows its own watch while another watch of the project reconnects', () async {
     final source = _OwnWatches();
-    final first = ProjectBoard(source, 'demo', planner: source);
-    final second = ProjectBoard(source, 'demo', planner: source);
+    final first = ProjectBoard(source, 'demo')..runs.planner = source;
+    final second = ProjectBoard(source, 'demo')..runs.planner = source;
     for (final watch in source.opened) {
       watch.$1.add(BoardSnapshot.from(source.board));
     }
@@ -338,7 +338,7 @@ void main() {
   // Harm: a stream connection and its reconnect loop left running for a board nobody shows any more.
   test('a board closed on its first notification leaves its source with no open watch', () async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     source.reconnect('demo', true);
     final reported = <FlutterErrorDetails>[];
     final onError = FlutterError.onError;
@@ -357,13 +357,13 @@ void main() {
   // Harm: a watch nobody cancels keeps its connection after the board moved on to another project.
   test('a board rebound on its first notification keeps only the newer watch', () async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     source.reconnect('demo', true);
     var rebound = false;
     board.addListener(() {
       if (rebound) return;
       rebound = true;
-      unawaited(board.changeProject(source, 'other', planner: source));
+      unawaited(board.changeProject(source, 'other', bound: () => board.runs.planner = source));
     });
     await board.retry();
     await pumpEventQueue();
@@ -383,7 +383,7 @@ void main() {
     const id = 'I1.1\x07\u202e';
     final source = _Source()..subIssues = [id];
     final (_, host) = await _show(tester, source);
-    host.go(const PlanningPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'));
+    host.go(const BoardPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'));
     await settle(tester);
     final link = find.byKey(const Key('planning-sub-issue $id'));
     final label = tester.widget<Text>(find.descendant(of: link, matching: find.byType(Text))).data!;
@@ -402,8 +402,8 @@ void main() {
     final (_, host) = await _show(tester, _Source(), pageButton: const Icon(Icons.info_outline, key: Key('help')));
     expect(find.byKey(const Key('help')), findsOneWidget, reason: 'on the board');
     for (final place in const [
-      PlanningPlace(project: 'demo', source: 'local', story: 'S1'),
-      PlanningPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'),
+      BoardPlace(project: 'demo', source: 'local', story: 'S1'),
+      BoardPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'),
     ]) {
       host.go(place);
       await settle(tester);
@@ -425,8 +425,8 @@ void main() {
     );
     expect(find.byKey(const Key('note')), findsOneWidget, reason: 'on the board');
     for (final place in const [
-      PlanningPlace(project: 'demo', source: 'local', story: 'S1'),
-      PlanningPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'),
+      BoardPlace(project: 'demo', source: 'local', story: 'S1'),
+      BoardPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'),
     ]) {
       host.go(place);
       await settle(tester);
@@ -436,7 +436,7 @@ void main() {
         reason: 'under the breadcrumb of $place',
       );
     }
-    host.go(const PlanningPlace(project: 'gone', source: 'nowhere', story: 'S1'));
+    host.go(const BoardPlace(project: 'gone', source: 'nowhere', story: 'S1'));
     await settle(tester);
     expect(find.text('The planner supplying this planning item is no longer available.'), findsOneWidget);
     expect(find.byKey(const Key('help')), findsOneWidget, reason: 'beside the crumb of the page without planning');
@@ -451,7 +451,7 @@ void main() {
       pageButton: Icon(Icons.info_outline, key: GlobalKey()),
       pageNote: Text('First time here', key: GlobalKey()),
     );
-    host.go(const PlanningPlace(project: 'demo', source: 'local', story: 'S1'));
+    host.go(const BoardPlace(project: 'demo', source: 'local', story: 'S1'));
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'no key built twice');
     expect(find.text('First time here'), findsOneWidget, reason: 'the note stands once');
@@ -474,7 +474,7 @@ void main() {
     expect(find.byKey(const Key('planning-error')), findsOneWidget);
     final shown = shownText();
     expect(shown.any((text) => text.contains('Workflow fault')), isTrue);
-    host.go(const PlanningPlace(project: 'demo', source: 'local', story: story, issue: 'I1'));
+    host.go(const BoardPlace(project: 'demo', source: 'local', story: story, issue: 'I1'));
     await settle(tester);
     shown.addAll(shownText());
     final link = find.byKey(const Key('planning-sub-issue $child'));
@@ -503,14 +503,14 @@ void main() {
     final source = _Source();
     final (_, host) = await _show(tester, source);
     for (final child in ['I1.1', 'I1.2']) {
-      host.go(const PlanningPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'));
+      host.go(const BoardPlace(project: 'demo', source: 'local', story: 'S1', issue: 'I1'));
       await settle(tester);
       final link = find.byKey(Key('planning-sub-issue $child'));
       expect(link, findsOneWidget);
       await tester.ensureVisible(link);
       await tester.tap(link);
       await settle(tester);
-      expect(host.place, PlanningPlace(project: 'demo', source: 'local', story: 'S1', issue: child));
+      expect(host.place, BoardPlace(project: 'demo', source: 'local', story: 'S1', issue: child));
       expect(source.issueReads.last, ('demo', child));
     }
   });

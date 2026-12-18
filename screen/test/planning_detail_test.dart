@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -20,7 +21,7 @@ void main() {
   // Harm: the story page stays empty while a busy planner has not answered its detail read.
   test('a story awaiting its first details exposes only its matching board row', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final pending = Completer<StoryDetail>();
     backend.readStory = (_, _) => pending.future;
@@ -52,7 +53,7 @@ void main() {
   // Harm: completing a request after leaving the screen notifies a disposed model or continues reading.
   test('late replies after disposal cannot publish or start the dependent read', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final pending = Completer<StoryDetail>();
     backend.readStory = (_, _) => pending.future;
@@ -77,7 +78,7 @@ void main() {
   // Harm: a slow old snapshot overwrites the newer story after the watch changed.
   test('a newer board replacement invalidates an older detail reply', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final pending = <Completer<StoryDetail>>[];
     backend.readStory = (_, _) {
@@ -121,7 +122,7 @@ void main() {
   // Harm: a reply for another identifier is rendered under the requested breadcrumb.
   test('a mismatched story is refused without publishing it', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     backend.readStory = (_, _) async => StoryDetail.from({
       'story': {'id': 'other', 'title': 'Wrong'},
@@ -161,7 +162,7 @@ void main() {
   // Harm: an in-flight issue-list read publishes a new story beside an older list.
   test('a reload publishes its parts together and names a failed issue list', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final detail = ItemDetail(board, 'ST291', null);
     await _flush();
@@ -190,7 +191,7 @@ void main() {
   // Harm: a failed parent hides a successfully read issue or invents an owner.
   test('issue content survives a parent failure and an omitted owner is not inferred', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     backend.partFailures['Story'] = mockRefusal('WorkNotAllowed', {'detail': 'Parent locked'});
     final detail = ItemDetail(board, 'ST291', 'B541');
@@ -211,7 +212,7 @@ void main() {
   // Harm: a failed issue refresh erases the last issue and its owning story.
   test('a failed issue refresh retains the last published issue group', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final detail = ItemDetail(board, 'ST291', 'B541');
     await _flush();
@@ -233,7 +234,7 @@ void main() {
   // Harm: a story's page stages a move for an issue of another story, which it does not show.
   test('a story page refuses a move for an issue it does not list', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final detail = ItemDetail(board, 'ST291', null);
     await _flush();
@@ -249,7 +250,7 @@ void main() {
   // Harm: a move on a story's page edits sibling issues, or shows as saved before the planner confirmed it.
   test('one issue moved on its story\'s page is saved at once and shown moved once confirmed', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final detail = ItemDetail(board, 'ST291', null);
     await _flush();
@@ -275,7 +276,7 @@ void main() {
   // Harm: a move made on a board that changed elsewhere overwrites what changed, unseen.
   test('a move on planning that changed elsewhere is not saved and is said so', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final detail = ItemDetail(board, 'ST291', null);
     await _flush();
@@ -305,7 +306,7 @@ void main() {
   // Harm: a save finishing after navigation notifies a disposed detail model.
   test('a held save completes without notifying after disposal', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await _flush();
     final detail = ItemDetail(board, 'ST291', null);
     await _flush();

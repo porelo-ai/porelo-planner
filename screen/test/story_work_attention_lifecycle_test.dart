@@ -49,7 +49,7 @@ void main() {
   testWidgets('a retained reading row renders without attaching to its disposed source', (tester) async {
     _desktop(tester);
     final backend = MockPlanningSource()..boards['demo'] = _snapshot(3);
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await settle(tester);
     final row = _row(board);
     backend.work.findings['item'] = [
@@ -82,7 +82,7 @@ void main() {
   testWidgets('a comment opened for an old round is not sent after its decision changes', (tester) async {
     _desktop(tester);
     final backend = MockPlanningSource()..boards['demo'] = _snapshot(3);
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await settle(tester);
     final row = ValueNotifier(_row(board));
     await tester.pumpWidget(
@@ -118,7 +118,7 @@ void main() {
   testWidgets('same-round revision changes preserve refusal and require an explicit refresh', (tester) async {
     _desktop(tester);
     final backend = MockPlanningSource()..boards['demo'] = _snapshot(3);
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await settle(tester);
     final row = ValueNotifier(_row(board));
     await tester.pumpWidget(
@@ -160,7 +160,7 @@ void main() {
     backend.work.findings['item'] = [
       {'number': 1, 'severity': 'BLOCKING', 'text': 'Keep the key inside.'},
     ];
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await settle(tester);
     backend.fail(const SocketException('The watch is disconnected.'));
     await settle(tester);
@@ -207,7 +207,7 @@ void main() {
     backend.work.findings['other'] = [
       {'number': 1, 'severity': 'NOTE', 'text': 'Other issue finding.'},
     ];
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await settle(tester);
     final row = ValueNotifier(_row(board));
     await tester.pumpWidget(

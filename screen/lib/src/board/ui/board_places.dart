@@ -1,0 +1,148 @@
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/widgets.dart';
+
+import '../board_models.dart';
+import '../planning_detail.dart';
+import 'actions.dart';
+
+/// Where above the board's columns a place lies.
+enum BoardHead {
+  /// Under the toolbar, beside what the person added last.
+  asked,
+
+  /// Among the board's problems, after what the last action said.
+  problems,
+
+  /// The last line before the board waits or shows.
+  last,
+}
+
+/// How a line of a card is drawn.
+enum BoardLineKind {
+  /// Small text under the title.
+  note,
+
+  /// Plain text; a button where it leads to Needs you.
+  text,
+
+  /// A button with a warning mark, leading to Needs you.
+  warning,
+}
+
+/// One line the other side puts on a story's card.
+@immutable
+class BoardLine {
+  /// A line of [texts], each on a line of its own, that leads to Needs you where [needsYou] says so.
+  const BoardLine(this.texts, {this.kind = BoardLineKind.text, this.needsYou = false, this.key});
+
+  /// What it says.
+  final List<String> texts;
+
+  /// How it is drawn.
+  final BoardLineKind kind;
+
+  /// Whether a press on it opens Needs you.
+  final bool needsYou;
+
+  /// Names it apart on the board.
+  final String? key;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BoardLine &&
+      listEquals(other.texts, texts) &&
+      other.kind == kind &&
+      other.needsYou == needsYou &&
+      other.key == key;
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(texts), kind, needsYou, key);
+}
+
+/// The places the board's pages offer to what works its stories: lines and actions on a card, sections on a story's
+/// and an issue's page, notes above the columns. Nothing of it is known to the board; [NoPlaces] leaves each empty,
+/// and the board is whole without them.
+///
+/// What fills them says a change through [ProjectBoard.placesChanged].
+abstract interface class BoardPlaces {
+  /// Whether a story can be started here at all: else no working state takes a drop and no issue offers a start.
+  bool get starts;
+
+  /// The notes at [at], none for an empty list.
+  List<Widget> head(BuildContext context, BoardHead at);
+
+  /// The action that starts a discussion of an idea, whose button stands over the workflow's first state; null for
+  /// none.
+  BoardAction? discussion(BuildContext context);
+
+  /// The lines of [story]'s card under its title.
+  List<BoardLine> lines(BoardStory story);
+
+  /// Whether [story] waits on the person, which a folded column still marks.
+  bool needsYou(BoardStory story);
+
+  /// The actions of [story]'s menu before the board's own; [open] opens the story's page.
+  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open});
+
+  /// Starts work on [story], toward [target] or the workflow's first working state; on [issues] of it alone where
+  /// given.
+  Future<void> start(BuildContext context, BoardStory story, {BoardState? target, List<String>? issues});
+
+  /// Whether [issue] stands in a working state that nothing here works, which its row marks.
+  bool noRunHere(BoardIssue issue);
+
+  /// Who works [issue] of [story] now, or null when nobody does.
+  String? worker(BoardStory story, BoardIssue issue);
+
+  /// The sections of [story]'s page after its issues.
+  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story);
+
+  /// The sections of [issue]'s page after its text.
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue);
+
+  /// What the details of [issue]'s page say of its work; null for no such row. [story] is the story that holds it.
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story});
+}
+
+/// Every place empty: the board as it stands on its own.
+class NoPlaces implements BoardPlaces {
+  /// Always the same.
+  const NoPlaces();
+
+  @override
+  bool get starts => false;
+
+  @override
+  List<Widget> head(BuildContext context, BoardHead at) => const [];
+
+  @override
+  BoardAction? discussion(BuildContext context) => null;
+
+  @override
+  List<BoardLine> lines(BoardStory story) => const [];
+
+  @override
+  bool needsYou(BoardStory story) => false;
+
+  @override
+  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open}) =>
+      const [];
+
+  @override
+  Future<void> start(BuildContext context, BoardStory story, {BoardState? target, List<String>? issues}) async {}
+
+  @override
+  bool noRunHere(BoardIssue issue) => false;
+
+  @override
+  String? worker(BoardStory story, BoardIssue issue) => null;
+
+  @override
+  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) => const [];
+
+  @override
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue) => const [];
+
+  @override
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story}) => null;
+}

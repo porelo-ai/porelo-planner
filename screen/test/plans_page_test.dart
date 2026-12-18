@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
-import 'package:porelo_planning/src/shared/client.dart';
-import 'package:porelo_planning/src/shared/hooks.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
@@ -153,10 +152,10 @@ void _wraps(WidgetTester tester) {
 void main() {
   // Harm: a place naming one plan opens another, or the Plans page is reached by no place at all.
   test('a place keeps the Plans view and the plan it opens', () {
-    final plans = planningPlaceWritten(const PlanningPlace(view: PlanningView.plans));
-    expect(planningPlaceOf(plans).view, PlanningView.plans);
-    final one = planningPlaceWritten(const PlanningPlace(project: 'porelo', view: PlanningView.plan, plan: 'ccng-8-9'));
-    expect(planningPlaceOf(one), const PlanningPlace(project: 'porelo', view: PlanningView.plan, plan: 'ccng-8-9'));
+    final plans = planningPlaceWritten(const PlansPlace());
+    expect(planningPlaceOf(plans), const PlansPlace());
+    final one = planningPlaceWritten(const PlansPlace(project: 'porelo', plan: 'ccng-8-9', view: PlansView.plan));
+    expect(planningPlaceOf(one), const PlansPlace(project: 'porelo', plan: 'ccng-8-9', view: PlansView.plan));
   });
 
   // Harm: a plan of the planner's answer read with a figure it does not have, shown as 0.

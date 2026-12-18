@@ -238,7 +238,7 @@ class RecordingHost extends ChangeNotifier implements PlanningHost {
   /// Where the calls are written.
   final HookLog log;
 
-  PlanningPlace _place = const PlanningPlace();
+  PlanningPlace _place = const BoardPlace();
 
   @override
   PlanningPlace get place => _place;

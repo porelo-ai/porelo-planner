@@ -147,27 +147,27 @@ void main() {
         planner: HttpPlannerSource(connection),
       ),
     ])..chosenProject = 'first';
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       connection.close();
       await planner.server.close(force: true);
     });
     List<String> requests() =>
         planner.calls.where((call) => call.$2.endsWith('/events')).map((call) => '${call.$1} ${call.$2}').toList();
-    await _until(() => boards.selected?.live == true);
+    await _until(() => plans.boards.selected?.live == true);
 
-    expect(boards.selected?.project, 'first');
+    expect(plans.boards.selected?.project, 'first');
     expect(requests(), ['GET /projects/first/events']);
-    boards.select('second');
-    await _until(() => boards.selected?.live == true);
+    plans.boards.select('second');
+    await _until(() => plans.boards.selected?.live == true);
 
     expect(requests(), ['GET /projects/first/events', 'GET /projects/second/events']);
     await _until(() => source.closed.isNotEmpty);
     expect(source.closed, ['first']);
-    expect(boards.at('local', 'first')?.live, isFalse);
-    expect(boards.selected?.project, 'second');
+    expect(plans.boards.at('local', 'first')?.live, isFalse);
+    expect(plans.boards.selected?.project, 'second');
   });
 
   // Harm: switching boards quickly leaves the streams of earlier projects open, so the planner keeps polling them; or
@@ -175,28 +175,28 @@ void main() {
   test('lets go of the old stream before it opens the selected project, without waiting for its close', () async {
     final source = _Source();
     final client = FakePlanningClient([_listed(source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await source.close();
     });
     await pumpEventQueue();
     source.cancelHeld = Completer<void>();
-    boards.select('second');
+    plans.boards.select('second');
     expect(source.order, [
       'GET /projects/first/events',
       'let go of /projects/first/events',
       'GET /projects/second/events',
     ], reason: 'the first stream is let go before the second opens, at once');
-    boards.select('first');
-    boards.select('second');
+    plans.boards.select('first');
+    plans.boards.select('second');
     expect(source.requests, hasLength(4));
     expect(source.order.where((each) => each.startsWith('let go')), hasLength(3));
     source.cancelHeld!.complete();
     await pumpEventQueue();
     expect(source.closed, ['first', 'second', 'first']);
-    expect(boards.selected?.project, 'second');
+    expect(plans.boards.selected?.project, 'second');
   });
 
   // Harm: window Refresh fetches every hidden project's tracker instead of the board the person is reading.
@@ -241,7 +241,7 @@ void main() {
     await pumpEventQueue();
     host.go(
       BlockPlace(
-        place: planningPlaceWritten(const PlanningPlace(project: 'second', source: 'local', story: 'S1')),
+        place: planningPlaceWritten(const BoardPlace(project: 'second', source: 'local', story: 'S1')),
       ),
     );
     await pumpEventQueue();
@@ -269,21 +269,21 @@ void main() {
     });
     Iterable<String> secondReads() => source.workReads.where((project) => project == 'second');
     await pumpEventQueue();
-    expect(block.boards.workingCount, 3, reason: 'the shown board says 0 and the project not shown lists 3');
-    expect(block.boards.needsCount(block.boards.selected!), 0, reason: 'the shown board supplies its own count');
-    expect(block.boards.needsCount(block.boards.at('local', 'second')!), 2);
+    expect(block.plans.workingCount, 3, reason: 'the shown board says 0 and the project not shown lists 3');
+    expect(block.plans.needsCount(block.boards.selected!), 0, reason: 'the shown board supplies its own count');
+    expect(block.plans.needsCount(block.boards.at('local', 'second')!), 2);
     expect(source.workReads.where((project) => project == 'first'), hasLength(1), reason: 'read once on its board');
     expect(secondReads(), hasLength(1));
     expect(block.panels.value.whereType<NeedsYouProjectItem>().map((row) => row.item.issue), ['I9']);
 
     client.providers = [_listed(source, first: 20)];
     await pumpEventQueue();
-    expect(block.boards.needsCount(block.boards.selected!), 0, reason: 'the list cannot replace the shown board');
+    expect(block.plans.needsCount(block.boards.selected!), 0, reason: 'the list cannot replace the shown board');
     expect(secondReads(), hasLength(1), reason: 'counts of the project not shown that stayed read nothing');
 
     client.providers = [_listed(source, atWork: 4)];
     await pumpEventQueue();
-    expect(block.boards.workingCount, 4, reason: 'the listed atWork of the project not shown counts');
+    expect(block.plans.workingCount, 4, reason: 'the listed atWork of the project not shown counts');
     expect(secondReads(), hasLength(2), reason: 'a run started, so the tasks of its work are read');
 
     source.needs['second'] = [
@@ -299,7 +299,7 @@ void main() {
 
     client.providers = [_listed(source, second: 0, atWork: null)];
     await pumpEventQueue();
-    expect(block.boards.workingCount, isNull, reason: 'an absent count is unknown');
+    expect(block.plans.workingCount, isNull, reason: 'an absent count is unknown');
     expect(block.panels.value.whereType<NeedsYouProjectItem>(), isEmpty);
     expect(secondReads(), hasLength(3), reason: 'a count of none clears the rows without a read');
   });

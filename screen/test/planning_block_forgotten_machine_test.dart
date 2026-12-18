@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block.dart';
@@ -49,7 +50,7 @@ void main() {
     final story = (laptop.boards['demo']!['stories'] as List).cast<Map<String, dynamic>>().first['id'] as String;
     final place = BlockPlace(
       machine: 'laptop',
-      place: planningPlaceWritten(PlanningPlace(project: 'demo', source: 'laptop', story: story)),
+      place: planningPlaceWritten(BoardPlace(project: 'demo', source: 'laptop', story: story)),
     );
     host.go(place);
     const frame = BlockPageFrame(note: SizedBox(), help: SizedBox());

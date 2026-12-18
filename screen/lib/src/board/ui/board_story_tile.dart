@@ -58,7 +58,7 @@ class StoryTile extends StatelessWidget {
                       child: Text(planningLine(_folded(story.id)), softWrap: false, overflow: TextOverflow.fade),
                     ),
                     ?sizeBadge(context, story.size, key: 'planning-size ${story.id}'),
-                    if (model.needsYou(story))
+                    if (model.places.needsYou(story))
                       Icon(
                         Icons.warning_amber,
                         key: Key('planning-needs-you ${story.id}'),

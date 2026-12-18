@@ -93,7 +93,7 @@ Map<String, dynamic> _board() => {
 
 Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester) async {
   final source = MockPlanningSource()..boards['demo'] = _board();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -531,7 +531,7 @@ void main() {
       tester,
     ) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       addTearDown(() async {
         board.dispose();
@@ -565,7 +565,7 @@ void main() {
     // Prevents a result that waits for forge access from offering a key nobody needs.
     testWidgets('a result that waits for the forge is said in one sentence with no Certify more', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       addTearDown(() async {
         board.dispose();
@@ -594,7 +594,7 @@ void main() {
     // Prevents the issue's own page from showing the person nothing of why its work stands.
     testWidgets('the issue page says no key is left and shows Certify more for its plan', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       board.runs.keys = _keys(FakeKeyCertifier());
       final detail = ItemDetail(board, 'ST1', 'AA1');
@@ -613,8 +613,7 @@ void main() {
                   detail: detail,
                   onStory: (_) {},
                   onIssue: (_) {},
-                  onTask: (_) {},
-                  taskUnavailable: (_) => null,
+                  places: runPlaces(detail.board),
                   openLink: (_) async {},
                 ),
               ),
@@ -635,7 +634,7 @@ void main() {
 
     testWidgets('the issue page says a result that waits for the forge, with no Certify more', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       board.runs.keys = _keys(FakeKeyCertifier());
       final detail = ItemDetail(board, 'ST1', 'AA1');
@@ -654,8 +653,7 @@ void main() {
                   detail: detail,
                   onStory: (_) {},
                   onIssue: (_) {},
-                  onTask: (_) {},
-                  taskUnavailable: (_) => null,
+                  places: runPlaces(detail.board),
                   openLink: (_) async {},
                 ),
               ),
@@ -681,7 +679,7 @@ void main() {
       tester,
     ) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       board.runs.keys = _keys(FakeKeyCertifier());
       final detail = ItemDetail(board, 'ST1', 'AA1');
@@ -700,8 +698,7 @@ void main() {
                   detail: detail,
                   onStory: (_) {},
                   onIssue: (_) {},
-                  onTask: (_) {},
-                  taskUnavailable: (_) => null,
+                  places: runPlaces(detail.board),
                   openLink: (_) async {},
                 ),
               ),
@@ -729,7 +726,7 @@ void main() {
       tester,
     ) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
@@ -752,8 +749,7 @@ void main() {
                       detail: detail,
                       onStory: (_) {},
                       onIssue: (_) {},
-                      onTask: (_) {},
-                      taskUnavailable: (_) => null,
+                      places: runPlaces(detail.board),
                       openLink: (_) async {},
                     ),
                   ),

@@ -4,10 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart' show BlockRefusal, BlockUnanswered;
 
 import '../shared/client.dart';
-import '../shared/hooks.dart';
 import '../board/planning_board.dart';
 import 'story_work_order.dart';
 import 'planner_source.dart';
+import 'start_hooks.dart';
 
 /// What the window made when it certified keys: how many it made, the count asked for and until when they hold.
 @immutable
@@ -313,13 +313,6 @@ class PlanKeys extends ChangeNotifier {
 }
 
 final _endForm = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$');
-
-/// [time] as a person types a latest end: `yyyy-MM-dd HH:mm`, local time.
-String planEndWords(DateTime time) {
-  String two(int value) => value.toString().padLeft(2, '0');
-  final year = time.year.toString().padLeft(4, '0');
-  return '$year-${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
-}
 
 /// The latest end [text] writes in local time, or null where it is no date and time of that form.
 DateTime? planEndFrom(String text) {

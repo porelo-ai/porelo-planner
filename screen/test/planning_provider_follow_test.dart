@@ -70,16 +70,16 @@ void main() {
     final local = _Machine('local', order);
     final elsewhere = _Machine('elsewhere', order, title: _elsewhereTitle);
     final client = FakePlanningClient([provider('local', local), provider('elsewhere', elsewhere)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     await _turns(tester);
     expect(order, ['open local'], reason: 'only the board shown is followed');
 
-    final shown = boards.selected!;
+    final shown = plans.boards.selected!;
     final work = planningStoryWork(
       shown,
       shown.stories.firstWhere((story) => story.id == 'ST291'),
       'In analysis',
-      machines: boards.machinesOf(shown),
+      machines: plans.boards.machinesOf(shown),
     );
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
     await _turns(tester);
@@ -95,8 +95,12 @@ void main() {
       'let go of local',
       'open elsewhere',
     ], reason: 'the chosen machine\'s stream opens and the one shown before is let go');
-    expect(boards.sourceOf(boards.selected!), 'elsewhere', reason: 'the chosen machine\'s board is the one followed');
-    expect(work.board, same(boards.selected), reason: 'the start stands on the chosen machine\'s board');
+    expect(
+      plans.boards.sourceOf(plans.boards.selected!),
+      'elsewhere',
+      reason: 'the chosen machine\'s board is the one followed',
+    );
+    expect(work.board, same(plans.boards.selected), reason: 'the start stands on the chosen machine\'s board');
     expect(work.story.title, _elsewhereTitle, reason: 'the story is the chosen machine\'s own');
     expect(
       elsewhere.work.calls.where((call) => call.$1 == 'ProposeStoryWork'),
@@ -106,7 +110,7 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     work.dispose();
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await tester.runAsync(() async {
       await local.end();
@@ -121,18 +125,18 @@ void main() {
     final local = _Machine('local', order);
     final elsewhere = _Machine('elsewhere', order, title: _elsewhereTitle);
     final client = FakePlanningClient([provider('local', local), provider('elsewhere', elsewhere)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       await local.end();
       await elsewhere.end();
     });
     await pumpEventQueue();
     // A story opened from the board names its machine, as the window's place does.
-    boards.select('demo', source: 'local');
+    plans.boards.select('demo', source: 'local');
     await pumpEventQueue();
-    final detail = boards.at('local', 'demo')!;
+    final detail = plans.boards.at('local', 'demo')!;
     expect(order, ['open local']);
     expect(detail.live, isTrue);
 
@@ -144,10 +148,14 @@ void main() {
       'let go of local',
       'open elsewhere',
     ], reason: 'the other machine\'s stream opens once the shown one failed');
-    expect(boards.sourceOf(boards.selected!), 'elsewhere', reason: 'the board falls back to the other machine');
-    expect(boards.selected!.live, isTrue);
     expect(
-      boards.selected!.stories.firstWhere((story) => story.id == 'ST291').title,
+      plans.boards.sourceOf(plans.boards.selected!),
+      'elsewhere',
+      reason: 'the board falls back to the other machine',
+    );
+    expect(plans.boards.selected!.live, isTrue);
+    expect(
+      plans.boards.selected!.stories.firstWhere((story) => story.id == 'ST291').title,
       _elsewhereTitle,
       reason: 'the board shows the other machine\'s story',
     );
@@ -199,7 +207,7 @@ void main() {
       await _turns(tester);
     }
 
-    await show(const PlanningPlace(project: 'demo', source: 'laptop', story: 'ST291'));
+    await show(const BoardPlace(project: 'demo', source: 'laptop', story: 'ST291'));
     expect(block.boards.sourceOf(block.boards.selected!), 'laptop');
 
     laptop.failWatch();
@@ -207,7 +215,7 @@ void main() {
     expect(block.boards.sourceOf(block.boards.selected!), 'elsewhere', reason: 'the other machine took over');
 
     // The breadcrumb's board place keeps the machine the story was opened from.
-    await show(const PlanningPlace(project: 'demo', source: 'laptop'));
+    await show(const BoardPlace(project: 'demo', source: 'laptop'));
 
     expect(block.boards.sourceOf(block.boards.selected!), 'elsewhere', reason: 'the machine that took over stays');
     expect(

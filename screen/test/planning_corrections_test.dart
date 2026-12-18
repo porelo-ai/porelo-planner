@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -78,7 +79,7 @@ class _Counting extends MockPlanningSource {
 }
 
 /// Shows a board of [stories] and the issues in no story [issues] in the states Ready, Building and Finished.
-Future<(MachineBoards, TestHost)> _show(
+Future<(MachinePlans, TestHost)> _show(
   WidgetTester tester,
   MockPlanningSource backend,
   List<Map<String, dynamic>> stories, {
@@ -110,22 +111,22 @@ Future<(MachineBoards, TestHost)> _show(
     ],
     currentProvider: () => 'local',
   );
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   final host = TestHost();
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
   await settle(tester);
-  return (boards, host);
+  return (plans, host);
 }
 
 Future<void> _answered(WidgetTester tester) async {
@@ -175,7 +176,7 @@ void main() {
     tester,
   ) async {
     final backend = MockPlanningSource();
-    final (boards, _) = await _show(tester, backend, const [], issues: [_parked()]);
+    final (plans, _) = await _show(tester, backend, const [], issues: [_parked()]);
     await tester.tap(find.byKey(const Key('planning-no-story-expand Parked')));
     await settle(tester);
 
@@ -185,7 +186,7 @@ void main() {
     expect(backend.moveCalls, isEmpty, reason: 'nothing is saved before the person confirms');
     expect(find.byKey(const Key('planning-move-warning')), findsOneWidget, reason: 'the preview is shown');
     expect(find.byKey(const Key('planning-correction-warning')), findsOneWidget, reason: 'it says what it sets right');
-    final asked = boards.selected!.question!;
+    final asked = plans.boards.selected!.question!;
     expect(asked.corrects?.kind, 'StateOutsideWorkflow');
 
     await tester.tap(find.byKey(const Key('planning-move-confirm')));
@@ -263,7 +264,7 @@ void main() {
     tester,
   ) async {
     final backend = MockPlanningSource();
-    final (boards, _) = await _show(tester, backend, [_unprioritized()]);
+    final (plans, _) = await _show(tester, backend, [_unprioritized()]);
 
     await _pick(tester, 'S1', 'High');
 
@@ -275,7 +276,7 @@ void main() {
       'S1: none to High',
       reason: 'the planner tells no priority before, so neither does the screen',
     );
-    final asked = boards.selected!.correctionQuestion!;
+    final asked = plans.boards.selected!.correctionQuestion!;
 
     await tester.tap(find.byKey(const Key('planning-correction-confirm')));
     await _answered(tester);
@@ -285,7 +286,7 @@ void main() {
     expect(saved['seen'], asked.preview.targets, reason: 'the save sends back the versions its preview showed');
     expect(saved['seen'], contains('S1'));
     expect(saved['digest'], asked.preview.digest, reason: 'the save is bound to the preview the person saw');
-    expect(boards.selected!.stories.single.priority, 'High', reason: 'the board shows the story set right');
+    expect(plans.boards.selected!.stories.single.priority, 'High', reason: 'the board shows the story set right');
     expect(find.byKey(const Key('planning-correct S1')), findsNothing, reason: 'the warning it set right is gone');
   });
 
@@ -344,7 +345,7 @@ void main() {
       tester,
     ) async {
       final backend = _Counting();
-      final (boards, _) = await _show(tester, backend, [_unprioritized()]);
+      final (plans, _) = await _show(tester, backend, [_unprioritized()]);
       await _pick(tester, 'S1', 'High');
       backend.moveFailure = mockRefusal(name, parameters);
       final reads = backend.reads;
@@ -352,20 +353,20 @@ void main() {
       await tester.tap(find.byKey(const Key('planning-correction-confirm')));
       await _answered(tester);
 
-      final said = boards.selected!.actionProblem;
+      final said = plans.boards.selected!.actionProblem;
       expect(said, startsWith('S1 was not set right: '), reason: 'said as the screen words it');
       expect(said, isNot(contains('urn:')), reason: 'in words, not the refusal\'s raw name');
       expect(find.byKey(const Key('planning-action-error')), findsOneWidget, reason: 'shown on the board');
       expect(backend.reads, greaterThan(reads), reason: 'the stream is opened anew for the board');
-      expect(boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
-      expect(boards.selected!.stories.single.priority, isNull, reason: 'the board shows nothing saved');
+      expect(plans.boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
+      expect(plans.boards.selected!.stories.single.priority, isNull, reason: 'the board shows nothing saved');
     });
   }
 
   // Harm: a refused Move correction is said as an ordinary move, or the board is left as the person last saw it.
   testWidgets('a refused Move correction is said as a correction and the board read again', (tester) async {
     final backend = _Counting();
-    final (boards, _) = await _show(tester, backend, const [], issues: [_parked()]);
+    final (plans, _) = await _show(tester, backend, const [], issues: [_parked()]);
     await tester.tap(find.byKey(const Key('planning-no-story-expand Parked')));
     await settle(tester);
     await _pick(tester, 'I9', 'Ready', kind: 'Waiting');
@@ -380,7 +381,7 @@ void main() {
     await tester.tap(find.byKey(const Key('planning-move-confirm')));
     await _answered(tester);
 
-    expect(boards.selected!.moveProblem, contains('I9 was not set right: The body is no correction.'));
+    expect(plans.boards.selected!.moveProblem, contains('I9 was not set right: The body is no correction.'));
     expect(backend.reads, greaterThan(reads), reason: 'the stream is opened anew for the board');
   });
 
@@ -442,20 +443,20 @@ void main() {
   // Harm: a priority confirmed that the person never asked for, because the preview answered another one.
   testWidgets('a preview of another choice than asked is refused and nothing is saved', (tester) async {
     final backend = _OtherChoice();
-    final (boards, _) = await _show(tester, backend, [_unprioritized()]);
+    final (plans, _) = await _show(tester, backend, [_unprioritized()]);
 
     await _pick(tester, 'S1', 'High');
 
-    expect(boards.selected!.correctionQuestion, isNull, reason: 'nothing is asked about');
+    expect(plans.boards.selected!.correctionQuestion, isNull, reason: 'nothing is asked about');
     expect(find.byKey(const Key('planning-correction-confirm')), findsNothing, reason: 'nothing to confirm');
-    expect(boards.selected!.actionProblem, startsWith('S1 was not set right: '));
+    expect(plans.boards.selected!.actionProblem, startsWith('S1 was not set right: '));
     expect(backend.correctionCalls, isEmpty, reason: 'nothing is saved');
   });
 
   // Harm: a correction confirmed on a board a move has already changed, so its preview no longer says what it does.
   testWidgets('a move made while a correction is asked about drops the correction unsaved', (tester) async {
     final backend = MockPlanningSource();
-    final (boards, _) = await _show(tester, backend, [
+    final (plans, _) = await _show(tester, backend, [
       _unprioritized(),
       {
         'id': 'S2',
@@ -468,7 +469,7 @@ void main() {
       },
     ]);
     await _pick(tester, 'S1', 'High');
-    expect(boards.selected!.correctionQuestion, isNotNull);
+    expect(plans.boards.selected!.correctionQuestion, isNotNull);
 
     await _drop(tester, 'S2', 'Finished');
     if (find.byKey(const Key('planning-move-confirm')).evaluate().isNotEmpty) {
@@ -476,7 +477,7 @@ void main() {
       await _answered(tester);
     }
 
-    expect(boards.selected!.correctionQuestion, isNull, reason: 'the correction is dropped');
+    expect(plans.boards.selected!.correctionQuestion, isNull, reason: 'the correction is dropped');
     expect(find.byKey(const Key('planning-correction')), findsNothing, reason: 'its bar is gone');
     expect(backend.correctionCalls, isEmpty, reason: 'its save is never sent');
   });
@@ -484,23 +485,23 @@ void main() {
   // Harm: a correction confirmed on a board that changed under it, whose preview no longer says what it does.
   testWidgets('a newer board drops the correction asked about unsaved', (tester) async {
     final backend = MockPlanningSource();
-    final (boards, _) = await _show(tester, backend, [_unprioritized()]);
+    final (plans, _) = await _show(tester, backend, [_unprioritized()]);
     await _pick(tester, 'S1', 'High');
-    expect(boards.selected!.correctionQuestion, isNotNull);
+    expect(plans.boards.selected!.correctionQuestion, isNotNull);
 
     backend.push('demo', {...backend.board('demo'), 'revision': 'r2'});
     await _answered(tester);
 
-    expect(boards.selected!.snapshot!.revision, 'r2', reason: 'the newer board is shown');
-    expect(boards.selected!.correctionQuestion, isNull, reason: 'the correction is dropped');
+    expect(plans.boards.selected!.snapshot!.revision, 'r2', reason: 'the newer board is shown');
+    expect(plans.boards.selected!.correctionQuestion, isNull, reason: 'the correction is dropped');
     expect(backend.correctionCalls, isEmpty, reason: 'its save is never sent');
   });
 
   // Harm: a priority previewed for a choice the person made on a board that changed since the menu opened.
   testWidgets('a story correction chosen on a board that changed since the menu opened is refused', (tester) async {
     final backend = MockPlanningSource();
-    final (boards, _) = await _show(tester, backend, [_unprioritized()]);
-    final board = boards.selected!;
+    final (plans, _) = await _show(tester, backend, [_unprioritized()]);
+    final board = plans.boards.selected!;
 
     await board.correctStory('S1', 'NoPriority', 'High', revision: 'r0');
     await _answered(tester);

@@ -58,7 +58,7 @@ Map<String, dynamic> _board({String manualState = 'Backlog', Object? work}) => {
 
 Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, Map<String, dynamic> data) async {
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -90,16 +90,14 @@ Future<ItemDetail> _show(
                     detail: detail,
                     onStartIssue: onStartIssue,
                     onIssue: (_) {},
-                    onTask: (_) {},
-                    taskUnavailable: (_) => null,
+                    places: runPlaces(detail.board),
                     openLink: (_) async {},
                   )
                 : BoardIssueView(
                     detail: detail,
                     onStory: (_) {},
                     onIssue: (_) {},
-                    onTask: (_) {},
-                    taskUnavailable: (_) => null,
+                    places: runPlaces(detail.board),
                     openLink: (_) async {},
                   ),
           ),

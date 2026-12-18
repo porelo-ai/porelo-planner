@@ -147,6 +147,7 @@ class UnplacedColumn extends StatelessWidget {
                   onIssue: (id) => model.settings.onIssue('', id),
                   sizeBadge: (issue) => sizeBadge(context, issue.size, key: 'planning-issue-size ${issue.id}'),
                   openLink: model.settings.host.openLink,
+                  noRunHere: model.places.noRunHere,
                 ),
               ),
           ],

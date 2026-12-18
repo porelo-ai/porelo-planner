@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
@@ -53,10 +54,10 @@ void main() {
   // Harm: a reopened story still shows Finished until the planner wrote the reopen, as if it had not been made.
   test('a story reopened shows in the state its reopen names while its save is queued', () async {
     final source = _ReplyOnlySource(_closedBoard());
-    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
-    addTearDown(boards.dispose);
+    final plans = MachinePlans(FakePlanningClient([provider('local', source)]));
+    addTearDown(plans.dispose);
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     expect(board.snapshot!.stories.firstWhere((story) => story.id == 'S2').closedAt, isNotNull);
 
     await board.move('S2', 'Backlog');

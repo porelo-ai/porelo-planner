@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/story_work_support.dart';
@@ -84,7 +83,7 @@ Map<String, dynamic> _board({String? endedAt}) => {
 };
 
 void main() {
-  Future<(MachineBoards, MockPlanningSource, _Seen)> show(WidgetTester tester, Map<String, dynamic> board) async {
+  Future<(MachinePlans, MockPlanningSource, _Seen)> show(WidgetTester tester, Map<String, dynamic> board) async {
     tester.view
       ..physicalSize = const Size(1600, 1200)
       ..devicePixelRatio = 1;
@@ -92,20 +91,20 @@ void main() {
     final backend = MockPlanningSource()..boards['checkout'] = board;
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
     final seen = _Seen();
-    final boards = MachineBoards(client, seen: seen);
+    final plans = MachinePlans(client, seen: seen);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       seen.dispose();
       await backend.end();
     });
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await settle(tester);
-    return (boards, backend, seen);
+    return (plans, backend, seen);
   }
 
   // Harm: a person sent to a story that needs nothing, by a card that keeps saying "needs you" and a Planning count
@@ -113,30 +112,30 @@ void main() {
   testWidgets('a stopped run whose row the window marks seen leaves the card and the count until it is unmarked', (
     tester,
   ) async {
-    final (boards, _, seen) = await show(tester, _board());
+    final (plans, _, seen) = await show(tester, _board());
     final warning = find.byKey(const Key('planning-warning Held'));
     expect(warning, findsOneWidget, reason: 'the stopped run needs the person at first');
-    expect(boards.needsYou, hasLength(1), reason: 'the count holds the stopped issue at first');
+    expect(plans.needsYou, hasLength(1), reason: 'the count holds the stopped issue at first');
 
-    seen.mark(boards.needsYou.single);
+    seen.mark(plans.needsYou.single);
     await settle(tester);
     expect(warning, findsNothing, reason: 'the card no longer says the story needs the person');
-    expect(boards.needsYou, isEmpty, reason: 'the count drops by the row marked seen');
+    expect(plans.needsYou, isEmpty, reason: 'the count drops by the row marked seen');
 
     seen.unmark();
     await settle(tester);
     expect(warning, findsOneWidget, reason: 'a mark taken back shows the row again');
-    expect(boards.needsYou, hasLength(1), reason: 'and counts it again');
+    expect(plans.needsYou, hasLength(1), reason: 'and counts it again');
   });
 
   // Harm: a count that never clears after the person saw how a story's run ended, or a later end hidden by an older
   // mark.
   testWidgets('a story end the window marks seen leaves the count while it ended at that time', (tester) async {
-    final (boards, backend, seen) = await show(tester, _board(endedAt: '2026-01-01T01:00:00Z'));
-    List<String> rows() => [for (final row in boards.needsYou) row.id];
+    final (plans, backend, seen) = await show(tester, _board(endedAt: '2026-01-01T01:00:00Z'));
+    List<String> rows() => [for (final row in plans.needsYou) row.id];
     expect(rows(), hasLength(2), reason: 'the run\'s end and the stopped issue need the person');
 
-    for (final row in boards.needsYou.toList()) {
+    for (final row in plans.needsYou.toList()) {
       seen.mark(row);
     }
     await settle(tester);
@@ -173,14 +172,14 @@ void main() {
           {'issue': 'Read', 'reason': 'NONE', 'readingStopped': true, 'rounds': 2, 'roundsMost': 2},
         ],
       };
-    final (boards, _, seen) = await show(tester, board);
+    final (plans, _, seen) = await show(tester, board);
     final line = find.text('stopped in Reading - needs you');
     expect(line, findsOneWidget, reason: 'the stopped reading needs the person at first');
-    expect(boards.needsYou, hasLength(1), reason: 'the count holds the stopped reading at first');
+    expect(plans.needsYou, hasLength(1), reason: 'the count holds the stopped reading at first');
 
-    seen.mark(boards.needsYou.single);
+    seen.mark(plans.needsYou.single);
     await settle(tester);
-    expect(boards.needsYou, isEmpty, reason: 'the reading marked seen leaves the count');
+    expect(plans.needsYou, isEmpty, reason: 'the reading marked seen leaves the count');
     expect(line, findsNothing, reason: 'the unfolded card no longer sends the person to the reading');
   });
 
@@ -225,15 +224,15 @@ void main() {
 
   // Harm: a run's end hidden from the person, because the reading it ended was marked seen before it ended.
   testWidgets('a reading marked seen still counts and shows once a later end of its issue is reported', (tester) async {
-    final (boards, backend, seen) = await show(tester, reading());
-    seen.mark(boards.needsYou.single);
+    final (plans, backend, seen) = await show(tester, reading());
+    seen.mark(plans.needsYou.single);
     await settle(tester);
-    expect(boards.needsYou, isEmpty, reason: 'the reading marked seen leaves the count');
+    expect(plans.needsYou, isEmpty, reason: 'the reading marked seen leaves the count');
 
     backend.push('checkout', reading(end: '2026-01-01T03:00:00Z'));
     await settle(tester);
     expect(
-      [for (final row in boards.needsYou) row.id],
+      [for (final row in plans.needsYou) row.id],
       contains('reading mock/checkout/Read'),
       reason: 'the issue\'s end, reported after the mark, counts again',
     );
@@ -242,27 +241,27 @@ void main() {
 
   // Harm: a run's end hidden from the person, by a card that a seen reading quiets while the story's end is unseen.
   testWidgets('a card stays loud while the story\'s end is unseen and quiets once every row is seen', (tester) async {
-    final (boards, _, seen) = await show(tester, reading(end: '2026-01-01T03:00:00Z', endOf: 'Other'));
+    final (plans, _, seen) = await show(tester, reading(end: '2026-01-01T03:00:00Z', endOf: 'Other'));
     final line = find.text('stopped in Reading - needs you');
-    final readingRow = boards.needsYou.singleWhere((row) => row.attention.issue?.id == 'Read');
-    final endRow = boards.needsYou.singleWhere((row) => row.attention.issue == null);
+    final readingRow = plans.needsYou.singleWhere((row) => row.attention.issue?.id == 'Read');
+    final endRow = plans.needsYou.singleWhere((row) => row.attention.issue == null);
 
     seen.mark(readingRow);
     await settle(tester);
-    expect(boards.needsYou.map((row) => row.id), [endRow.id], reason: 'the unseen end still counts');
+    expect(plans.needsYou.map((row) => row.id), [endRow.id], reason: 'the unseen end still counts');
     expect(line, findsOneWidget, reason: 'the card stays loud while the story\'s end is unseen');
 
     seen.mark(endRow);
     await settle(tester);
-    expect(boards.needsYou, isEmpty, reason: 'every row seen leaves the count');
+    expect(plans.needsYou, isEmpty, reason: 'every row seen leaves the count');
     expect(line, findsNothing, reason: 'the story\'s end marked seen quiets the card');
   });
 
   // Harm: a row of an issue whose task ended, marked seen, keeps only a put-away that a later end passes, or hides
   // nothing, while the story's end it stands for still counts.
   testWidgets('seen of an issue row with an end takes the story\'s end, not a put-away of the issue', (tester) async {
-    final (boards, _, seen) = await show(tester, reading(end: '2026-01-01T03:00:00Z'));
-    final row = boards.needsYou.singleWhere(
+    final (plans, _, seen) = await show(tester, reading(end: '2026-01-01T03:00:00Z'));
+    final row = plans.needsYou.singleWhere(
       (each) => each.attention.issue?.id == 'Read' && each.attention.ended != null,
     );
 
@@ -274,7 +273,7 @@ void main() {
       PlanningStoryEnd(machine: row.machine, project: 'checkout', story: 'Held', at: '2026-01-01T03:00:00Z'),
     });
     expect(
-      boards.needsYou.where((each) => each.attention.ended != null),
+      plans.needsYou.where((each) => each.attention.ended != null),
       isEmpty,
       reason: 'the story\'s end is seen with it',
     );

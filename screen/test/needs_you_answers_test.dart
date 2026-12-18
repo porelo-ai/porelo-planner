@@ -126,7 +126,7 @@ void main() {
     MockPlanningSource? source,
   }) async {
     backend = (source ?? MockPlanningSource())..boards['checkout'] = served ?? _board(reason);
-    board = ProjectBoard(backend, 'checkout', planner: backend);
+    board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     board.runs
       ..startHooks = hooks
       ..taskChanges = changes;
@@ -466,13 +466,13 @@ void main() {
       provider('local', source, project: 'checkout'),
       provider('remote', MockPlanningSource(), project: 'checkout', connected: false),
     ]);
-    final boards = MachineBoards(client, press: null, agents: FakeAgents());
+    final plans = MachinePlans(client, press: null, agents: FakeAgents());
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await source.end();
     });
 
-    final made = boards.sources.single;
+    final made = plans.boards.sources.single;
     expect(made.runs.startHooks, isNotNull, reason: 'the board holds the hooks before any screen is shown');
     expect(made.runs.startHooks!.machines(made), {made: 'local'}, reason: 'a start runs on the boards of its project');
     expect(made.runs.startHooks!.unavailableMachines(made), [
@@ -485,20 +485,20 @@ void main() {
   test('a board follows the limits of the source it is made from, read after the boards were made', () async {
     final plain = MockPlanningSource()..boards['checkout'] = _board('STOPPED');
     final client = FakePlanningClient([provider('local', plain, project: 'checkout')]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     final limits = PlanningLimits(services: 1.5);
     final source = _LimitedSource(limits)..boards['checkout'] = _board('STOPPED');
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await plain.end();
       await source.end();
     });
-    expect(boards.sources.single.limits, PlanningLimits.ones, reason: 'a source without factors gives 1.0');
+    expect(plans.boards.sources.single.limits, PlanningLimits.ones, reason: 'a source without factors gives 1.0');
 
     client.providers = [provider('local', source, project: 'checkout')];
     await Future<void>.delayed(Duration.zero);
 
-    final made = boards.sources.single;
+    final made = plans.boards.sources.single;
     expect(made.limits, limits, reason: 'the board holds the factors its source carries');
     expect(made.readWait, const Duration(seconds: 45), reason: 'a read beside the moves, times services');
     expect(made.unansweredWait, const Duration(seconds: 450), reason: 'a save answered late, times services');
@@ -509,13 +509,13 @@ void main() {
     final source = MockPlanningSource()..boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE');
     final client = FakePlanningClient([provider('local', source, project: 'checkout')]);
     const changes = NoTasks();
-    final boards = MachineBoards(client, press: null, agents: FakeAgents(), taskChanges: changes);
+    final plans = MachinePlans(client, press: null, agents: FakeAgents(), taskChanges: changes);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await source.end();
     });
 
-    final made = boards.sources.single;
+    final made = plans.boards.sources.single;
     await made.reload();
     expect(made.runs.taskChanges, same(changes), reason: 'the board holds the stop hook before any screen is shown');
     expect(made.stories, isNotEmpty, reason: 'the board read its story');
@@ -529,7 +529,7 @@ void main() {
   // Harm: a board made without the window's task changes cannot stop a run, though the planner stops its tasks itself.
   test('a board with no task changes still offers Stop work for raised work', () async {
     final source = MockPlanningSource()..boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE');
-    final board = ProjectBoard(source, 'checkout', planner: source);
+    final board = ProjectBoard(source, 'checkout')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await source.end();

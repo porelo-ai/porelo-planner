@@ -101,7 +101,7 @@ const _choose = Key('items-directory-choose');
 /// A board on a fresh source, its watch answered with [tracker]'s board.
 (_Source, ProjectBoard) _shown(Map<String, dynamic> tracker) {
   final source = _Source();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   addTearDown(board.dispose);
   source.watches.single.add(_board(tracker));
   return (source, board);
@@ -209,7 +209,7 @@ void main() {
     tester,
   ) async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     source.watches.single.addError(_refused(_kept));
     final opened = <String?>[];
@@ -335,7 +335,7 @@ void main() {
 
     await tester.tap(find.byKey(_choose));
     await tester.pump();
-    await tester.runAsync(() => board.changeProject(source, 'other', planner: source));
+    await tester.runAsync(() => board.changeProject(source, 'other', bound: () => board.runs.planner = source));
     expect(board.project, 'other', reason: 'another project is shown');
     source.watches.last.add(_board(_local(_kept)));
     await tester.pump();

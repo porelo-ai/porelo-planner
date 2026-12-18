@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
@@ -61,16 +62,16 @@ class _HeldSource extends _Source {
   }
 }
 
-Future<MachineBoards> _show(WidgetTester tester, _Source source) async {
+Future<MachinePlans> _show(WidgetTester tester, _Source source) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   final host = TestHost();
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     host.dispose();
     await source.close();
@@ -78,13 +79,13 @@ Future<MachineBoards> _show(WidgetTester tester, _Source source) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
   source.send('demo');
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 Future<void> _openForm(WidgetTester tester) async {
@@ -325,10 +326,10 @@ void main() {
   // Harm: an idea numbered on a board that is no longer live is written against what the planner no longer holds.
   testWidgets('the new issue is refused in words while the board is not live', (tester) async {
     final source = _Source();
-    final boards = await _show(tester, source);
+    final plans = await _show(tester, source);
     await source.watches['demo']!.close();
     await settle(tester);
-    expect(boards.selected!.live, isFalse, reason: 'the ended watch leaves the board not live');
+    expect(plans.boards.selected!.live, isFalse, reason: 'the ended watch leaves the board not live');
 
     await tester.tap(find.byKey(const Key('planning-board-menu')));
     await settle(tester);
@@ -338,7 +339,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('new-issue-title')), findsNothing, reason: 'no form opens');
     expect(
-      await boards.selected!.createIssue('repo', 'An idea', 'It holds.', null),
+      await plans.boards.selected!.createIssue('repo', 'An idea', 'It holds.', null),
       isNull,
       reason: 'the board itself refuses it too',
     );

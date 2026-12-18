@@ -26,7 +26,7 @@ Future<(MockPlanningSource, ProjectBoard)> _board(WidgetTester tester, {Map<Stri
   final source = MockPlanningSource();
   source.boards['demo'] = {...mockPlanningBoard(), 'installation': ?installation};
   source.plans['demo'] = _plan();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -397,7 +397,7 @@ void main() {
     final source = MockPlanningSource()..boardGate = Completer<void>();
     source.boards['demo'] = {...mockPlanningBoard(), 'installation': _missing};
     source.plans['demo'] = _plan();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await t.runAsync(source.end);
@@ -417,7 +417,7 @@ void main() {
     final source = MockPlanningSource()
       ..failure = const PlanningRefusal('PlannerUnreachable', {}, 'The planner cannot be reached.');
     source.plans['demo'] = _plan();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await t.runAsync(source.end);

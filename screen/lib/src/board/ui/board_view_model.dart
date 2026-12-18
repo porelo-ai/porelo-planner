@@ -2,22 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/hooks.dart';
 import '../board_models.dart';
-import '../../plans/board_runs.dart';
-import '../../plans/planner_source.dart';
-import '../../plans/run_models.dart';
 import '../planning_board.dart';
-import '../../plans/story_work_order.dart';
 import 'actions.dart';
 import 'board_filter_state.dart';
-import 'board_marks.dart';
 import 'board_scrolls.dart';
+import '../board_place.dart';
+import 'board_places.dart';
 import 'board_settings.dart';
 import 'new_issue_dialog.dart';
-import 'planning_detail_widgets.dart';
-import 'planning_idea_dialog.dart';
-import '../../plans/ui/planning_start.dart';
 import '../tracker_source.dart';
 
 /// A card being dragged: its story and the board's revision when the drag began.
@@ -81,9 +74,6 @@ class BoardViewModel {
   /// What the last new issue was given, shown until the next one.
   String? added;
 
-  /// Why the last discussion waits for something the person does in Porelo, shown until the next one.
-  String? discussionWaits;
-
   /// The key of the warnings panel of a move asked, which is brought into view.
   final panel = GlobalKey();
 
@@ -100,7 +90,7 @@ class BoardViewModel {
   /// Shows the place's filter [asked] of the window's host.
   void pick(PlanningFilter? filter) {
     final host = settings.host;
-    if (host.place.filter != filter) host.go(host.place.copyWith(filter: () => filter));
+    if (host.place case final BoardPlace place when place.filter != filter) host.go(place.filtered(filter));
   }
 
   /// Ends the search: the field closes and the board shows every story again.
@@ -129,95 +119,6 @@ class BoardViewModel {
     });
   }
 
-  String? workWords(BoardStory story) {
-    final runs = board.runs;
-    // Said of every story left to finish, so no card reads as if nobody worked it while nobody can tell.
-    if (!runs.known && runs.planner is! NoPlanner) {
-      return board.state(story.state)?.kind == 'CLOSED' ? null : 'Its run is not known';
-    }
-    final work = runs.workOf(story);
-    final working = board.state(story.state)?.kind == 'WORKING';
-    // The tasks that build the story's work; one that reads it is told by its reading.
-    final mainTasks = work?.tasks.where((task) => task.role.pushesWork && task.atWork == true).length ?? 0;
-    if (work == null) return working ? 'Work not reported' : null;
-    if (work.atWork == false && work.issues.any((issue) => issue.reason == 'STOPPED')) return 'stopped';
-    if (work.atWork == false) return working ? 'nobody at work' : null;
-    return [
-      if (work.atWork == null) 'Work status not reported',
-      if (work.coordinator?.isNotEmpty ?? false) planningLine(work.coordinator!),
-      if (mainTasks > 0) '$mainTasks ${mainTasks == 1 ? 'task' : 'tasks'}',
-      work.agent.isEmpty ? 'Agent not reported' : planningLine(work.agent),
-      work.model.isEmpty ? 'Model not reported' : planningLine(work.model),
-      if (work.mode.isNotEmpty)
-        switch (work.mode) {
-          'UNATTENDED' => 'unattended',
-          'AGENT' => 'shell with you',
-          _ => planningLine(work.mode),
-        },
-      if (work.since.isNotEmpty) 'since ${planningLine(planningLocalTime(work.since))}',
-    ].join(' · ');
-  }
-
-  /// Whether the story waits on the person for any reason, a stopped reading included; what a fold leaves showing.
-  bool needsYou(BoardStory story) =>
-      !board.runs.attentionSeen(story) &&
-      (raised(story) || story.issues.any((issue) => board.runs.issueWork(issue.id).readingStopped));
-
-  /// Whether an issue of the story was raised outside a stopped reading, such as by a task that failed.
-  bool raised(BoardStory story) {
-    if (board.runs.attentionSeen(story)) return false;
-    final stopped = {
-      for (final issue in story.issues)
-        if (board.runs.issueWork(issue.id).readingStopped) issue.id,
-    };
-    return story.issues.any((issue) => board.runs.issueWork(issue.id).needsYou && !stopped.contains(issue.id)) ||
-        (board.runs.workOf(story)?.issues ?? const <RunIssue>[]).any(
-          (issue) =>
-              (planReasonNeedsAttention(issue.reason) || issue.needsYou == true) &&
-              issue.readingStopped != true &&
-              !stopped.contains(issue.issue),
-        );
-  }
-
-  Future<void> start(BoardStory story, {BoardState? target}) async {
-    target ??=
-        board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
-        board.states.where((state) => state.kind == 'WORKING').firstOrNull;
-    if (target == null) return;
-    await openPlanningStart(
-      context(),
-      board,
-      story,
-      target,
-      press: settings.press,
-      agents: settings.agents,
-      wizards: settings.wizards,
-      machines: settings.machines,
-      unavailableMachines: settings.unavailableMachines,
-    );
-  }
-
-  Future<void> discuss() async {
-    final idea = await showDialog<String>(context: context(), builder: (_) => const BoardIdeaDialog());
-    if (!mounted() || idea == null) return;
-    rebuild(() => discussionWaits = null);
-    final started = await board.runs.discussIdea(
-      idea,
-      choose: settings.chooseDiscussion ?? board.runs.startHooks?.chooseDiscussion,
-      press: settings.press,
-    );
-    if (!mounted()) return;
-    // A wait for the person's key is pressed by the window; these two only the person can lift, in Porelo.
-    final words = switch (started?.waitsOn) {
-      PlanningStartWait.vaultLocked when started?.state == PlanningStartState.waiting =>
-        'The discussion is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
-      PlanningStartWait.startsHeld when started?.state == PlanningStartState.waiting =>
-        'The discussion is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
-      _ => null,
-    };
-    if (words != null) rebuild(() => discussionWaits = words);
-  }
-
   Future<void> newIssue() async {
     rebuild(() => added = null);
     final id = await showDialog<String>(
@@ -228,56 +129,15 @@ class BoardViewModel {
     if (mounted() && id != null) rebuild(() => added = 'Added $id in state New.');
   }
 
-  Future<void> stop(BoardStory story) async {
-    final source = board;
-    final planner = source.planner;
-    final project = source.project;
-    final revision = source.snapshot?.revision;
-    final run = source.runs.workOf(story)?.run;
-    final confirmed = await showDialog<bool>(
-      context: context(),
-      builder: (context) => AlertDialog(
-        title: Text('Stop work on ${planningLine(story.id)}?'),
-        content: const Text('The story stays in its working state with nobody at work until it is moved.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(
-            key: const Key('story-work-stop-confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Stop work'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted() || confirmed != true || revision == null) return;
-    await source.runs.stopWork(story.id, run: run, revision: revision, source: planner, sourceProject: project);
-  }
+  /// What fills the places of the board's pages.
+  BoardPlaces get places => settings.places;
 
+  /// What [story]'s menu offers: the actions that fill its place, then the board's own.
   List<BoardAction> actions(BoardStory story) => [
-    BoardAction(
-      id: 'planning-start ${story.id}',
-      label: 'Start work…',
-      unavailable: startUnavailable(story),
-      run: () => unawaited(start(story)),
-      wayOn: board.runs.startHold(story)?.attention == null
-          ? null
-          : BoardWayOn(label: 'Open the run that needs attention', run: () => settings.onStory(story.id)),
-    ),
-    BoardAction(
-      id: 'planning-stop ${story.id}',
-      label: 'Stop work',
-      unavailable: stopUnavailable(story),
-      run: () => unawaited(stop(story)),
-    ),
+    ...places.actions(context, story, open: () => settings.onStory(story.id)),
     readAnewAction(board, story.id),
     for (final priority in planningPriorities) setPriorityAction(board, story, priority),
   ];
-
-  String? startUnavailable(BoardStory story) =>
-      board.runs.startUnavailable(story) ??
-      (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null);
-
-  String? stopUnavailable(BoardStory story) => board.runs.stopUnavailable(story);
 
   /// Whether [story]'s card leads to its page: not without an id, nor for an id that names another story too, whose
   /// page no read by that id finds.
@@ -321,6 +181,7 @@ class BoardViewModel {
   /// Whether [state] takes [drag]'s story, through its working heading or its box; the Reopen box passes the state a
   /// closed story is reopened into.
   bool accepts(BoardState state, CardDrag drag) =>
+      (state.kind != 'WORKING' || places.starts) &&
       // A move made while another card's save is out is queued behind it.
       !board.waitsOnItsSave(drag.story) &&
       board.takesMoves &&
@@ -346,7 +207,7 @@ class BoardViewModel {
     final story = board.stories.where((story) => story.id == drag.story).firstOrNull;
     if (story == null || board.displayedState(story) == state.name) return;
     if (state.kind == 'WORKING') {
-      unawaited(start(story, target: state));
+      unawaited(places.start(context(), story, target: state));
     } else {
       unawaited(board.move(drag.story, state.name, revision: drag.revision));
     }

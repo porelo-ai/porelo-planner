@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,12 +5,11 @@ import 'package:flutter/material.dart';
 import '../forge_access_offer.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
-import '../../plans/board_runs.dart';
-import '../../plans/plan_held_line.dart';
 import '../vault_unlock_offer.dart';
 import 'board_columns.dart';
 import 'board_filter_menu.dart';
 import 'board_freshness.dart';
+import 'board_places.dart';
 import 'board_problems.dart';
 import 'board_settings.dart';
 import 'board_summary.dart';
@@ -101,10 +99,7 @@ class _BoardPageState extends State<BoardPage> {
                       BoardRepositoryWarnings(board: board),
                       BoardToolbar(model: model),
                       if (model.added case final added?) Text(added, key: const Key('planning-new-issue-added')),
-                      if (model.discussionWaits case final waits?)
-                        Text(waits, key: const Key('planning-discussion-waits')),
-                      for (final MapEntry(:key, :value) in board.runs.startWaits.entries)
-                        Text(value, key: Key('planning-start-waits $key')),
+                      ...model.places.head(context, BoardHead.asked),
                       if (model.filter.offered) ...[BoardSummary(model: model), ...filterNotes(model)],
                       if (!model.filter.offered && board.rules.isNotEmpty) NotesMarker(model: model),
                       if (model.rulesOpen && board.rules.isNotEmpty) BoardNotes(model: model),
@@ -118,17 +113,7 @@ class _BoardPageState extends State<BoardPage> {
                         ),
                       if (board.actionProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-action-error')),
-                      if (board.certifyAgain != null)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            key: const Key('planning-certify-again'),
-                            onPressed: () => unawaited(board.retryCertify()),
-                            child: const Text('Certify again'),
-                          ),
-                        ),
-                      for (final MapEntry(:key, :value) in board.runs.problems.entries)
-                        FailureLine(value, textKey: Key(key)),
+                      ...model.places.head(context, BoardHead.problems),
                       if (board.problem case final problem?)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: Space.small),
@@ -142,22 +127,9 @@ class _BoardPageState extends State<BoardPage> {
                       if (board.moveProblem case final problem?)
                         FailureLine(problem, textKey: const Key('planning-move-error')),
                       if (board.moveNotice case final notice?) Text(notice, key: const Key('planning-move-notice')),
-                      ForgeAccessOffer(
-                        board: board,
-                        host: model.settings.host,
-                        provider: model.settings.machines[board] ?? '',
-                      ),
-                      VaultUnlockOffer(
-                        board: board,
-                        host: model.settings.host,
-                        provider: model.settings.machines[board] ?? '',
-                      ),
-                      PlanHeldLine(
-                        board: board,
-                        host: model.settings.host,
-                        provider: model.settings.machines[board] ?? '',
-                        work: model.settings.work,
-                      ),
+                      ForgeAccessOffer(board: board, host: model.settings.host, provider: model.settings.machine),
+                      VaultUnlockOffer(board: board, host: model.settings.host, provider: model.settings.machine),
+                      ...model.places.head(context, BoardHead.last),
                       // Without the figures' line, a Reload's read stands on a line of its own.
                       if (!model.filter.offered && (board.snapshot != null || board.problem != null))
                         ReloadProgress(model: model),

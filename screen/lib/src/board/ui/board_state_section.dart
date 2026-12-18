@@ -29,7 +29,7 @@ class StateSection extends StatelessWidget {
     final cards = model.filter.shown(state.name);
     // Only the column's chevron narrows its boxes to tiles; a box's own chevron folds it to its heading.
     final folded = !phaseFolded && board.preferences.foldedStates.contains(state.name);
-    final raised = folded ? cards.where(model.needsYou).length : 0;
+    final raised = folded ? cards.where(model.places.needsYou).length : 0;
     final theme = Theme.of(context);
     // Only a working state's heading takes a drop, which starts its work; the others are entered through a box.
     final content = Container(
@@ -127,6 +127,7 @@ class StateSection extends StatelessWidget {
                       onIssue: (id) => model.settings.onIssue('', id),
                       sizeBadge: (issue) => sizeBadge(context, issue.size, key: 'planning-issue-size ${issue.id}'),
                       openLink: model.settings.host.openLink,
+                      noRunHere: model.places.noRunHere,
                     ),
                   ),
                 ),

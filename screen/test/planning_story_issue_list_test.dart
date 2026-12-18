@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -72,8 +73,7 @@ Future<void> _show(WidgetTester tester, ProjectBoard board, {double width = 1280
             builder: (_, _) => BoardStoryView(
               detail: detail,
               onIssue: (_) {},
-              onTask: (_) {},
-              taskUnavailable: (_) => null,
+              places: runPlaces(detail.board),
               openLink: (_) async {},
             ),
           ),
@@ -155,7 +155,7 @@ void main() {
   // issue is saved unseen.
   testWidgets('a search that matches no issue says so, and what is still to build still counts all', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = _board();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -245,7 +245,7 @@ void main() {
 
 Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester) async {
   final source = MockPlanningSource()..boards['demo'] = _board();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();

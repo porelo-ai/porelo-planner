@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
@@ -57,7 +58,7 @@ Map<String, dynamic> _board({int notes = 1}) => {
   ],
 };
 
-Future<MachineBoards> _show(
+Future<MachinePlans> _show(
   WidgetTester tester, {
   Size size = const Size(1600, 1000),
   int notes = 1,
@@ -68,24 +69,24 @@ Future<MachineBoards> _show(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final source = MockPlanningSource()..boards['demo'] = _board(notes: notes);
-  final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
+  final plans = MachinePlans(FakePlanningClient([provider('local', source)]));
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     await source.end();
   });
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: TestHost(), pageButton: pageButton),
+        body: planningView(plans: plans, host: TestHost(), pageButton: pageButton),
       ),
     ),
   );
   await tester.pumpAndSettle();
-  for (var tries = 0; tries < 50 && boards.selected?.rules.isEmpty != false; tries++) {
+  for (var tries = 0; tries < 50 && plans.boards.selected?.rules.isEmpty != false; tries++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pumpAndSettle();
   }
-  return boards;
+  return plans;
 }
 
 /// The words of the text widget keyed [key].
@@ -138,8 +139,8 @@ void main() {
 
   // Harm: the search can no longer be reached, or stays filtering after it was closed.
   testWidgets('the search button opens its field, Escape clears it and the close button closes it', (tester) async {
-    final boards = await _show(tester);
-    final board = boards.selected!;
+    final plans = await _show(tester);
+    final board = plans.boards.selected!;
 
     await tester.tap(find.byKey(const Key('planning-search-open')));
     await tester.pumpAndSettle();
@@ -221,7 +222,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final source = MockPlanningSource()..boards['demo'] = _board();
-    final boards = MachineBoards(
+    final plans = MachinePlans(
       FakePlanningClient([
         PlanningProvider(
           name: 'local',
@@ -233,14 +234,14 @@ void main() {
       ]),
     );
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await source.end();
     });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: planningView(
-            boards: boards,
+            plans: plans,
             host: MachineHost(
               machine: machineOf('m1', 'Laptop of the person', host: 'laptop'),
               machines: [machineOf('m1', 'Laptop of the person', host: 'laptop')],

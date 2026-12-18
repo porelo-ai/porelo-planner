@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
@@ -42,7 +43,7 @@ Future<void> _turns() async {
 
 Future<(_Source, ProjectBoard)> _liveBoard() async {
   final source = _Source();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   addTearDown(board.dispose);
   source.send();
   await _turns();
@@ -147,10 +148,10 @@ void main() {
     addTearDown(tester.view.reset);
     final source = _Source();
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     final host = TestHost();
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
       host.dispose();
       await source.close();
@@ -158,7 +159,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );

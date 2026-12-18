@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../board/planning_board.dart' show planningFailureWords;
-import 'run_models.dart';
+import 'work_rule.dart';
 
 /// The work rules of one project, which the planner's stream does not carry: read whenever the stream says that the
 /// project's files may be others now; null before the first answer, and [WorkRules.unread] after a read that failed.

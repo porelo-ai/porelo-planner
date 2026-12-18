@@ -172,7 +172,7 @@ void main() {
     backend.work.findings['Stopped'] = [
       {'number': 1, 'severity': 'BLOCKING', 'text': 'A credential would escape.'},
     ];
-    board = ProjectBoard(backend, 'checkout', planner: backend);
+    board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
   });
   tearDown(() async {
@@ -220,7 +220,7 @@ void main() {
     final tasks = ((held['work'] as Map<String, dynamic>)['tasks'] as List).cast<Map<String, dynamic>>();
     (tasks.last['ended'] as Map<String, dynamic>)['neverLands'] = why;
     final source = MockPlanningSource()..boards['checkout'] = snapshot;
-    final settled = ProjectBoard(source, 'checkout', planner: source);
+    final settled = ProjectBoard(source, 'checkout')..runs.planner = source;
     addTearDown(() async {
       settled.dispose();
       await source.end();
@@ -282,7 +282,7 @@ void main() {
     bare.work.findings['Stopped'] = [
       {'number': 1, 'severity': 'BLOCKING', 'text': 'A credential would escape.'},
     ];
-    final agentless = ProjectBoard(bare, 'checkout', planner: bare);
+    final agentless = ProjectBoard(bare, 'checkout')..runs.planner = bare;
     addTearDown(() async {
       agentless.dispose();
       await bare.end();
@@ -324,7 +324,7 @@ void main() {
   ) async {
     final snapshot = _unreadableBoard();
     final source = MockPlanningSource()..boards['checkout'] = snapshot;
-    final unreadable = ProjectBoard(source, 'checkout', planner: source);
+    final unreadable = ProjectBoard(source, 'checkout')..runs.planner = source;
     addTearDown(() async {
       unreadable.dispose();
       await source.end();
@@ -381,7 +381,7 @@ void main() {
         ..['reason'] = 'NEXT_STEP_UNAVAILABLE'
         ..['findings'] = findings;
       final source = MockPlanningSource()..boards['checkout'] = snapshot;
-      final board = ProjectBoard(source, 'checkout', planner: source);
+      final board = ProjectBoard(source, 'checkout')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await show(
         tester,
@@ -412,7 +412,7 @@ void main() {
   // Harm: the window's planning tests pass a rework of an unreadable reading that the planner refuses.
   test('the fake refuses a rework of a reading whose findings could not be read', () async {
     final source = MockPlanningSource()..boards['checkout'] = _unreadableBoard();
-    final unreadable = ProjectBoard(source, 'checkout', planner: source);
+    final unreadable = ProjectBoard(source, 'checkout')..runs.planner = source;
     addTearDown(() async {
       unreadable.dispose();
       await source.end();
@@ -454,16 +454,16 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() {
-      boards.dispose();
+      plans.dispose();
       client.dispose();
     });
     final host = _Host();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );

@@ -90,7 +90,7 @@ Future<ProjectBoard> _board({MockPlanningSource? given}) async {
     ],
     'revision': 'r1',
   };
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   addTearDown(() async {
     board.dispose();
     await source.end();

@@ -7,11 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../board/held_models.dart';
+import '../plans/machine_plans.dart';
 import '../plans/run_models.dart';
+import '../board/board_place.dart';
 import '../shared/reading.dart';
 import '../board/planning_board.dart';
 import '../plans/project_work.dart';
-import '../shared/hooks.dart';
 import '../plans/story_work.dart';
 import '../board/ui/held_saves.dart';
 import '../plans/ui/story_work_attention.dart';
@@ -296,11 +297,11 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
 /// The block's rows in Needs you, from the boards: a row stays as it was last read while its board is gone, not live or
 /// not read whole, and ends only on a whole board that no longer says it.
 class NeedsYou extends ValueNotifier<List<BlockPanel>> {
-  /// Follows [boards], [marks] and the machines of [host].
-  NeedsYou(this.host, this.boards, this.marks, {DateTime Function()? clock})
+  /// Follows [plans], [marks] and the machines of [host].
+  NeedsYou(this.host, this.plans, this.marks, {DateTime Function()? clock})
     : _clock = clock ?? DateTime.now,
       super(const []) {
-    boards.addListener(_changed);
+    plans.addListener(_changed);
     marks.addListener(_changed);
     host.machines.addListener(_changed);
     _changed();
@@ -309,8 +310,11 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   /// The window.
   final BlockHost host;
 
+  /// The boards with their runs and plans.
+  final MachinePlans plans;
+
   /// The boards.
-  final MachineBoards boards;
+  MachineBoards get boards => plans.boards;
 
   /// What the person marked seen.
   final SeenMarks marks;
@@ -323,7 +327,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   void _changed() {
     if (_disposed) return;
     final rows = <String, NeedsYouPanel>{};
-    for (final entry in boards.needsYou) {
+    for (final entry in plans.needsYou) {
       final board = entry.attention.board;
       rows[entry.id] = NeedsYouWork(
         id: entry.id,
@@ -337,7 +341,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
     // A project not shown has the items its work read names, while its listed count says any.
     for (final board in boards.sources) {
       if (board.live || boards.entryOf(board)?.needsYou == 0) continue;
-      final work = boards.workOf(board)?.value;
+      final work = plans.workOf(board)?.value;
       if (work is! ProjectWorkKnown) continue;
       final provider = boards.machineOf(board);
       for (final item in work.read.needsYou) {
@@ -353,7 +357,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
             BlockPlace(
               machine: _machineOf(id, board),
               place: planningPlaceWritten(
-                PlanningPlace(
+                BoardPlace(
                   project: board.project,
                   source: boards.sourceOf(board),
                   story: item.story,
@@ -413,7 +417,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
     if (board != null && !board.live) {
       if (old is NeedsYouProjectItem || old is NeedsYouWork && old.row.issue != null) {
         if (boards.entryOf(board)?.needsYou == 0) return false;
-        if (boards.workOf(board)?.value is ProjectWorkKnown) return false;
+        if (plans.workOf(board)?.value is ProjectWorkKnown) return false;
       }
     }
     if (board == null || !board.live || board.snapshot?.complete != true) return true;
@@ -425,7 +429,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
 
   bool _known(NeedsYouPanel old) =>
       host.machines.value.any((each) => each.name == old.provider || each.id == old.machine) ||
-      boards.client.providers.any((each) => each.name == old.provider);
+      plans.client.providers.any((each) => each.name == old.provider);
 
   bool _marked(String provider, PlanningAttention row) => switch ((row.endOn(provider), row.putAwayOn(provider))) {
     (final end?, _) => marks.endSeen(end),
@@ -435,7 +439,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
 
   /// The machine [board]'s planning stands for; the one its row named before while none is known, else this computer.
   String _machineOf(String id, ProjectBoard board) =>
-      planningMachineOf(host.machines.value, boards.client, board.planner, project: board.project)?.id ??
+      planningMachineOf(host.machines.value, plans.client, board.runs.planner, project: board.project)?.id ??
       _rows[id]?.machine ??
       host.machines.value.where((each) => each.isThisComputer).firstOrNull?.id ??
       '';
@@ -510,7 +514,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
               for (final project in machine.projects!) project.name,
           }
         : null;
-    final providers = boards.client.providers;
+    final providers = plans.client.providers;
     final known = providers.isEmpty || machines.isEmpty
         ? null
         : {
@@ -526,7 +530,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    boards.removeListener(_changed);
+    plans.removeListener(_changed);
     marks.removeListener(_changed);
     host.machines.removeListener(_changed);
     super.dispose();

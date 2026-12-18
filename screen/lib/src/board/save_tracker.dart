@@ -377,7 +377,7 @@ extension SaveTracker on ProjectBoard {
     final queued = _queuedProject;
     _queuedProject = null;
     if (queued != null) {
-      unawaited(changeProject(queued.$1, queued.$2, planner: queued.$3));
+      unawaited(changeProject(queued.$1, queued.$2, bound: queued.$3));
       return;
     }
     if (_reopenQueued) unawaited(_reopen());
@@ -403,7 +403,7 @@ extension SaveTracker on ProjectBoard {
       shown?.sending = false;
       // The planner stops the runs' tasks itself.
       for (final each in reply.stopped) {
-        runs.runOf(each.story).cancel();
+        work.stopping(each.story);
       }
       if (!_sameBoard(source, name)) return;
       final save = reply.save;

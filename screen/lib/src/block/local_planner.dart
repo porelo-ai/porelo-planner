@@ -13,7 +13,7 @@ import 'planner_build.dart';
 import 'planner_log_level.dart';
 import 'planner_project_list.dart';
 import 'planner_service.dart';
-import '../board/planning_client.dart';
+import '../plans/planning_client.dart';
 import '../board/http_tracker_source.dart';
 import '../plans/http_planner_source.dart';
 import '../plans/planner_source.dart';

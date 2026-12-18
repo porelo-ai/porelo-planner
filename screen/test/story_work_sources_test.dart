@@ -92,8 +92,8 @@ void main() {
     late ProjectBoard a, b;
     late StoryWork work;
     await tester.runAsync(() async {
-      a = ProjectBoard(first, 'demo', planner: first);
-      b = ProjectBoard(second, 'demo', planner: second);
+      a = ProjectBoard(first, 'demo')..runs.planner = first;
+      b = ProjectBoard(second, 'demo')..runs.planner = second;
       await Future<void>.delayed(Duration.zero);
       work = planningStoryWork(a, a.stories.single, 'Building', machines: {a: 'first', b: 'second'});
     });
@@ -130,8 +130,8 @@ void main() {
     final first = _Source()..boards['demo'] = _board('first');
     final second = _EndingSource()..boards['demo'] = _board('second');
     first.work.proposals['story'] = _proposal('first-model');
-    final a = ProjectBoard(first, 'demo', planner: first);
-    final b = ProjectBoard(second, 'demo', planner: second);
+    final a = ProjectBoard(first, 'demo')..runs.planner = first;
+    final b = ProjectBoard(second, 'demo')..runs.planner = second;
     await Future<void>.delayed(Duration.zero);
     expect(b.live, isFalse);
     final work = planningStoryWork(a, a.stories.single, 'Building', machines: {a: 'first', b: 'second'});
@@ -159,8 +159,8 @@ void main() {
     final second = _Source()..boards['demo'] = _board('second');
     first.work.proposals['story'] = _proposal('first-model');
     second.work.proposals['story'] = _proposal('second-model');
-    final a = ProjectBoard(first, 'demo', planner: first);
-    final b = ProjectBoard(second, 'demo', planner: second);
+    final a = ProjectBoard(first, 'demo')..runs.planner = first;
+    final b = ProjectBoard(second, 'demo')..runs.planner = second;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(
       a,
@@ -206,8 +206,8 @@ void main() {
     final second = _Source()..boards['demo'] = _board('second');
     first.work.proposals['story'] = _proposal('model');
     first.heldOrder = Completer<void>();
-    final a = ProjectBoard(first, 'demo', planner: first);
-    final b = ProjectBoard(second, 'demo', planner: second);
+    final a = ProjectBoard(first, 'demo')..runs.planner = first;
+    final b = ProjectBoard(second, 'demo')..runs.planner = second;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(a, a.stories.single, 'Building', machines: {a: 'first', b: 'second'});
     await work.load();
@@ -234,7 +234,7 @@ void main() {
     final backend = _Source()..boards['demo'] = _board('revision');
     backend.work.proposals['story'] = _proposal('model');
     final agents = FakeAgents()..failures = {'agent': 'The agent manifest cannot be read.'};
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(board, board.stories.single, 'Building', agents: agents);
     await work.load();
@@ -252,7 +252,7 @@ void main() {
   // Harm: a retained attention row attaches or detaches a listener on a disposed source.
   test('a retained reading decision never subscribes to a disposed board', () async {
     final backend = _Source()..boards['demo'] = _board('revision');
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final story = board.stories.single;
     board.dispose();
@@ -267,7 +267,7 @@ void main() {
   // Harm: an action error is stored without rebuilding its visible board error.
   test('action errors notify their board and stop notifying after disposal', () async {
     final backend = _Source()..boards['demo'] = _board('revision');
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     var notifications = 0;
     board.addListener(() => notifications++);
@@ -289,7 +289,7 @@ void main() {
       'readingRounds': 3,
       'repositories': <Map<String, dynamic>>[],
     };
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(board, board.stories.single, 'Building');
     await work.load();
@@ -339,9 +339,9 @@ void main() {
     final missing = _Source()..boards['demo'] = _board('missing', includeStory: false);
     first.work.proposals['story'] = _proposal('first-model');
     next.work.proposals['story'] = _proposal('next-model');
-    final a = ProjectBoard(first, 'demo', planner: first);
-    final b = ProjectBoard(next, 'demo', planner: next);
-    final c = ProjectBoard(missing, 'demo', planner: missing);
+    final a = ProjectBoard(first, 'demo')..runs.planner = first;
+    final b = ProjectBoard(next, 'demo')..runs.planner = next;
+    final c = ProjectBoard(missing, 'demo')..runs.planner = missing;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(a, a.stories.single, 'Building', machines: {a: 'first', b: 'next', c: 'missing'});
     await work.load();
@@ -393,7 +393,7 @@ void main() {
         },
       ],
     };
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(board, board.stories.single, 'Building');
     await work.load();

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
-import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/story_work_support.dart';
@@ -17,9 +16,9 @@ void main() {
       addTearDown(tester.view.reset);
       final source = MockPlanningSource();
       final client = MockPlanningClient.of(source);
-      final boards = MachineBoards(client);
+      final plans = MachinePlans(client);
       addTearDown(() async {
-        boards.dispose();
+        plans.dispose();
         client.dispose();
         await source.end();
       });
@@ -27,7 +26,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: PlanningScreen(
-              boards: boards,
+              plans: plans,
               host: TestHost(),
               press: (source, project, story, task) async {},
               taskChanges: const NoTasks(),
@@ -37,7 +36,7 @@ void main() {
         ),
       );
       await settle(tester);
-      final board = boards.sources.single;
+      final board = plans.boards.sources.single;
 
       board.runs.noteStartWaits('ST1', [
         PlanningStartedTask.from({

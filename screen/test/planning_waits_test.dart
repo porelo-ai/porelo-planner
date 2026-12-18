@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/board/ui/planning_issue_row.dart';
+
+import 'support/story_work_support.dart';
 
 Map<String, dynamic> _issue({Object? waitsOn = const <Map<String, dynamic>>[], bool sayWaits = true}) => {
   'id': 'PL1',
@@ -88,7 +91,7 @@ void main() {
           },
         ],
       };
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     final detail = ItemDetail(board, 'ST1', 'PL1');
     addTearDown(() async {
@@ -106,8 +109,7 @@ void main() {
                 detail: detail,
                 onStory: (_) {},
                 onIssue: (_) {},
-                onTask: (_) {},
-                taskUnavailable: (task) => 'unknown $task',
+                places: runPlaces(detail.board, unavailable: (task) => 'unknown $task'),
                 openLink: (_) async {},
               ),
             ),

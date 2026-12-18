@@ -8,8 +8,10 @@ import '../shared/planning_machines.dart';
 import 'block_place.dart';
 import 'machine_planner.dart' show listedMachine;
 import 'planner_project_list.dart';
-import '../board/planning_client.dart';
+import '../board/board_place.dart';
+import '../plans/planning_client.dart';
 import '../plans/planner_source.dart';
+import '../plans/start_hooks.dart';
 
 /// The machine a task the planner orders for a project runs on: one of [machines] that carries the project, its host
 /// where a host carries it, otherwise the one the window shows now; null where that one is not watched.
@@ -109,7 +111,7 @@ class BlockPlanningHost
   @override
   void goTo(BlockMachine machine, String project) => window.go(
     BlockPlace(
-      place: planningPlaceWritten(PlanningPlace(project: project)),
+      place: planningPlaceWritten(BoardPlace(project: project)),
       machine: machine.id,
     ),
   );

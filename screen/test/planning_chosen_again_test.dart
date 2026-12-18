@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 
@@ -20,13 +20,13 @@ void main() {
   // board stays without a stream until the window is restarted.
   test('choosing again the board already followed opens its failed stream anew', () async {
     final planner = _Planner();
-    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await planner.end();
     });
     await pumpEventQueue();
-    final board = boards.selected!;
+    final board = plans.boards.selected!;
     expect(board.live, isTrue);
     final opened = planner.opened;
 
@@ -37,7 +37,7 @@ void main() {
 
     board.selectThis!();
     await pumpEventQueue();
-    expect(identical(boards.selected, board), isTrue, reason: 'the only board of the project');
+    expect(identical(plans.boards.selected, board), isTrue, reason: 'the only board of the project');
     expect(planner.opened, opened + 1, reason: 'the board chosen again opens its stream anew');
     expect(board.live, isTrue);
   });

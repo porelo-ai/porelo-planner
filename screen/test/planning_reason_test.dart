@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -54,19 +55,19 @@ Future<(MockPlanningSource, ProjectBoard)> _shown(WidgetTester tester, Map<Strin
     ],
     currentProvider: () => 'local',
   );
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: planningView(boards: boards)),
+      home: Scaffold(body: planningView(plans: plans)),
     ),
   );
   await settle(tester);
-  return (backend, boards.selected!);
+  return (backend, plans.boards.selected!);
 }
 
 Map<String, dynamic> _sent(MockPlanningSource backend) =>

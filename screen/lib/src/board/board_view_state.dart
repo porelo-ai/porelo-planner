@@ -105,7 +105,7 @@ extension BoardViewing on ProjectBoard {
       target != null &&
       (BoardWarning.holdingChange(issue.warnings)
           ? _heldMayEnter(issue.state, issue.warnings, target)
-          : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !runs.holds(issue)) 'WORKING'}.contains(target.kind));
+          : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !work.holds(issue)) 'WORKING'}.contains(target.kind));
 
   /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
   /// work, and a waiting state's box takes it from a state before it in the workflow. A closed state closes it: the

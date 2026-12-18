@@ -4,8 +4,8 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
-import 'package:porelo_planning/src/plans/planner_source.dart';
 import 'package:porelo_planning/src/board/tracker_source.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 
@@ -22,7 +22,7 @@ class PlanPage extends StatefulWidget {
 }
 
 class _PlanPageState extends State<PlanPage> {
-  late final ProjectBoard board = ProjectBoard(widget.tracker, widget.project, planner: widget.planner);
+  late final ProjectBoard board = ProjectBoard(widget.tracker, widget.project)..runs.planner = widget.planner;
 
   @override
   void dispose() {

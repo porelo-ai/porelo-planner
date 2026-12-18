@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 
 import '../board_models.dart';
 import '../planning_board.dart';
-import '../../plans/board_runs.dart';
 import 'actions.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
+import 'board_places.dart';
 import 'board_view_model.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
@@ -19,12 +19,11 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
   final inputs = <Object?>[
     board,
     story,
-    board.runs.read,
     Theme.of(context),
     board.preferences.expandedStories.contains(story.id),
     model.foundIn(story).join(' '),
-    model.workWords(story),
-    model.needsYou(story),
+    ...model.places.lines(story),
+    [for (final issue in story.issues) model.places.noRunHere(issue)].join(' '),
     board.pending[story.id],
     board.movingWords(story.id),
     board.refusalOf(story.id),
@@ -37,9 +36,11 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
     board.saving,
     board.live,
     board.takesMoves,
-    model.startUnavailable(story),
-    board.runs.startHold(story)?.attention,
-    model.stopUnavailable(story),
+    for (final action in model.places.actions(model.context, story, open: () {})) ...[
+      action.id,
+      action.unavailable,
+      action.wayOn?.label,
+    ],
   ];
   final built = model.cards[story.id];
   if (built != null && listEquals(built.$1, inputs)) return built.$2;
@@ -60,31 +61,29 @@ class StoryCard extends StatelessWidget {
   /// The board shown.
   ProjectBoard get board => model.board;
 
-  Widget _reading() {
-    final reading = story.issues.where((issue) => issue.state == 'Reading' || issue.state == 'Reworking');
-    final stopped =
-        !board.runs.attentionSeen(story) && story.issues.any((issue) => board.runs.issueWork(issue.id).readingStopped);
+  /// A line that fills a place of the card, drawn by its kind; one that leads to Needs you is a button.
+  Widget _line(BuildContext context, BoardLine line) {
+    final key = line.key == null ? null : Key(line.key!);
+    if (line.kind == BoardLineKind.warning) {
+      return TextButton.icon(
+        key: key,
+        onPressed: model.settings.onNeedsYou,
+        icon: const Icon(Icons.warning_amber, size: PlanningStyle.mark),
+        label: Text(line.texts.join(' ')),
+      );
+    }
+    final note = line.kind == BoardLineKind.note;
     final lines = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final work in reading.map((issue) => board.runs.issueWork(issue.id)))
-          Text('reading ${work.rounds ?? '?'} of ${work.roundsMost ?? '?'}'),
-        if (stopped) const Text('stopped in Reading - needs you'),
-      ],
+      children: [for (final text in line.texts) Text(text, style: note ? Theme.of(context).textTheme.bodySmall : null)],
     );
-    final key = Key('planning-reading ${story.id}');
-    return stopped
-        ? TextButton(key: key, onPressed: model.settings.onNeedsYou, child: lines)
-        : KeyedSubtree(key: key, child: lines);
+    if (line.needsYou) return TextButton(key: key, onPressed: model.settings.onNeedsYou, child: lines);
+    return Padding(
+      key: key,
+      padding: note ? const EdgeInsets.only(top: Space.small) : EdgeInsets.zero,
+      child: lines,
+    );
   }
-
-  /// A warning mark leading to Needs you, where the work stopped and needs the person.
-  Widget _warning() => TextButton.icon(
-    key: Key('planning-warning ${story.id}'),
-    onPressed: model.settings.onNeedsYou,
-    icon: const Icon(Icons.warning_amber, size: PlanningStyle.mark),
-    label: const Text('needs you'),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +91,6 @@ class StoryCard extends StatelessWidget {
     final found = model.foundIn(story);
     // A found issue opens its list while the search stands, without changing the person's own choice.
     final open = board.preferences.expandedStories.contains(story.id) || found.isNotEmpty;
-    final work = model.workWords(story);
     return dragCard(
       model,
       story,
@@ -128,19 +126,7 @@ class StoryCard extends StatelessWidget {
                 if (board.pendingPriorities[story.id] case final priority?)
                   Text('Priority $priority pending', key: Key('planning-priority-pending ${story.id}')),
                 ...[
-                  if (work != null && work.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: Space.small),
-                      child: Text(work, style: theme.textTheme.bodySmall),
-                    ),
-                  if (story.issues.any(
-                    (issue) =>
-                        issue.state == 'Reading' ||
-                        issue.state == 'Reworking' ||
-                        board.runs.issueWork(issue.id).readingStopped,
-                  ))
-                    _reading(),
-                  if (model.raised(story)) _warning(),
+                  for (final line in model.places.lines(story)) _line(context, line),
                   if (!story.issuesReported)
                     const Text('Issues not reported')
                   else
@@ -185,7 +171,7 @@ class StoryCard extends StatelessWidget {
                           found.contains(issue.id) ? issue.id : null,
                           BoardIssueRow(
                             issue: issue,
-                            noRunHere: board.runs.issueWork(issue.id).noRunHere,
+                            noRunHere: model.places.noRunHere(issue),
                             refusal: board.refusalOf('issue ${issue.id}'),
                             onOpen: () => model.settings.onIssue(story.id, issue.id),
                             menu: planningIssueMenu(board, issue),

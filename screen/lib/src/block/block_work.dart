@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../shared/hooks.dart';
 import '../board/planning_board.dart';
+import '../plans/board_runs.dart';
 import '../plans/planner_source.dart';
+import '../plans/start_hooks.dart';
 
 /// Opens the tasks the planner started through the window: on the machine whose planner carries the board's project.
 ///
@@ -18,7 +19,7 @@ class BlockWork implements PlanningTaskChanges {
   /// The machine whose planner provides a source, for the project.
   final BlockMachine? Function(PlannerSource source, String? project) machineOf;
 
-  BlockMachine? _machineOf(ProjectBoard board) => machineOf(board.planner, board.project);
+  BlockMachine? _machineOf(ProjectBoard board) => machineOf(board.runs.planner, board.project);
 
   /// The row of the task in container [container] in [board]'s project, on the machine whose planner carries the project;
   /// a task's own name is shared by a later task of the same name, so only the container tells the run asked for.

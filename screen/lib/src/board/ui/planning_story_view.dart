@@ -10,17 +10,14 @@ import '../planning_board.dart';
 import '../planning_detail.dart';
 import '../story_groups.dart';
 import '../story_issue_counts.dart';
-import '../../plans/board_runs.dart';
-import '../../plans/story_work.dart';
 import 'actions.dart';
-import '../../plans/ui/plan_keys_notice.dart';
+import 'board_places.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
 import '../../shared/ui/planning_menu.dart';
 import 'planning_state_kind.dart';
 import 'planning_text.dart';
 import 'planning_move_warning.dart';
-import '../../plans/ui/story_work_attention.dart';
 import '../../shared/ui/style.dart';
 import '../tracker_source.dart';
 
@@ -30,10 +27,9 @@ class BoardStoryView extends StatefulWidget {
   const BoardStoryView({
     required this.detail,
     required this.onIssue,
-    required this.onTask,
-    required this.taskUnavailable,
     required this.openLink,
     this.onStartIssue,
+    this.places = const NoPlaces(),
     super.key,
   });
 
@@ -46,11 +42,8 @@ class BoardStoryView extends StatefulWidget {
   /// Opens an issue row.
   final ValueChanged<String> onIssue;
 
-  /// Opens a reported task.
-  final ValueChanged<String> onTask;
-
-  /// Why a task cannot be opened on its own provider.
-  final String? Function(String) taskUnavailable;
+  /// What fills the places of the page; each is empty without it.
+  final BoardPlaces places;
 
   /// Opens a web address in the person's browser.
   final Future<void> Function(Uri) openLink;
@@ -62,8 +55,6 @@ class BoardStoryView extends StatefulWidget {
 class _BoardStoryViewState extends State<BoardStoryView> {
   ItemDetail get detail => widget.detail;
   ValueChanged<String> get onIssue => widget.onIssue;
-  ValueChanged<String> get onTask => widget.onTask;
-  String? Function(String) get taskUnavailable => widget.taskUnavailable;
   Future<void> Function(Uri) get openLink => widget.openLink;
   void Function(String issue, String to)? get onStartIssue => widget.onStartIssue;
 
@@ -114,10 +105,14 @@ class _BoardStoryViewState extends State<BoardStoryView> {
         ? const <BoardIssue>[]
         : _list.shown(issues, [for (final state in detail.board.states) state.name]);
     final board = detail.board;
-    final work = story == null ? null : board.runs.workOf(story);
     // Every issue of the page too, so a blocker a search hides or the board's list lacks still blocks.
     final held = [...?issues, ...board.stories.expand((story) => story.issues), ...board.noStory];
-    final groups = groupStoryIssues(issues: shown, board: held, states: board.states, storyWork: work);
+    final groups = groupStoryIssues(
+      issues: shown,
+      board: held,
+      states: board.states,
+      workerOf: story == null ? null : (issue) => widget.places.worker(story, issue),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -221,33 +216,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
               for (final group in groups) ..._group(context, group),
           ],
         ]),
-        if (story != null && detail.story != null)
-          planningSection(context, 'Work', [
-            if (work == null)
-              Text(board.runs.known ? 'Work not reported' : 'Its run is not known')
-            else ...[
-              Text(switch (work.atWork) {
-                true => 'At work',
-                false => 'Nobody at work',
-                null => 'Work status not reported',
-              }),
-              if (work.coordinator case final coordinator? when coordinator.trim().isNotEmpty)
-                Text('Coordinator: ${planningShown(coordinator, multiline: false)}'),
-              Text('Agent: ${planningValue(work.agent)} · Model: ${planningValue(work.model)}'),
-              Text('Mode: ${planningWorkMode(work.mode)}'),
-              if (work.since.isNotEmpty) Text('Since ${work.since}'),
-              if (work.run case final run?)
-                PlanKeysNotice(board: detail.board, run: run, minutes: storyMinutesLeft(story)),
-              for (final task in work.tasks)
-                BoardTaskLink(
-                  name: task.task,
-                  onOpen: () => onTask(task.containerId),
-                  unavailable: taskUnavailable(task.containerId),
-                  run: task,
-                ),
-            ],
-          ]),
-        ListenableBuilder(listenable: detail.board, builder: (context, _) => _attention(context)),
+        if (story != null) ...widget.places.storySections(context, detail, story),
       ],
     );
   }
@@ -493,7 +462,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
       // The narrow Size column shows a missing size as a dash, as Priority does, so no word breaks inside it.
       Text(issue.size.isEmpty ? '—' : planningValue(issue.size)),
       Text(issue.minutesLeft == null ? '—' : storyMinutesText(issue.minutesLeft!)),
-      Text(row.runAgent == null ? planningWorker(issue.worker) : planningShown(row.runAgent!, multiline: false)),
+      Text(row.worker == null ? planningWorker(issue.worker) : planningShown(row.worker!, multiline: false)),
       Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -623,27 +592,6 @@ class _BoardStoryViewState extends State<BoardStoryView> {
         ),
       ),
     ];
-  }
-
-  /// The run's attention for this story, from its own board, each row read only once it is opened.
-  Widget _attention(BuildContext context) {
-    final board = detail.board;
-    final story = board.stories.where((story) => story.id == detail.storyId).firstOrNull;
-    final rows = story == null ? const <PlanningAttention>[] : board.runs.storyAttention(story);
-    if (rows.isEmpty) return const SizedBox.shrink();
-    final causes = {for (final issue in board.runs.runAttention(story!)?.issues ?? const []) issue.issue: issue.causes};
-    return planningSection(context, 'Needs attention', [
-      for (final row in rows)
-        ExpansionTile(
-          key: row.issue == null ? const Key('planning-story-ended') : Key('planning-story-attention ${row.issue!.id}'),
-          title: Text(
-            row.issue == null
-                ? 'The run ended'
-                : '${row.issue!.id}: ${(causes[row.issue!.id] ?? const ['it needs attention']).join(', ')}',
-          ),
-          children: [StoryWorkAttentionView(row: row, resolved: false, machine: board.tracker.label, openStory: false)],
-        ),
-    ]);
   }
 
   /// The story's priority as a choice of the five, the reported one marked, none when it reported none.

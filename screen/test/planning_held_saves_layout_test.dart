@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart' show mockVersionedStories;
 import 'package:porelo_planning/src/board.dart';
 
@@ -165,9 +166,9 @@ Future<({_Source source, List<Uri> opened})> _shown(
   addTearDown(tester.view.reset);
   final source = _Source({...(board ?? _linkedBoard()), 'heldSaves': held ?? _held()});
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await source.close();
   });
@@ -176,7 +177,7 @@ Future<({_Source source, List<Uri> opened})> _shown(
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: BoardHeldSavesView(board: boards.sources.single, openLink: (link) async => opened.add(link)),
+          child: BoardHeldSavesView(board: plans.boards.sources.single, openLink: (link) async => opened.add(link)),
         ),
       ),
     ),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -63,16 +64,16 @@ Map<String, dynamic> _board() {
   };
 }
 
-Future<MachineBoards> _showBoard(WidgetTester tester, _Source source) async {
+Future<MachinePlans> _showBoard(WidgetTester tester, _Source source) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   final host = TestHost();
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     host.dispose();
     await source.close();
@@ -80,13 +81,13 @@ Future<MachineBoards> _showBoard(WidgetTester tester, _Source source) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
   source.send('demo');
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 /// Opens the issue rows of [story]'s card, folded by default.
@@ -116,7 +117,7 @@ void main() {
     tester,
   ) async {
     final source = _Source(_board());
-    final boards = await _showBoard(tester, source);
+    final plans = await _showBoard(tester, source);
     await _unfold(tester, 'S1');
 
     await tester.tap(find.byKey(const Key('planning-issue-menu I1')));
@@ -136,7 +137,7 @@ void main() {
     expect(source.issuePriorities, [('demo', 'I1', 'Highest', 'r1')], reason: 'sent at the shown revision');
     source.send('demo');
     await settle(tester);
-    final issue = boards.selected!.stories.expand((story) => story.issues).firstWhere((each) => each.id == 'I1');
+    final issue = plans.boards.selected!.stories.expand((story) => story.issues).firstWhere((each) => each.id == 'I1');
     expect(issue.priority, 'Highest', reason: 'the board carries it');
 
     await tester.tap(find.byKey(const Key('planning-issue-menu I1')));
@@ -152,8 +153,8 @@ void main() {
   ) async {
     final source = _Source(_board())
       ..itemRefreshFailure = const PlanningRefusal('NotOffered', {}, 'This store is read whole.', true);
-    final boards = await _showBoard(tester, source);
-    final board = boards.selected!;
+    final plans = await _showBoard(tester, source);
+    final board = plans.boards.selected!;
 
     expect(await board.readAnew('S1'), isFalse, reason: 'not read');
     expect(board.actionProblem, isNotNull, reason: 'the refusal is said');
@@ -165,8 +166,8 @@ void main() {
   testWidgets('a refused issue priority ends the action and is no longer pending', (tester) async {
     final source = _Source(_board())
       ..issuePriorityFailure = const PlanningRefusal('MoveNotAllowed', {}, 'The story is held.');
-    final boards = await _showBoard(tester, source);
-    final board = boards.selected!;
+    final plans = await _showBoard(tester, source);
+    final board = plans.boards.selected!;
     final issue = board.stories.expand((story) => story.issues).firstWhere((each) => each.id == 'I1');
 
     expect(await board.setIssuePriority(issue, 'Highest'), isFalse, reason: 'not saved');
@@ -179,8 +180,8 @@ void main() {
   // Harm: an issue's priority saved but not yet on the board is offered again, as if nothing had been chosen.
   testWidgets('a saved issue priority stays pending until a board carries it', (tester) async {
     final source = _Source(_board());
-    final boards = await _showBoard(tester, source);
-    final board = boards.selected!;
+    final plans = await _showBoard(tester, source);
+    final board = plans.boards.selected!;
     final issue = board.stories.expand((story) => story.issues).firstWhere((each) => each.id == 'I1');
 
     expect(await board.setIssuePriority(issue, 'Highest'), isTrue, reason: 'saved');
@@ -195,8 +196,8 @@ void main() {
   testWidgets('a read anew is held while the same item is read', (tester) async {
     final held = Completer<void>();
     final source = _HeldRefresh(_board(), held);
-    final boards = await _showBoard(tester, source);
-    final board = boards.selected!;
+    final plans = await _showBoard(tester, source);
+    final board = plans.boards.selected!;
 
     final first = board.readAnew('S1');
     expect(board.readingAnew('S1'), isTrue, reason: 'under way');
@@ -232,7 +233,7 @@ void main() {
   // Harm: the story page offers no way to see a change made by hand on the tracker.
   testWidgets('the story page\'s Read anew has the planner read the story anew', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = _board();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -253,8 +254,7 @@ void main() {
               builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
-                onTask: (_) {},
-                taskUnavailable: (_) => null,
+                places: runPlaces(detail.board),
                 openLink: (_) async {},
               ),
             ),

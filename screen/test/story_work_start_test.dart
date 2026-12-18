@@ -102,7 +102,7 @@ void main() {
 
   setUp(() async {
     source = _Source();
-    board = ProjectBoard(source, 'demo', planner: source);
+    board = ProjectBoard(source, 'demo')..runs.planner = source;
     await pumpEventQueue();
   });
   tearDown(() async {
@@ -126,13 +126,13 @@ void main() {
       final pending = work.start();
       switch (change) {
         case 'source':
-          await board.changeProject(next, 'demo', planner: next);
+          await board.changeProject(next, 'demo', bound: () => board.runs.planner = next);
         case 'project':
-          await board.changeProject(source, 'other', planner: source);
+          await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
         case 'story':
           work.story = BoardStory.from({'id': 'ST2'});
         case 'board':
-          work.board = ProjectBoard(source, 'demo', planner: source);
+          work.board = ProjectBoard(source, 'demo')..runs.planner = source;
           addTearDown(work.board.dispose);
       }
       source.orderGate!.complete();
@@ -140,7 +140,7 @@ void main() {
       expect(await pending, isFalse, reason: change);
       expect(pressed, isEmpty, reason: change);
       if (forms.remove(work)) work.dispose();
-      await board.changeProject(source, 'demo', planner: source);
+      await board.changeProject(source, 'demo', bound: () => board.runs.planner = source);
       source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
       await pumpEventQueue();
     }
@@ -420,7 +420,7 @@ void main() {
     final work = await form(
       press: (_, project, story, task) async {
         pressed.add(task.offer!);
-        await board.changeProject(source, 'other', planner: source);
+        await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
       },
     );
 
@@ -434,7 +434,7 @@ void main() {
     source.states = ['waiting'];
     final work = await form(
       press: (_, project, story, task) async {
-        await board.changeProject(source, 'other', planner: source);
+        await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
         throw const PlanningRefusal('NotCertified', {}, 'Not certified here.');
       },
     );

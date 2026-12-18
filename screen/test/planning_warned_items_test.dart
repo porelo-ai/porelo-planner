@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -28,7 +29,7 @@ const _twice = 'Its id names two issues; it can be neither worked nor moved unti
 
 /// Shows a board of [stories] and the issues in no story [issues] in the states Ready, Building and Finished, in one
 /// phase named [phase], as a planner serves it.
-Future<MachineBoards> _show(
+Future<MachinePlans> _show(
   WidgetTester tester,
   List<Map<String, dynamic>> stories, {
   List<Map<String, dynamic>> issues = const [],
@@ -62,19 +63,19 @@ Future<MachineBoards> _show(
     ],
     currentProvider: () => 'local',
   );
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: planningView(boards: boards)),
+      home: Scaffold(body: planningView(plans: plans)),
     ),
   );
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 String _tooltip(WidgetTester tester, String key) =>
@@ -282,7 +283,7 @@ void main() {
     tester,
   ) async {
     final backend = MockPlanningSource();
-    final boards = await _show(
+    final plans = await _show(
       tester,
       [
         {'id': 'S1', 'title': 'Ready one', 'state': 'Ready', 'priority': 'High', 'issues': <Object>[]},
@@ -295,7 +296,7 @@ void main() {
     await tester.tap(find.byKey(const Key('planning-no-story-expand Parked')));
     await settle(tester);
     expect(
-      boards.selected!.noStory.single.warnings.single.kind,
+      plans.boards.selected!.noStory.single.warnings.single.kind,
       'StateOutsideWorkflow',
       reason: 'the issue carries its warning',
     );
@@ -442,7 +443,7 @@ void main() {
         ],
         'revision': 'r1',
       };
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     final detail = ItemDetail(board, 'S1', null);
     addTearDown(() async {
@@ -459,8 +460,7 @@ void main() {
               builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
-                onTask: (_) {},
-                taskUnavailable: (_) => null,
+                places: runPlaces(detail.board),
                 openLink: (_) async {},
               ),
             ),

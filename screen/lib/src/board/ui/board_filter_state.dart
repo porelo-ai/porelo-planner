@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../shared/hooks.dart';
 import '../board_models.dart';
+import '../board_place.dart';
 import '../planning_board.dart';
 import 'board_filter.dart';
 import 'board_marks.dart';
@@ -113,7 +114,9 @@ class BoardFilterState {
     if (fellBack == asked) return;
     fellBack = asked;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted() && host.place.filter == asked) host.go(host.place.copyWith(filter: () => null));
+      if (mounted() && host.place is BoardPlace && (host.place as BoardPlace).filter == asked) {
+        host.go((host.place as BoardPlace).filtered(null));
+      }
     });
   }
 

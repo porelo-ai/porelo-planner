@@ -612,8 +612,9 @@ extension BoardCommands on ProjectBoard {
     if (_reopenQueued) unawaited(_reopen());
   }
 
-  /// Replaces the source, canceling its silent watch before accepting another project's replies.
-  Future<void> changeProject(TrackerSource next, String name, {PlannerSource? planner}) async {
+  /// Replaces the source, canceling its silent watch before accepting another project's replies; [bound] is called as
+  /// the board takes it, for what works its stories to change with it.
+  Future<void> changeProject(TrackerSource next, String name, {VoidCallback? bound}) async {
     if (_disposed) return;
     // A move still asked about was never confirmed, so it goes with the project it was shown for, said.
     for (final asked in [?question, ..._laterQuestions]) {
@@ -623,7 +624,7 @@ extension BoardCommands on ProjectBoard {
     question = null;
     _laterQuestions.clear();
     if (saving) {
-      _queuedProject = (next, name, planner);
+      _queuedProject = (next, name, bound);
       return;
     }
     final sameProject = identical(tracker, next) && project == name;
@@ -655,8 +656,9 @@ extension BoardCommands on ProjectBoard {
     _watching = null;
     if (watching != null) await watching.cancel();
     if (_disposed || generation != _generation) return;
-    // The runs of one tracker's planner are never asked for under another's.
-    if (planner != null || !identical(tracker, next)) this.planner = planner ?? NoPlanner();
+    // What worked the stories of one tracker is never asked about another's.
+    if (!identical(tracker, next)) work.leave();
+    bound?.call();
     tracker = next;
     project = name;
     if (!sameProject) {
@@ -689,7 +691,7 @@ extension BoardCommands on ProjectBoard {
   }
 
   /// Restarts this project's watch after a failure, retaining its last snapshot and view choices.
-  Future<void> retry() => changeProject(tracker, project, planner: planner);
+  Future<void> retry() => changeProject(tracker, project);
 
   /// Reads the board again from the planner's store, without a fetch, once a save under way has ended: the project's
   /// store was opened anew on another directory, whose board stands in for the one shown. A watch that ended, as on a
@@ -1355,7 +1357,7 @@ extension BoardCommands on ProjectBoard {
       StoryMove(:final story) => story,
       IssueMove(:final issue) => stories.where((each) => each.issues.any((item) => item.id == issue)).firstOrNull?.id,
     };
-    if (story == null || !runs.startPending(story)) return const [];
+    if (story == null || !work.startPending(story)) return const [];
     if (preview.warnings.any((warning) => warning.kind == MoveWarning.runningWork && warning.item == story)) {
       return const [];
     }
@@ -1375,7 +1377,7 @@ extension BoardCommands on ProjectBoard {
     _nextQuestion();
     _changed();
     for (final warning in asked.warnings) {
-      if (warning.kind == MoveWarning.runningWork && warning.local) runs.runOf(warning.item).cancel();
+      if (warning.kind == MoveWarning.runningWork && warning.local) work.stopping(warning.item);
     }
     final move = asked.asksReason ? asked.move.withReason(asked.reason.value) : asked.move;
     await _save(

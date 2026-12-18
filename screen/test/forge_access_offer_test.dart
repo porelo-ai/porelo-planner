@@ -82,7 +82,7 @@ const _offer = Key('forge-access-offer');
 /// A board whose watch the planner refused with [refusal].
 (_Source, ProjectBoard) _refused(PlanningRefusal refusal) {
   final source = _Source();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   addTearDown(board.dispose);
   source.watches.single.addError(refusal);
   return (source, board);
@@ -154,7 +154,7 @@ void main() {
   // Harm: the board stays refused after the token is in the vault, because its watch failed again meanwhile.
   testWidgets('a token handed on while the watch failed meanwhile reads the board again', (tester) async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     source.watches.single.add(_board());
     board.reportActionProblem(_missing);
@@ -176,7 +176,7 @@ void main() {
     await tester.tap(find.byKey(_offer));
     await tester.pump();
     final other = _Source();
-    await board.changeProject(other, 'other', planner: other);
+    await board.changeProject(other, 'other', bound: () => board.runs.planner = other);
     other.watches.single.addError(_missing);
     await tester.pump();
     expect(
@@ -192,7 +192,7 @@ void main() {
   // Harm: the action's refusal words left above a board read anew, saying a refusal the token already mended.
   testWidgets('a token handed on after an action was refused clears the action\'s words', (tester) async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     source.watches.single.add(_board());
     await tester.pump();
@@ -246,7 +246,7 @@ void main() {
     await tester.tap(find.byKey(_offer));
     await tester.pump();
     final other = _Source();
-    await board.changeProject(other, 'other', planner: other);
+    await board.changeProject(other, 'other', bound: () => board.runs.planner = other);
     window.answers.single.complete(true);
     await tester.pump();
     expect([...source.fetches, ...other.fetches], isEmpty, reason: 'no fetch for the board changed meanwhile');
@@ -255,7 +255,7 @@ void main() {
   // Harm: a board arrival hides the refusal before the person can act on it.
   test('the board keeps an action refusal across reads and clears it for another project', () async {
     final source = _Source();
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);
     source.watches.single.add(_board());
     await Future<void>.delayed(Duration.zero);

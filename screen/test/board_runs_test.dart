@@ -8,7 +8,7 @@ void main() {
     final source = MockPlanningSource()
       ..boards['demo'] = mockPlanningBoard()
       ..workHeld = held;
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await source.end();

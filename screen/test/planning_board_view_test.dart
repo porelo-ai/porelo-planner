@@ -12,7 +12,7 @@ import 'package:porelo_planning/src/shared/planning_machines.dart';
 import 'support/machine_host.dart';
 import 'support/story_work_support.dart';
 
-Future<(MockPlanningSource, MachineBoards)> _showBoard(
+Future<(MockPlanningSource, MachinePlans)> _showBoard(
   WidgetTester tester, {
   bool twoProjects = false,
   MockPlanningSource? otherProvider,
@@ -60,7 +60,7 @@ Future<(MockPlanningSource, MachineBoards)> _showBoard(
       planner: backend,
     ),
   ]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   final host = MachineHost(
     machine: machineOf('m1', 'Laptop', host: 'laptop'),
     machines: [machineOf('m1', 'Laptop', host: 'laptop')],
@@ -70,7 +70,7 @@ Future<(MockPlanningSource, MachineBoards)> _showBoard(
     ],
   );
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
@@ -83,10 +83,10 @@ Future<(MockPlanningSource, MachineBoards)> _showBoard(
             SizedBox(height: above),
             Expanded(
               child: primary == null
-                  ? planningView(boards: boards, host: host)
+                  ? planningView(plans: plans, host: host)
                   : PrimaryScrollController(
                       controller: primary,
-                      child: planningView(boards: boards, host: host),
+                      child: planningView(plans: plans, host: host),
                     ),
             ),
           ],
@@ -95,7 +95,7 @@ Future<(MockPlanningSource, MachineBoards)> _showBoard(
     ),
   );
   await settle(tester);
-  return (backend, boards);
+  return (backend, plans);
 }
 
 /// Providers a test adds and chooses among, as the window's machines are.
@@ -202,8 +202,8 @@ const double _windowPanes = 300;
 final _lastWarning = find.byKey(const Key('planning-move-warning-issue SKIPS_STATES OT2'));
 
 /// Closes StoryOne in Done as a drop on the board does, since a short board shows its states only after a scroll.
-Future<void> _move(WidgetTester tester, MachineBoards boards) async {
-  unawaited(boards.selected!.move('StoryOne', 'Done'));
+Future<void> _move(WidgetTester tester, MachinePlans plans) async {
+  unawaited(plans.boards.selected!.move('StoryOne', 'Done'));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await settle(tester);
 }
@@ -218,12 +218,12 @@ void _expectInView(WidgetTester tester, String key) {
 /// Shows the three warnings below [above] of the window's panes and [problems] lines of waiting starts above the board, and fails
 /// unless Cancel and then Confirm lie in the view and do what they say.
 Future<void> _confirmAndCancelInView(WidgetTester tester, {required double above, int problems = 0}) async {
-  final (backend, boards) = await _showBoard(tester, source: _ThreeWarnings(), above: above);
+  final (backend, plans) = await _showBoard(tester, source: _ThreeWarnings(), above: above);
   for (var line = 1; line <= problems; line++) {
-    boards.selected!.runs.startWaits['Story$line'] = 'Story$line: the planner waits for a key in Porelo';
+    plans.boards.selected!.runs.startWaits['Story$line'] = 'Story$line: the planner waits for a key in Porelo';
   }
 
-  await _move(tester, boards);
+  await _move(tester, plans);
 
   expect(tester.takeException(), isNull, reason: 'nothing overflows');
   expect(find.textContaining('Story$problems: the planner'), problems == 0 ? findsNothing : findsOneWidget);
@@ -244,7 +244,7 @@ Future<void> _confirmAndCancelInView(WidgetTester tester, {required double above
   expect(find.byKey(const Key('planning-move-warning')), findsNothing, reason: 'Cancel closes the question');
   expect(backend.moveCalls, isEmpty, reason: 'Cancel sends nothing');
 
-  await _move(tester, boards);
+  await _move(tester, plans);
   expect(tester.takeException(), isNull, reason: 'nothing overflows');
   _expectInView(tester, 'planning-move-confirm');
   await tester.tap(find.byKey(const Key('planning-move-confirm')));
@@ -266,8 +266,8 @@ Future<void> _search(WidgetTester tester, String text) async {
 void main() {
   // Harm: a card reads as if nobody worked its story while nobody can tell, or every card stays empty without a word.
   testWidgets('while the planner cannot read its runs the board says so and no card reads as idle', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
-    final board = boards.selected!;
+    final (backend, plans) = await _showBoard(tester);
+    final board = plans.boards.selected!;
     expect(find.text('Its run is not known'), findsNothing);
     backend.pushWork(board.project, {'frame': 0, 'unavailable': 'The work record is closed.'});
     await settle(tester);
@@ -282,7 +282,7 @@ void main() {
 
   // Harm: an unanswered issue save can be submitted again from an enabled row menu.
   testWidgets('an unanswered standalone issue move disables its row menu', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     backend.push('checkout', {
       ...backend.board('checkout'),
       'revision': 'loose',
@@ -291,15 +291,15 @@ void main() {
       ],
     });
     await settle(tester);
-    boards.selected!.expandNoStory('Ready');
+    plans.boards.selected!.expandNoStory('Ready');
     // The row stands where its move takes it while the move is not ended.
-    boards.selected!.expandNoStory('Done');
+    plans.boards.selected!.expandNoStory('Done');
     backend.moveFailure = const PlanningRefusal('TimedOut');
-    await boards.selected!.moveIssue('B900', 'Done');
+    await plans.boards.selected!.moveIssue('B900', 'Done');
     await settle(tester);
     PopupMenuButton<(String, String, int)> menu() =>
         tester.widget<PopupMenuButton<(String, String, int)>>(find.byKey(const Key('planning-no-story-menu B900')));
-    expect(boards.selected!.waitsOnItsSave('issue B900'), isTrue, reason: 'its save went unanswered');
+    expect(plans.boards.selected!.waitsOnItsSave('issue B900'), isTrue, reason: 'its save went unanswered');
     expect(menu().enabled, isFalse);
     await tester.pump(const Duration(minutes: 5));
     expect(menu().enabled, isTrue, reason: 'the menu returns once the unanswered save is given up');
@@ -307,7 +307,7 @@ void main() {
 
   // Harm: standalone rows overflow a folded phase and make its count or neighboring states inaccessible.
   testWidgets('a folded phase shows only a compact standalone tile even when its rows were expanded', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     backend.push('checkout', {
       ...backend.board('checkout'),
       'revision': 'loose',
@@ -316,9 +316,9 @@ void main() {
       ],
     });
     await settle(tester);
-    boards.selected!.expandNoStory('Ready');
-    boards.selected!.showAllNoStory('Ready');
-    boards.selected!.foldPhase('Work');
+    plans.boards.selected!.expandNoStory('Ready');
+    plans.boards.selected!.showAllNoStory('Ready');
+    plans.boards.selected!.foldPhase('Work');
     await settle(tester);
     final card = find.byKey(const Key('planning-no-story Ready'));
     expect(card, findsOneWidget);
@@ -331,7 +331,7 @@ void main() {
 
   // Harm: a visible issue cannot be opened or assigned to a story through the board's row actions.
   testWidgets('a row can hang its issue into a story found by title or reference', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     backend.push('checkout', {
       ...backend.board('checkout'),
       'revision': 'loose',
@@ -383,11 +383,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('planning-hang-story StoryOne')));
     await settle(tester);
-    expect(boards.selected!.stories.firstWhere((story) => story.id == 'StoryOne').issues.map((issue) => issue.id), [
-      'I1',
-      'B900',
-    ]);
-    boards.selected!.expand('StoryOne');
+    expect(
+      plans.boards.selected!.stories.firstWhere((story) => story.id == 'StoryOne').issues.map((issue) => issue.id),
+      ['I1', 'B900'],
+    );
+    plans.boards.selected!.expand('StoryOne');
     await settle(tester);
     final rows = find.descendant(
       of: find.byKey(const Key('planning-card StoryOne')),
@@ -405,7 +405,7 @@ void main() {
 
   // Harm: an issue in no story cannot be moved from its row, or work begun on it elsewhere cannot be shown.
   testWidgets('a row offers the permitted states and moves its issue through the board save', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     backend.push('checkout', {
       ...backend.board('checkout'),
       'revision': 'loose',
@@ -436,7 +436,7 @@ void main() {
     expect(backend.moveCalls.single['moves'], [
       {'issue': 'B900', 'to': 'Done'},
     ]);
-    expect(boards.selected!.noStory.single.state, 'Done');
+    expect(plans.boards.selected!.noStory.single.state, 'Done');
     expect(find.byKey(const Key('planning-no-story Done')), findsOneWidget);
     expect(find.byKey(const Key('planning-no-story Ready')), findsNothing);
   });
@@ -445,7 +445,7 @@ void main() {
   testWidgets('only states with issues in no story have a folded card that opens twenty rows and then all', (
     tester,
   ) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final data = backend.boards['checkout']!;
     backend.push('checkout', {
       ...data,
@@ -476,7 +476,7 @@ void main() {
     await tester.tap(all);
     await settle(tester);
     expect(find.byKey(const Key('planning-issue-row B21')), findsOneWidget);
-    expect(boards.selected!.noStory.length, 21);
+    expect(plans.boards.selected!.noStory.length, 21);
   });
 
   // Harm: a person cannot confirm or cancel a move over running work, since the warning pushes its buttons out of
@@ -492,8 +492,8 @@ void main() {
 
   // Harm: a person confirms a move over running work without being able to read the warnings the cap holds back.
   testWidgets('warnings taller than their room scroll, with a scrollbar, to the last one', (tester) async {
-    final (_, boards) = await _showBoard(tester, source: _ThreeWarnings(), above: _windowPanes);
-    await _move(tester, boards);
+    final (_, plans) = await _showBoard(tester, source: _ThreeWarnings(), above: _windowPanes);
+    await _move(tester, plans);
 
     final scrollable = find.ancestor(of: _lastWarning, matching: find.byType(Scrollable)).first;
     final position = tester.state<ScrollableState>(scrollable).position;
@@ -516,8 +516,8 @@ void main() {
   testWidgets('the warnings do not take the window\'s primary scroll controller', (tester) async {
     final primary = ScrollController();
     addTearDown(primary.dispose);
-    final (_, boards) = await _showBoard(tester, source: _ThreeWarnings(), above: _windowPanes, primary: primary);
-    await _move(tester, boards);
+    final (_, plans) = await _showBoard(tester, source: _ThreeWarnings(), above: _windowPanes, primary: primary);
+    await _move(tester, plans);
 
     expect(_lastWarning, findsOneWidget);
     expect(primary.hasClients, isFalse, reason: "the window's controller drives none of the screen's scrolling");
@@ -527,7 +527,7 @@ void main() {
   testWidgets('a drop that carries another repository\'s issue along asks first and Cancel saves nothing', (
     tester,
   ) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     _withIssueOf(backend, 'other');
     await settle(tester);
 
@@ -545,7 +545,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('planning-move-warning')), findsNothing);
     expect(backend.moveCalls, isEmpty, reason: 'Cancel sends nothing');
-    expect(boards.selected!.pending, isEmpty);
+    expect(plans.boards.selected!.pending, isEmpty);
     expect(
       find.descendant(
         of: find.byKey(const Key('planning-state Ready')),
@@ -558,7 +558,7 @@ void main() {
 
   // Harm: a story whose only issue is Rejected says "no issues yet", as if nothing existed.
   testWidgets('a story card counts its rejected issues and says no issues yet only without any', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final data = backend.boards['checkout']!;
     data['stories'] = [
       {
@@ -587,7 +587,7 @@ void main() {
       findsOneWidget,
       reason: 'a story without any issue still says so',
     );
-    expect(boards.selected, isNotNull);
+    expect(plans.boards.selected, isNotNull);
   });
 
   test('a refusal busy until a time says the time in the person\'s zone and not to send it again', () {
@@ -602,7 +602,7 @@ void main() {
 
   // Harm: one card's save that went unanswered keeps every column from taking another card, so the board is stuck.
   testWidgets('while one card\'s save is unanswered, another card dropped on a column is moved', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final data = backend.boards['checkout']!;
     data['stories'] = [
       for (final id in ['StoryOne', 'StoryTwo'])
@@ -613,7 +613,7 @@ void main() {
     await settle(tester);
     backend.moveFailure = const PlanningRefusal('TimedOut', {}, 'the planner did not answer within 120 s');
     await _dropOnBox(tester, 'StoryOne', 'Done');
-    expect(boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'its save went unanswered');
+    expect(plans.boards.selected!.waitsOnItsSave('StoryOne'), isTrue, reason: 'its save went unanswered');
     backend.moveFailure = null;
 
     await _dropOnBox(tester, 'StoryTwo', 'Done');
@@ -622,11 +622,11 @@ void main() {
       'StoryOne',
       'StoryTwo',
     ], reason: 'the second card was sent at once, beside the save that may still land');
-    expect(boards.selected!.stories.firstWhere((story) => story.id == 'StoryTwo').state, 'Done');
+    expect(plans.boards.selected!.stories.firstWhere((story) => story.id == 'StoryTwo').state, 'Done');
     await tester.pump(const Duration(minutes: 5));
     await settle(tester);
     expect(
-      boards.selected!.waitsOnItsSave('StoryOne'),
+      plans.boards.selected!.waitsOnItsSave('StoryOne'),
       isFalse,
       reason: 'the unanswered save is given up after its wait',
     );
@@ -634,11 +634,11 @@ void main() {
 
   // Harm: a confirmed move is saved twice, or under another preview than the one the person confirmed.
   testWidgets('a drop confirmed over its warning is saved once with the digest of what was shown', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     _withIssueOf(backend, 'other');
     await settle(tester);
     await _dropOnBox(tester, 'StoryOne', 'Done');
-    final shown = boards.selected!.question!.preview;
+    final shown = plans.boards.selected!.question!.preview;
 
     await tester.tap(find.byKey(const Key('planning-move-confirm')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -655,7 +655,7 @@ void main() {
   // Harm: a card dragged while another window finished its story reopens the finished work, previewed against the
   // board that arrived during the drag and saved without a question.
   testWidgets('a drop after the board changed during the drag moves nothing', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     _withIssueOf(backend, 'own');
     await settle(tester);
     final source = find.byKey(const Key('planning-card StoryOne'));
@@ -669,7 +669,7 @@ void main() {
     ((story['issues'] as List<dynamic>).first as Map<String, dynamic>)['state'] = 'Done';
     backend.push('checkout', data);
     await tester.pump();
-    expect(boards.selected!.snapshot!.revision, 'elsewhere', reason: 'the board changed during the drag');
+    expect(plans.boards.selected!.snapshot!.revision, 'elsewhere', reason: 'the board changed during the drag');
 
     await drag.moveTo(tester.getCenter(find.byKey(const Key('planning-box reopen'))));
     await tester.pump();
@@ -678,12 +678,12 @@ void main() {
     await settle(tester);
 
     expect(backend.moveCalls, isEmpty, reason: 'nothing was moved');
-    expect(boards.selected!.moveProblem, contains('nothing was moved'));
+    expect(plans.boards.selected!.moveProblem, contains('nothing was moved'));
   });
 
   // Harm: a move that can do no harm still waits for a Save or a question, and is lost when the person leaves.
   testWidgets('a drop that asks nothing is saved at once, once', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
 
     // A story without issues carries none along, so its close asks nothing.
     await _dropOnBox(tester, 'StoryOne', 'Done');
@@ -693,12 +693,12 @@ void main() {
     expect(backend.moveCalls.single['moves'], [
       {'story': 'StoryOne', 'to': 'Done'},
     ]);
-    expect(boards.selected!.pending, isEmpty, reason: 'the save was answered');
+    expect(plans.boards.selected!.pending, isEmpty, reason: 'the save was answered');
   });
 
   // Harm: a card let go over a closed state's heading or over a card closes the story the person only moved past.
   testWidgets('a drop on a closed or waiting state\'s heading or on a card saves nothing', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     tester.view.physicalSize = const Size(1280, 2400);
     final data = backend.boards['checkout']!;
     data['stories'] = [
@@ -721,12 +721,12 @@ void main() {
     await settle(tester);
 
     expect(backend.moveCalls, isEmpty, reason: 'neither the heading nor a card takes the drop');
-    expect(boards.selected!.pending, isEmpty);
+    expect(plans.boards.selected!.pending, isEmpty);
   });
 
   // Harm: a closed story reopened into a later state than the first, or an open one taken by Reopen.
   testWidgets('Reopen takes a closed story back to the first state and no open one', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     await _dropOnBox(tester, 'StoryOne', 'reopen');
     expect(backend.moveCalls, isEmpty, reason: 'an open story is not taken');
 
@@ -742,12 +742,12 @@ void main() {
     expect(backend.moveCalls.single['moves'], [
       {'story': 'StoryOne', 'to': 'Ready'},
     ], reason: 'saved into the first state');
-    expect(boards.selected!.pending, isEmpty);
+    expect(plans.boards.selected!.pending, isEmpty);
   });
 
   // Harm: Accept moves no idea, moves a story from another phase or one a warning holds, or leaves its issues behind.
   testWidgets('Accept takes a New story with its issues and no story from another phase or held', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     Map<String, dynamic> story(
       String id,
       String state, {
@@ -814,8 +814,8 @@ void main() {
     expect(backend.moveCalls.single['moves'], [
       {'story': 'S1', 'to': 'Accepted'},
     ], reason: 'the New story saved into Accepted');
-    expect(boards.selected!.moveProblem, isNull, reason: 'the planner took it');
-    final saved = boards.selected!.stories.singleWhere((each) => each.id == 'S1');
+    expect(plans.boards.selected!.moveProblem, isNull, reason: 'the planner took it');
+    final saved = plans.boards.selected!.stories.singleWhere((each) => each.id == 'S1');
     expect(saved.state, 'Accepted');
     expect(saved.issues.single.state, 'Accepted', reason: 'its issue carried along');
 
@@ -830,7 +830,7 @@ void main() {
 
   // Harm: a workflow whose first state is a working one turns Reopen into a start, or lets an open story in.
   testWidgets('Reopen saves a closed story into a working first state and takes no open one', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     backend.push('checkout', {
       ...backend.boards['checkout']!,
       'revision': 'working-first',
@@ -860,14 +860,14 @@ void main() {
     expect(backend.moveCalls.single['moves'], [
       {'story': 'S1', 'to': 'Start'},
     ], reason: 'saved into the first state');
-    expect(boards.selected!.moveProblem, isNull);
+    expect(plans.boards.selected!.moveProblem, isNull);
   });
 
   // Harm: the idea discussion lost with its menu entry, or offered as a place a card is dropped on.
   testWidgets('Start discussion stands in the first state\'s column apart from the boxes, not in the menu', (
     tester,
   ) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final button = find.byKey(const Key('planning-discuss-idea'));
     expect(find.descendant(of: button, matching: find.text('Start discussion')), findsOneWidget);
     expect(
@@ -882,7 +882,7 @@ void main() {
       reason: 'not the boxes\' working color',
     );
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull, reason: 'offered while nothing holds it');
-    boards.selected!.unavailableActions['DiscussIdea'] = 'The planner refused the discussion.';
+    plans.boards.selected!.unavailableActions['DiscussIdea'] = 'The planner refused the discussion.';
     backend.push('checkout', {...backend.boards['checkout']!, 'revision': 'refused'});
     await settle(tester);
     expect(tester.widget<FilledButton>(button).onPressed, isNull, reason: 'disabled as the menu entry was');
@@ -891,7 +891,7 @@ void main() {
       findsOneWidget,
       reason: 'and says why',
     );
-    boards.selected!.unavailableActions.remove('DiscussIdea');
+    plans.boards.selected!.unavailableActions.remove('DiscussIdea');
     await tester.tap(find.byKey(const Key('planning-board-menu')));
     await settle(tester);
     expect(find.text('Discuss an idea…'), findsNothing, reason: 'the menu no longer offers it');
@@ -946,7 +946,7 @@ void main() {
   });
 
   testWidgets('an unfolded working drop opens the shipped start dialog', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final source = find.byKey(const Key('planning-card StoryOne'));
     final target = find.byKey(const Key('planning-state Building'));
     final drag = await tester.startGesture(tester.getTopLeft(source) + const Offset(20, 20));
@@ -962,7 +962,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('planning-state Ready')), matching: source), findsOneWidget);
     expect(find.byKey(const Key('planning-move-error')), findsNothing);
     expect(backend.moveCalls, isEmpty);
-    expect(boards.selected!.pending, isEmpty);
+    expect(plans.boards.selected!.pending, isEmpty);
   });
 
   // Harm: Reload planning shows the board the planner last polled, which the repositories may no longer hold, and
@@ -986,16 +986,16 @@ void main() {
 
   // Harm: with the planner's stream down, the one button the person sees leaves planning down and the board stale.
   testWidgets('Reload planning re-opens a stream that is down and fetches the repositories', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     backend.fail(mockRefusal('org.fuin.porelo.Planner.Unreachable', {'detail': 'The planner stopped answering.'}));
     await settle(tester);
-    expect(boards.selected!.live, isFalse, reason: 'the stream is down');
+    expect(plans.boards.selected!.live, isFalse, reason: 'the stream is down');
     expect(find.byKey(const Key('planning-reload')), findsOneWidget, reason: 'one button offered');
     await tester.tap(find.byKey(const Key('planning-reload')));
     await settle(tester);
     expect(backend.refreshes, ['checkout'], reason: 'the repositories were fetched');
-    expect(boards.selected!.live, isTrue, reason: 'the same press re-opened the stream');
-    expect(boards.selected!.problem, isNull, reason: 'the board read anew has no problem');
+    expect(plans.boards.selected!.live, isTrue, reason: 'the same press re-opened the stream');
+    expect(plans.boards.selected!.problem, isNull, reason: 'the board read anew has no problem');
     expect(find.byKey(const Key('planning-retry')), findsNothing, reason: 'no second button beside it');
   });
 
@@ -1028,11 +1028,11 @@ void main() {
   testWidgets('a project is switched over a move being sent only once answered, and Stay restores the selector', (
     tester,
   ) async {
-    final (backend, boards) = await _showBoard(tester, twoProjects: true);
+    final (backend, plans) = await _showBoard(tester, twoProjects: true);
     backend.moveGate = Completer<void>();
-    final moving = boards.selected!.move('StoryOne', 'Done');
+    final moving = plans.boards.selected!.move('StoryOne', 'Done');
     await settle(tester);
-    expect(boards.selected!.sendsMoves, isTrue, reason: 'the planner has not answered the move');
+    expect(plans.boards.selected!.sendsMoves, isTrue, reason: 'the planner has not answered the move');
     final selector = find.byKey(const Key('planning-project'));
     Future<void> select(String name) async {
       await tester.tap(selector);
@@ -1062,21 +1062,21 @@ void main() {
   testWidgets('a provider with a save out stays shown, and the current one wins when both have one', (tester) async {
     final other = MockPlanningSource();
     addTearDown(other.end);
-    final (backend, boards) = await _showBoard(tester, otherProvider: other);
+    final (backend, plans) = await _showBoard(tester, otherProvider: other);
     other.boards['checkout'] = {
       ...backend.boards['checkout']!,
       'stories': [
         {'id': 'StoryOne', 'title': 'Other provider story', 'state': 'Ready', 'issues': <Map<String, dynamic>>[]},
       ],
     };
-    final client = boards.client as _Providers;
-    final localBoard = boards.selected!;
+    final client = plans.client as _Providers;
+    final localBoard = plans.boards.selected!;
     client.listed.add(
       PlanningProvider(name: 'other-provider', connected: true, projects: ['checkout'], tracker: other, planner: other),
     );
     client.choose('other-provider');
     await settle(tester);
-    final otherBoard = boards.selected!;
+    final otherBoard = plans.boards.selected!;
     expect(find.text('Other provider story'), findsOneWidget);
     backend.moveGate = Completer<void>();
     other.moveGate = Completer<void>();
@@ -1088,10 +1088,10 @@ void main() {
     expect(find.text('A story'), findsOneWidget);
     expect(find.text('Other provider story'), findsNothing);
     expect(localBoard.pending.keys, ['StoryOne']);
-    boards.select('checkout', source: 'other-provider');
+    plans.boards.select('checkout', source: 'other-provider');
     await settle(tester);
     unawaited(otherBoard.move('StoryOne', 'Done'));
-    boards.select('checkout');
+    plans.boards.select('checkout');
     await settle(tester);
     expect(find.text('Other provider story'), findsOneWidget);
     expect(find.text('A story'), findsNothing);
@@ -1107,8 +1107,8 @@ void main() {
 
   // Harm: a leave question opened during a save stays blocked after the machine answers.
   testWidgets('a leave question updates when its in-flight save finishes', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
-    final board = boards.selected!;
+    final (backend, plans) = await _showBoard(tester);
+    final board = plans.boards.selected!;
     backend.moveGate = Completer<void>();
     final saved = board.move('StoryOne', 'Done');
     await tester.pump();
@@ -1129,8 +1129,8 @@ void main() {
 
   // Harm: simultaneous leave requests stack duplicate questions and resume two actions.
   testWidgets('a second leave request keeps exactly one question open', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
-    final board = boards.selected!;
+    final (backend, plans) = await _showBoard(tester);
+    final board = plans.boards.selected!;
     backend.moveGate = Completer<void>();
     final moving = board.move('StoryOne', 'Done');
     await settle(tester);
@@ -1266,7 +1266,7 @@ void main() {
 
   // Harm: an old id an older planner still sends is shown or found as if it named the item, though no call takes it.
   testWidgets('a card, its issue rows and its narrowed tile show the reference alone', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final data = backend.boards['checkout']!;
     data['stories'] = [
       {
@@ -1298,7 +1298,7 @@ void main() {
 
   // Harm: an issue searched for by its number lies in a story far down its column, unseen, and is taken for missing.
   testWidgets('a search for an issue opens its story, marks the issue and brings the card into view', (tester) async {
-    final (backend, boards) = await _showBoard(tester);
+    final (backend, plans) = await _showBoard(tester);
     final data = backend.boards['checkout']!;
     data['stories'] = [
       for (var number = 1; number <= 30; number++)
@@ -1329,7 +1329,7 @@ void main() {
       isTrue,
       reason: 'the card $shown is brought inside the visible board $view',
     );
-    expect(boards.selected!.preferences.expandedStories, isEmpty, reason: 'the person opened no issue list');
+    expect(plans.boards.selected!.preferences.expandedStories, isEmpty, reason: 'the person opened no issue list');
 
     // Harm: a person who scrolled away while typing is pulled back on every key.
     tester

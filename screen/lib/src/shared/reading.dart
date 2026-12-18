@@ -22,3 +22,10 @@ String planningShown(String text, {bool multiline = true}) => text.replaceAll(
 );
 
 double? readMinutes(Object? value) => value is num && value.isFinite && value >= 0 ? value.toDouble() : null;
+
+/// [time] as a person types a latest end: `yyyy-MM-dd HH:mm`, local time.
+String planEndWords(DateTime time) {
+  String two(int value) => value.toString().padLeft(2, '0');
+  final year = time.year.toString().padLeft(4, '0');
+  return '$year-${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
+}

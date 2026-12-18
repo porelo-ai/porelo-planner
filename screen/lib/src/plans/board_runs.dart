@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import '../board/board_models.dart';
+import '../board/board_work.dart';
 import '../board/planning_board.dart';
 import '../shared/client.dart';
-import '../shared/hooks.dart';
 import '../shared/reading.dart';
 import 'plan_keys.dart';
 import 'planner_source.dart';
@@ -13,6 +13,8 @@ import 'story_work.dart';
 import 'story_work_order.dart';
 import 'task_runs.dart';
 import 'work_models.dart';
+import 'start_hooks.dart';
+import 'work_rule.dart';
 
 /// The runs beside a board.
 extension RunsOfBoard on ProjectBoard {
@@ -25,8 +27,9 @@ extension RunsOfBoard on ProjectBoard {
 /// The runs of a board's project: what its stories are at, whether one may be started or stopped, and the reservation
 /// of a start. The runs come from the planner on their own and are joined to the board by the ids of its stories and
 /// issues; what they are read with is the board's revision, so a start waits until both name one.
-class BoardRuns extends ChangeNotifier {
+class BoardRuns extends ChangeNotifier implements BoardWork {
   BoardRuns._(this.board) {
+    board.work = this;
     board.addListener(_boardChanged);
     board.whenClosed(dispose);
     _bind();
@@ -64,8 +67,22 @@ class BoardRuns extends ChangeNotifier {
   /// Whether the window marked a row of Needs you seen, handed in by the boards that made this board.
   bool Function(PlanningAttention row)? rowSeen;
 
-  /// The planner that keeps the runs.
-  PlannerSource get planner => board.planner;
+  PlannerSource _planner = NoPlanner();
+
+  /// The planner that keeps the runs; a [NoPlanner] where none are kept, and then no work is started.
+  PlannerSource get planner => _planner;
+
+  set planner(PlannerSource planner) {
+    if (_disposed || identical(planner, _planner) && _boundProject == project) return;
+    _planner = planner;
+    _bind();
+  }
+
+  @override
+  void leave() => planner = NoPlanner();
+
+  @override
+  void stopping(String story) => runOf(story).cancel();
 
   /// The project whose runs these are.
   String get project => board.project;
@@ -172,6 +189,7 @@ class BoardRuns extends ChangeNotifier {
   }
 
   /// Whether a start of [story] this window handed to Porelo is not reported by the planner yet.
+  @override
   bool startPending(String story) => _startsOn(planner).containsKey((project, story));
 
   /// An old completion must not release a newer form's reservation.
@@ -473,6 +491,7 @@ class BoardRuns extends ChangeNotifier {
   /// Whether a run of this planner works [issue] now: at work on it, or a run of a story holding it or its parent
   /// with a task at work or not ended. Runs not known count as one, so no move goes beside a run the screen cannot
   /// see; the planner's refusal is the last word on offers the screen does not show.
+  @override
   bool holds(BoardIssue issue) {
     if (planner is NoPlanner) return false;
     return !known ||

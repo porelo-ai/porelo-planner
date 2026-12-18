@@ -1,13 +1,12 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../shared/hooks.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
-import '../../plans/project_work.dart';
+import '../board_place.dart';
+import 'board_places.dart';
 
-/// What the planning screen hands the board page: the board, where the place stands and what the window gives for
-/// starting work, none of it kept by the page itself.
+/// What the planning screen hands the board page: the board, where the place stands and what fills its places, none of it kept by the page itself.
 class BoardSettings {
   /// Takes everything the board page reads from outside.
   const BoardSettings({
@@ -22,18 +21,10 @@ class BoardSettings {
     required this.onNeedsYou,
     required this.onStory,
     required this.onIssue,
-    required this.press,
-    this.chooseDiscussion,
-    required this.agents,
-    required this.wizards,
-    required this.machines,
-    required this.unavailableMachines,
+    required this.machine,
+    this.places = const NoPlaces(),
     required this.chooseDirectory,
-    required this.work,
   });
-
-  /// The running work of the board's project as the boards read it, or null where none is read.
-  final ValueListenable<ProjectWorkState>? work;
 
   /// The window's folder dialog, or null for the screen's typed path.
   final BoardChooseDirectory? chooseDirectory;
@@ -71,21 +62,9 @@ class BoardSettings {
   /// Opens an issue's page: its story, then the issue.
   final void Function(String, String) onIssue;
 
-  /// What the window does for a start the person pressed; null for nothing.
-  final PlanningPress? press;
+  /// The provider supplying the board.
+  final String machine;
 
-  /// Asks the person which agent and model discuss an idea; null where the board's own hooks or the work rule choose.
-  final PlanningChooseDiscussion? chooseDiscussion;
-
-  /// The agents a start may choose.
-  final PlanningAgents agents;
-
-  /// The window's wizard that shows Start work's steps, or null.
-  final PlanningWizards? wizards;
-
-  /// The machine each board's work runs on.
-  final Map<ProjectBoard, String> machines;
-
-  /// The machines that cannot be used now.
-  final List<String> unavailableMachines;
+  /// What fills the places of the board's page; each is empty without it.
+  final BoardPlaces places;
 }

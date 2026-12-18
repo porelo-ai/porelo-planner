@@ -34,7 +34,7 @@ void main() {
   // Harm: a closing dialog is notified or receives stale proposal state after disposal.
   test('a late proposal does not notify a disposed form', () async {
     final backend = _Delayed();
-    final board = ProjectBoard(backend, 'checkout', planner: backend);
+    final board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(board, board.stories.first, 'In analysis');
     var notifications = 0;
@@ -58,7 +58,7 @@ void main() {
   // Harm: repeated presses create duplicate work and a late start notifies a disposed dialog.
   test('only one pending start is sent and late completion is quiet', () async {
     final backend = _Delayed()..delayProposal = false;
-    final board = ProjectBoard(backend, 'checkout', planner: backend);
+    final board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(board, board.stories.firstWhere((story) => story.id == 'ST292'), 'Implementing');
     await work.load();
@@ -86,7 +86,7 @@ void main() {
     );
     ((storyMap['issues'] as List).first as Map<String, dynamic>).addAll({'readingStopped': true, 'rounds': 3});
     backend.boards['checkout'] = snapshot;
-    final board = ProjectBoard(backend, 'checkout', planner: backend);
+    final board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final story = board.stories.firstWhere((story) => story.id == 'ST292');
     final reading = ReadingDecision(PlanningAttention(board, story, issue: raisedOf(board, story.issues.first)));
@@ -116,7 +116,9 @@ void main() {
   // Harm: ordinary task commits prevent stopping a run because the confirmation captured an older revision.
   test('stop remains available when only the revision changes during confirmation', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'checkout', planner: backend)..runs.taskChanges = const NoTasks();
+    final board = ProjectBoard(backend, 'checkout')
+      ..runs.planner = backend
+      ..runs.taskChanges = const NoTasks();
     await Future<void>.delayed(Duration.zero);
     final revision = board.snapshot!.revision;
     final replacement = mockPlanningBoard()..['revision'] = 'replacement-run';

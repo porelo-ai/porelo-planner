@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../board_models.dart';
-import '../../plans/plan_keys.dart';
+import '../../shared/reading.dart';
 import 'board_problems.dart';
 
 /// The board's freshness as one line beside it, never as a dialog: why the planner's last look at the tracker failed,

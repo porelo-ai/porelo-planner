@@ -4,11 +4,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/hooks.dart';
 import '../../board/board_models.dart';
 import '../../board/planning_board.dart';
 import '../story_work.dart';
 import 'story_work_wizard.dart';
+import '../start_hooks.dart';
 
 /// Opens the start dialog for [story]'s work toward [target], or for [issues] of it alone; nothing is staged, so
 /// closing the dialog before a task starts leaves everything where it stood.

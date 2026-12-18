@@ -1,5 +1,4 @@
 import 'board_models.dart';
-import '../plans/run_models.dart';
 import 'story_issue_counts.dart';
 
 /// What a group of a story's issues holds, in the order the page shows the groups.
@@ -26,7 +25,7 @@ enum StoryGroupKind {
 /// One issue of a story's page with what it waits on and who works it.
 class StoryIssueRow {
   /// Takes the row's parts.
-  const StoryIssueRow(this.issue, {this.blockers = const [], this.runAgent});
+  const StoryIssueRow(this.issue, {this.blockers = const [], this.worker});
 
   /// The issue as the page lists it.
   final BoardIssue issue;
@@ -34,8 +33,8 @@ class StoryIssueRow {
   /// The open issues on the board it waits on; empty unless it is blocked.
   final List<BoardIssue> blockers;
 
-  /// The agent of the story's run task that works it now, or null when no task of a run works it.
-  final String? runAgent;
+  /// Who works it now, or null when nobody does.
+  final String? worker;
 }
 
 /// One group of a story's issues.
@@ -72,11 +71,12 @@ const _groupKinds = {
 ///
 /// An issue left to build is blocked while an issue it waits on stands in [board] and is not closed; [board] holds
 /// every issue the board knows, other stories' and those in no story too, and a blocker it lacks blocks nothing.
+/// [workerOf] names who works an issue now.
 List<StoryIssueGroup> groupStoryIssues({
   required List<BoardIssue> issues,
   required List<BoardIssue> board,
   required List<BoardState> states,
-  StoryRun? storyWork,
+  String? Function(BoardIssue issue)? workerOf,
 }) {
   final kinds = {for (final state in states) state.name: state.kind};
   final known = {for (final issue in issues) issue.id: issue, for (final issue in board) issue.id: issue};
@@ -86,10 +86,6 @@ List<StoryIssueGroup> groupStoryIssues({
   final otherRows = <StoryIssueRow>[];
   final byState = <String, List<StoryIssueRow>>{};
   for (final issue in issues) {
-    final agent = storyWork?.tasks
-        .where((task) => task.ended == null && task.agent.isNotEmpty && task.issues.contains(issue.id))
-        .firstOrNull
-        ?.agent;
     final building = open(issue) && kinds[issue.state] != 'REVIEW';
     final blockers = [
       if (building && issue.blockedByReported)
@@ -97,7 +93,7 @@ List<StoryIssueGroup> groupStoryIssues({
           // As the planner counts it: an issue that names itself and is open blocks itself.
           if (known[id] case final blocker? when open(blocker)) blocker,
     ];
-    final row = StoryIssueRow(issue, blockers: blockers, runAgent: agent);
+    final row = StoryIssueRow(issue, blockers: blockers, worker: workerOf?.call(issue));
     if (blockers.isNotEmpty) {
       blockedRows.add(row);
     } else if (_groupKinds.containsKey(kinds[issue.state])) {

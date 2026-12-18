@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -64,14 +65,14 @@ void main() {
       ],
     };
     final local = MockPlanningSource()..boards['alpha'] = building;
-    final boards = MachineBoards(FakePlanningClient([provider('local', local, project: 'alpha')]));
+    final plans = MachinePlans(FakePlanningClient([provider('local', local, project: 'alpha')]));
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await local.end();
     });
     await pumpEventQueue();
 
-    expect(boards.review.value, 1, reason: 'R1 alone stands in review; the two issues in review do not count');
+    expect(plans.boards.review.value, 1, reason: 'R1 alone stands in review; the two issues in review do not count');
   });
 
   // Harm: a hidden project's count replaces the shown board's, or a board that stopped answering keeps saying what
@@ -86,44 +87,44 @@ void main() {
       provider('local2', local, project: 'beta'),
       provider('remote', remote, project: 'alpha'),
     ]);
-    final boards = MachineBoards(client);
+    final plans = MachinePlans(client);
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await local.end();
       await remote.end();
     });
 
-    expect(boards.review.value, isNull, reason: 'nothing read yet');
+    expect(plans.boards.review.value, isNull, reason: 'nothing read yet');
     await pumpEventQueue();
 
-    expect(boards.review.value, 2, reason: 'the selected alpha board supplies its review count');
+    expect(plans.boards.review.value, 2, reason: 'the selected alpha board supplies its review count');
 
     local.fail(StateError('gone'));
     await pumpEventQueue();
 
     // The other machine that plans alpha supplies the board once the shown one stopped answering.
-    expect(boards.sourceOf(boards.selected!), 'remote');
-    expect(boards.review.value, 1, reason: 'the count is the other machine\'s, never the failed board\'s');
+    expect(plans.boards.sourceOf(plans.boards.selected!), 'remote');
+    expect(plans.boards.review.value, 1, reason: 'the count is the other machine\'s, never the failed board\'s');
 
     remote.fail(StateError('gone'));
     await pumpEventQueue();
 
-    expect(boards.review.value, isNull, reason: 'no board of alpha answers any more');
+    expect(plans.boards.review.value, isNull, reason: 'no board of alpha answers any more');
   });
 
   // Harm: a count once known turns into "?" while a move is saved, so every move blanks the window's count.
   test('the count known before a move stays while it is saved', () async {
     // S2 of the small board stands in Review.
     final source = _HeldSource({...smallBoard(), 'work': _work});
-    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
-    addTearDown(boards.dispose);
+    final plans = MachinePlans(FakePlanningClient([provider('local', source)]));
+    addTearDown(plans.dispose);
     await pumpEventQueue();
-    expect(boards.review.value, 1, reason: 'the count as read');
+    expect(plans.boards.review.value, 1, reason: 'the count as read');
 
-    final moving = boards.selected!.move('S1', 'Review');
+    final moving = plans.boards.selected!.move('S1', 'Review');
     await pumpEventQueue();
 
-    expect(boards.review.value, 1, reason: 'the count known before the move, until the read after it');
+    expect(plans.boards.review.value, 1, reason: 'the count known before the move, until the read after it');
     source.gate.complete();
     await moving;
   });

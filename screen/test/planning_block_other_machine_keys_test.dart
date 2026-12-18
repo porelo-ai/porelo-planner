@@ -185,22 +185,22 @@ void main() {
     final (block, board) = await opened(tester);
 
     block.keys.released(
-      source: board.planner,
+      source: board.runs.planner,
       project: 'demo',
       story: 'ST1',
       until: DateTime.now().add(const Duration(days: 1)),
       reserve: 0,
       replaces: null,
     );
-    block.keys.workSeen(board.planner, 'demo', 'ST1', 'r9');
-    block.keys.keysRead(board.planner, 'demo', const PlanRunKeys(run: 'r9', keysWanted: 2, keysLeft: 0));
+    block.keys.workSeen(board.runs.planner, 'demo', 'ST1', 'r9');
+    block.keys.keysRead(board.runs.planner, 'demo', const PlanRunKeys(run: 'r9', keysWanted: 2, keysLeft: 0));
     for (var turn = 0; turn < 5; turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 100));
     }
 
     expect(stock.held('b-id', 'demo', 'planner/r9'), 2, reason: 'certified on the machine of the board');
-    expect(block.keys.planOf(board.planner, 'demo', 'r9')?.refusal, isNull, reason: 'the window was not refused');
+    expect(block.keys.planOf(board.runs.planner, 'demo', 'r9')?.refusal, isNull, reason: 'the window was not refused');
     await closed(tester, block);
   });
 
@@ -219,7 +219,7 @@ void main() {
       reason: 'that machine\'s planner was asked for the project\'s work',
     );
     expect(
-      block.keys.keysOf(board.planner, 'demo', 'r9')?.keysWanted,
+      block.keys.keysOf(board.runs.planner, 'demo', 'r9')?.keysWanted,
       2,
       reason: 'the keys its run wants are known, so a released plan is certified to them',
     );

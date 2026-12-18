@@ -171,7 +171,7 @@ void main() {
     host.machines.value = [_machine('here', here: true), _machine('box', kind: 'host')];
     final block = _block(host, MockPlanningClient.of(source));
     addTearDown(block.dispose);
-    final story = planningPlaceWritten(const PlanningPlace(project: 'demo', story: 'ST1'));
+    final story = planningPlaceWritten(const BoardPlace(project: 'demo', story: 'ST1'));
     expect(block.above(BlockPlace(place: story))!.machine, 'here', reason: 'no machine is this computer');
     expect(
       block.above(BlockPlace(place: story, machine: 'box'))!.machine,
@@ -211,9 +211,13 @@ void main() {
     final rows = block.entries('here').value;
     expect(rows.map((entry) => entry.id), ['planning', 'board', 'plans'], reason: 'the three rows');
     expect(rows.map((entry) => (entry.count, entry.countWords)), everyElement((null, null)), reason: 'never 0');
-    expect(planningPlaceOf(rows.first.place).filter, PlanningFilter.review, reason: 'the row opens the reviews');
+    expect(
+      (planningPlaceOf(rows.first.place) as BoardPlace).filter,
+      PlanningFilter.review,
+      reason: 'the row opens the reviews',
+    );
     final board = rows.singleWhere((entry) => entry.id == 'board');
-    expect(planningPlaceOf(board.place).filter, isNull, reason: 'the Board row opens the plain board');
+    expect((planningPlaceOf(board.place) as BoardPlace).filter, isNull, reason: 'the Board row opens the plain board');
     expect(block.entries(null).value, isEmpty, reason: 'nothing of planning stands at the top');
     expect(block.entries('a machine').value, isEmpty, reason: 'a machine the window does not list has none');
   });
@@ -230,16 +234,20 @@ void main() {
       '?',
     ]) {
       final place = planningPlaceOf(text);
-      expect((place.story, place.view, place.filter), (null, PlanningView.board, null), reason: text);
+      expect(
+        place,
+        isA<BoardPlace>().having((each) => (each.story, each.filter), 'what it opens', (null, null)),
+        reason: text,
+      );
     }
-    expect(planningPlaceOf(null), const PlanningPlace());
+    expect(planningPlaceOf(null), const BoardPlace());
   });
 
   test('a place is read back as it was written', () {
     for (final place in const [
-      PlanningPlace(),
-      PlanningPlace(project: 'a&b=c d', source: 'mü?', story: 'r#1', issue: 'r#2', view: PlanningView.plans),
-      PlanningPlace(project: 'p', filter: PlanningFilter.review),
+      BoardPlace(),
+      PlansPlace(project: 'a&b=c d', source: 'mü?', story: 'r#1', issue: 'r#2'),
+      BoardPlace(project: 'p', filter: PlanningFilter.review),
     ]) {
       expect(planningPlaceOf(planningPlaceWritten(place)), place);
     }
@@ -278,17 +286,17 @@ void main() {
 
     // Harm: an issue of no story goes up to an empty story's page instead of the board it was opened from.
     final alone = BlockPlace(
-      place: planningPlaceWritten(const PlanningPlace(project: 'demo', story: '', issue: 'B900')),
+      place: planningPlaceWritten(const BoardPlace(project: 'demo', story: '', issue: 'B900')),
     );
     final up = planningPlaceOf(block.above(alone)!.place);
-    expect((up.project, up.story, up.issue, up.view), ('demo', null, null, PlanningView.board));
+    expect(up, const BoardPlace(project: 'demo'));
 
     // Harm: the list of the review count stands under no row, so the window selects and unfolds none.
     final filtered = BlockPlace(
-      place: planningPlaceWritten(const PlanningPlace(project: 'demo', filter: PlanningFilter.review)),
+      place: planningPlaceWritten(const BoardPlace(project: 'demo', filter: PlanningFilter.review)),
     );
     final under = planningPlaceOf(block.above(filtered)!.place);
-    expect((under.project, under.filter, under.view), ('demo', null, PlanningView.board));
+    expect(under, const BoardPlace(project: 'demo'));
     expect(block.above(block.above(filtered)!), isNull);
   });
 
@@ -312,7 +320,7 @@ void main() {
     addTearDown(block.dispose);
     host.go(
       BlockPlace(
-        place: planningPlaceWritten(PlanningPlace(project: 'demo', view: PlanningView.plan, plan: draft.id)),
+        place: planningPlaceWritten(PlansPlace(project: 'demo', plan: draft.id, view: PlansView.plan)),
       ),
     );
     await tester.pumpWidget(_Window(block, host));
@@ -353,7 +361,7 @@ void main() {
     block.boards.select('first');
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first', reason: 'one place is applied once');
-    host.go(BlockPlace(place: planningPlaceWritten(const PlanningPlace(project: 'first'))));
+    host.go(BlockPlace(place: planningPlaceWritten(const BoardPlace(project: 'first'))));
     await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'first');
   });
@@ -373,11 +381,11 @@ void main() {
     PlanningPlace row() =>
         planningPlaceOf(block.entries('here').value.singleWhere((entry) => entry.id == 'planning').place);
     expect(block.boards.selected!.project, 'first');
-    expect((row().project, row().filter), ('first', PlanningFilter.review));
+    expect((row().project, (row() as BoardPlace).filter), ('first', PlanningFilter.review));
 
     block.boards.select('second');
     await tester.pump(const Duration(seconds: 1));
-    expect((row().project, row().filter), ('second', PlanningFilter.review));
+    expect((row().project, (row() as BoardPlace).filter), ('second', PlanningFilter.review));
   });
 
   // Harm: a shortcut or the finder runs a move on another provider's board than the one it was chosen for.
@@ -701,7 +709,7 @@ void main() {
     final window = BlockPlanningHost(host, planner: 'planner');
     host.machines.value = [_machine('away', current: true), _machine('here', here: true)];
 
-    window.go(const PlanningPlace(project: 'checkout', story: 'ST291'));
+    window.go(const BoardPlace(project: 'checkout', story: 'ST291'));
 
     expect(host.place?.machine, 'here');
     expect(planningPlaceOf(host.place?.place).story, 'ST291');
@@ -818,13 +826,13 @@ void main() {
     addTearDown(block.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(planningPlaceOf(block.entries('here').value.first.place).filter, PlanningFilter.review);
+    expect((planningPlaceOf(block.entries('here').value.first.place) as BoardPlace).filter, PlanningFilter.review);
 
     final none = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 0)))]));
     addTearDown(none.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(planningPlaceOf(none.entries('here').value.first.place).filter, isNull);
+    expect((planningPlaceOf(none.entries('here').value.first.place) as BoardPlace).filter, isNull);
   });
 
   // Harm: the window's closing is asked as a move to another page.

@@ -13,7 +13,7 @@ void main() {
   late StoryWork work;
   setUp(() async {
     backend = MockPlanningSource();
-    board = ProjectBoard(backend, 'checkout', planner: backend);
+    board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
     await _turn();
     work = planningStoryWork(board, board.stories.firstWhere((story) => story.id == 'ST292'), 'Implementing');
     await work.load();

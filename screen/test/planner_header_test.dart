@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
@@ -30,7 +31,7 @@ Map<String, dynamic> _board() => {
   'revision': 'r1',
 };
 
-late MachineBoards _boards;
+late MachinePlans _boards;
 late MockPlanningSource _source;
 
 Future<MachineHost> _show(
@@ -46,7 +47,7 @@ Future<MachineHost> _show(
   final source = MockPlanningSource()
     ..boards['checkout'] = _board()
     ..boards['other'] = _board();
-  final boards = MachineBoards(
+  final plans = MachinePlans(
     FakePlanningClient([
       PlanningProvider(
         name: 'local',
@@ -57,17 +58,17 @@ Future<MachineHost> _show(
       ),
     ]),
   );
-  _boards = boards;
+  _boards = plans;
   _source = source;
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     await source.end();
   });
   final host = MachineHost(machine: _laptop, machines: machines ?? [_laptop, _build], projects: projects);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
@@ -321,9 +322,9 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     _source.moveGate = Completer<void>();
-    final moving = _boards.selected!.move('StoryOne', 'Done');
+    final moving = _boards.boards.selected!.move('StoryOne', 'Done');
     await settle(tester);
-    expect(_boards.selected!.sendsMoves, isTrue, reason: 'the planner has not answered the move');
+    expect(_boards.boards.selected!.sendsMoves, isTrue, reason: 'the planner has not answered the move');
 
     await _openMenu(tester);
     await tester.tap(find.byKey(const Key('planning-project-item far')));
@@ -368,7 +369,7 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..boards['other'] = _board();
-    final boards = MachineBoards(
+    final plans = MachinePlans(
       FakePlanningClient([
         PlanningProvider(
           name: 'local',
@@ -380,13 +381,13 @@ void main() {
       ]),
     );
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await source.end();
     });
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: TestHost()),
+          body: planningView(plans: plans, host: TestHost()),
         ),
       ),
     );
@@ -398,7 +399,7 @@ void main() {
     await tester.tap(find.text('other').last);
     await settle(tester);
 
-    expect(boards.selected?.project, 'other', reason: 'the choice switches the board');
+    expect(plans.boards.selected?.project, 'other', reason: 'the choice switches the board');
   });
 
   // Harm: while the window lists no machine that is this computer there is no way to switch projects.
@@ -410,7 +411,7 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..boards['other'] = _board();
-    final boards = MachineBoards(
+    final plans = MachinePlans(
       FakePlanningClient([
         PlanningProvider(
           name: 'local',
@@ -422,14 +423,14 @@ void main() {
       ]),
     );
     addTearDown(() async {
-      boards.dispose();
+      plans.dispose();
       await source.end();
     });
     final host = MachineHost(machine: null, machines: [_build], projects: [_open('checkout', 1), _open('other', 0)]);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );
@@ -444,13 +445,13 @@ void main() {
       ..physicalSize = const Size(1280, 800)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final boards = MachineBoards(FakePlanningClient([]));
-    addTearDown(boards.dispose);
+    final plans = MachinePlans(FakePlanningClient([]));
+    addTearDown(plans.dispose);
     final host = MachineHost(machine: _laptop, machines: [_laptop], projects: null);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: planningView(boards: boards, host: host),
+          body: planningView(plans: plans, host: host),
         ),
       ),
     );
@@ -464,7 +465,7 @@ void main() {
   testWidgets('the header stands over a story\'s page too', (tester) async {
     final host = await _show(tester, [_open('checkout', 1)]);
     expect(find.byKey(const Key('planning-summary stories')), findsOneWidget, reason: 'the board is shown first');
-    host.go(const PlanningPlace(project: 'checkout', source: 'local', story: 'S1'));
+    host.go(const BoardPlace(project: 'checkout', source: 'local', story: 'S1'));
     await settle(tester);
 
     expect(find.byKey(const Key('planning-summary stories')), findsNothing, reason: 'the board is left');

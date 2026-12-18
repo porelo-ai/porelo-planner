@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
 
@@ -75,9 +75,9 @@ Future<({Duration open, Duration back, Duration fold})> _times(WidgetTester test
     planner: source,
   );
   final client = MockPlanningClient(() => [provider], currentProvider: () => 'local');
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   Widget shown(bool planning) => MaterialApp(
-    home: Scaffold(body: planning ? planningView(boards: boards) : const SizedBox.shrink()),
+    home: Scaffold(body: planning ? planningView(plans: plans) : const SizedBox.shrink()),
   );
   await tester.pumpWidget(shown(true));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -87,7 +87,7 @@ Future<({Duration open, Duration back, Duration fold})> _times(WidgetTester test
     await tester.pumpWidget(shown(false));
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: planningView(boards: boards)),
+        home: Scaffold(body: planningView(plans: plans)),
       ),
     );
     await tester.pump();
@@ -104,7 +104,7 @@ Future<({Duration open, Duration back, Duration fold})> _times(WidgetTester test
     await tester.pump();
   });
   await tester.pumpWidget(const SizedBox.shrink());
-  boards.dispose();
+  plans.dispose();
   client.dispose();
   await tester.runAsync(source.end);
   return (open: open, back: back, fold: fold);

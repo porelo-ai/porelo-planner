@@ -60,7 +60,7 @@ Future<void> _turn() => Future<void>.delayed(Duration.zero);
 /// A board whose watch is open and live, but whose board has a fault.
 Future<(_Source, ProjectBoard)> _faultyBoard() async {
   final source = _Source();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   addTearDown(board.dispose);
   source.watches.single.add(_board(['a fault']));
   await _turn();

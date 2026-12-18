@@ -62,7 +62,7 @@ class BoardWayOn {
   final VoidCallback run;
 }
 
-/// Opens a planning destination on the provider that supplied it, keeping the view and filter the screen shows.
+/// Opens a planning destination on the provider that supplied it, keeping the page the screen shows.
 BoardAction openPlanningAction(
   MachineBoards boards,
   PlanningHost host,
@@ -73,15 +73,8 @@ BoardAction openPlanningAction(
   id: 'planning.open/${boards.sourceOf(board)}/${board.project}/$story${issue == null ? '' : '/$issue'}',
   label: issue == null ? 'Open story $story' : 'Open issue $issue',
   unavailable: board.disposed ? 'The planning source is no longer watched.' : null,
-  // The view and filter it was opened from stay with it, so the way back returns to them.
-  run: () => host.go(
-    host.place.copyWith(
-      project: () => board.project,
-      source: () => boards.sourceOf(board),
-      story: () => story,
-      issue: () => issue,
-    ),
-  ),
+  // What the page it was opened from keeps of its own stays with it, so the way back returns to them.
+  run: () => host.go(host.place.to(project: board.project, source: boards.sourceOf(board), story: story, issue: issue)),
 );
 
 /// Moves an issue at once: previewed, then saved, or asked about first when the preview warns; against the board's

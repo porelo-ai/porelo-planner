@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/http_sources.dart';
@@ -2897,7 +2898,7 @@ void main() {
       }, status: 202);
       planner.routes['PUT /projects/demo/stories/ST1/issues'] = () =>
           saved(boardAt('r3', first: 'Finished', hung: true), const {});
-      final board = ProjectBoard(source.tracker, 'demo', planner: source.planner, readWait: readWait);
+      final board = ProjectBoard(source.tracker, 'demo', readWait: readWait)..runs.planner = source.planner;
       addTearDown(board.dispose);
       await untilHolds(() => streams.opened.isNotEmpty, 'the stream');
       streams.opened.last.add(wholeEvent(held));

@@ -6,10 +6,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/shared/hooks.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
-import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
@@ -28,7 +27,7 @@ Future<(MockPlanningSource, ProjectBoard)> _board(WidgetTester tester, {Map<Stri
   final source = MockPlanningSource();
   source.boards['demo'] = mockPlanningBoard();
   if (plan != null) source.plans['demo'] = plan;
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -79,9 +78,8 @@ List<String> _draftIssues(MockPlanningSource source) => [
 void main() {
   // Harm: the window has no way to the plan, or a place naming it opens the board.
   test('the block names a Plan view, kept in the text of its place', () {
-    expect(PlanningView.values, contains(PlanningView.plan));
-    final text = planningPlaceWritten(const PlanningPlace(project: 'demo', view: PlanningView.plan));
-    expect(planningPlaceOf(text).view, PlanningView.plan);
+    final text = planningPlaceWritten(const PlansPlace(project: 'demo', view: PlansView.plan));
+    expect(planningPlaceOf(text), const PlansPlace(project: 'demo', view: PlansView.plan));
   });
 
   // Harm: the plan the planner computed is not what the person sees, by lane and name.
@@ -603,7 +601,7 @@ void main() {
     ) async {
       final source = MockPlanningSource()..boardGate = Completer<void>();
       source.boards['demo'] = mockPlanningBoard();
-      final board = ProjectBoard(source, 'demo', planner: source);
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
       addTearDown(() async {
         board.dispose();
         await tester.runAsync(source.end);

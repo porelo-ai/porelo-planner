@@ -2,14 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
 
 /// A board of one story whose planner names [unlisted] as the issues outside the project, shown through [host]; its
-/// source and boards.
-Future<(MockPlanningSource, MachineBoards)> _showBoard(
+/// source and plans.
+Future<(MockPlanningSource, MachinePlans)> _showBoard(
   WidgetTester tester,
   TestHost host, {
   List<Map<String, Object?>>? unlisted,
@@ -40,21 +41,21 @@ Future<(MockPlanningSource, MachineBoards)> _showBoard(
     PlanningProvider(name: 'local', connected: true, projects: ['checkout'], tracker: backend, planner: backend),
   ];
   final client = MockPlanningClient(() => providers, currentProvider: () => 'local');
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
   await settle(tester);
-  return (backend, boards);
+  return (backend, plans);
 }
 
 Map<String, Object?> _issue(
@@ -180,13 +181,13 @@ void main() {
   // change, so the window slows on each one.
   testWidgets('the actions name at most a fixed number of issues outside the project', (tester) async {
     final host = TestHost();
-    final (_, boards) = await _showBoard(
+    final (_, plans) = await _showBoard(
       tester,
       host,
       unlisted: [for (var n = 1; n <= planningUnlistedActions + 50; n++) _issue('own#$n', 'By hand $n')],
     );
 
-    final named = planningActions(boards, host).where((action) => action.label.startsWith('Open issue own#'));
+    final named = planningActions(plans.boards, host).where((action) => action.label.startsWith('Open issue own#'));
     expect(named, hasLength(planningUnlistedActions));
     expect(named.first.label, 'Open issue own#1 in browser', reason: 'the first ones in the planner\'s order');
   });

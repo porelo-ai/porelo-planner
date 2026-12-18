@@ -19,7 +19,7 @@ void main() {
   // Harm: a refused, unsupported or lost save leaves the card looking moved, and the person believes it was.
   test('every failed save returns the card to its reported state and says why', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     addTearDown(() async {
       board.dispose();
       await backend.end();
@@ -43,7 +43,7 @@ void main() {
   // Harm: a watch masks missing application of the save acknowledgement.
   test('a save applies confirmed issue identities before a later listing or watch', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     addTearDown(() async {
       board.dispose();
       await backend.end();
@@ -61,7 +61,7 @@ void main() {
   // Harm: a failed parent read prevents a successful issue refresh from reaching the screen.
   test('successful issue changes survive a failed parent refresh', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     addTearDown(() async {
       board.dispose();
       await backend.end();
@@ -92,7 +92,8 @@ void main() {
     (data['states'] as List).removeWhere(
       (state) => (state as Map)['kind'] == 'WORKING' && state['name'] != 'Investigating',
     );
-    final a = ProjectBoard(first, 'demo', planner: first), b = ProjectBoard(second, 'demo', planner: second);
+    final a = ProjectBoard(first, 'demo')..runs.planner = first,
+        b = ProjectBoard(second, 'demo')..runs.planner = second;
     await tester.runAsync(_turn);
     final work = planningStoryWork(
       a,

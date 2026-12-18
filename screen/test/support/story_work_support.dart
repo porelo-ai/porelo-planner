@@ -72,7 +72,7 @@ Future<void> nextUntil(WidgetTester tester, Finder target) async {
 
 /// The window's place as a test holds it: where the screen stands, and every move it asked for.
 class TestHost extends ChangeNotifier implements PlanningHost {
-  PlanningPlace _place = const PlanningPlace();
+  PlanningPlace _place = const BoardPlace();
 
   /// The places the screen went to, in order.
   final List<PlanningPlace> history = [];
@@ -111,13 +111,13 @@ class NoTasks implements PlanningTaskChanges {
 
 /// The planning screen over [boards], starting on the stand-in and choosing from [agents].
 PlanningScreen planningView({
-  required MachineBoards boards,
+  required MachinePlans plans,
   PlanningHost? host,
   PlanningAgents? agents,
   Widget? pageButton,
   Widget? pageNote,
 }) => PlanningScreen(
-  boards: boards,
+  plans: plans,
   host: host ?? TestHost(),
   press: null,
   taskChanges: const NoTasks(),
@@ -125,3 +125,27 @@ PlanningScreen planningView({
   pageButton: pageButton,
   pageNote: pageNote,
 );
+
+/// What the runs of [board] fill its pages with, whose tasks [onTask] opens and [unavailable] refuses; no start is
+/// offered.
+RunPlaces runPlaces(
+  ProjectBoard board, {
+  void Function(String task)? onTask,
+  String? Function(String task)? unavailable,
+}) {
+  board.runs.taskChanges = _Tasks(onTask ?? (_) {}, unavailable ?? (_) => null);
+  return RunPlaces(board, hooks: null, host: null, machine: '', work: null);
+}
+
+class _Tasks implements PlanningTaskChanges {
+  _Tasks(this._open, this._unavailable);
+
+  final void Function(String task) _open;
+  final String? Function(String task) _unavailable;
+
+  @override
+  String? unavailable(ProjectBoard board, String task) => _unavailable(task);
+
+  @override
+  void open(ProjectBoard board, String task) => _open(task);
+}

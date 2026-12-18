@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../plan_keys.dart';
 import '../../board/planning_board.dart';
+import '../../shared/reading.dart';
 
 /// What the screen says of the keys of one run: that it waits for more than are certified, with Certify more, and the
 /// window's words where it refused to certify.
@@ -31,7 +32,7 @@ class PlanKeysNotice extends StatelessWidget {
     return ListenableBuilder(
       listenable: keys,
       builder: (context, _) {
-        final (source, project) = (board.planner, board.project);
+        final (source, project) = (board.runs.planner, board.project);
         final read = keys.keysOf(source, project, run);
         final plan = keys.planOf(source, project, run);
         final waiting = keys.waiting(source, project, run);
@@ -86,7 +87,7 @@ class PlanKeysNotice extends StatelessWidget {
 Future<void> planCertifyMore(BuildContext context, ProjectBoard board, String run, double? minutes) async {
   final keys = board.runs.keys;
   if (keys == null) return;
-  final (source, project) = (board.planner, board.project);
+  final (source, project) = (board.runs.planner, board.project);
   // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
   var end = keys.endOf(source, project, run);
   end ??= await _askEnd(context, keys, minutes);
@@ -119,7 +120,7 @@ class PlanCertifyMore extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: TextButton(
           key: const Key('plan-certify-more'),
-          onPressed: keys.planOf(board.planner, board.project, run)?.certifying == true
+          onPressed: keys.planOf(board.runs.planner, board.project, run)?.certifying == true
               ? null
               : () => planCertifyMore(context, board, run, minutes),
           child: const Text('Certify more'),

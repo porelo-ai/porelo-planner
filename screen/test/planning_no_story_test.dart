@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -164,7 +165,7 @@ Future<void> _turn() => Future<void>.delayed(Duration.zero);
     ],
     'issues': [_looseIssue()],
   };
-  final board = ProjectBoard(source, 'demo', planner: source, readWait: readWait);
+  final board = ProjectBoard(source, 'demo', readWait: readWait)..runs.planner = source;
   addTearDown(() async {
     board.dispose();
     await source.end();
@@ -198,7 +199,7 @@ void main() {
       ...smallBoard(),
       'issues': [_looseIssue(), warned],
     };
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await source.end();
@@ -460,7 +461,7 @@ void main() {
     board.expandNoStory('Backlog');
     board.showAllNoStory('Backlog');
     source.boards['other'] = {...source.board('demo')};
-    await board.changeProject(source, 'other', planner: source);
+    await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
     await _turn();
     expect(board.preferences.expandedNoStoryStates, isEmpty);
     expect(board.preferences.allNoStoryStates, isEmpty);

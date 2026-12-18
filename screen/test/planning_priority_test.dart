@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -46,16 +47,16 @@ Map<String, dynamic> _oneColumn() {
   };
 }
 
-Future<MachineBoards> _show(WidgetTester tester, _Source source) async {
+Future<MachinePlans> _show(WidgetTester tester, _Source source) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   final host = TestHost();
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     host.dispose();
     await source.close();
@@ -63,13 +64,13 @@ Future<MachineBoards> _show(WidgetTester tester, _Source source) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: host),
+        body: planningView(plans: plans, host: host),
       ),
     ),
   );
   source.send('demo');
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 List<String> _ids(List<BoardStory> stories) => [for (final story in stories) story.id];
@@ -81,8 +82,8 @@ void main() {
     tester,
   ) async {
     final source = _Source(_oneColumn());
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
     expect(_ids(board.cards('Backlog')), ['S1', 'S2'], reason: 'High sorts before Medium');
 
     await tester.tap(find.byKey(const Key('planning-menu S2')));
@@ -150,8 +151,8 @@ void main() {
       ..priorityFailure = const PlanningRefusal('ItemChanged', {
         'changed': ['S2'],
       });
-    final boards = await _show(tester, source);
-    final board = boards.selected!;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
 
     expect(await board.setPriority('S2', 'Low'), isFalse, reason: 'the planner refused it');
 
@@ -171,7 +172,7 @@ void main() {
           story['id'] == 'S2' ? {...story, 'leastPriority': 'Medium'} : story,
       ],
     });
-    final boards = await _show(tester, source);
+    final plans = await _show(tester, source);
 
     await tester.tap(find.byKey(const Key('planning-menu S2')));
     await settle(tester);
@@ -190,15 +191,15 @@ void main() {
       reason: 'Low and Lowest say why',
     );
 
-    expect(await boards.selected!.setPriority('S2', 'Low'), isFalse, reason: 'the board refuses it itself');
+    expect(await plans.boards.selected!.setPriority('S2', 'Low'), isFalse, reason: 'the board refuses it itself');
     expect(source.priorities, isEmpty, reason: 'nothing reached the planner');
-    expect(boards.selected!.actionProblem, 'No priority: its open issues ask for Medium or higher.');
+    expect(plans.boards.selected!.actionProblem, 'No priority: its open issues ask for Medium or higher.');
   });
 
   // Harm: the story page offering a priority the planner refuses.
   testWidgets('the story page offers no priority below the story\'s open issues', (tester) async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     final detail = ItemDetail(board, 'ST291', null);
     addTearDown(() async {
       detail.dispose();
@@ -215,8 +216,7 @@ void main() {
               builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
-                onTask: (_) {},
-                taskUnavailable: (_) => null,
+                places: runPlaces(detail.board),
                 openLink: (_) async {},
               ),
             ),
@@ -262,7 +262,7 @@ void main() {
   // Harm: a priority sent against no board, or while a save runs, would be refused as stale or race the save.
   test('no priority is sent while the board is not live', () async {
     final source = _Source(_oneColumn());
-    final board = ProjectBoard(source, 'demo', planner: source);
+    final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(() async {
       board.dispose();
       await source.close();
@@ -278,7 +278,7 @@ void main() {
     tester,
   ) async {
     final backend = MockPlanningSource()..moveGate = Completer<void>();
-    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     final detail = ItemDetail(board, 'ST291', null);
     addTearDown(() async {
       detail.dispose();
@@ -294,8 +294,7 @@ void main() {
               builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
-                onTask: (_) {},
-                taskUnavailable: (_) => null,
+                places: runPlaces(detail.board),
                 openLink: (_) async {},
               ),
             ),

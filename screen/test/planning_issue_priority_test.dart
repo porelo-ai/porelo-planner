@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -55,7 +56,7 @@ Map<String, dynamic> _board() => {
 /// The page of story ST1, or of its [issue], [width] wide, and the source it reads.
 Future<MockPlanningSource> _show(WidgetTester tester, {String? issue, double width = 1600}) async {
   final source = MockPlanningSource()..boards['demo'] = _board();
-  final board = ProjectBoard(source, 'demo', planner: source);
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   tester.view
     ..physicalSize = Size(width, 2000)
@@ -77,16 +78,14 @@ Future<MockPlanningSource> _show(WidgetTester tester, {String? issue, double wid
                 ? BoardStoryView(
                     detail: detail,
                     onIssue: (_) {},
-                    onTask: (_) {},
-                    taskUnavailable: (_) => null,
+                    places: runPlaces(detail.board),
                     openLink: (_) async {},
                   )
                 : BoardIssueView(
                     detail: detail,
                     onStory: (_) {},
                     onIssue: (_) {},
-                    onTask: (_) {},
-                    taskUnavailable: (_) => null,
+                    places: runPlaces(detail.board),
                     openLink: (_) async {},
                   ),
           ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -75,7 +76,7 @@ class _Unshown extends _Counting {
 }
 
 /// Shows a board without stories whose repositories carry [warnings].
-Future<MachineBoards> _show(
+Future<MachinePlans> _show(
   WidgetTester tester,
   MockPlanningSource backend,
   List<Object> warnings, {
@@ -108,21 +109,21 @@ Future<MachineBoards> _show(
     ],
     currentProvider: () => 'local',
   );
-  final boards = MachineBoards(client);
+  final plans = MachinePlans(client);
   addTearDown(() async {
-    boards.dispose();
+    plans.dispose();
     client.dispose();
     await backend.end();
   });
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: planningView(boards: boards, host: TestHost()),
+        body: planningView(plans: plans, host: TestHost()),
       ),
     ),
   );
   await settle(tester);
-  return boards;
+  return plans;
 }
 
 Future<void> _answered(WidgetTester tester) async {
@@ -139,7 +140,7 @@ void main() {
     tester,
   ) async {
     final backend = MockPlanningSource();
-    final boards = await _show(tester, backend, [_labels()]);
+    final plans = await _show(tester, backend, [_labels()]);
     expect(
       find.byKey(const Key('planning-repository-warning repo-a TopicLabels')),
       findsOneWidget,
@@ -161,7 +162,7 @@ void main() {
       ],
       reason: 'every call it makes on the forge, in its order, a Delete saying it takes the label off every issue',
     );
-    final asked = boards.selected!.correctionQuestion!;
+    final asked = plans.boards.selected!.correctionQuestion!;
 
     await tester.tap(find.byKey(const Key('planning-correction-confirm')));
     await _answered(tester);
@@ -213,7 +214,7 @@ void main() {
           'repositoryWarnings': [_labels()],
           'revision': 'r1',
         };
-        final board = ProjectBoard(backend, 'demo', planner: backend, readWait: const Duration(milliseconds: 40));
+        final board = ProjectBoard(backend, 'demo', readWait: const Duration(milliseconds: 40))..runs.planner = backend;
         addTearDown(() async {
           board.dispose();
           await backend.end();
@@ -291,7 +292,7 @@ void main() {
   // did not see.
   testWidgets('a repository correction refused as no longer standing is said and the board read again', (tester) async {
     final backend = _Counting();
-    final boards = await _show(tester, backend, [_labels()]);
+    final plans = await _show(tester, backend, [_labels()]);
     await tester.tap(find.byKey(_offer));
     await _answered(tester);
     backend.moveFailure = mockRefusal('CorrectionRefused', {
@@ -304,11 +305,11 @@ void main() {
     await tester.tap(find.byKey(const Key('planning-correction-confirm')));
     await _answered(tester);
 
-    final said = boards.selected!.actionProblem;
+    final said = plans.boards.selected!.actionProblem;
     expect(said, startsWith('repo-a was not set right: '), reason: 'said as the screen words it');
     expect(said, isNot(contains('urn:')));
     expect(backend.opened, greaterThan(opened), reason: 'the stream is opened anew for the board');
-    expect(boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
+    expect(plans.boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
   });
 
   // Harm: a correction of a kind the window cannot show is offered as a write on the forge.

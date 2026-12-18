@@ -3,16 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../../shared/hooks.dart';
 import '../run_models.dart';
 import '../../shared/reading.dart';
-import '../plan_keys.dart';
 import '../../board/planning_board.dart';
 import '../../board/story_issue_counts.dart';
 import '../story_work.dart';
 import '../story_work_order.dart';
-import '../../board/ui/planning_detail_widgets.dart' show planningKindText, planningRoleText;
 import '../../shared/ui/style.dart';
+import '../start_hooks.dart';
+import 'run_widgets.dart';
+import '../../shared/task_role.dart';
 
 /// What a proposal the board has moved past says.
 const _stale = 'The board changed or is no longer live. Cancel and open Start work again.';
