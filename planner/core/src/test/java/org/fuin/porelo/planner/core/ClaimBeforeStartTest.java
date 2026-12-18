@@ -966,4 +966,203 @@ class ClaimBeforeStartTest extends WorkRunSupport {
 
         assertThat(planner.calls).as("the offer starts as ordered").hasSize(1);
     }
+
+    /** Two free issues a Start analyzes, so its rule is not the building one. */
+    private static Fixture notBuilding() {
+        final Fixture f = twoFree();
+        final org.fuin.porelo.planner.store.StageResult.Kind kind =
+                org.fuin.porelo.planner.store.StageResult.Kind.ANALYSIS;
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                List.of("Backlog"),
+                                "Review",
+                                null,
+                                null,
+                                WorkRule.Per.REPOSITORY,
+                                List.of("AGENT"),
+                                "Analyze {story}: {issues}; {tasks}",
+                                Map.of("codex", "model"),
+                                Map.of(),
+                                kind,
+                                Roles.forRule(null, kind)));
+        return f;
+    }
+
+    @Test
+    void aStartThatNoLongerFitsAsksThePersonWithItsReasonAcrossARestartAndCanBeMadeAgain() {
+        // Harm: the person's start vanishes: no task runs, nothing says why, and after a restart
+        // not even the planner's memory knows it.
+        final Fixture f = notBuilding();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered both = planner.order(f);
+        assertThat(both.task().issues()).as("both issues ordered").containsExactly("AA1", "AA2");
+        listed(f, "AA2");
+
+        planner.pass(both);
+
+        assertThat(planner.calls).as("nothing starts").isEmpty();
+        final WorkRun restarted =
+                new WorkRun(f.store, f.store.rules, f.record, f.clock, f.told::add, f.queue);
+        restarted.repair();
+        final Run run = Objects.requireNonNull(restarted.work("ST1"));
+        assertThat(run.issues().get("AA2").reason())
+                .as("the issue still in the story asks the person")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(run.issues().get("AA1").needsYou())
+                .as("the issue that left asks nothing")
+                .isFalse();
+        final Offer offer = offerOf(run, both.offer());
+        assertThat(offer.status()).as("the offer").isEqualTo("VOID");
+        assertThat(String.valueOf(offer.startRefusal()))
+                .as("why the start was not made")
+                .contains("AA1 left the story");
+
+        final org.fuin.porelo.planner.core.work.Order again =
+                restarted.order(
+                        "ST1",
+                        "Building",
+                        new WorkOrder.Decision(
+                                "AGENT", Basis.of(f.store.board()), null, "", 1, null),
+                        new org.fuin.porelo.planner.core.work.Start(
+                                null,
+                                new org.fuin.porelo.planner.core.work.PassOver(
+                                        "AA2", "NEXT_STEP_UNAVAILABLE", run.id())));
+
+        assertThat(again.tasks())
+                .as("the person starts what is left")
+                .flatExtracting(o -> o.task().issues())
+                .containsExactly("AA2");
+    }
+
+    @Test
+    void aStartWhoseIssuesWereAllMovedByHandAsksThePersonWithItsReason() {
+        // Harm: nothing of the order is left to be offered again, so the start vanishes unsaid.
+        final Fixture f = twoFree();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered both = planner.order(f);
+        f.store.current = moved(moved(f.store.current, "AA1", "Review"), "AA2", "Review");
+
+        planner.pass(both);
+
+        assertThat(planner.calls).as("nothing starts").isEmpty();
+        final Run run = Objects.requireNonNull(f.run.work("ST1"));
+        assertThat(run.issues().values())
+                .as("each issue asks")
+                .extracting(NextStep.Progress::reason)
+                .containsOnly("NEXT_STEP_UNAVAILABLE");
+        assertThat(String.valueOf(offerOf(run, both.offer()).startRefusal()))
+                .as("why")
+                .contains("AA1 was moved to Review");
+        assertThat(f.told).as("told once for each issue").hasSize(2);
+    }
+
+    @Test
+    void theSecondOfferOfARunIsTakenAfterTheFirstOnesTakeAndItsStorysMove() {
+        // Harm: the run's own first start changes the story's version, and its second offer is
+        // voided as if a person had changed the story.
+        final Fixture f = new Fixture();
+        f.store.current = withSecondIssue(f.store.current, "Backlog");
+        final List<Offered> offers = ordered(f);
+        final String before = f.store.board().story("ST1").orElseThrow().version().value();
+
+        assertThat(f.run.take(offers.getFirst().offer()))
+                .as("the first take")
+                .isEqualTo(new OfferTakes.Take.Taken(false, true));
+        final org.fuin.porelo.planner.store.Board board = f.store.current;
+        final org.fuin.porelo.planner.store.Story story = board.story("ST1").orElseThrow();
+        f.store.current =
+                new org.fuin.porelo.planner.store.Board(
+                        board.revision(),
+                        board.workflow(),
+                        List.of(
+                                new org.fuin.porelo.planner.store.Story(
+                                                story.id(),
+                                                story.title(),
+                                                "Building",
+                                                story.priority(),
+                                                null,
+                                                story.issues(),
+                                                story.description(),
+                                                story.link())
+                                        .withVersion(
+                                                new org.fuin.porelo.planner.store.Version(
+                                                        "moved"))),
+                        board.issues(),
+                        board.repositories());
+        assertThat(f.store.board().story("ST1").orElseThrow().version().value())
+                .as("the story's version moved with its state")
+                .isNotEqualTo(before);
+
+        assertThat(f.run.take(offers.getLast().offer()))
+                .as("the second take")
+                .isEqualTo(new OfferTakes.Take.Taken(false, true));
+    }
+
+    @Test
+    void theSecondOfferOfARunWaitsForTheSaveOfTheFirstOnesTakeAndIsThenTaken() {
+        // Harm: a take judged beside the run's own save under way reads half of it as a change
+        // and voids the offer.
+        final Fixture f = new Fixture();
+        f.store.current = withSecondIssue(f.store.current, "Backlog");
+        final List<Offered> offers = ordered(f);
+        final List<OfferTakes.Take> beside = new ArrayList<>();
+        f.store.onSave =
+                () -> {
+                    f.store.onSave = null;
+                    beside.add(f.run.take(offers.getLast().offer()));
+                };
+
+        assertThat(f.run.take(offers.getFirst().offer()))
+                .as("the first take")
+                .isEqualTo(new OfferTakes.Take.Taken(false, true));
+
+        assertThat(beside).as("beside the save").hasSize(1);
+        assertThat(beside.getFirst()).as("it waits").isInstanceOf(OfferTakes.Take.Later.class);
+        assertThat(f.run.take(offers.getLast().offer()))
+                .as("after the save")
+                .isEqualTo(new OfferTakes.Take.Taken(false, true));
+    }
+
+    /** The run's two offers, one for each repository of the story. */
+    private static List<Offered> ordered(final Fixture f) {
+        final List<Offered> offers =
+                f.order().tasks().stream().filter(o -> !o.task().issues().isEmpty()).toList();
+        assertThat(offers).as("an offer for each repository").hasSize(2);
+        return offers;
+    }
+
+    @Test
+    void anOfferWhoseRefusalAPersonsMoveClearedIsStillJudgedOnWhatItWasOrderedOn() {
+        // Harm: after a refused start and a move by hand, the offer starts on a story that
+        // changed, as it forgot what it was judged on.
+        final Fixture f = twoFree();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered both = planner.order(f);
+        final Map<String, String> judged = planner.offer(both).judged();
+        f.run.report(
+                "task",
+                Report.refused(
+                        both.offer(),
+                        "box",
+                        new org.fuin.porelo.planner.core.work.StartRefusal(
+                                "UnknownForge", Map.of(), "Porelo's words.")));
+        assertThat(planner.offer(both).startRefusal()).as("the refusal stands").isNotNull();
+
+        moved(
+                f.run,
+                List.of(
+                        new Moves.Move(false, "AA1", "Review"),
+                        new Moves.Move(false, "AA2", "Review")),
+                () ->
+                        f.store.save(
+                                f.store.current.revision(),
+                                new org.fuin.porelo.planner.store.Writes(
+                                        Map.of("AA1", "Review", "AA2", "Review"), Map.of())));
+
+        assertThat(planner.offer(both).startRefusal()).as("the move cleared it").isNull();
+        assertThat(planner.offer(both).judged()).as("what it was judged on").isEqualTo(judged);
+    }
 }

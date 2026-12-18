@@ -1420,6 +1420,52 @@ class HandedResultsTest {
     }
 
     @Test
+    void atOpenALateResultTheQueueKeptWrittenAsksNothingAnyMore() {
+        // Harm: the issues stand in their done state and ask the person for a step that was made,
+        // and nothing ever clears them.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.end(offer);
+        assertThat(f.reason("AA1"))
+                .as("the task ended without its result")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        final String save = java.util.UUID.randomUUID().toString();
+        f.record.value =
+                HandedResults.pending(f.record.value, offer.offer(), "task", List.of("AA1"), save);
+        f.queue.known.put(
+                save, new org.fuin.porelo.planner.store.CommandQueue.Known.Written(List.of("AA1")));
+
+        f.run.repair();
+
+        assertThat(f.record.value.results().get(offer.offer()).status())
+                .as("the result")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.reason("AA1")).as("the issue asks nothing").isEqualTo("NONE");
+    }
+
+    @Test
+    void aResultWhoseCommandsCannotBeBuiltIsRefusedWithItsReasonAndSentNowhere() {
+        // Harm: a save that never left the planner is told as one that may stand, so it is handed
+        // in again without end and the reason is lost.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.figures = new IllegalStateException("The stage's figures are unreadable.");
+        final int sent = f.queue.groups.size();
+
+        final WorkRefusal refused =
+                catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid()));
+
+        assertThat(refused).as("told as refused").isNotNull();
+        assertThat(faults(refused).toString())
+                .as("with its reason")
+                .contains("The stage's figures are unreadable.");
+        assertThat(f.queue.groups).as("nothing was sent").hasSize(sent);
+        assertThat(f.record.value.results().get(offer.offer()).status())
+                .as("recorded as refused, not as one that may stand")
+                .isEqualTo(HandedResults.REFUSED);
+    }
+
+    @Test
     void atOpenAResultLeftPendingOfATaskThatEndedAsksThePerson() {
         // Harm: the end asked nothing since the save was still running, the planner stopped, and
         // after the start nobody hands the result in and nobody is asked.
@@ -1952,6 +1998,20 @@ class HandedResultsTest {
          * Runs once inside the next result save, as another call's change while it is at GitHub.
          */
         @Nullable Runnable during;
+
+        /** Thrown once as the figures of a stage are asked for, before anything is sent. */
+        @Nullable RuntimeException figures;
+
+        @Override
+        public java.util.Optional<org.fuin.porelo.planner.store.StageEntry> stage(
+                final String issue, final StageResult result) {
+            final RuntimeException unread = figures;
+            if (unread != null) {
+                figures = null;
+                throw unread;
+            }
+            return java.util.Optional.empty();
+        }
 
         ResultStore() {
             final WorkRule analysis =

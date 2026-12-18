@@ -137,8 +137,8 @@ class PlanMarksTest {
     /** The project's work record, which outlives a planner that stops. */
     private final WorkRunSupport.Memory record = new WorkRunSupport.Memory();
 
-    /** The plan the record's log holds, null for a draft never read. */
-    private @Nullable Plan recorded;
+    /** The plan the record's log holds, null where it names none. */
+    private @Nullable Plan recorded = plan("plan-2", PlanState.DRAFT, "AA1", "AA2");
 
     private static Board board(final Issue... issues) {
         return new Board(
@@ -586,6 +586,22 @@ class PlanMarksTest {
 
         assertThat(queue.taken).as("nothing is cleared").hasSize(1);
         assertThat(record.value.markings()).as("the note is dropped").isEmpty();
+    }
+
+    @Test
+    void marksOfAPlanThatCannotBeToldAreLeftAndTold() {
+        // Harm: not knowing whether a plan runs is taken for knowing that it does not.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        stopped(marks(new HeldStore(board), queue), plan("plan-2", PlanState.DRAFT, "AA1"), board);
+        recorded = null;
+
+        marks(new HeldStore(board(issue("AA1", "Backlog", MARK))), queue).settle();
+
+        assertThat(queue.taken).as("nothing is cleared").hasSize(1);
+        assertThat(record.value.markings()).as("looked at again later").containsKey("plan-2");
+        assertThat(told).as("told, never silent").hasSize(1);
     }
 
     @Test

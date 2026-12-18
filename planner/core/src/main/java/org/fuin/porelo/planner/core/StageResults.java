@@ -432,13 +432,20 @@ final class StageResults {
         final List<String> left = new java.util.ArrayList<>(flight.asked());
         Board board = flight.board();
         for (int again = 0; ; again++) {
+            final CommandGroup group;
+            try {
+                group = group(flight, left, board);
+            } catch (final RuntimeException | Error notBuilt) {
+                // Nothing of it was sent, so it is refused; only an earlier try may still stand.
+                throw ended(flight, notBuilt, left, unsure(flight.before()));
+            }
             final CommandOutcome outcome;
             try {
                 if (again > 0 || flight.before() != null) {
                     // What an earlier try left there is sent again by this one, never beside it.
                     saves.queue().forget(flight.save());
                 }
-                outcome = saves.queue().submit(group(flight, left, board));
+                outcome = saves.queue().submit(group);
             } catch (final StoreException | WorkRefusal | Error refused) {
                 throw ended(flight, refused, left, false);
             } catch (final RuntimeException untold) {
@@ -847,8 +854,7 @@ final class StageResults {
      *
      * @param ended whether the offer's task ended, so a next step missing was the result's alone
      */
-    private static void asksNothing(
-            final Draft draft, final List<String> issues, final boolean ended) {
+    static void asksNothing(final Draft draft, final List<String> issues, final boolean ended) {
         for (final String id : issues) {
             draft.progress.computeIfPresent(
                     id,

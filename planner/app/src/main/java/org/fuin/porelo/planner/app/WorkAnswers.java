@@ -41,13 +41,16 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 
@@ -601,8 +604,12 @@ public final class WorkAnswers {
         if (!progress.needsYou()
                 || !(progress.reason().equals(WorkRun.START_REFUSED)
                         || progress.reason().equals(WorkRun.PLACE_CHANGED)
-                        || progress.reason().equals(WorkRun.STOP_HELD))) {
+                        || progress.reason().equals(WorkRun.STOP_HELD)
+                        || progress.reason().equals("NEXT_STEP_UNAVAILABLE"))) {
             return null;
+        }
+        if (progress.reason().equals("NEXT_STEP_UNAVAILABLE")) {
+            return notStarted(run, issue);
         }
         // A refused start stands on an offer still offered; a stop that holds work, on the offer
         // whose task stays.
@@ -610,13 +617,36 @@ public final class WorkAnswers {
         return run.offers().stream()
                 .filter(o -> o.status().equals(stands) && o.startRefusal() != null)
                 .filter(o -> o.binding().issues().contains(issue))
-                .map(o -> Objects.requireNonNull(o.startRefusal()))
-                .map(
-                        refusal ->
-                                new org.fuin.porelo.planner.app.answers.TaskRefusal(
-                                        refusal.name(), refusal.parameters(), refusal.detail()))
+                .map(o -> refusal(Objects.requireNonNull(o.startRefusal())))
                 .findFirst()
                 .orElse(null);
+    }
+
+    /**
+     * Why the planner did not make the issue's last start, which no longer fitted; none where
+     * another end of its last offer is why its next step is not available.
+     */
+    private static org.fuin.porelo.planner.app.answers.@Nullable TaskRefusal notStarted(
+            final Run run, final String issue) {
+        Offer last = null;
+        for (final Offer offer : run.offers()) {
+            if (offer.binding().issues().contains(issue)) {
+                last = offer;
+            }
+        }
+        final StartRefusal why = last == null ? null : last.startRefusal();
+        return last != null
+                        && last.status().equals("VOID")
+                        && why != null
+                        && why.name().equals(OfferStarts.NOT_STARTED)
+                ? refusal(why)
+                : null;
+    }
+
+    private static org.fuin.porelo.planner.app.answers.TaskRefusal refusal(
+            final StartRefusal refusal) {
+        return new org.fuin.porelo.planner.app.answers.TaskRefusal(
+                refusal.name(), refusal.parameters(), refusal.detail());
     }
 
     static boolean manual(final Board board, final String issue) {

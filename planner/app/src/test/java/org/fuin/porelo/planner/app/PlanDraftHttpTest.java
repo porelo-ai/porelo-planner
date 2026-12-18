@@ -63,6 +63,8 @@ class PlanDraftHttpTest {
     private Board board;
     private Projects projects;
 
+    private final WorkRecord records = new WorkRecord(Map.of(), true);
+
     /** Runs once after the next write stands on the board, before its caller hears of it. */
     private @Nullable Runnable afterWrite;
 
@@ -139,7 +141,7 @@ class PlanDraftHttpTest {
         projects =
                 new Projects(
                         Openers.ruled(() -> store, () -> RULES),
-                        new WorkRecord(Map.of(), true),
+                        records,
                         new RunnerQueues(),
                         Projects.Velocities.NONE,
                         new Installation() {
@@ -197,6 +199,44 @@ class PlanDraftHttpTest {
 
         assertThat(board.issue("AA1").orElseThrow().plan()).as("the mark is cleared").isNull();
         assertThat(listed("DRAFT")).as("the draft is left as it was").containsExactly(id);
+    }
+
+    @Test
+    void aRunningPlanKeepsItsMarksWhileTheInstallationIsNotKnown() throws Exception {
+        // Harm: a running plan loses its hold on its issues because the planner could not tell for
+        // a moment whether the homeserver is installed, and another planner starts them too.
+        final String id = released(ONE);
+        final org.fuin.porelo.planner.core.WorkRun.Record record =
+                records.open("project", "https://example.org/p/project.git", null);
+        record.locked(
+                session -> {
+                    session.write(
+                            session.read()
+                                    .withMarkings(
+                                            session.read().generation() + 1,
+                                            Map.of(
+                                                    id,
+                                                    new org.fuin.porelo.planner.core.work.Marking(
+                                                            List.of(
+                                                                    java.util
+                                                                            .UUID
+                                                                            .randomUUID()
+                                                                            .toString()),
+                                                            List.of("AA1")))));
+                    return true;
+                });
+        for (final Installation.Fact fact :
+                List.of(
+                        Installation.Fact.unreadable("It did not answer."),
+                        Installation.Fact.homeserverMissing())) {
+            installation.set(fact);
+
+            projects.work("project").settleMarks();
+
+            assertThat(board.issue("AA1").orElseThrow().plan())
+                    .as("the mark of the running plan: %s", fact.kind())
+                    .isEqualTo(projects.host() + "/" + id);
+        }
     }
 
     @Test

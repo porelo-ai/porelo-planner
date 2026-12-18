@@ -326,6 +326,7 @@ final class MoveSaves {
                 offer.reworkComment(),
                 offer.rework(),
                 null,
-                offer.claim());
+                offer.claim(),
+                offer.judged());
     }
 }

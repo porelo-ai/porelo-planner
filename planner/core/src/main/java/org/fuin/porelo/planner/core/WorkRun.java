@@ -167,7 +167,9 @@ public final class WorkRun implements RefusedEventResave {
                                 record,
                                 queue,
                                 plan::host,
-                                id -> drafted.plans(id).plan(),
+                                // Whatever is known of the installation: a running plan keeps its
+                                // marks.
+                                id -> drafted.plans(id).recorded(),
                                 told);
         // The stories a resent report waits on, at most one waiter each.
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -195,7 +197,8 @@ public final class WorkRun implements RefusedEventResave {
                         rules,
                         record,
                         queue,
-                        record instanceof PlanRecording kept ? kept::host : null);
+                        record instanceof PlanRecording kept ? kept::host : null,
+                        parts.saves::tell);
         this.releases =
                 new PlanReleases(
                         store,

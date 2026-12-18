@@ -64,8 +64,9 @@ final class PlanMarks {
      * @param record the project's work record, which notes the marks being written
      * @param queue the project's command queue, which writes the marks
      * @param host gives this planner's host id; it fails when the id cannot be read
-     * @param plans reads a plan as last computed by its id, null for none; a read throws {@link
-     *     PlanStore.Unavailable} when the plan's files cannot be read
+     * @param plans reads a plan as its journal keeps it by its id, null where nothing tells of it,
+     *     which clears no mark; a read throws {@link PlanStore.Unavailable} when the plan's files
+     *     cannot be read
      * @param told takes one line per mark that was left on an issue
      */
     PlanMarks(
@@ -275,10 +276,12 @@ final class PlanMarks {
         // than the marks written right before the stop.
         final Board board = known != null ? known : ended ? store.refresh() : store.board();
         final @Nullable Plan now = plans.apply(plan);
+        if (now == null) {
+            // It may run: a mark is cleared only on knowing that its plan does not.
+            throw new IllegalStateException("whether the plan runs is not known");
+        }
         final Set<String> kept =
-                now != null && now.state() == PlanState.RUNNING
-                        ? Set.copyOf(now.scope().ids())
-                        : Set.of();
+                now.state() == PlanState.RUNNING ? Set.copyOf(now.scope().ids()) : Set.of();
         final Built built = new Built(board);
         final Map<String, String> clear = new LinkedHashMap<>();
         boolean whole = true;
@@ -290,9 +293,7 @@ final class PlanMarks {
             if (issue == null) {
                 whole &= board.faults().isEmpty();
             } else if (mark.equals(issue.plan())
-                    && (now == null
-                            || now.state() != PlanState.ENDED
-                            || !built.test(issue.state()))) {
+                    && (now.state() != PlanState.ENDED || !built.test(issue.state()))) {
                 clear.put(id, "");
             }
         }

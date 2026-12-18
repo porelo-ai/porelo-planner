@@ -9258,7 +9258,9 @@ components:
           description: >-
             What Porelo refused the Start of the issue's offered task with, present while that refusal stands, the
             reason being START_REFUSED, or PLACE_CHANGED for a rework refused as NotTheTasksPush; with STOP_HELD it is
-            the stop Porelo refused, named HoldsWork, with no parameters. A
+            the stop Porelo refused, named HoldsWork, with no parameters; with NEXT_STEP_UNAVAILABLE it is, named
+            NotStartedByPlanner, why the planner did not make the issue's last start, as its story, an issue or a
+            blocker changed since it was pressed, and absent where that reason has another cause. A
             StartRuleBroken names its `rule` and `detail` in the refusal's parameters as Porelo gave them, and a
             RightsChanged names nothing.
     Finding:

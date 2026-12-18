@@ -5,10 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.plan.PlanMark;
+import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes.Take;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -16,6 +18,7 @@ import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -49,6 +52,7 @@ final class StartTakes {
     private final Record record;
     private final CommandQueue queue;
     private final @Nullable Supplier<String> host;
+    private final Consumer<Draft> told;
 
     /**
      * The takes of one planner.
@@ -59,13 +63,16 @@ final class StartTakes {
      * @param queue the project's command queue
      * @param host gives this planner's host id, which fails when the id cannot be read; null for a
      *     planner that keeps no plans, whose plan's offers then start nothing
+     * @param told takes a saved run whose issues ask the person, to say why
      */
     StartTakes(
             final PlanningStore store,
             final ProjectRules rules,
             final Record record,
             final CommandQueue queue,
-            final @Nullable Supplier<String> host) {
+            final @Nullable Supplier<String> host,
+            final Consumer<Draft> told) {
+        this.told = told;
         this.store = store;
         this.rules = rules;
         this.record = record;
@@ -111,9 +118,10 @@ final class StartTakes {
          * the board any more.
          *
          * @param why one line why
-         * @param left the offer's issues the story's work still holds, to be judged anew each
+         * @param again the offer's issues the run offers again by itself once each is free
+         * @param asks the offer's issues nothing offers again, which ask the person
          */
-        record Stale(String why, List<String> left) implements Judged {}
+        record Stale(String why, List<String> again, List<String> asks) implements Judged {}
     }
 
     /** An offer as the record holds it, with its run. */
@@ -177,16 +185,16 @@ final class StartTakes {
                     return new Take.Later(owed.issue() + " waits to be given back");
                 }
                 case Judged.Anothers anothers -> {
-                    lose(offer, List.of());
+                    lose(offer, null);
                     return new Take.Lost(lost(anothers.issues()));
                 }
                 case Judged.Moved moved -> {
-                    lose(offer, List.of());
+                    lose(offer, null);
                     return new Take.Lost(
                             moved.issue() + " was moved to " + moved.state() + " outside the plan");
                 }
                 case Judged.Unmarked unmarked -> {
-                    lose(offer, List.of());
+                    lose(offer, null);
                     final @Nullable String field = unmarked.field();
                     return new Take.Lost(
                             unmarked.issue()
@@ -195,7 +203,7 @@ final class StartTakes {
                                     + ", not this plan");
                 }
                 case Judged.Stale stale -> {
-                    lose(offer, stale.left());
+                    lose(offer, stale);
                     return new Take.Lost(stale.why());
                 }
                 case Judged.Move move -> {
@@ -295,6 +303,7 @@ final class StartTakes {
         final NextStep.Binding binding = offer.binding();
         final boolean warned = board.holdsWork(run.story()).isPresent();
         final List<String> left = new ArrayList<>();
+        final List<String> gone = new ArrayList<>();
         final List<String> why = new ArrayList<>();
         for (final String id : binding.issues()) {
             final Issue issue = board.issue(id).orElse(null);
@@ -306,6 +315,7 @@ final class StartTakes {
                 why.add(id + " left the story");
             } else if (issue.worker() == Worker.MANUAL) {
                 why.add(id + " is worked by a person");
+                gone.add(id);
             } else if (ready) {
                 left.add(id);
                 if (warned
@@ -315,13 +325,20 @@ final class StartTakes {
                 }
             } else if (!issue.state().equals(binding.state())) {
                 why.add(id + " was moved to " + issue.state());
+                gone.add(id);
             }
         }
-        return why.isEmpty()
-                ? null
-                : new Judged.Stale(
-                        String.join(", ", why) + " since the start was judged",
-                        StartAcceptance.building(board, work, run.to()) == null ? List.of() : left);
+        if (why.isEmpty()) {
+            return null;
+        }
+        final String said = String.join(", ", why) + " since the start was judged";
+        if (left.isEmpty()) {
+            // A plan shows such an issue as worked elsewhere; a person's own start would vanish.
+            return new Judged.Stale(said, List.of(), run.plan() == null ? gone : List.of());
+        }
+        return StartAcceptance.building(board, work, run.to()) == null
+                ? new Judged.Stale(said, List.of(), left)
+                : new Judged.Stale(said, left, List.of());
     }
 
     /** Whether an item stands at the version a Start was judged on. */
@@ -573,12 +590,14 @@ final class StartTakes {
     }
 
     /**
-     * Voids an offer that never starts, quietly: nothing asks the person.
+     * Voids an offer that never starts. One lost to another's work asks nobody. One whose Start no
+     * longer fits keeps why as the planner's own refusal, and its issues are offered again by the
+     * run once free, or ask the person, who can then start them again.
      *
-     * @param again issues of the offer to judge anew, which the run holds back until each is free
-     *     and then offers by itself
+     * @param stale why the Start no longer fits, or null for an offer lost to another's work
      */
-    private void lose(final String offer, final List<String> again) {
+    private void lose(final String offer, final Judged.@Nullable Stale stale) {
+        final List<Draft> lost = new ArrayList<>();
         record.locked(
                 session -> {
                     final Snapshot snapshot = session.read();
@@ -590,13 +609,46 @@ final class StartTakes {
                         return false;
                     }
                     final Draft draft = new Draft(found.run());
-                    draft.set(RunSaves.withStatus(found.offer(), "VOID"));
-                    again.stream()
-                            .filter(id -> !draft.heldBack.contains(id))
-                            .forEach(draft.heldBack::add);
+                    final Offer voided = RunSaves.withStatus(found.offer(), "VOID");
+                    if (stale == null) {
+                        draft.set(voided);
+                    } else {
+                        draft.set(notStarted(voided, stale.why()));
+                        stale.again().stream()
+                                .filter(id -> !draft.heldBack.contains(id))
+                                .forEach(draft.heldBack::add);
+                        StageResults.unavailable(
+                                draft, stale.asks(), "its start was not made: " + stale.why());
+                    }
                     session.write(RunSaves.replace(snapshot, draft.freeze()));
+                    lost.add(draft);
                     return true;
                 });
+        lost.forEach(told);
+    }
+
+    /** The offer with the planner's own words why it was not started. */
+    private static Offer notStarted(final Offer o, final String why) {
+        return new Offer(
+                o.id(),
+                o.arguments(),
+                o.binding(),
+                o.status(),
+                o.task(),
+                o.containerId(),
+                o.machine(),
+                o.since(),
+                o.ended(),
+                o.fingerprint(),
+                o.following(),
+                o.deferred(),
+                o.refusal(),
+                o.reviewAnyway(),
+                o.reworkComment(),
+                o.rework(),
+                StartRefusal.clipped(OfferStarts.NOT_STARTED, Map.of(), why),
+                o.claim(),
+                o.judged());
     }
 
     /**

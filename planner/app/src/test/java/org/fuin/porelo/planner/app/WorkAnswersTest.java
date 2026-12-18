@@ -442,6 +442,71 @@ class WorkAnswersTest {
                 .allSatisfy(progress -> assertThat(served.apply(progress)).isEqualTo("null"));
     }
 
+    // Harm: a start that was not made asks the person without a word of why.
+    @Test
+    void whyAStartWasNotMadeIsServedWithTheAskOfItsVoidedOffer() {
+        final StartRefusal why =
+                new StartRefusal("NotStartedByPlanner", Map.of(), "AA1 left the story.");
+        final Run run =
+                refusedOn(
+                        new NextStep.Progress(
+                                rounds(), List.of(), true, "NEXT_STEP_UNAVAILABLE", ""),
+                        why);
+        final Offer offer = run.offers().getFirst();
+        final Offer voided =
+                new Offer(
+                        offer.id(),
+                        offer.arguments(),
+                        offer.binding(),
+                        "VOID",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "",
+                        List.of(),
+                        List.of(),
+                        null,
+                        false,
+                        "",
+                        null,
+                        why);
+        final java.util.function.Function<List<Offer>, Object> served =
+                offers ->
+                        WorkAnswers.knownWork(with(run, offers), id -> false)
+                                .issues()
+                                .getFirst()
+                                .startRefusal();
+
+        assertThat(served.apply(List.of(voided)))
+                .as("the planner's words")
+                .extracting("name", "detail")
+                .containsExactly("NotStartedByPlanner", "AA1 left the story.");
+        assertThat(served.apply(List.of(voided, offer)))
+                .as("none once a later offer of the issue stands")
+                .isNull();
+    }
+
+    private static Run with(final Run run, final List<Offer> offers) {
+        return new Run(
+                run.id(),
+                run.story(),
+                run.to(),
+                run.mode(),
+                run.comment(),
+                run.coordinator(),
+                run.readingRounds(),
+                run.issueReadingRounds(),
+                run.repositories(),
+                run.since(),
+                offers,
+                run.issues(),
+                run.stopped(),
+                run.halted(),
+                run.pending());
+    }
+
     // Harm: a start the message filter stopped for a given file is shown as started, or with words
     // the planner made up or a file's text, so the person cannot tell which file to change.
     @Test
