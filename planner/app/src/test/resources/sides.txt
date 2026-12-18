@@ -321,6 +321,7 @@ store.Recheck tracker
 store.RepositoryWarning tracker
 store.Revision tracker
 store.Risk tracker
+store.SaveOrder tracker
 store.StageEntry tracker
 store.StageMetrics planner
 store.StageResult tracker
