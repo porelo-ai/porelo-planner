@@ -377,13 +377,13 @@ final class LoggedStore implements PlanningStore {
 
     /** The store's own record of a task's save, kept beside its items. */
     @Override
-    public void recordCaller(
+    public java.util.Map<String, String> callerComments(
             final String caller,
             final java.util.Map<String, String> from,
             final List<org.fuin.porelo.planner.store.Command> written,
             final java.util.Map<String, org.fuin.porelo.planner.store.CommandOutcome.Created>
                     created) {
-        store.recordCaller(caller, from, written, created);
+        return store.callerComments(caller, from, written, created);
     }
 
     @Override

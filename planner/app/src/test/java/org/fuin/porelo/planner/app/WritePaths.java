@@ -966,11 +966,7 @@ final class WritePaths {
                         "",
                         "",
                         (rig, n) -> {
-                            stopped(
-                                    rig,
-                                    n,
-                                    request -> request.sends("AddComment"),
-                                    new Caller("task:walk:coord"));
+                            stoppedNaming(rig, n);
                             return rig::reopen;
                         }));
         all.add(
@@ -1463,6 +1459,28 @@ final class WritePaths {
             return;
         }
         throw new AssertionError("The planner was not stopped");
+    }
+
+    /** Sends a task's save, whose planner stops once its worker sends the comment naming it. */
+    private static void stoppedNaming(final WritePathRig rig, final int n) throws Exception {
+        final Thread worker = rig.worker();
+        worker.setUncaughtExceptionHandler(
+                (thread, stopped) -> {
+                    if (!(stopped instanceof Stopped)) {
+                        throw new AssertionError("The worker ended otherwise", stopped);
+                    }
+                });
+        rig.tracker.gate(
+                request -> {
+                    if (request.sends("AddComment")) {
+                        throw new Stopped();
+                    }
+                });
+        rig.send("PUT", "/fields", List.of(), sizes(frees(n)), new Caller("task:walk:coord"));
+        if (!worker.join(java.time.Duration.ofSeconds(30))) {
+            throw new AssertionError("The planner was not stopped");
+        }
+        rig.tracker.gate(null);
     }
 
     // ---- a run ----

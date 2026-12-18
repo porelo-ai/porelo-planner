@@ -469,7 +469,8 @@ final class CommandRunner implements CommandQueue {
     boolean resume(final java.util.Collection<String> atOpen, final Around around) {
         enter();
         try {
-            // Writes whose record was due at the open were cut off before their run named them.
+            // Writes whose record was due at the open were cut off before their comments were
+            // queued.
             for (final CommandOutbox.Unnamed found : outbox.unnamed()) {
                 final CommandOutcome.Created made = found.created();
                 recorded(
@@ -477,7 +478,6 @@ final class CommandRunner implements CommandQueue {
                         Map.of(),
                         List.of(found.command()),
                         made == null ? Map.of() : Map.of(found.command().id(), made));
-                marked(List.of(found.command()));
             }
             return aside(
                     outbox.waiting().stream().filter(atOpen::contains).toList(), around, false);
@@ -1548,13 +1548,12 @@ final class CommandRunner implements CommandQueue {
             from = states.of(board, batch);
         }
 
-        /** Names the commands that stand now, and marks them named in the outbox. */
+        /** Queues the comments naming the commands that stand now, as a group of its own. */
         void wrote(final List<Command> written, final Map<String, CommandOutcome.Created> created) {
             if (written.isEmpty()) {
                 return;
             }
             recorded(caller, from, written, created);
-            marked(written);
             states.wrote(written);
         }
     }
@@ -1574,25 +1573,10 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * Marks commands named in the outbox, once their record was written; one the outbox cannot mark
-     * keeps its record due, and the next start names it again.
-     */
-    private void marked(final List<Command> written) {
-        try {
-            outbox.recorded(ids(written));
-        } catch (final RuntimeException unmarked) {
-            LOG.warn(
-                    "The outbox could not mark command {} named, so the next start may name it"
-                            + " again: {}",
-                    LogText.of(written.getFirst().id()),
-                    cause(unmarked));
-        }
-    }
-
-    /**
-     * Has the store name the task on what a write of its group wrote; the group stands whatever
-     * this does, so a store that breaks its word and throws is logged, never answered as a failed
-     * save.
+     * Queues the comments that name the task on what a write of its group wrote, as a group of its
+     * own the worker writes, and clears the marks of the commands in the same write of the file.
+     * The group stands whatever this does: one whose comments cannot be queued keeps its marks for
+     * the next start, and is never answered as a failed save.
      */
     private void recorded(
             final String caller,
@@ -1606,10 +1590,44 @@ final class CommandRunner implements CommandQueue {
                 made.put(command.id(), one);
             }
         }
+        final List<String> ids = ids(written);
         try {
-            store.recordCaller(caller, Map.copyOf(from), List.copyOf(written), made);
-        } catch (final RuntimeException unrecorded) {
-            LOG.warn("The task's save was not named on its items: {}", cause(unrecorded));
+            final Map<String, String> texts =
+                    store.callerComments(caller, Map.copyOf(from), List.copyOf(written), made);
+            if (texts.isEmpty()) {
+                outbox.recorded(ids);
+                return;
+            }
+            // The same commands make the same group, whichever start queues it.
+            final String group =
+                    java.util
+                            .UUID
+                            .nameUUIDFromBytes(
+                                    ("caller " + String.join(" ", ids))
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                            .toString();
+            final List<Command> comments = new ArrayList<>();
+            texts.forEach(
+                    (item, text) ->
+                            comments.add(
+                                    new Command.Comment(
+                                            group + "/" + comments.size(), item, text)));
+            final CommandGroup named = new CommandGroup(group, comments);
+            final SaveOrder.Names names = names(comments, List.of(), "");
+            synchronized (gate) {
+                // Taken in the order of the outbox, as every group queued.
+                if (outbox.recorded(ids, named)) {
+                    order.admitKept(group, names);
+                    queued.addLast(group);
+                    gate.notifyAll();
+                }
+            }
+        } catch (final RuntimeException unqueued) {
+            LOG.warn(
+                    "The comments naming the task on what command {} changed were not queued, so"
+                            + " the next start queues them: {}",
+                    LogText.of(written.getFirst().id()),
+                    cause(unqueued));
         }
     }
 

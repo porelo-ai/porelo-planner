@@ -167,12 +167,13 @@ class TaskCallerOperationsTest {
                     }
 
                     @Override
-                    public void recordCaller(
+                    public Map<String, String> callerComments(
                             final String caller,
                             final Map<String, String> from,
                             final List<Command> written,
                             final Map<String, CommandOutcome.Created> created) {
                         named.add(caller);
+                        return Map.of();
                     }
                 };
         final Projects projects = new Projects((project, repository, branch) -> store);

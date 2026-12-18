@@ -1386,28 +1386,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         if (groups.contains(group.id())) {
             throw new IllegalArgumentException("The outbox holds the group " + group.id() + ".");
         }
-        final List<Entry> added = new ArrayList<>();
-        for (final Command command : group.commands()) {
-            if (held.contains(command.id())) {
-                throw new IllegalArgumentException(
-                        "The outbox holds the command " + command.id() + ".");
-            }
-            added.add(
-                    OutboxStates.entry(
-                            group.id(),
-                            command,
-                            source.repository(),
-                            group.story(),
-                            group.caller()));
-        }
-        final List<String> behind = behind(group.window(), added);
         final List<Entry> next = new ArrayList<>(entries);
-        final Map<String, List<String>> needs = OutboxStates.needs(group);
-        added.forEach(
-                entry ->
-                        next.add(
-                                entry.queued(group.window(), behind)
-                                        .needing(needs.getOrDefault(entry.id(), List.of()))));
+        next.addAll(entries(group, held));
         // The groups ended are the first to give way, oldest first, so a save always fits.
         final Document document = fitted(next, recordsDue, written, ended);
         if (worst(document) > MOST - RESERVE) {
@@ -1424,6 +1404,32 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     parts = document.parts();
                     group.commands().forEach(command -> live.put(command.id(), command));
                 });
+    }
+
+    /** The entries of a group to be queued, every command waiting, none of an id held already. */
+    private List<Entry> entries(final CommandGroup group, final Set<String> held) {
+        final List<Entry> added = new ArrayList<>();
+        for (final Command command : group.commands()) {
+            if (held.contains(command.id())) {
+                throw new IllegalArgumentException(
+                        "The outbox holds the command " + command.id() + ".");
+            }
+            added.add(
+                    OutboxStates.entry(
+                            group.id(),
+                            command,
+                            source.repository(),
+                            group.story(),
+                            group.caller()));
+        }
+        final List<String> behind = behind(group.window(), added);
+        final Map<String, List<String>> needs = OutboxStates.needs(group);
+        return added.stream()
+                .map(
+                        entry ->
+                                entry.queued(group.window(), behind)
+                                        .needing(needs.getOrDefault(entry.id(), List.of())))
+                .toList();
     }
 
     /**
@@ -2334,13 +2340,38 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param ids the commands' ids
      */
     synchronized void recorded(final List<String> ids) {
+        recorded(ids, null);
+    }
+
+    /**
+     * Queues the comments that name a task on what commands of it changed, and removes the marks of
+     * those commands in the same write of the file: a stop before it leaves the marks for the next
+     * start, one after it the comments waiting, so each is written and none twice. Commands with no
+     * mark left queue nothing.
+     *
+     * @param ids the commands' ids
+     * @param comments the comments, a group of its own, or null when there is none to write
+     * @return whether a mark was removed and the group queued
+     * @throws WorkRefusal when the file has no room for it or cannot be written: the marks stay
+     */
+    synchronized boolean recorded(final List<String> ids, final @Nullable CommandGroup comments) {
         running();
         final Set<String> of = new HashSet<>(ids);
         final List<RecordDue> due =
                 recordsDue.stream().filter(mark -> !of.contains(mark.id())).toList();
-        if (due.size() < recordsDue.size()) {
-            replaceEach(Map.of(), true, due);
+        if (due.size() == recordsDue.size()) {
+            return false;
         }
+        final Map<Integer, Entry> added = new LinkedHashMap<>();
+        if (comments != null) {
+            entries(comments, ids())
+                    .forEach(entry -> added.put(entries.size() + added.size(), entry));
+        }
+        replaceEach(added, true, due);
+        if (comments != null) {
+            comments.commands().forEach(command -> live.put(command.id(), command));
+        }
+        return true;
     }
 
     /**
@@ -3546,7 +3577,10 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         replaceEach(each, prune);
     }
 
-    /** Replaces the entries at the indexes given, in one write of the file. */
+    /**
+     * Replaces the entries at the indexes given, in one write of the file; those at the indexes
+     * after the last are added.
+     */
     private void replaceEach(final Map<Integer, Entry> with, final boolean prune) {
         replaceEach(with, prune, recordsDue);
     }
@@ -3575,7 +3609,15 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         logHeld(entry);
                     }
                 });
-        with.forEach(next::set);
+        with.forEach(
+                (at, entry) -> {
+                    if (at == next.size()) {
+                        next.add(entry);
+                    } else {
+                        next.set(at, entry);
+                    }
+                });
+        final boolean grows = next.size() > entries.size();
         final List<RecordDue> marks = List.copyOf(due);
         final Ending ending =
                 prune
@@ -3585,11 +3627,14 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 prune ? OutboxRecovery.pruned(ending.without(next), due) : List.copyOf(next);
         final List<Part> stand = standing(known(next, created, left), kept);
         final Document document =
-                ending.ended() == ended
+                ending.ended() == ended && !grows
                         ? new Document(
                                 FORMAT, project, source, kept, earlier, marks, written, ended,
                                 stand)
                         : fitted(kept, marks, ending.written(), ending.ended(), stand);
+        if (grows && worst(document) > MOST - RESERVE) {
+            throw disk.unavailable("The outbox has no room for this save.");
+        }
         disk.write(
                 document,
                 MOST,

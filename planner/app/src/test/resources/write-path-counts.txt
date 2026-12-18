@@ -250,8 +250,8 @@ opening, a group waits
   four: saves 1 | before BoardSchema 1, Issues 2, WholeBoard 1 | writes batches 4, execute 1 | after - | helpers files 3, token 4 | in lock 2 | 4350 ms | looks Labels 4, token 4
 
 opening, a task's group stopped at the record of its caller
-  one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 1, execute 1 | after - | helpers files 1, token 2 | in lock 0 | 2250 ms | looks Labels 4, token 4
-  four: saves 0 | before BoardSchema 1, WholeBoard 1 | writes batches 4, execute 4 | after - | helpers files 1, token 2 | in lock 0 | 3750 ms | looks Labels 4, token 4
+  one:  saves 0 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes - | after - | helpers files 3, token 4 | in lock 0 | 3550 ms | looks Labels 4, token 4
+  four: saves 0 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes - | after - | helpers files 3, token 4 | in lock 0 | 3550 ms | looks Labels 4, token 4
 
 the place watch, a place read
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

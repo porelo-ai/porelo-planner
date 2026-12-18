@@ -335,11 +335,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   written as one event whose change names the command in `save`, and the mark is cleared; the board's note after it
   passes over a move so told. A stop between the write and the event leaves the mark, and the next start writes each
   event the plan's log does not hold for that command and item yet, so none is lost and none is written twice. A
-  task's save keeps its record naming the task and its events as two duties of one mark, each cleared on its own. A
-  mark the plan can never take - that plan no longer runs, or the project keeps it no more - is dropped with a log
-  line saying why; an item no longer in the plan's scope is passed over. A save that moves items of several plans
-  keeps each plan's moves apart, each written to its own plan's log. A run's save is told by its run and keeps
-  no mark. A save of the local directory store writes without the outbox and is told by its board's note alone.
+  task's save keeps a mark of its own until the comments that name the task on what it changed are queued: they are a
+  save like any other, queued in the same write of the outbox that clears the mark, so a rate limit or a stop delays
+  them and loses none. A mark the plan can never take - that plan no longer runs, or the project keeps it no more - is
+  dropped with a log line saying why; an item no longer in the plan's scope is passed over. A save that moves items of
+  several plans keeps each plan's moves apart, each written to its own plan's log. A run's save is told by its run and
+  keeps no mark. A save of the local directory store writes without the outbox and is told by its board's note alone.
 - **After a restart the first read only notes the board**: a move made on the tracker while the planner was down is
   absorbed without an event.
 - **A run's events are written with the work record**, which numbers and commits them; a change of the plan alone, as

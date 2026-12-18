@@ -131,13 +131,14 @@ class CorrectionsEndpointTest {
                     }
 
                     @Override
-                    public void recordCaller(
+                    public Map<String, String> callerComments(
                             final String caller,
                             final Map<String, String> from,
                             final List<org.fuin.porelo.planner.store.Command> written,
                             final Map<String, org.fuin.porelo.planner.store.CommandOutcome.Created>
                                     created) {
                         named.add(caller);
+                        return Map.of();
                     }
 
                     @Override

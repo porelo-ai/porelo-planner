@@ -177,7 +177,7 @@ class CommandRunnerTest {
         volatile @Nullable Error recordDies;
 
         @Override
-        public void recordCaller(
+        public Map<String, String> callerComments(
                 final String caller,
                 final Map<String, String> from,
                 final List<Command> written,
@@ -188,6 +188,7 @@ class CommandRunnerTest {
                 throw dies;
             }
             written.forEach(command -> named.add(caller + ":" + command.id()));
+            return Map.of();
         }
 
         /** Whether a version a write answered shows that write alone, by item and version. */

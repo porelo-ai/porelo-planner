@@ -14,7 +14,6 @@ import org.fuin.porelo.planner.store.GroupWritten;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
-import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
 
@@ -49,7 +48,8 @@ class TrackerStoreCallerTest {
 
     /**
      * Writes a task's group as the window's queue writes it: one write of the judged group, then
-     * the record naming the task on what it changed, from the states the issue stood in before.
+     * the comments naming the task on what it changed, from the states the issue stood in before,
+     * as a group of their own.
      */
     private GroupWritten submit(final String caller, final Command... commands) {
         store.board();
@@ -57,7 +57,15 @@ class TrackerStoreCallerTest {
         final List<Command> all = List.of(commands);
         final GroupWritten written =
                 store.write(store.judgment(new CommandGroup("g1", all).by(caller)), all);
-        store.recordCaller(caller, from, all, Map.of());
+        final List<Command> comments = new java.util.ArrayList<>();
+        store.callerComments(caller, from, all, Map.of())
+                .forEach(
+                        (item, text) ->
+                                comments.add(
+                                        new Command.Comment("n" + comments.size(), item, text)));
+        if (!comments.isEmpty()) {
+            store.write(store.judgment(new CommandGroup("g2", comments)), comments);
+        }
         return written;
     }
 
@@ -110,18 +118,18 @@ class TrackerStoreCallerTest {
     }
 
     @Test
-    void aCommentThatFailsLeavesTheSaveStanding() {
-        // Harm: a task told its move failed though it stands, so it moves again.
+    void theCommentsNamingATaskAreAnsweredAndNotWritten() {
+        // Harm: a comment written beside the outbox is lost when the tracker limits its calls.
         store.board();
-        boards.executeThrows.set(new StoreException.Unreachable("example-project", "refused"));
 
-        store.recordCaller(
-                TASK,
-                Map.of(TrackerBoards.ISSUE_ID, "Idea"),
-                List.of(write("c1", "Backlog")),
-                Map.of());
+        assertThat(
+                        store.callerComments(
+                                TASK,
+                                Map.of(TrackerBoards.ISSUE_ID, "Idea"),
+                                List.of(write("c1", "Backlog")),
+                                Map.of()))
+                .containsOnlyKeys(TrackerBoards.ISSUE_ID);
 
-        assertThat(comments()).as("the comment that failed").isEmpty();
-        assertThat(boards.executeThrows.get()).as("the failing execute was sent").isNull();
+        assertThat(comments()).as("written by the queue alone").isEmpty();
     }
 }

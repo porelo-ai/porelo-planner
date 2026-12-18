@@ -1659,4 +1659,74 @@ class SaveEndingsTest {
                 .as("named for the person")
                 .containsExactly("example-project#77");
     }
+
+    /** A task's save that moves the first issue. */
+    private CommandGroup byATask() {
+        return new CommandGroup(SAVE, one(Kind.MOVE).commands()).by("task:walk357:coord");
+    }
+
+    /** The comments that name the task. */
+    private List<String> named() {
+        return comments().stream().filter(text -> text.contains("task:walk357:coord")).toList();
+    }
+
+    @Test
+    void aCommentNamingATaskTheTrackerLimitedIsWrittenLaterAndOnce() {
+        // Harm: a task's change that reads as the person's own, because the comment naming the
+        // task met the tracker's limit and was given up.
+        next.set(
+                batches -> {
+                    final List<BatchResult> results = memory.execute(batches, WAIT);
+                    next.set(
+                            comment -> {
+                                throw new org.fuin.porelo.issues.api.TrackerException(LIMITED);
+                            });
+                    return results;
+                });
+        assertThat(runner.submit(byATask())).isInstanceOf(CommandOutcome.Done.class);
+        runner.resume(outbox.waiting(), NO_LOCK);
+        assertThat(named()).as("limited").isEmpty();
+
+        restart();
+        clock.pass(WAIT.plusSeconds(1));
+        runner.resumeDue(NO_LOCK);
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+
+        assertThat(named()).hasSize(1);
+        assertThat(named().getFirst()).contains("moved this from Idea to Backlog");
+        assertThat(outbox.pending()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aCommentNamingATaskCutOffByAStopStandsOnce(final boolean taken) {
+        // Harm: a stop while the comment is written loses it, or the next start writes it twice.
+        next.set(
+                batches -> {
+                    final List<BatchResult> results = memory.execute(batches, WAIT);
+                    next.set(
+                            comment -> {
+                                if (taken) {
+                                    memory.execute(comment, WAIT);
+                                }
+                                throw new StackOverflowError();
+                            });
+                    return results;
+                });
+        try {
+            runner.submit(byATask());
+            runner.resume(outbox.waiting(), NO_LOCK);
+        } catch (final StackOverflowError stopped) {
+            // The planner dies here.
+        }
+
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(named()).hasSize(1);
+        assertThat(outbox.pending()).isEmpty();
+    }
 }

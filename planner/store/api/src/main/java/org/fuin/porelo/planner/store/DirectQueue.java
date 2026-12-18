@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class DirectQueue implements CommandQueue {
 
+    private static final System.Logger LOG = System.getLogger(DirectQueue.class.getName());
+
     private final PlanningStore store;
 
     /** Held over one group's writes, each waiting group served in the order it came. */
@@ -109,8 +111,8 @@ public final class DirectQueue implements CommandQueue {
 
     /**
      * Has the store name a task's group on what one of its writes wrote; the window's groups are
-     * named nowhere. The store logs a record it cannot write and never throws, so the save is
-     * answered as it went.
+     * named nowhere. This queue keeps nothing to send again, so a comment that fails is logged and
+     * the save is answered as it went.
      */
     private void recorded(
             final CommandGroup group,
@@ -127,7 +129,28 @@ public final class DirectQueue implements CommandQueue {
                 made.put(command.id(), one);
             }
         }
-        store.recordCaller(group.caller(), from, List.copyOf(written), made);
+        try {
+            store.callerComments(group.caller(), from, List.copyOf(written), made)
+                    .forEach(this::named);
+        } catch (final RuntimeException unnamed) {
+            unnamed(unnamed);
+        }
+    }
+
+    private void named(final String item, final String text) {
+        try {
+            store.comment(item, text);
+        } catch (final RuntimeException failed) {
+            unnamed(failed);
+        }
+    }
+
+    /** Logs the kind alone: a tracker's words may carry what no log may hold. */
+    private static void unnamed(final RuntimeException failed) {
+        LOG.log(
+                System.Logger.Level.WARNING,
+                "A task was not named on an item its save changed: {0}",
+                failed.getClass().getSimpleName());
     }
 
     /**

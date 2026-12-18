@@ -2101,6 +2101,27 @@ class CommandOutboxTest {
     }
 
     @Test
+    void theCommentsNamingATaskAreQueuedAsItsMarkGoesAndOnce() {
+        // Harm: a stop between the two loses the comment, or has the next start queue it again.
+        doneUnrecorded();
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        final CommandGroup comments =
+                new CommandGroup("n1", List.of(new Command.Comment("n1/0", "AD4", "By a task")));
+
+        assertThat(outbox.recorded(List.of("c1"), comments)).isTrue();
+        assertThat(outbox.recorded(List.of("c1"), comments)).as("no mark is left").isFalse();
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+        assertThat(again.unnamed()).isEmpty();
+        assertThat(again.waiting()).containsExactly("g2", "n1");
+        assertThat(again.left("n1", false))
+                .containsExactly(new Command.Comment("n1/0", "AD4", "By a task"));
+    }
+
+    @Test
     void aRecordDueOfNoTasksWrittenCommandIsRefused() throws IOException {
         // Harm: a forged file that has the tracker name a task on a change it never made.
         doneUnrecorded();
