@@ -376,7 +376,8 @@ final class RunnerQueues implements ProjectQueues {
 
         /**
          * Settles the run or the result whose save waited at open, once the queue ended it. One
-         * that cannot be settled now keeps its mark for the next open.
+         * that cannot be settled now is tried again after a pause, since every save of its items
+         * waits for it.
          */
         private void settled(final String group) {
             final @Nullable WorkRun now = work;
@@ -393,15 +394,20 @@ final class RunnerQueues implements ProjectQueues {
                                                 || told.state() == CommandOutbox.State.IN_FLIGHT)) {
                     return;
                 }
-                marked.remove(group);
                 now.saveEnded(group);
+                marked.remove(group);
                 saved.run();
             } catch (final RuntimeException unsettled) {
                 LOG.warn(
-                        "Group {} left by a stop ended, but its run or result was not settled; the"
-                                + " next open settles it: {}",
+                        "Group {} left by a stop ended, but its run or result was not settled; it"
+                                + " is settled after a pause: {}",
                         LogText.of(group),
                         LogText.of(String.valueOf(unsettled.getMessage())));
+                synchronized (this) {
+                    if (!drained) {
+                        later.after(limits.retryPause(PAUSE), () -> settled(group));
+                    }
+                }
             }
         }
 

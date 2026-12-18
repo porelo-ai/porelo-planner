@@ -445,6 +445,11 @@ final class StandInTracker implements IssueTracker {
                     switch (what) {
                         case "title" -> entry.title = "Theirs";
                         case "body" -> entry.body = entry.body + " Theirs.";
+                        case "plan" ->
+                                entry.body =
+                                        entry.body.contains("## Plan\n\nRead it.")
+                                                ? entry.body.replace("Read it.", "Theirs.")
+                                                : entry.body + "\n\n## Plan\n\nTheirs.\n";
                         case "priority" ->
                                 entry.fields.put(
                                         new FieldName(FieldNames.PRIORITY),
@@ -490,12 +495,21 @@ final class StandInTracker implements IssueTracker {
                                 new FieldName(FieldNames.PLAN), new FieldValue.Text(plan)));
     }
 
+    /** Sets an issue's size at the tracker, as a batch cut off after that field leaves it. */
+    void sizes(final String id, final String size) {
+        person(
+                held(id).reference(),
+                entry ->
+                        entry.fields.put(
+                                new FieldName(FieldNames.SIZE), new FieldValue.Option(size)));
+    }
+
     /** Whether the part a person changed stands as they left it. */
     synchronized boolean personKept(final String id, final String what, final String parentTo) {
         final Entry entry = entry(new IssueRef(held(id).reference()));
         return switch (what) {
             case "title" -> entry.title.equals("Theirs");
-            case "body" -> entry.body.contains("Theirs.");
+            case "body", "plan" -> entry.body.contains("Theirs.");
             case "priority" ->
                     new FieldValue.Option("Low")
                             .equals(entry.fields.get(new FieldName(FieldNames.PRIORITY)));

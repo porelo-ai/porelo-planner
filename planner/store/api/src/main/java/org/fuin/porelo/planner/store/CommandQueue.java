@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -87,12 +88,31 @@ public interface CommandQueue {
          * It waits, runs, is held or left, or the queue cannot tell.
          *
          * @param standing the items of those of its commands that are surely written
+         * @param changed the items of those refused since they changed, each with the places, none
+         *     when the store named none
          */
-        record Untold(List<String> standing) implements Known {
+        record Untold(List<String> standing, Map<String, List<String>> changed) implements Known {
 
             /** Copies the items. */
             public Untold {
                 standing = List.copyOf(standing);
+                changed = Map.copyOf(changed);
+            }
+
+            /** Opens the place of a part a person wrote that a stage's result would write over. */
+            public static final String THEIRS = "THEIRS:";
+
+            /** The parts a person wrote among the places of a change. */
+            public static List<String> theirs(final List<String> places) {
+                return places.stream()
+                        .filter(place -> place.startsWith(THEIRS))
+                        .map(place -> place.substring(THEIRS.length()))
+                        .toList();
+            }
+
+            /** A group of which no command is known as refused since its item changed. */
+            public Untold(final List<String> standing) {
+                this(standing, Map.of());
             }
 
             /** A group of which no command is known as written. */

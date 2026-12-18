@@ -231,6 +231,25 @@ final class PlanRun {
                     new CommandWritten.Conflict(id, List.of(Place.Kind.ITEM.name())),
                     PlanRun::worse);
         }
+        plan.taken()
+                .forEach(
+                        (id, parts) ->
+                                outcomes.merge(
+                                        id,
+                                        new CommandWritten.Conflict(
+                                                id,
+                                                parts.stream()
+                                                        .map(
+                                                                part ->
+                                                                        org.fuin.porelo.planner
+                                                                                        .store
+                                                                                        .CommandQueue
+                                                                                        .Known
+                                                                                        .Untold
+                                                                                        .THEIRS
+                                                                                + part)
+                                                        .toList()),
+                                        PlanRun::worse));
         outcomes.keySet().stream()
                 .filter(id -> !(outcomes.get(id) instanceof CommandWritten.NotSent))
                 .toList()

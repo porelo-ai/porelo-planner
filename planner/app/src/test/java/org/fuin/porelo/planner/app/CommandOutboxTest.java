@@ -2295,7 +2295,8 @@ class CommandOutboxTest {
                                 Map.of("a model input", 7L, "a model output", 8L)),
                         new org.fuin.porelo.planner.store.Basis(
                                 Map.of("AA1", new org.fuin.porelo.planner.store.Version("v1"))),
-                        Recheck.none()),
+                        Recheck.none(),
+                        Map.of("Plan", "", "Size", "M")),
                 new Command.SaveResult("r/1", "AB2", estimate, null, Basis.none(), Recheck.none()),
                 new Command.SaveResult("r/2", "AC3", verdict, null, Basis.none(), Recheck.none()));
     }
@@ -2314,12 +2315,13 @@ class CommandOutboxTest {
 
         assertThat(again.waiting()).as("the group waits").containsExactly("r");
         assertThat(again.left("r", false))
-                .as("each result with its stage's figures")
+                .as("each result with its stage's figures and the parts it writes over")
                 .extracting(
                         command -> ((Command.SaveResult) command).issue(),
                         command -> ((Command.SaveResult) command).result(),
                         command -> ((Command.SaveResult) command).stage(),
-                        command -> ((Command.SaveResult) command).basis())
+                        command -> ((Command.SaveResult) command).basis(),
+                        command -> ((Command.SaveResult) command).stood())
                 .containsExactlyElementsOf(
                         results().stream()
                                 .map(
@@ -2328,7 +2330,8 @@ class CommandOutboxTest {
                                                         each.issue(),
                                                         each.result(),
                                                         each.stage(),
-                                                        each.basis()))
+                                                        each.basis(),
+                                                        each.stood()))
                                 .toList());
     }
 

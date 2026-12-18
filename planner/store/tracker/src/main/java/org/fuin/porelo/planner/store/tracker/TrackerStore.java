@@ -2221,6 +2221,19 @@ public final class TrackerStore implements PlanningStore {
     }
 
     @Override
+    public Map<String, String> stood(final org.fuin.porelo.planner.store.Issue issue) {
+        return org.fuin.porelo.planner.store.issues.ResultParts.stood(issue);
+    }
+
+    @Override
+    public List<String> taken(
+            final org.fuin.porelo.planner.store.Issue now,
+            final StageResult result,
+            final Map<String, String> stood) {
+        return org.fuin.porelo.planner.store.issues.ResultParts.taken(now, result, stood);
+    }
+
+    @Override
     public @Nullable String storyState(final List<String> issueStates) {
         return parts.storyStates().storyState(issueStates);
     }

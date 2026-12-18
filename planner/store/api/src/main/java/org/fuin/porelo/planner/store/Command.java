@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -158,6 +159,8 @@ public sealed interface Command
      *     known
      * @param basis the version of the issue the result was judged on
      * @param recheck the read set checked again
+     * @param stood how the parts the result writes over stood when it was first judged, as {@link
+     *     PlanningStore#stood} tells them; one a person wrote since refuses the command
      */
     record SaveResult(
             String id,
@@ -165,7 +168,8 @@ public sealed interface Command
             StageResult result,
             @Nullable StageEntry stage,
             Basis basis,
-            Recheck recheck)
+            Recheck recheck,
+            Map<String, String> stood)
             implements Command {
 
         /** Checks the ids and refuses a result of any other issue. */
@@ -175,6 +179,27 @@ public sealed interface Command
             if (!result.ids().equals(List.of(issue))) {
                 throw new IllegalArgumentException("A result's command saves its issue alone.");
             }
+            stood = Map.copyOf(stood);
+        }
+
+        /**
+         * A result of which nobody knows how the parts it writes over stood.
+         *
+         * @param id the command's id
+         * @param issue the issue
+         * @param result the stage's result, of this issue alone
+         * @param stage the stage's figures, or null
+         * @param basis the version of the issue the result was judged on
+         * @param recheck the read set checked again
+         */
+        public SaveResult(
+                final String id,
+                final String issue,
+                final StageResult result,
+                final @Nullable StageEntry stage,
+                final Basis basis,
+                final Recheck recheck) {
+            this(id, issue, result, stage, basis, recheck, Map.of());
         }
     }
 

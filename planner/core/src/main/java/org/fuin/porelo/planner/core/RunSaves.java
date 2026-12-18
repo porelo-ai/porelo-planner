@@ -199,7 +199,9 @@ final class RunSaves {
                                     (id, take) ->
                                             waiting.contains(id) || written.contains(id)
                                                     ? null
-                                                    : found(id, take),
+                                                    // Never one written, so no board is read
+                                                    // in the record's step.
+                                                    : new Found(known(id, take), null),
                                     unsettled);
                     if (!repaired.equals(read)) {
                         session.write(
@@ -262,15 +264,20 @@ final class RunSaves {
     private record Found(CommandQueue.Known known, @Nullable Board board) {}
 
     /** Asks the queue by its id what became of a save; a take it refused unwritten is let go. */
-    private Found found(final String save, final boolean take) {
+    private CommandQueue.Known known(final String save, final boolean take) {
         if (save.isEmpty()) {
             // Marked before saves were named: nobody can tell.
-            return new Found(new CommandQueue.Known.Untold(), null);
+            return new CommandQueue.Known.Untold();
         }
         final CommandQueue.Known known = queue.known(save);
-        if (take && known instanceof CommandQueue.Known.Untold && queue.letGo(save)) {
-            return new Found(new CommandQueue.Known.NeverTaken(), null);
-        }
+        return take && known instanceof CommandQueue.Known.Untold && queue.letGo(save)
+                ? new CommandQueue.Known.NeverTaken()
+                : known;
+    }
+
+    /** What became of a save, with the board a take found written is read from. */
+    private Found found(final String save, final boolean take) {
+        final CommandQueue.Known known = known(save, take);
         return new Found(
                 known, take && known instanceof CommandQueue.Known.Written ? store.board() : null);
     }
@@ -361,6 +368,21 @@ final class RunSaves {
         }
         if (left.isEmpty()) {
             return StageResults.savedNow(this, snapshot, offer, known.task(), bound);
+        }
+        if (save instanceof CommandQueue.Known.Untold untold) {
+            final Map<String, List<String>> changed = new LinkedHashMap<>();
+            for (final String id : left) {
+                final List<String> places = untold.changed().get(id);
+                if (places != null) {
+                    changed.put(id, CommandQueue.Known.Untold.theirs(places));
+                }
+            }
+            if (!changed.isEmpty()) {
+                // Handed in again unasked it would be judged on a person's words and written over
+                // them.
+                return StageResults.changedSince(
+                        this, snapshot, offer, known.task(), bound, left, changed);
+            }
         }
         final Snapshot unsure =
                 HandedResults.with(

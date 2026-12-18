@@ -10,6 +10,8 @@ import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.NextStep;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** A stage's result of several issues saved through the project's command runner and its outbox. */
 class StageResultSavesTest {
@@ -172,6 +174,97 @@ class StageResultSavesTest {
                     .isTrue();
             assertThat(rig.heldSaves()).as("nothing left for the person").isEmpty();
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"plan, Plan", "size, Size"})
+    void whatAPersonWroteWhileTheResultWasSentIsKeptAndTheResultRefusedNamingIt(
+            final String what, final String named) throws Exception {
+        // Harm: a person saves an issue's plan or size while its stage's result is on its way, and
+        // the result is sent again over their words, which are gone without anybody told.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", 1);
+            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
+            edits(rig, issue, what);
+
+            // The taking records the refusal, which the task reads.
+            result.run();
+
+            assertThat(rig.tracker.personKept(issue, what, issue)).as("theirs").isTrue();
+            assertThat(rig.tracker.held(issue).body()).as("the plan").doesNotContain("Read it.");
+            assertThat(rig.tracker.held(issue).at("In analysis")).as("not moved").isTrue();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
+            assertThat(handed(rig).faults())
+                    .as("what the task reads")
+                    .singleElement()
+                    .satisfies(fault -> assertThat(fault).contains(issue, "its " + named));
+            assertThat(rig.heldSaves()).as("nothing held beside that").isEmpty();
+
+            final String offer = rig.work().snapshot().results().keySet().iterator().next();
+            result.run();
+            WritePaths.report(rig, "build", WritePaths.event(offer, "ENDED", "Done"));
+
+            assertThat(rig.tracker.personKept(issue, what, issue))
+                    .as("theirs, the same result taken once more")
+                    .isTrue();
+            assertThat(
+                            java.util.Objects.requireNonNull(
+                                            rig.work()
+                                                    .work(
+                                                            WritePathRig.story(
+                                                                    WritePaths.storyOf(1))))
+                                    .issues()
+                                    .get(issue))
+                    .as("the person is asked once the task ended")
+                    .matches(each -> each.needsYou());
+        }
+    }
+
+    @Test
+    void aTitleAPersonWroteWhileTheResultWasSentStaysBesideTheWholeResult() throws Exception {
+        // Harm: an edit of another part refuses the stage's finished work, or is written over.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final String edited = rig.issuesOf(STORY).get(1);
+            edits(rig, edited, "title");
+
+            result.run();
+
+            assertThat(rig.tracker.personKept(edited, "title", edited)).as("theirs").isTrue();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            assertThat(rig.tracker.held(edited).at("Analyzed")).as("moved").isTrue();
+            assertThat(rig.tracker.held(edited).body()).as("the plan").contains("Read it.");
+        }
+    }
+
+    @Test
+    void whatAPersonWroteInOneIssueAsksThemForThatOneAlone() throws Exception {
+        // Harm: the other issues' finished work is refused with the one a person changed.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final List<String> issues = rig.issuesOf(STORY);
+            final String edited = issues.get(1);
+            edits(rig, edited, "plan");
+
+            org.assertj.core.api.Assertions.catchThrowable(result::run);
+
+            assertThat(rig.tracker.personKept(edited, "plan", edited)).as("theirs").isTrue();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
+            assertThat(handed(rig).issues()).as("refused").containsExactly(edited);
+            asksForAlone(rig, edited, issues.stream().filter(id -> !id.equals(edited)).toList());
+        }
+    }
+
+    /** A person edits the issue at the tracker once the result's first write begins. */
+    private static void edits(final WritePathRig rig, final String issue, final String what) {
+        final AtomicBoolean once = new AtomicBoolean();
+        rig.atSave =
+                method -> {
+                    if (method.equals("write") && once.compareAndSet(false, true)) {
+                        rig.tracker.personEdits(issue, what, issue);
+                    }
+                };
+        rig.forget();
     }
 
     private static void asksForAlone(

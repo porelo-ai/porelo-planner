@@ -189,7 +189,7 @@ final class OutboxStates {
             case Command.SaveResult save -> {
                 kind = CommandOutbox.RESULT_KIND;
                 target = save.issue();
-                changes = values(ResultValues.of(save.result(), save.stage()));
+                changes = values(ResultValues.of(save.result(), save.stage(), save.stood()));
             }
             case Command.CorrectLabels labels -> {
                 kind = CommandOutbox.LABELS_KIND;
@@ -466,7 +466,8 @@ final class OutboxStates {
                             ResultValues.result(target, changes.values()),
                             ResultValues.stage(changes.values()),
                             basis,
-                            recheck);
+                            recheck,
+                            ResultValues.stood(changes.values()));
             case "labels" -> {
                 final List<RepositoryWarning.Call> calls = new ArrayList<>();
                 for (final CallData call : changes.calls()) {

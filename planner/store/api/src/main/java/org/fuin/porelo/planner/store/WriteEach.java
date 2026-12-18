@@ -250,7 +250,8 @@ final class WriteEach {
                             save.result(),
                             save.stage(),
                             save.basis(),
-                            told);
+                            told,
+                            save.stood());
             case Command.CreateIssue create ->
                     new Command.CreateIssue(create.id(), create.issue(), create.basis(), told);
             case Command.CreateIdea create ->

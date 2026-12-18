@@ -1,5 +1,7 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -979,6 +981,31 @@ public interface PlanningStore {
      */
     default java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
         return java.util.Optional.empty();
+    }
+
+    /**
+     * Tells how the parts of an issue a stage's result writes over stand, so a person's words
+     * written there later are told apart.
+     *
+     * @param issue the issue as the result is judged on it
+     * @return a digest or value of each part by its name, or none when the store cannot tell
+     */
+    default Map<String, String> stood(final Issue issue) {
+        return Map.of();
+    }
+
+    /**
+     * Names the parts a stage's result would write over a person's: those that read neither as they
+     * stood when it was judged nor as the result writes them.
+     *
+     * @param now the issue as it stands
+     * @param result the stage's result
+     * @param stood what {@link #stood} told when the result was judged
+     * @return the parts' names, none when the result may be written
+     */
+    default List<String> taken(
+            final Issue now, final StageResult result, final Map<String, String> stood) {
+        return List.of();
     }
 
     /**

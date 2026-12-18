@@ -67,6 +67,7 @@ import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.IssuePriority;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
+import org.fuin.porelo.planner.store.issues.ResultParts;
 import org.fuin.porelo.planner.store.issues.StageComment;
 import org.jspecify.annotations.Nullable;
 
@@ -112,8 +113,14 @@ final class Batches {
      *     what they would write already
      * @param stale the planner's ids of the commands that stand on an issue the board holds in
      *     another version than the window saw: none of them is sent, each is a conflict
+     * @param taken the parts a person wrote since a result was judged, by the planner's id of the
+     *     command that would write over them: it is not sent, and is a conflict at them
      */
-    record Plan(List<Planned> batches, List<String> unchanged, List<String> stale) {
+    record Plan(
+            List<Planned> batches,
+            List<String> unchanged,
+            List<String> stale,
+            Map<String, List<String>> taken) {
 
         /**
          * What the commands become when none of them stands on an issue changed since it was seen.
@@ -122,7 +129,7 @@ final class Batches {
          * @param unchanged the planner's ids of the commands that write nothing
          */
         Plan(final List<Planned> batches, final List<String> unchanged) {
-            this(batches, unchanged, List.of());
+            this(batches, unchanged, List.of(), Map.of());
         }
     }
 
@@ -279,7 +286,14 @@ final class Batches {
         final List<Set<String>> asks = new ArrayList<>();
         final List<@Nullable String> raises = new ArrayList<>();
         final Set<String> staleAsks = new LinkedHashSet<>();
+        final Map<String, List<String>> taken = new LinkedHashMap<>();
         for (final Command command : commands) {
+            final List<String> theirs = taken(command, board);
+            if (!theirs.isEmpty()) {
+                taken.put(command.id(), theirs);
+                staleAsks.addAll(asked(command, board));
+                continue;
+            }
             final Translated each = translate(command, board);
             if (each.commands().isEmpty()) {
                 unchanged.add(command.id());
@@ -351,7 +365,23 @@ final class Batches {
                                     joined),
                             List.copyOf(ids)));
         }
-        return new Plan(List.copyOf(batches), List.copyOf(unchanged), List.copyOf(stale));
+        return new Plan(
+                List.copyOf(batches),
+                List.copyOf(unchanged),
+                List.copyOf(stale),
+                Map.copyOf(taken));
+    }
+
+    /**
+     * The parts a result would write over a person's, judged on the text its body is built from.
+     */
+    private List<String> taken(final Command command, final Board board) {
+        if (!(command instanceof Command.SaveResult save) || save.stood().isEmpty()) {
+            return List.of();
+        }
+        return board.issue(save.issue())
+                .map(issue -> ResultParts.taken(issue, save.result(), save.stood()))
+                .orElse(List.of());
     }
 
     /**

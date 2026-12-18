@@ -2133,7 +2133,12 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             return null;
         }
         return new org.fuin.porelo.planner.store.CommandQueue.Known.Untold(
-                of.stream().filter(e -> e.state() == State.DONE).map(Entry::target).toList());
+                of.stream().filter(e -> e.state() == State.DONE).map(Entry::target).toList(),
+                of.stream()
+                        .filter(e -> e.state() != State.DONE && e.why().name().equals("Changed"))
+                        .collect(
+                                java.util.stream.Collectors.toMap(
+                                        Entry::target, e -> e.why().places(), (one, two) -> one)));
     }
 
     /**

@@ -47,6 +47,9 @@ final class ResultValues {
     /** Opens the name of a count of tokens, its model and kind behind it. */
     private static final String TOKENS = "stage.tokens:";
 
+    /** Opens the name of a part the result writes over, as it stood when it was judged. */
+    private static final String STOOD = "stood:";
+
     private ResultValues() {}
 
     /**
@@ -54,9 +57,13 @@ final class ResultValues {
      *
      * @param result the result
      * @param stage the stage's figures, or null for none
+     * @param stood how the parts it writes over stood when it was judged
      * @return the values by their names
      */
-    static Map<String, String> of(final StageResult result, final @Nullable StageEntry stage) {
+    static Map<String, String> of(
+            final StageResult result,
+            final @Nullable StageEntry stage,
+            final Map<String, String> stood) {
         final Map<String, String> values = new LinkedHashMap<>();
         values.put(KIND, result.kind().name());
         for (final StageResult.Verdict verdict : result.verdicts()) {
@@ -85,7 +92,25 @@ final class ResultValues {
             values.put(VM_MINUTES, Double.toString(stage.vmMinutes()));
             stage.tokens().forEach((kind, count) -> values.put(TOKENS + kind, count.toString()));
         }
+        stood.forEach((part, value) -> values.put(STOOD + part, value));
         return values;
+    }
+
+    /**
+     * Reads how the parts a result writes over stood when it was judged.
+     *
+     * @param values the values
+     * @return the parts by their names, none when none were kept
+     */
+    static Map<String, String> stood(final Map<String, String> values) {
+        final Map<String, String> stood = new LinkedHashMap<>();
+        values.forEach(
+                (name, value) -> {
+                    if (name.startsWith(STOOD)) {
+                        stood.put(name.substring(STOOD.length()), value);
+                    }
+                });
+        return stood;
     }
 
     /**

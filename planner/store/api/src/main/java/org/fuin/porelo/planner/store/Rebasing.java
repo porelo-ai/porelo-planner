@@ -100,7 +100,8 @@ public final class Rebasing {
                             save.result(),
                             save.stage(),
                             rebased,
-                            save.recheck());
+                            save.recheck(),
+                            save.stood());
             default -> command;
         };
     }

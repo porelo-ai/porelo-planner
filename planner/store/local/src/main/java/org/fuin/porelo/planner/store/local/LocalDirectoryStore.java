@@ -648,6 +648,19 @@ public final class LocalDirectoryStore implements PlanningStore {
         return metrics.stage(issue, result);
     }
 
+    @Override
+    public Map<String, String> stood(final org.fuin.porelo.planner.store.Issue issue) {
+        return org.fuin.porelo.planner.store.issues.ResultParts.stood(issue);
+    }
+
+    @Override
+    public List<String> taken(
+            final org.fuin.porelo.planner.store.Issue now,
+            final StageResult result,
+            final Map<String, String> stood) {
+        return org.fuin.porelo.planner.store.issues.ResultParts.taken(now, result, stood);
+    }
+
     /**
      * Saves a stage's result into its issues, and, for a result of one issue, its stage: added to
      * the issue's stages and figures once, a stage of the same key kept already counting as saved.

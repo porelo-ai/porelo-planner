@@ -178,6 +178,7 @@ final class StageResults {
                                 write(
                                         session,
                                         waitEnded(
+                                                saves,
                                                 HandedResults.with(
                                                         snapshot,
                                                         offer,
@@ -196,6 +197,7 @@ final class StageResults {
                                 write(
                                         session,
                                         waitEnded(
+                                                saves,
                                                 HandedResults.with(
                                                         snapshot,
                                                         offer,
@@ -300,6 +302,8 @@ final class StageResults {
      * @param result the result
      * @param board the board it was judged on
      * @param judge judges the result's texts against a board
+     * @param stood by each issue asked, how the parts the result writes over stood on that first
+     *     board, which every later try is held to
      */
     private record ResultFlight(
             Mark mark,
@@ -312,7 +316,8 @@ final class StageResults {
             HandedResults.@Nullable Handed before,
             StageResult result,
             Board board,
-            Consumer<Board> judge) {}
+            Consumer<Board> judge,
+            Map<String, Map<String, String>> stood) {}
 
     /** The id of a result's save, which the same result of the same offer has each time. */
     private static String save(final String offer, final StageResult result) {
@@ -418,8 +423,13 @@ final class StageResults {
         session.preflight(HandedResults.pending(snapshot, offer, task, asked, save));
         final Mark mark =
                 record.mark(save, now -> HandedResults.pending(now, offer, task, asked, save));
+        final Map<String, Map<String, String>> stood = new java.util.HashMap<>();
+        for (final String id : asked) {
+            board.issue(id).ifPresent(issue -> stood.put(id, store.stood(issue)));
+        }
         return new ResultFlight(
-                mark, save, offer, task, story, binding, asked, before, result, board, judge);
+                mark, save, offer, task, story, binding, asked, before, result, board, judge,
+                stood);
     }
 
     /**
@@ -475,10 +485,10 @@ final class StageResults {
                 case CommandOutcome.Refused refused -> {
                     written(refused.done(), left);
                     final Throwable cause = refused.cause();
-                    if (!(cause instanceof StoreException.Changed) || again >= MOST_AGAIN) {
+                    if (!(cause instanceof StoreException.Changed)) {
                         throw ended(flight, cause, left, false);
                     }
-                    board = judgedAnew(flight, left, cause);
+                    board = judgedAnew(flight, left, cause, again >= MOST_AGAIN);
                 }
             }
         }
@@ -507,7 +517,8 @@ final class StageResults {
                             result.only(id),
                             result.ids().size() == 1 ? store.stage(id, result).orElse(null) : null,
                             version == null ? Basis.none() : new Basis(Map.of(id, version)),
-                            Recheck.none()));
+                            Recheck.none(),
+                            flight.stood().getOrDefault(id, Map.of())));
         }
         final Map<String, List<String>> alone = new java.util.HashMap<>();
         commands.forEach(command -> alone.put(command.id(), List.of()));
@@ -515,14 +526,19 @@ final class StageResults {
     }
 
     /**
-     * Judges a result refused as changed on its issues read anew.
+     * Judges a result refused as changed on its issues read anew. One in which a person wrote what
+     * the result would write over is refused naming it, once nothing else is left to be sent.
      *
      * @param left the issues not written yet
      * @param changed the refusal
+     * @param last whether the result is not sent again
      * @return the board it was judged on, to be sent on
      */
     private Board judgedAnew(
-            final ResultFlight flight, final List<String> left, final Throwable changed) {
+            final ResultFlight flight,
+            final List<String> left,
+            final Throwable changed,
+            final boolean last) {
         final Board board;
         try {
             readAnew(left);
@@ -549,6 +565,25 @@ final class StageResults {
                                 ? reached(flight.result())
                                 : Map.of());
         if (unowned == null) {
+            final Map<String, List<String>> theirs = theirs(flight, left, board);
+            if (!theirs.isEmpty() && (last || theirs.size() == left.size())) {
+                final List<String> issues = flight.binding().issues();
+                throw settledAfter(
+                        flight,
+                        HandedResults.refused(said(changed(theirs), issues, left)),
+                        now ->
+                                changedSince(
+                                        saves,
+                                        now,
+                                        flight.offer(),
+                                        flight.task(),
+                                        issues,
+                                        left,
+                                        theirs));
+            }
+            if (last) {
+                throw ended(flight, changed, left, false);
+            }
             return board;
         }
         final List<String> said = said("issues: " + unowned, flight.binding(), left);
@@ -556,10 +591,80 @@ final class StageResults {
                 flight, HandedResults.refused(said), now -> refused(now, flight, left, said));
     }
 
+    /** The parts a person wrote since the result was judged, by the issue left they stand in. */
+    private Map<String, List<String>> theirs(
+            final ResultFlight flight, final List<String> left, final Board board) {
+        final Map<String, List<String>> theirs = new java.util.LinkedHashMap<>();
+        for (final String id : left) {
+            final List<String> taken =
+                    board.issue(id)
+                            .map(
+                                    issue ->
+                                            store.taken(
+                                                    issue,
+                                                    flight.result().only(id),
+                                                    flight.stood().getOrDefault(id, Map.of())))
+                            .orElse(List.of());
+            if (!taken.isEmpty()) {
+                theirs.put(id, taken);
+            }
+        }
+        return theirs;
+    }
+
+    /** The fault naming what changed in each issue, as many issues as leave it within its bound. */
+    private static String changed(final Map<String, List<String>> parts) {
+        final List<String> each = new java.util.ArrayList<>();
+        parts.forEach(
+                (id, named) ->
+                        each.add(
+                                id
+                                        + ": "
+                                        + (named.isEmpty()
+                                                ? "it"
+                                                : "its " + String.join(", ", named))
+                                        + " was changed since the result was judged"));
+        return HandedResults.bound("issues: " + String.join("; ", each));
+    }
+
+    /**
+     * The result recorded as refused since a person changed issues left, which is the offer's
+     * outcome, so the same result is never sent over their words later. Once the task ended, or a
+     * part of the result stands, the person is asked.
+     *
+     * @param issues the offer's issues
+     * @param left those that do not surely stand
+     * @param parts by each issue changed, the parts; none when they are not known
+     */
+    static Snapshot changedSince(
+            final RunSaves saves,
+            final Snapshot now,
+            final String offer,
+            final String task,
+            final List<String> issues,
+            final List<String> left,
+            final Map<String, List<String>> parts) {
+        final List<String> said = said(changed(parts), issues, left);
+        if (!atWork(now, offer) || left.size() < issues.size()) {
+            return refused(saves, now, offer, task, issues, left, said);
+        }
+        return waitEnded(
+                saves,
+                HandedResults.with(now, offer, HandedResults.REFUSED, task, left, said, ""),
+                offer,
+                issues,
+                "its result was refused: " + said.getFirst());
+    }
+
     /** A refusal's faults: what was refused, then the issues whose part is saved and stands. */
     private static List<String> said(
             final String refused, final NextStep.Binding binding, final List<String> left) {
-        final List<String> stand = standing(binding, left);
+        return said(refused, binding.issues(), left);
+    }
+
+    private static List<String> said(
+            final String refused, final List<String> issues, final List<String> left) {
+        final List<String> stand = standing(issues, left);
         return stand.isEmpty()
                 ? List.of(refused)
                 : List.of(
@@ -585,7 +690,11 @@ final class StageResults {
     }
 
     private static List<String> standing(final NextStep.Binding binding, final List<String> left) {
-        return binding.issues().stream().filter(id -> !left.contains(id)).toList();
+        return standing(binding.issues(), left);
+    }
+
+    private static List<String> standing(final List<String> issues, final List<String> left) {
+        return issues.stream().filter(id -> !left.contains(id)).toList();
     }
 
     /**
@@ -597,21 +706,27 @@ final class StageResults {
             final ResultFlight flight,
             final List<String> left,
             final List<String> said) {
-        final boolean ended = !atWork(now, flight.offer());
+        return refused(
+                saves, now, flight.offer(), flight.task(), flight.binding().issues(), left, said);
+    }
+
+    private static Snapshot refused(
+            final RunSaves saves,
+            final Snapshot now,
+            final String offer,
+            final String task,
+            final List<String> issues,
+            final List<String> left,
+            final List<String> said) {
+        final boolean ended = !atWork(now, offer);
         return progressed(
                 saves,
                 HandedResults.with(
-                        now,
-                        flight.offer(),
-                        HandedResults.REFUSED,
-                        flight.task(),
-                        List.copyOf(left),
-                        said,
-                        ""),
-                flight.offer(),
+                        now, offer, HandedResults.REFUSED, task, List.copyOf(left), said, ""),
+                offer,
                 draft -> {
                     unavailable(draft, left, "its result was refused: " + said.getFirst());
-                    asksNothing(draft, standing(flight.binding(), left), ended);
+                    asksNothing(draft, standing(issues, left), ended);
                 });
     }
 
@@ -731,6 +846,7 @@ final class StageResults {
                     // Once a part stands no hand-in makes the rest again, so the person is asked.
                     return atWork(now, offer) && !stands
                             ? waitEnded(
+                                    saves,
                                     recorded(now, flight, HandedResults.REFUSED, left, said),
                                     offer,
                                     flight.binding().issues(),
@@ -890,7 +1006,8 @@ final class StageResults {
      * The issues that wait for their result's save, asking the person under the reason that holds
      * once the result is refused or missing: its next step is not available.
      */
-    private Snapshot waitEnded(
+    private static Snapshot waitEnded(
+            final RunSaves saves,
             final Snapshot snapshot,
             final String offer,
             final List<String> issues,

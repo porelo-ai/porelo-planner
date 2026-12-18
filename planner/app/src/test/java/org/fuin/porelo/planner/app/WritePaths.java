@@ -1468,7 +1468,7 @@ final class WritePaths {
     // ---- a run ----
 
     /** The story of one issue or of four, or the one of that number. */
-    private static int storyOf(final int items) {
+    static int storyOf(final int items) {
         return items == 1 ? 1 : items == 4 ? 2 : items;
     }
 
