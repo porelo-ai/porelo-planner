@@ -126,7 +126,8 @@ class QueuedSavesTest {
     private static Board boardOf(final Map<String, String> versions) {
         return new Board(
                 new Revision("r-" + versions.get("AA1") + "-" + versions.get("AB2")),
-                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(),
                 List.of(issue("AA1", versions.get("AA1")), issue("AB2", versions.get("AB2"))),
                 new Work(Map.of(), List.of()));

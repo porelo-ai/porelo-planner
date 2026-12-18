@@ -85,7 +85,7 @@ class StateSection extends StatelessWidget {
           ),
           if (state.kind.isEmpty)
             const Text('State kind not reported')
-          else if (!{'WAITING', 'WORKING', 'CLOSED'}.contains(state.kind))
+          else if (!{'WAITING', 'WORKING', 'REVIEW', 'CLOSED'}.contains(state.kind))
             Text(planningLine(state.kind)),
         ],
       ),

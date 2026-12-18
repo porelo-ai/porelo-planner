@@ -166,12 +166,17 @@ class BoardMappingTest {
 
     private static final Workflow RENAMED =
             new Workflow(
-                    List.of("Idea", "Backlog check", "Backlog", "Finished"),
-                    List.of(
-                            new Workflow.Phase(
-                                    "All",
-                                    List.of("Idea", "Backlog check", "Backlog", "Finished"))),
-                    List.of("Finished"));
+                            List.of("Idea", "Backlog check", "Backlog", "Finished"),
+                            List.of(
+                                    new Workflow.Phase(
+                                            "All",
+                                            List.of(
+                                                    "Idea",
+                                                    "Backlog check",
+                                                    "Backlog",
+                                                    "Finished"))),
+                            List.of("Finished"))
+                    .marked(List.of("Backlog check"), null);
 
     private static ProjectConfig renamedConfig(final Map<String, Map<String, String>> options) {
         return new ProjectConfig(
@@ -215,16 +220,21 @@ class BoardMappingTest {
         // Harm: following the hint moves every item of the project's own state into another one.
         final Workflow both =
                 new Workflow(
-                        List.of("Idea", "Preparing for Backlog", "Backlog check", "Finished"),
-                        List.of(
-                                new Workflow.Phase(
-                                        "All",
-                                        List.of(
-                                                "Idea",
-                                                "Preparing for Backlog",
-                                                "Backlog check",
-                                                "Finished"))),
-                        List.of("Finished"));
+                                List.of(
+                                        "Idea",
+                                        "Preparing for Backlog",
+                                        "Backlog check",
+                                        "Finished"),
+                                List.of(
+                                        new Workflow.Phase(
+                                                "All",
+                                                List.of(
+                                                        "Idea",
+                                                        "Preparing for Backlog",
+                                                        "Backlog check",
+                                                        "Finished"))),
+                                List.of("Finished"))
+                        .marked(List.of("Backlog check"), null);
         final Map<String, Map<String, String>> options = optionIds();
         options.put(FieldNames.STATUS, ids(List.of("Idea", "Preparing for Backlog", "Finished")));
         final ProjectConfig config =

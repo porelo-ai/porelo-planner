@@ -52,7 +52,7 @@ public final class Workers {
         if (worker == Worker.AGENT) {
             for (final Issue each : board.issues()) {
                 if ((each.id().equals(issue) || issue.equals(each.parent()))
-                        && board.work().rules().containsKey(each.state())) {
+                        && board.workflow().working().contains(each.state())) {
                     // No task entered that state, so an agent's issue there would wait forever.
                     throw refused(
                             issue,

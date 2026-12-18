@@ -54,7 +54,8 @@ class MoveIssuesTest {
     private static Board board(final Work work, final Issue... issues) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(STATES, List.of(), List.of("Finished", "Rejected")),
+                new Workflow(STATES, List.of(), List.of("Finished", "Rejected"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(),
                 List.of(issues),
                 work);
@@ -257,32 +258,6 @@ class MoveIssuesTest {
                 .containsExactly(
                         tuple("NoSuchIssue", MoveIssues.Outcome.REFUSED),
                         tuple("", MoveIssues.Outcome.SAVED));
-    }
-
-    @Test
-    void aRefusalNamingNoMoveOfTheBatchRefusesEveryMoveAndSavesNothing() {
-        // Harm: a board whose work rules cannot be read taking moves into a working state.
-        final Board faulty =
-                board(
-                        new Work(Map.of(), List.of("not YAML")),
-                        issue("PL1", "Backlog", null),
-                        issue("PL2", "Backlog", null));
-
-        final MoveIssues.Judged judged =
-                MoveIssues.judge(
-                        faulty,
-                        List.of(ask("PL1", "Review"), ask("PL2", "Review")),
-                        false,
-                        NOTHING_RUNS,
-                        NO_RUNS);
-
-        assertThat(judged.items())
-                .as("each move, refused whole")
-                .extracting(MoveIssuesTest::refusalName, MoveIssues.Item::outcome)
-                .containsExactly(
-                        tuple("MoveNotAllowed", MoveIssues.Outcome.REFUSED),
-                        tuple("MoveNotAllowed", MoveIssues.Outcome.REFUSED));
-        assertThat(judged.saves()).as("nothing to save").isFalse();
     }
 
     private static MoveIssues.Ask through(

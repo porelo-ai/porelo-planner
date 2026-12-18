@@ -30,7 +30,7 @@ PlanningSnapshot _board(List<String> faults) => PlanningSnapshot.from({
   'revision': 'r1',
   'states': [
     {'name': 'Ready', 'kind': 'WAITING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
   ],
   'phases': [
     {

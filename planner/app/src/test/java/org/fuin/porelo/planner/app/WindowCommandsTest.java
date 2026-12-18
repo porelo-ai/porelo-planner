@@ -81,7 +81,10 @@ class WindowCommandsTest {
         return new Board(
                 new Revision("r" + revision),
                 new Workflow(
-                        List.of("Backlog", "Review", "Finished"), List.of(), List.of("Finished")),
+                                List.of("Backlog", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of(), "Review"),
                 List.of(
                         new Story(
                                 "ST1",

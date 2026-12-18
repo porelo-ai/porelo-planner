@@ -397,8 +397,8 @@ class WorkRunHttpTest {
         final Board board =
                 new Board(
                         new Revision("r1"),
-                        new Workflow(
-                                List.of("Backlog", "Building", "Review"), List.of(), List.of()),
+                        new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of())
+                                .marked(List.of("Building"), "Review"),
                         List.of(
                                 new Story(
                                         "ST1",
@@ -1678,14 +1678,15 @@ class WorkRunHttpTest {
                     new Board(
                             new Revision("r1"),
                             new Workflow(
-                                    List.of(
-                                            "Backlog",
-                                            "Building",
-                                            "Reading",
-                                            "Reworking",
-                                            "Review"),
-                                    List.of(),
-                                    List.of()),
+                                            List.of(
+                                                    "Backlog",
+                                                    "Building",
+                                                    "Reading",
+                                                    "Reworking",
+                                                    "Review"),
+                                            List.of(),
+                                            List.of())
+                                    .marked(List.of("Building", "Reading", "Reworking"), "Review"),
                             List.of(
                                     new Story(
                                             "ST1",

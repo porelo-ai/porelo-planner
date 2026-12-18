@@ -49,10 +49,11 @@ class AgentReadsTest {
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Idea", "Backlog", "Implementing", "Review", "Finished"),
-                    List.of(),
-                    List.of("Finished"),
-                    List.of("Implementing", "Review"));
+                            List.of("Idea", "Backlog", "Implementing", "Review", "Finished"),
+                            List.of(),
+                            List.of("Finished"),
+                            List.of("Implementing", "Review"))
+                    .marked(List.of("Implementing"), "Review");
 
     /** Parts a text names by a line {@code name: words}; a text that opens with ! is ambiguous. */
     private static final AgentReads.Splitter LINES =

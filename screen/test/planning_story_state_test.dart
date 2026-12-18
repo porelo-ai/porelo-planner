@@ -14,7 +14,7 @@ final _porelo = [
     ('Implementing', 'WORKING', true),
     ('Reading', 'WORKING', true),
     ('Reworking', 'WORKING', true),
-    ('Review', 'WAITING', true),
+    ('Review', 'REVIEW', true),
     ('Rework', 'WAITING', false),
     ('Finishing', 'WORKING', true),
     ('Finished', 'CLOSED', true),
@@ -32,7 +32,7 @@ final _mock = [
     ('Backlog', 'WAITING', false),
     ('Implementing', 'WORKING', true),
     ('Reading', 'WORKING', true),
-    ('Review', 'WAITING', true),
+    ('Review', 'REVIEW', true),
     ('Rework', 'WAITING', false),
     ('Reworking', 'WORKING', true),
     ('Finishing', 'WORKING', true),
@@ -49,7 +49,7 @@ List<String> _times(int count, String state) => List.filled(count, state);
 /// The same cases as the planner's own tests of the rule, so the stand-in derives as the planner does.
 void main() {
   // Harm: stories wait for review in a state the person does not review in.
-  test('the rule finds Review as the last measured state before an unmeasured one', () {
+  test('the rule takes the state the workflow marks for review', () {
     expect(_rule.review, 'Review');
   });
 
@@ -72,7 +72,7 @@ void main() {
   // Harm: a story whose issues are all done is shown closed, or in an earlier state, before a person closed it.
   test('a story waits in Review with every issue in Review, later or closed', () {
     expect(_rule.state(['Finished', 'Finished']), 'Review');
-    expect(_rule.state(['Review', 'Rework', 'Finishing', 'Finished']), 'Review');
+    expect(_rule.state(['Review', 'Rework', 'Finished']), 'Review');
   });
 
   // Harm: a story with an idea not yet planned beside finished issues shows as an idea, or as finished.
@@ -128,103 +128,70 @@ void main() {
     expect(_mockRule.state(['Reworking']), 'Reworking');
     expect(_mockRule.state(['Implementing', 'Reworking', 'Reading']), 'Reworking');
     expect(_mockRule.state(['Implementing', 'Review']), 'Implementing');
-    expect(_mockRule.state(['Review', 'Rework', 'Finishing', 'Finished']), 'Review');
+    expect(_mockRule.state(['Review', 'Rework', 'Finished']), 'Review');
     expect(_mockRule.state(['Rework', 'New']), 'Backlog');
     expect(_mockRule.behind('Reworking', ['R1', 'W1'], ['Review', 'Rework']), isEmpty);
     expect(_mockRule.behind('Reworking', ['I1'], ['Implementing']), ['I1']);
   });
 
-  // Harm: a story whose issues are all finishing shows as being built, not waiting for review.
-  test('the last open state is never built', () {
-    expect(_rule.state(['Finishing', 'Implementing']), 'Implementing');
-    expect(_rule.state(['Finishing']), 'Review');
-    expect(_mockRule.state(['Finishing']), 'Review');
+  // Harm: a story whose issues are all finishing shows as waiting for review while a run still works on them.
+  test('a working state after Review is built, the last open one too', () {
+    expect(_rule.state(['Finishing', 'Implementing']), 'Finishing');
+    expect(_rule.state(['Finishing', 'Review']), 'Finishing');
+    expect(_mockRule.state(['Finishing']), 'Finishing');
   });
 
   // Harm: a workflow the rule cannot read gives stories a guessed state.
   test('a workflow without the states the rule needs gives no rule', () {
-    List<Map<String, dynamic>> flow(List<String> names, Set<String> closed, Set<String> measured) => [
+    List<Map<String, dynamic>> flow(List<String> names, Set<String> closed, Set<String> measured, [String? review]) => [
       for (final name in names)
-        {'name': name, 'kind': closed.contains(name) ? 'CLOSED' : 'WAITING', 'measured': measured.contains(name)},
+        {
+          'name': name,
+          'kind': closed.contains(name)
+              ? 'CLOSED'
+              : name == review
+              ? 'REVIEW'
+              : 'WAITING',
+          'measured': measured.contains(name),
+        },
     ];
     const names = ['Idea', 'Building', 'Review', 'Done'];
-    expect(PlanningStoryRule.of(flow(names, {'Done'}, {})), isNull, reason: 'nothing measured');
-    expect(PlanningStoryRule.of(flow(names, {'Done'}, {'Idea', 'Building'})), isNull, reason: 'none before');
-    expect(PlanningStoryRule.of(flow(names, {'Idea', 'Done'}, {'Building'})), isNull, reason: 'a closed one before');
+    expect(PlanningStoryRule.of(flow(names, {'Done'}, {}, 'Review')), isNull, reason: 'nothing measured');
+    expect(PlanningStoryRule.of(flow(names, {'Done'}, {'Idea', 'Building'}, 'Review')), isNull, reason: 'none before');
+    expect(
+      PlanningStoryRule.of(flow(names, {'Idea', 'Done'}, {'Building'}, 'Review')),
+      isNull,
+      reason: 'a closed one before',
+    );
+    expect(PlanningStoryRule.of(flow(names, {'Done'}, {'Building'})), isNull, reason: 'none waits for review');
+    expect(PlanningStoryRule.of(flow(names, {'Done'}, {'Building'}, 'Idea')), isNull, reason: 'review before building');
   });
 
-  // Harm: a story waits for review in a state its work has not reached, or past it.
-  test('Review is the measured open state directly followed by an unmeasured open one', () {
+  // Harm: a story waits for review in a state its order or its measured states suggest, not in the one the project
+  // marks, or a rework beside the review state reads as waiting for the person.
+  test('Review is the marked state wherever it stands after the first measured one', () {
     List<Map<String, dynamic>> flow(List<String> names) => [
       for (final name in names)
         {
           'name': name,
-          'kind': name == 'Done' ? 'CLOSED' : 'WAITING',
-          'measured': {'Building', 'Review', 'Done'}.contains(name),
+          'kind': switch (name) {
+            'Implementing' || 'Reading' || 'Reworking' => 'WORKING',
+            'Approval' => 'REVIEW',
+            'Finished' => 'CLOSED',
+            _ => 'WAITING',
+          },
+          'measured': name != 'Backlog' && name != 'Parked',
         },
     ];
-    expect(PlanningStoryRule.of(flow(['Idea', 'Building', 'Review', 'Rework', 'Done']))!.review, 'Review');
-    expect(
-      PlanningStoryRule.of(flow(['Idea', 'Building', 'Review', 'Done'])),
-      isNull,
-      reason: 'a closed state after it is not enough',
-    );
-  });
-
-  // Harm: the stand-in derives no story state on the planner's own workflow, whose rework is a working state of its
-  // own, or derives it otherwise than the planner does.
-  test('without an unmeasured open state Review is the last state the building phase names', () {
-    const names = ['Backlog', 'Implementing', 'Reading', 'Reworking', 'Review', 'Finished'];
-    final states = [
-      for (final name in names)
-        {'name': name, 'kind': name == 'Finished' ? 'CLOSED' : 'WAITING', 'measured': name != 'Backlog'},
-    ];
-    final phases = [
-      {
-        'name': 'Backlog',
-        'states': ['Backlog'],
-      },
-      {
-        'name': 'Build',
-        'states': ['Implementing', 'Reading', 'Reworking', 'Review'],
-      },
-      {
-        'name': 'Done',
-        'states': ['Finished'],
-      },
-    ];
-    expect(PlanningStoryRule.of(states), isNull, reason: 'no rule without the phases');
-    final rule = PlanningStoryRule.of(states, phases)!;
-    expect(rule.review, 'Review');
-    expect(rule.state(['Reworking', 'Review']), 'Reworking', reason: 'a rework sent back from Review is built');
-    expect(rule.state(['Review', 'Finished']), 'Review');
-  });
-
-  // Harm: a workflow that names its rework after Review in the building phase takes the rework for the review, so a
-  // story in rework reads as waiting for the person.
-  test('the fallback passes over a working state the building phase names last', () {
-    const names = ['Backlog', 'Implementing', 'Reading', 'Review', 'Reworking', 'Finished'];
-    const working = {'Implementing', 'Reading', 'Reworking'};
-    final states = [
-      for (final name in names)
-        {
-          'name': name,
-          'kind': name == 'Finished'
-              ? 'CLOSED'
-              : working.contains(name)
-              ? 'WORKING'
-              : 'WAITING',
-          'measured': name != 'Backlog',
-        },
-    ];
-    final phases = [
-      {
-        'name': 'Build',
-        'states': ['Implementing', 'Reading', 'Review', 'Reworking'],
-      },
-    ];
-    final rule = PlanningStoryRule.of(states, phases)!;
-    expect(rule.review, 'Review', reason: 'Reworking, named last, is a working state');
-    expect(rule.state(['Review', 'Review']), 'Review', reason: 'a story whose issues all wait for review waits too');
+    for (final names in [
+      ['Backlog', 'Implementing', 'Reading', 'Reworking', 'Approval', 'Finished'],
+      ['Backlog', 'Implementing', 'Reading', 'Approval', 'Reworking', 'Finished'],
+      ['Backlog', 'Implementing', 'Reading', 'Reworking', 'Checked', 'Parked', 'Approval', 'Finished'],
+    ]) {
+      final rule = PlanningStoryRule.of(flow(names))!;
+      expect(rule.review, 'Approval', reason: '$names');
+      expect(rule.state(['Reworking', 'Approval']), 'Reworking', reason: 'a rework is built: $names');
+      expect(rule.state(['Approval', 'Finished']), 'Approval', reason: 'all wait for review: $names');
+    }
   });
 }

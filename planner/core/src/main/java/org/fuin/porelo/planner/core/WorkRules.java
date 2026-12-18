@@ -31,9 +31,9 @@ public final class WorkRules {
     private WorkRules() {}
 
     /**
-     * Checks the rules: each working state an open state of the workflow, {@code from}, {@code
-     * done}, {@code then} and {@code blocked} a state of the workflow; {@code then} and {@code
-     * blocked} working states with a rule of their own; {@code done} no working state.
+     * Checks the rules: each rule's state an open state the workflow marks as working, {@code
+     * from}, {@code done}, {@code then} and {@code blocked} a state of the workflow; {@code then}
+     * and {@code blocked} working states with a rule of their own; {@code done} no working state.
      *
      * @param workflow the board's workflow
      * @param work the rules as the store read them
@@ -56,7 +56,8 @@ public final class WorkRules {
             dropped = false;
             final Map<String, List<String>> leading = new LinkedHashMap<>();
             for (final Map.Entry<String, WorkRule> entry : sound.entrySet()) {
-                final List<String> found = leading(work, sound, entry.getKey(), entry.getValue());
+                final List<String> found =
+                        leading(workflow, work, sound, entry.getKey(), entry.getValue());
                 if (!found.isEmpty()) {
                     leading.put(entry.getKey(), found);
                 }
@@ -70,7 +71,9 @@ public final class WorkRules {
         return new Checked(sound, faults);
     }
 
-    /** The faults a rule has on its own: its states unknown, or its working state closed. */
+    /**
+     * The faults a rule has on its own: its states unknown, or its own state not marked working.
+     */
     private static List<String> own(
             final Workflow workflow, final String state, final WorkRule rule) {
         final String at = "stories/work.yml: " + state + ": ";
@@ -79,6 +82,10 @@ public final class WorkRules {
         }
         if (workflow.closed().contains(state)) {
             return List.of(at + "a closed state");
+        }
+        // A person could move an issue by hand into a state a run works in.
+        if (!workflow.working().contains(state)) {
+            return List.of(at + "not marked working in stories/workflow.yml");
         }
         final List<String> faults = new ArrayList<>();
         for (final String from : rule.from()) {
@@ -135,17 +142,18 @@ public final class WorkRules {
 
     /** The faults of where a rule leads, against the rules still sound. */
     private static List<String> leading(
+            final Workflow workflow,
             final Work work,
             final Map<String, WorkRule> sound,
             final String state,
             final WorkRule rule) {
         final String at = "stories/work.yml: " + state + ": ";
         final List<String> faults = new ArrayList<>();
-        if (sound.containsKey(rule.done())) {
+        if (workflow.working().contains(rule.done())) {
             faults.add(at + "done '" + rule.done() + "' is a working state");
         }
         if (rule.result() == WorkRule.Result.READINESS
-                && sound.containsKey(rule.from().getFirst())) {
+                && workflow.working().contains(rule.from().getFirst())) {
             faults.add(at + "from '" + rule.from().getFirst() + "' is a working state");
         }
         working(work, sound, at, "then", rule.then(), faults);

@@ -54,9 +54,10 @@ class RulesTest {
         return new Board(
                 new Revision("live"),
                 new Workflow(
-                        List.of("Idea", "Building", "Ready", "Finished", "Rejected"),
-                        List.of(),
-                        List.of("Finished", "Rejected")),
+                                List.of("Idea", "Building", "Ready", "Finished", "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"))
+                        .marked(List.of("Building"), null),
                 stories,
                 issues,
                 new Work(Map.of("Building", work), List.of()),

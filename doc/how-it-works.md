@@ -80,10 +80,21 @@ refuses it once it no longer reads it:
 
 A `planner.yml` with a key it does not know or a setting of the wrong shape refuses the project, naming the key.
 
-The workflow, `stories/workflow.yml`, names each state as `{name, closed, measured, box}`; without the file the
-planner carries its own, whose Accepted, Finished and Rejected carry the boxes Accept, Prepare finished and Prepare
-rejection, and whose Backlog carries Straight to Backlog:
+The workflow, `stories/workflow.yml`, names each state as `{name, closed, measured, working, review, box}`; without the
+file the planner carries its own, whose Accepted, Finished and Rejected carry the boxes Accept, Prepare finished and
+Prepare rejection, and whose Backlog carries Straight to Backlog:
 
+- **`working: true`** marks a state a run or a person works in; a story with an issue in one, from the first measured open state on, is being built. The
+  carried workflow marks In analysis, Under estimation, Backlog check, Implementing, Reading and Reworking.
+- **`review: true`** marks the one state finished work waits in for the person's review. A story waits there once none of its issues stands before it, and finishing
+  the story closes the issues standing there. The carried workflow marks Review.
+- **Each mark stands on its state's line:** `- {name: Implementing, closed: false, measured: true, working: true}` and
+  `- {name: Review, closed: false, measured: true, review: true}`.
+- **A file that marks no state `working: true`, or none `review: true`, refuses the project**, naming the missing mark,
+  since a move by hand could then enter a state a run works in. So does a second state marked `review`, a state marked
+  both, and a closed state marked either.
+- **The moves, the corrections and a story's state rest on the workflow alone**, so a fault in the work rules refuses
+  none of them. A work rule whose state is not marked `working` is left out with a warning and starts nothing.
 - **`box: <label>`**, at most 40 characters, puts a box at the top of the state's phase on the board, the one place a
   story is dropped to enter a waiting or closed state. A waiting state's box takes an open story from a state before
   it in the workflow, in any phase, and carries the story's issues standing there along, past any working state

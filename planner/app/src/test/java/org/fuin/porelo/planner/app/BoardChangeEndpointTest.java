@@ -106,9 +106,10 @@ class BoardChangeEndpointTest {
         return new Board(
                 new Revision("r" + revision),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Idea", "Backlog", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of(), "Review"),
                 List.copyOf(stories),
                 List.copyOf(issues.values()),
                 new Work(Map.of(), List.of()),

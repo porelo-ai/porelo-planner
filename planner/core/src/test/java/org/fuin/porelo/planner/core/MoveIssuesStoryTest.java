@@ -45,10 +45,11 @@ class MoveIssuesStoryTest {
             new Board(
                     new Revision("r1"),
                     new Workflow(
-                            STATES,
-                            List.of(),
-                            List.of("Finished", "Rejected"),
-                            List.of("Building")),
+                                    STATES,
+                                    List.of(),
+                                    List.of("Finished", "Rejected"),
+                                    List.of("Building"))
+                            .marked(List.of("Building"), "Review"),
                     List.of(
                             story("ST1", "Backlog", "PL1"),
                             story("ST2", "Backlog", "PL2"),
@@ -140,18 +141,19 @@ class MoveIssuesStoryTest {
         // before Backlog, a story with no issue left is never moved to Backlog.
         final Workflow workflow =
                 new Workflow(
-                        List.of(
-                                "Idea",
-                                "In analysis",
-                                "Analyzed",
-                                "Backlog",
-                                "Implementing",
-                                "Review",
-                                "Finished",
-                                "Rejected"),
-                        List.of(),
-                        List.of("Finished", "Rejected"),
-                        List.of("Implementing"));
+                                List.of(
+                                        "Idea",
+                                        "In analysis",
+                                        "Analyzed",
+                                        "Backlog",
+                                        "Implementing",
+                                        "Review",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"),
+                                List.of("Implementing"))
+                        .marked(List.of("In analysis", "Implementing"), "Review");
         final Work analysis =
                 new Work(
                         Map.of(

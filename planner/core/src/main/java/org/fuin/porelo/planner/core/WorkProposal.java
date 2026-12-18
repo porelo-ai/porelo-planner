@@ -569,8 +569,7 @@ public record WorkProposal(
      */
     public static Set<String> doneStates(final Board board) {
         final Set<String> done = new java.util.HashSet<>(board.workflow().closed());
-        StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()))
-                .ifPresent(rule -> done.add(rule.review()));
+        StoryState.of(board.workflow(), List.of()).ifPresent(rule -> done.add(rule.review()));
         return done;
     }
 
@@ -587,8 +586,7 @@ public record WorkProposal(
      */
     public static boolean blockersHold(final Board board, final String to) {
         final WorkRule rule = board.work().rules().get(to);
-        final java.util.Optional<StoryState> states =
-                StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()));
+        final java.util.Optional<StoryState> states = StoryState.of(board.workflow(), List.of());
         if (rule == null || states.isEmpty()) {
             return true;
         }

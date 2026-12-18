@@ -3,7 +3,8 @@
 /// Analysis ends in Analyzed, estimation in Estimated, and building, reading and rework all in Review.
 library;
 
-/// The states in workflow order; a state a rule works in is WORKING, a closed one CLOSED, every other WAITING.
+/// The states in workflow order; a state the workflow marks working is WORKING, the one it marks review REVIEW,
+/// a closed one CLOSED, every other WAITING.
 const poreloStates = [
   {'name': 'New', 'kind': 'WAITING'},
   {'name': 'Accepted', 'kind': 'WAITING', 'box': 'Accept'},
@@ -15,7 +16,7 @@ const poreloStates = [
   {'name': 'Implementing', 'kind': 'WORKING'},
   {'name': 'Reading', 'kind': 'WORKING'},
   {'name': 'Reworking', 'kind': 'WORKING'},
-  {'name': 'Review', 'kind': 'WAITING'},
+  {'name': 'Review', 'kind': 'REVIEW'},
   {'name': 'Finishing', 'kind': 'WAITING'},
   {'name': 'Finished', 'kind': 'CLOSED', 'box': 'Prepare finished'},
   {'name': 'Rejected', 'kind': 'CLOSED', 'box': 'Prepare rejection'},

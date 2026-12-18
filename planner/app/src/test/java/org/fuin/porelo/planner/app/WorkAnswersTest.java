@@ -1015,7 +1015,8 @@ class WorkAnswersTest {
                         Roles.forRule(null, null));
         return new Board(
                 new Revision("r1"),
-                new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of()),
+                new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",

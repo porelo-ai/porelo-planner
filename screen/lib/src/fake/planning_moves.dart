@@ -51,7 +51,7 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
         states.any((state) => state['name'] == from && state['kind'] == 'CLOSED') &&
         to == states.firstOrNull?['name'];
     if (target?['kind'] == 'WORKING' && !byHand && !reopen) refuse('EnteredOnlyByWork', {'item': id, 'to': to});
-    if (target == null || !{'WAITING', 'CLOSED', if (byHand || reopen) 'WORKING'}.contains(target['kind'])) {
+    if (target == null || !{'WAITING', 'REVIEW', 'CLOSED', if (byHand || reopen) 'WORKING'}.contains(target['kind'])) {
       refuse('StateNotAllowed', {
         'item': id,
         'from': from,
@@ -85,10 +85,10 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
         ];
       }
       // A story moved to a completed state is judged on the shown board, before any other move of the batch, and
-      // finishes its issues in the last done state with it; rejected, it closes every open one; taken by a waiting
+      // finishes its issues in the review state with it; rejected, it closes every open one; taken by a waiting
       // box, it carries those standing before it in the workflow; reopened, it carries none, as the planner does.
       final completes = target['kind'] == 'CLOSED' && to != _rejected;
-      final done = _lastDone(states, board['work']);
+      final done = states.where((state) => state['kind'] == 'REVIEW').firstOrNull?['name'];
       void checkOpen() {
         final open = [
           for (final item in issues)
@@ -205,16 +205,6 @@ String? _reasonRefused(Map<String, dynamic> move, bool closes, bool isStory, boo
   return null;
 }
 
-String? _lastDone(List<Map<String, dynamic>> states, Object? work) {
-  int place(Object? state) => states.indexWhere((each) => each['name'] == state);
-  String? last;
-  for (final rule in (work is List ? work : const <Object?>[]).whereType<Map<String, dynamic>>()) {
-    final done = rule['done'];
-    if (done is String && (last == null || place(done) > place(last))) last = done;
-  }
-  return last;
-}
-
 /// Answers what a batch would do as the planner's preview does, writing nothing: every issue it carries with its
 /// repository and states, and the warnings the stand-in can tell from its board - issues a story's move carries
 /// along from a working state or another repository than the project's own, or finishes with it, a move forward past
@@ -280,7 +270,7 @@ Map<String, dynamic> previewPlanningMove(Map<String, dynamic> source, Map<String
     if (start >= 0 && end > start + 1 && kind(to) != 'CLOSED') {
       final skipped = [
         for (final state in states.sublist(start + 1, end))
-          if (state['kind'] == 'WAITING') state['name'] as String,
+          if ({'WAITING', 'REVIEW'}.contains(state['kind'])) state['name'] as String,
       ];
       if (skipped.isNotEmpty) warnings.add({...warning('SKIPS_STATES', id, from, to), 'skipped': skipped});
     }
@@ -429,7 +419,7 @@ Map<String, dynamic> applyPlanningLabels(
 /// stays closed; a workflow the rule cannot read derives no state, as the planner then derives none.
 void settleStoryStates(Map<String, dynamic> board) {
   final states = (board['states'] as List).cast<Map<String, dynamic>>();
-  final rule = PlanningStoryRule.of(states, (board['phases'] as List? ?? const []).cast<Map<String, dynamic>>());
+  final rule = PlanningStoryRule.of(states);
   if (rule == null) return;
   bool closed(Object? name) => states.any((state) => state['name'] == name && state['kind'] == 'CLOSED');
   for (final story in (board['stories'] as List).cast<Map<String, dynamic>>()) {
@@ -458,7 +448,7 @@ void settleStoryStates(Map<String, dynamic> board) {
 /// issue in review or later, or closed, asks its story for nothing; a story with no such issue has no least priority.
 void settleStoryPriorities(Map<String, dynamic> board) {
   final states = (board['states'] as List).cast<Map<String, dynamic>>();
-  final rule = PlanningStoryRule.of(states, (board['phases'] as List? ?? const []).cast<Map<String, dynamic>>());
+  final rule = PlanningStoryRule.of(states);
   bool open(Object? state) {
     final known = states.where((each) => each['name'] == state).firstOrNull;
     if (known == null || known['kind'] == 'CLOSED') return false;

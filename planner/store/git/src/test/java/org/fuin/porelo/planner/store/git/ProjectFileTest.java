@@ -467,10 +467,11 @@ class ProjectFileTest {
     private static final String SHORT_WORKFLOW =
             """
             states:
-              - {name: Idea, closed: false}
+              - {name: Building, closed: false, working: true}
+              - {name: Review, closed: false, review: true}
               - {name: Finished, closed: true}
             phases:
-              - {name: All, states: [Idea, Finished]}
+              - {name: All, states: [Building, Review, Finished]}
             """;
 
     @Test
@@ -541,7 +542,7 @@ class ProjectFileTest {
         assertThat(moved.filesCommit()).as("the commit the files are read at").isEqualTo("c2");
         assertThat(moved.workflow().states())
                 .as("the workflow of the moved head")
-                .containsExactly("Idea", "Finished");
+                .containsExactly("Building", "Review", "Finished");
         assertThat(again.current()).as("kept while the head stays").isSameAs(moved);
 
         // Harm: a tracked project's own repository that dropped its stories/ stops every read and
@@ -575,13 +576,19 @@ class ProjectFileTest {
                 .containsExactly("Reading", "Review");
         assertThat(
                         org.fuin.porelo.planner.core.StoryState.of(
-                                        again.current().workflow(),
-                                        java.util.List.of("Rejected"),
-                                        org.fuin.porelo.planner.core.StoryState.working(
-                                                again.current().work()))
+                                        again.current().workflow(), java.util.List.of("Rejected"))
                                 .map(org.fuin.porelo.planner.core.StoryState::review))
                 .as("the carried workflow still gives each story its state, waiting in Review")
                 .hasValue("Review");
+        assertThat(again.current().workflow().working())
+                .as("the states the carried workflow marks as working")
+                .containsExactly(
+                        "In analysis",
+                        "Under estimation",
+                        "Backlog check",
+                        "Implementing",
+                        "Reading",
+                        "Reworking");
 
         remote.commit = "c4";
         remote.files.put("porelo-project@c4:project.yml", "project: [");
@@ -645,6 +652,34 @@ class ProjectFileTest {
                 .hasMessageContaining("planner.yml: unknown key 'velocity'");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"working", "review"})
+    void aWorkflowFileMarkingNoStateSoRefusesTheProjectNamingTheFileAndTheMark(final String mark)
+            throws Exception {
+        // Harm: a project read without the marks lets a hand move into a state a run works in.
+        final Files remote = tracked(TRACKED);
+        remote.files.computeIfPresent(
+                "porelo-project@c1:stories/workflow.yml",
+                (key, text) -> text.replace(", " + mark + ": true", ""));
+        assertThatThrownBy(() -> ProjectFile.read(remote, HTTPS_OWN, null, 10))
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining("stories/workflow.yml")
+                .hasMessageContaining("no state is marked " + mark + ": true");
+    }
+
+    @Test
+    void aFaultInTheWorkRulesRefusesNoProjectAndLeavesTheMarksOfItsWorkflow() throws Exception {
+        // Harm: one bad line in the work rules hides the board or opens a working state.
+        final Files remote = tracked(TRACKED);
+        remote.files.put("porelo-project@c1:stories/work.yml", "work: [");
+        final org.fuin.porelo.planner.store.TrackedProject project =
+                ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked();
+        assertThat(project).as("a tracker named").isNotNull();
+        assertThat(project.work().faults()).as("the rules' own fault").isNotEmpty();
+        assertThat(project.workflow().working()).as("the marks").contains("Implementing");
+        assertThat(project.workflow().review()).as("the review state").isEqualTo("Review");
+    }
+
     @Test
     void aBoxOnAWorkingStateRefusesTheProjectNamingTheState() throws Exception {
         // Harm: a box over a working state would move a story into work without starting it.
@@ -653,8 +688,8 @@ class ProjectFileTest {
                 "porelo-project@c1:stories/workflow.yml",
                 (key, text) ->
                         text.replace(
-                                "{name: In analysis, closed: false}",
-                                "{name: In analysis, closed: false, box: Analyze}"));
+                                "{name: In analysis, closed: false, working: true}",
+                                "{name: In analysis, closed: false, working: true, box: Analyze}"));
         assertThatThrownBy(() -> ProjectFile.read(remote, HTTPS_OWN, null, 10))
                 .as("the load fails and names the working state")
                 .isInstanceOf(StoreException.Unreadable.class)

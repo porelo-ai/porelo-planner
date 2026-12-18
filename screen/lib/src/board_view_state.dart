@@ -70,7 +70,7 @@ extension BoardViewing on PlanningBoard {
     final story = stories.where((story) => story.id == id).firstOrNull;
     final target = state(to);
     if (story == null || target == null) return;
-    if (!reopening && !{'WAITING', 'CLOSED'}.contains(target.kind)) return;
+    if (!reopening && !{'WAITING', 'REVIEW', 'CLOSED'}.contains(target.kind)) return;
     if (!reopening && !storyMayEnter(story, target)) {
       // A move the board offers no drop for is not sent; one a warning holds is said.
       if (PlanningBoard.heldBy(story.warnings, change: true) case final held?) return refuseMove(id, held);
@@ -100,7 +100,7 @@ extension BoardViewing on PlanningBoard {
       target != null &&
       (PlanWarning.holdingChange(issue.warnings)
           ? _heldMayEnter(issue.state, issue.warnings, target)
-          : {'WAITING', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
+          : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
 
   /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
   /// work, and a waiting state's box takes it from a state before it in the workflow. A closed state closes it: the
@@ -116,11 +116,11 @@ extension BoardViewing on PlanningBoard {
     }
     // Judged where the card is shown, so a card whose close is still out is offered its reopen.
     final from = displayedState(story);
-    if (state(from)?.kind == 'CLOSED') return target.kind == 'WAITING' && target.name == reopenTo?.name;
+    if (state(from)?.kind == 'CLOSED') return target.waits && target.name == reopenTo?.name;
     return switch (target.kind) {
       'WORKING' => true,
       'CLOSED' => true,
-      'WAITING' => target.box != null && _before(from, target.name),
+      'WAITING' || 'REVIEW' => target.box != null && _before(from, target.name),
       _ => false,
     };
   }
@@ -139,7 +139,7 @@ extension BoardViewing on PlanningBoard {
   /// or closed state, since a working one would start its work, and only out of a state the workflow does not have
   /// that its one holding warning is about; a second holding warning, such as an id named twice, holds the move too.
   bool _heldMayEnter(String from, List<PlanWarning> warnings, PlanState target) =>
-      _leaves(from, warnings) && {'WAITING', 'CLOSED'}.contains(target.kind);
+      _leaves(from, warnings) && (target.waits || target.kind == 'CLOSED');
 
   /// Whether an item standing in [from] may move out of it although its [warnings] hold it: its state is none of the
   /// workflow's, and only one warning holds it, the one about that state.

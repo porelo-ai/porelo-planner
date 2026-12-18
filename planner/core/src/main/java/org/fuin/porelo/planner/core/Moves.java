@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.core;
 
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -14,7 +13,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -288,13 +286,7 @@ public final class Moves {
 
     private static Plan plan(final Board board, final List<Move> moves, final Runs runs) {
         final Workflow workflow = board.workflow();
-        if (!board.work().faults().isEmpty()) {
-            // A working state whose rule could not be read would be entered without its work.
-            final String reason =
-                    "The work rules have faults: " + String.join("; ", board.work().faults());
-            throw new Refused("MoveNotAllowed", reason, item("", "", "", reason));
-        }
-        final Set<String> working = board.work().rules().keySet();
+        final Set<String> working = Set.copyOf(workflow.working());
         final Set<String> seen = new HashSet<>();
         for (final Move move : moves) {
             checkOne(board, working, move, seen, runs);
@@ -644,9 +636,9 @@ public final class Moves {
     }
 
     /**
-     * A story is completed only once each of its issues stands closed or in the state the last work
-     * of the rules leads to, where finished work waits for the person's test; one whose store could
-     * not name every issue of it never is, since an issue left out may still be open.
+     * A story is completed only once each of its issues stands closed or in the review state, where
+     * finished work waits for the person's test; one whose store could not name every issue of it
+     * never is, since an issue left out may still be open.
      */
     private static void checkCompleted(
             final Board board,
@@ -673,7 +665,7 @@ public final class Moves {
                         item(story.id(), story.state(), to, held.get()));
             }
         }
-        final Optional<String> done = lastDone(board);
+        final Optional<String> done = Optional.ofNullable(board.workflow().review());
         final Set<String> finished = new HashSet<>(board.workflow().closed());
         done.ifPresent(finished::add);
         final List<String> open =
@@ -695,9 +687,9 @@ public final class Moves {
 
     /**
      * The issues a story's move to a completed state finishes with it: each of its issues and their
-     * sub-issues standing in the last done state on the board before any other move of the batch,
-     * and not taken elsewhere by an earlier story move of it, so only work that reached the
-     * person's test is finished, whatever order the moves come in.
+     * sub-issues standing in the review state on the board before any other move of the batch, and
+     * not taken elsewhere by an earlier story move of it, so only work that reached the person's
+     * test is finished, whatever order the moves come in.
      */
     private static List<String> finished(
             final Board board,
@@ -706,7 +698,7 @@ public final class Moves {
             final Map<String, String> onBoard,
             final Map<String, String> states) {
         checkCompleted(board, story, to, onBoard, false);
-        final Optional<String> done = lastDone(board);
+        final Optional<String> done = Optional.ofNullable(board.workflow().review());
         if (done.isEmpty()) {
             return List.of();
         }
@@ -746,13 +738,6 @@ public final class Moves {
                         item(story.id(), story.state(), move.to(), reason));
             }
         }
-    }
-
-    /** The state the last work of the rules leads to, where finished work waits for its test. */
-    private static Optional<String> lastDone(final Board board) {
-        return board.work().rules().values().stream()
-                .map(WorkRule::done)
-                .max(Comparator.comparingInt(board.workflow().states()::indexOf));
     }
 
     /**

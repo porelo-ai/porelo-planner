@@ -50,9 +50,10 @@ final class ScaleRig implements AutoCloseable {
             List.of("Idea", "Backlog", "Ready", "Implementing", "Review", "Finished", "Rejected");
     static final Workflow WORKFLOW =
             new Workflow(
-                    STATES,
-                    List.of(new Workflow.Phase("All", STATES)),
-                    List.of("Finished", "Rejected"));
+                            STATES,
+                            List.of(new Workflow.Phase("All", STATES)),
+                            List.of("Finished", "Rejected"))
+                    .marked(List.of("Implementing"), "Review");
 
     private static final String REPOSITORY = "repo-01";
     private static final Instant UPDATED = Instant.EPOCH;

@@ -328,9 +328,10 @@ class ReadinessCheckTest {
                     new Board(
                             new Revision("board@1"),
                             new Workflow(
-                                    List.of("Analyzed", BACK, WORKING, DONE, "Finished"),
-                                    List.of(),
-                                    List.of("Finished")),
+                                            List.of("Analyzed", BACK, WORKING, DONE, "Finished"),
+                                            List.of(),
+                                            List.of("Finished"))
+                                    .marked(List.of(WORKING), null),
                             List.of(
                                     new Story(
                                             "ST1",

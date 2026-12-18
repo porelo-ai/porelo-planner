@@ -42,10 +42,11 @@ class StartOrdersTest extends WorkRunSupport {
                                 new Board(
                                         two.revision(),
                                         new Workflow(
-                                                states,
-                                                flow.phases(),
-                                                flow.closed(),
-                                                flow.measured()),
+                                                        states,
+                                                        flow.phases(),
+                                                        flow.closed(),
+                                                        flow.measured())
+                                                .marked(flow.working(), flow.review()),
                                         two.stories(),
                                         two.issues(),
                                         two.work(),

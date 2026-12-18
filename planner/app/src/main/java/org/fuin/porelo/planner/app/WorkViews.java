@@ -133,8 +133,7 @@ final class WorkViews {
                                 state ->
                                         new State(
                                                 state,
-                                                State.KindEnum.fromValue(
-                                                        kind(workflow, checked, state)),
+                                                State.KindEnum.fromValue(kind(workflow, state)),
                                                 workflow.measured().contains(state),
                                                 workflow.boxes().get(state)))
                         .toList(),
@@ -450,12 +449,14 @@ final class WorkViews {
         return board.story(id).orElseThrow(() -> new StoreException.NoSuchStory(id));
     }
 
-    static String kind(
-            final Workflow workflow, final WorkRules.Checked checked, final String state) {
+    static String kind(final Workflow workflow, final String state) {
         if (workflow.closed().contains(state)) {
             return "CLOSED";
         }
-        return checked.rules().containsKey(state) ? "WORKING" : "WAITING";
+        if (workflow.working().contains(state)) {
+            return "WORKING";
+        }
+        return state.equals(workflow.review()) ? "REVIEW" : "WAITING";
     }
 
     static org.fuin.porelo.planner.app.answers.WorkRule rule(

@@ -45,7 +45,10 @@ class TrackerIdsHttpTest {
         return new Board(
                 new Revision(revision),
                 new Workflow(
-                        List.of("Backlog", "Review", "Finished"), List.of(), List.of("Finished")),
+                                List.of("Backlog", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of(), "Review"),
                 List.of(
                         new Story(
                                 "porelo-store#7",

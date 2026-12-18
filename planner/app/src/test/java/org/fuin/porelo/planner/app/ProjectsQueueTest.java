@@ -482,9 +482,10 @@ class ProjectsQueueTest {
         return new Board(
                 new Revision("r1"),
                 new Workflow(
-                        List.of("Idea", "Ready", "Building", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Idea", "Ready", "Building", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), null),
                 List.of(),
                 List.of(
                         new org.fuin.porelo.planner.store.Issue(

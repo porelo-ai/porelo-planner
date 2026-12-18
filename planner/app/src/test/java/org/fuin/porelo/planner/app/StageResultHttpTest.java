@@ -1186,7 +1186,8 @@ class StageResultHttpTest {
             current =
                     new Board(
                             new Revision("r1"),
-                            new Workflow(workflow, List.of(), List.of("Finished")),
+                            new Workflow(workflow, List.of(), List.of("Finished"))
+                                    .marked(List.of(working), null),
                             List.of(new Story("ST1", "Story", from, "High", null, ids, "", null)),
                             issues(),
                             new Work(Map.of(working, rule), List.of()),

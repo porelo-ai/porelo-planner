@@ -106,9 +106,16 @@ class SaveStatesHttpTest {
         return new Board(
                 new Revision("r" + revision),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected"),
-                        List.of(),
-                        List.of("Finished", "Rejected")),
+                                List.of(
+                                        "Idea",
+                                        "Backlog",
+                                        "Building",
+                                        "Review",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(),
                 issues,
                 new Work(Map.of(), List.of()));

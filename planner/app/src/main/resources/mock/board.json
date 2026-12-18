@@ -81,7 +81,16 @@
       "Backlog": "Straight to Backlog",
       "Finished": "Prepare finished",
       "Rejected": "Prepare rejection"
-    }
+    },
+    "working": [
+      "In analysis",
+      "Under estimation",
+      "Implementing",
+      "Reading",
+      "Reworking",
+      "Finishing"
+    ],
+    "review": "Review"
   },
   "roles": {
     "author": {

@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The states a story or an issue moves through, in their order, and the phases that group them on
@@ -18,16 +19,39 @@ import java.util.Map;
  *     state, in the workflow's order. The board offers a waiting or closed state only through its
  *     box; the planner itself requires a box only for an open story's move into a waiting state,
  *     and closes a story into a closed state without one.
+ * @param working the states marked as working, which work is done in, in the workflow's order
+ * @param review the one state marked as waiting for the person's review, or null for a workflow
+ *     made without marks, which no project's file gives
  */
 public record Workflow(
         List<String> states,
         List<Phase> phases,
         List<String> closed,
         List<String> measured,
-        Map<String, String> boxes) {
+        Map<String, String> boxes,
+        List<String> working,
+        @Nullable String review) {
 
     /** The most code points a box's label holds. */
     public static final int MOST_BOX = 40;
+
+    /**
+     * A workflow that marks no state as working or as waiting for review.
+     *
+     * @param states every state, in the workflow's order
+     * @param phases the phases, each naming states of {@code states}
+     * @param closed the states that close a story or an issue, in the workflow's order
+     * @param measured the states moving into which needs a stage record, in the workflow's order
+     * @param boxes the label of each state the board takes a story's drop on, by state
+     */
+    public Workflow(
+            final List<String> states,
+            final List<Phase> phases,
+            final List<String> closed,
+            final List<String> measured,
+            final Map<String, String> boxes) {
+        this(states, phases, closed, measured, boxes, List.of(), null);
+    }
 
     /**
      * A workflow whose states take no drop through a box.
@@ -59,7 +83,8 @@ public record Workflow(
 
     /**
      * Copies the lists and refuses a state named twice, a phase naming an unknown state, an unknown
-     * closed state or a box on an unknown state.
+     * closed state, a box on an unknown state, and a working or review state that is unknown,
+     * closed or marked as both.
      */
     public Workflow {
         states = List.copyOf(states);
@@ -97,6 +122,21 @@ public record Workflow(
             throw new IllegalArgumentException(
                     "A workflow measures states it does not name: " + measured);
         }
+        if (!states.containsAll(working)) {
+            throw new IllegalArgumentException(
+                    "A workflow marks states as working it does not name: " + working);
+        }
+        working = states.stream().filter(List.copyOf(working)::contains).toList();
+        if (review != null && (!states.contains(review) || working.contains(review))) {
+            throw new IllegalArgumentException(
+                    "A workflow's review state is one of its states and no working state: "
+                            + review);
+        }
+        if (working.stream().anyMatch(closed::contains)
+                || review != null && closed.contains(review)) {
+            throw new IllegalArgumentException(
+                    "A workflow marks a closed state as working or as review: " + closed);
+        }
         if (states.isEmpty()) {
             throw new IllegalArgumentException("A workflow must name at least one state");
         }
@@ -111,6 +151,17 @@ public record Workflow(
                 }
             }
         }
+    }
+
+    /**
+     * This workflow with its states marked.
+     *
+     * @param workingStates the states to mark as working
+     * @param reviewState the state to mark as waiting for the person's review, or null for none
+     * @return the marked workflow
+     */
+    public Workflow marked(final List<String> workingStates, final @Nullable String reviewState) {
+        return new Workflow(states, phases, closed, measured, boxes, workingStates, reviewState);
     }
 
     /**
@@ -180,9 +231,7 @@ public record Workflow(
      * @return the story's state
      */
     public String ownState(
-            final @org.jspecify.annotations.Nullable String given,
-            final boolean whole,
-            final List<Warning> warnings) {
+            final @Nullable String given, final boolean whole, final List<Warning> warnings) {
         if (given != null && keepsOwnState(given, whole)) {
             return given;
         }
@@ -202,8 +251,7 @@ public record Workflow(
      * @param whole whether the story's issue list is whole
      * @return true when the story stands in the state it states
      */
-    public boolean keepsOwnState(
-            final @org.jspecify.annotations.Nullable String given, final boolean whole) {
+    public boolean keepsOwnState(final @Nullable String given, final boolean whole) {
         return whole && given != null && beforeBuilding(given);
     }
 

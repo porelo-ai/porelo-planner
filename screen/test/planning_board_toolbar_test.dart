@@ -13,7 +13,7 @@ import 'support/story_work_support.dart';
 const _workflow = [
   {'name': 'Backlog', 'kind': 'WAITING'},
   {'name': 'Implementing', 'kind': 'WORKING'},
-  {'name': 'Review', 'kind': 'WAITING'},
+  {'name': 'Review', 'kind': 'REVIEW'},
   {'name': 'Finished', 'kind': 'CLOSED'},
 ];
 

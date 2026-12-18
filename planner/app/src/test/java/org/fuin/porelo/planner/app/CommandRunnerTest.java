@@ -83,7 +83,8 @@ class CommandRunnerTest {
     private static Board board(final Issue... issues) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(),
                 List.of(issues),
                 new Work(Map.of(), List.of()));
@@ -1382,7 +1383,8 @@ class CommandRunnerTest {
     private static Board withStory(final String version) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new org.fuin.porelo.planner.store.Story(
                                 "ST1",
@@ -2274,7 +2276,10 @@ class CommandRunnerTest {
         return new Board(
                 new Revision("r1"),
                 new Workflow(
-                        List.of("Ready", "Building", "Review", "Done"), List.of(), List.of("Done")),
+                                List.of("Ready", "Building", "Review", "Done"),
+                                List.of(),
+                                List.of("Done"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(),
                 List.of(
                         issue("AA1", "Building"),
@@ -2363,7 +2368,8 @@ class CommandRunnerTest {
     private static Board twoIssues(final Map<String, String> versions) {
         return new Board(
                 new Revision("r-" + versions.hashCode()),
-                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new org.fuin.porelo.planner.store.Story(
                                 "ST1",

@@ -97,9 +97,7 @@ public final class DraftCheck {
     public static List<Check> check(
             final Plan draft, final Board board, final String host, final boolean marks) {
         final @Nullable String backlog =
-                StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()))
-                        .map(StoryState::backlog)
-                        .orElse(null);
+                StoryState.of(board.workflow(), List.of()).map(StoryState::backlog).orElse(null);
         final List<Check> open = new ArrayList<>();
         if (!marks && !draft.scope().issues().isEmpty()) {
             open.add(

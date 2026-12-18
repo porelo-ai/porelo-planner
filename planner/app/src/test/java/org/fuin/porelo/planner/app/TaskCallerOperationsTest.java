@@ -75,9 +75,10 @@ class TaskCallerOperationsTest {
         return new Board(
                 new Revision("r" + revision),
                 new Workflow(
-                        List.of("Backlog", "Implementing", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Backlog", "Implementing", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Implementing"), null),
                 List.copyOf(stories),
                 List.copyOf(issues.values()),
                 new Work(Map.of(), List.of()),

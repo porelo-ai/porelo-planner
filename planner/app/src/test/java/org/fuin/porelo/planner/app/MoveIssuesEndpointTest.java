@@ -156,9 +156,16 @@ class MoveIssuesEndpointTest {
         return new Board(
                 new Revision(revision),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected"),
-                        List.of(),
-                        List.of("Finished", "Rejected")),
+                                List.of(
+                                        "Idea",
+                                        "Backlog",
+                                        "Building",
+                                        "Review",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"))
+                        .marked(List.of("Building"), "Review"),
                 stories,
                 issues,
                 work);
@@ -536,8 +543,8 @@ class MoveIssuesEndpointTest {
     }
 
     @Test
-    void aBatchTheRulesRefuseWholeSavesNothingAndAnswersEveryIssueRefused() throws Exception {
-        // Harm: moves saved on a board whose work rules cannot be read.
+    void aBatchOnABoardWhoseWorkRulesCannotBeReadIsSaved() throws Exception {
+        // Harm: one bad line in the work rules keeps every issue where it stands.
         work = work(List.of("stories/work.yml: not YAML"));
         current = board("r1");
 
@@ -545,11 +552,8 @@ class MoveIssuesEndpointTest {
                         "{\"moves\": [{\"issue\": \"AB1\", \"to\": \"Review\"},"
                                 + " {\"issue\": \"AB2\", \"to\": \"Rejected\"}]}")
                 .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.items[0].state").value("REFUSED"))
-                .andExpect(jsonPath("$.items[1].state").value("REFUSED"))
-                .andExpect(jsonPath("$.items[1].refusal.title").value("MoveNotAllowed"));
-
-        assertThat(saveCalls).as("the store is not asked").isZero();
+                .andExpect(jsonPath("$.items[0].refusal").doesNotExist())
+                .andExpect(jsonPath("$.items[1].refusal").doesNotExist());
     }
 
     @Test

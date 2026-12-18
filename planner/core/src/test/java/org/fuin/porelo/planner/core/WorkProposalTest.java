@@ -592,9 +592,10 @@ class WorkProposalTest {
         return new Board(
                 original.revision(),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Building", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Idea", "Backlog", "Building", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",
@@ -681,15 +682,16 @@ class WorkProposalTest {
                 new Board(
                         new Revision("board@1"),
                         new Workflow(
-                                List.of(
-                                        "Idea",
-                                        "Backlog",
-                                        "Rework",
-                                        "Implementing",
-                                        "Review",
-                                        "Finished"),
-                                List.of(),
-                                List.of("Finished")),
+                                        List.of(
+                                                "Idea",
+                                                "Backlog",
+                                                "Rework",
+                                                "Implementing",
+                                                "Review",
+                                                "Finished"),
+                                        List.of(),
+                                        List.of("Finished"))
+                                .marked(List.of("Implementing"), "Review"),
                         List.of(
                                 new Story(
                                         "ST1",
@@ -790,9 +792,16 @@ class WorkProposalTest {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Rework", "Implementing", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of(
+                                        "Idea",
+                                        "Backlog",
+                                        "Rework",
+                                        "Implementing",
+                                        "Review",
+                                        "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Implementing"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",
@@ -1479,10 +1488,11 @@ class WorkProposalTest {
         return new Board(
                 board.revision(),
                 new Workflow(
-                        states,
-                        board.workflow().phases(),
-                        board.workflow().closed(),
-                        board.workflow().measured()),
+                                states,
+                                board.workflow().phases(),
+                                board.workflow().closed(),
+                                board.workflow().measured())
+                        .marked(List.copyOf(rules.keySet()), board.workflow().review()),
                 board.stories(),
                 board.issues(),
                 new Work(rules, board.work().faults()),
@@ -1494,10 +1504,17 @@ class WorkProposalTest {
         return new Board(
                 board.revision(),
                 new Workflow(
-                        List.of("Idea", "Backlog", "Building", "Review", "Rework", "Finished"),
-                        board.workflow().phases(),
-                        board.workflow().closed(),
-                        List.of("Building", "Review", "Finished")),
+                                List.of(
+                                        "Idea",
+                                        "Backlog",
+                                        "Building",
+                                        "Review",
+                                        "Rework",
+                                        "Finished"),
+                                board.workflow().phases(),
+                                board.workflow().closed(),
+                                List.of("Building", "Review", "Finished"))
+                        .marked(List.of("Building"), "Review"),
                 board.stories(),
                 board.issues(),
                 board.work(),
@@ -1824,7 +1841,8 @@ class WorkProposalTest {
                         Roles.forRule("Building", null)));
         return new Board(
                 board.revision(),
-                new Workflow(states, board.workflow().phases(), board.workflow().closed()),
+                new Workflow(states, board.workflow().phases(), board.workflow().closed())
+                        .marked(List.copyOf(rules.keySet()), board.workflow().review()),
                 board.stories(),
                 board.issues(),
                 new Work(rules, board.work().faults()),
@@ -1852,9 +1870,10 @@ class WorkProposalTest {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
-                        List.of("Backlog", "Building", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Backlog", "Building", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",

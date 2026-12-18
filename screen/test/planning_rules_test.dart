@@ -19,7 +19,7 @@ Map<String, dynamic> _board({bool rules = true}) => {
   'states': [
     {'name': 'New', 'kind': 'WAITING'},
     {'name': 'Backlog', 'kind': 'WAITING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
     {'name': 'Finished', 'kind': 'CLOSED'},
     {'name': 'Rejected', 'kind': 'CLOSED'},
   ],

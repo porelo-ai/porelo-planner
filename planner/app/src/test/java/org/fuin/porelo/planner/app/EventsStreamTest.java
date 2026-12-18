@@ -853,7 +853,8 @@ class EventsStreamTest {
             final String revision, final List<Story> stories, final List<Issue> issues) {
         return new org.fuin.porelo.planner.store.Board(
                 new Revision(revision),
-                new Workflow(List.of("Ready", "Review", "Done"), List.of(), List.of("Done")),
+                new Workflow(List.of("Ready", "Review", "Done"), List.of(), List.of("Done"))
+                        .marked(List.of(), "Review"),
                 stories,
                 issues,
                 new Work(Map.of(), List.of()));

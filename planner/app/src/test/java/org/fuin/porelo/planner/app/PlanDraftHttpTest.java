@@ -57,10 +57,11 @@ class PlanDraftHttpTest {
                 new Revision("board@1"),
                 // The backlog is the state before the first measured one.
                 new Workflow(
-                        List.of("Backlog", "Building", "Review", "Done"),
-                        List.of(),
-                        List.of("Done"),
-                        List.of("Building")),
+                                List.of("Backlog", "Building", "Review", "Done"),
+                                List.of(),
+                                List.of("Done"),
+                                List.of("Building"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         story("ST1", "AA1", "AA3"),
                         story("ST2", "AA2"),

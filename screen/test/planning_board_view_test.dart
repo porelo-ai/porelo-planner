@@ -28,7 +28,7 @@ Future<(MockPlanningSource, PlanningBoards)> _showBoard(
       {'name': 'Ready', 'kind': 'WAITING'},
       {'name': 'Building', 'kind': 'WORKING'},
       {'name': 'Done', 'kind': 'CLOSED', 'box': 'Prepare done'},
-      {'name': 'Review', 'kind': 'WAITING'},
+      {'name': 'Review', 'kind': 'REVIEW'},
     ],
     'phases': [
       {

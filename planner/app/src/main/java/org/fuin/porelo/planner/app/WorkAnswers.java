@@ -737,7 +737,7 @@ public final class WorkAnswers {
 
     static boolean lost(final Board board, final Snapshot snapshot, final Issue issue) {
         if (issue.worker() == org.fuin.porelo.planner.store.Worker.MANUAL
-                || !board.work().rules().containsKey(issue.state())) {
+                || !board.workflow().working().contains(issue.state())) {
             return false;
         }
         // The rule a hand move is let in by, so an issue moved beside an ended run reads as

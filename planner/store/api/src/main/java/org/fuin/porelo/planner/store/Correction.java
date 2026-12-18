@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.store;
 
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -83,18 +82,20 @@ public record Correction(String kind, List<String> choices) {
     }
 
     /**
-     * The states a correction of an item's state offers: the workflow's open states that no work
-     * alone enters, so a correction neither closes the item, which would drop its file, nor starts
-     * work on it; a state whose name the window cannot send back as a choice is left out, and so is
+     * The states a correction of an item's state offers: the workflow's open states not marked as
+     * working, so a correction neither closes the item, which would drop its file, nor starts work
+     * on it; a state whose name the window cannot send back as a choice is left out, and so is
      * every one past {@link #MOST_CHOICES}.
      *
      * @param workflow the board's workflow
-     * @param working the states entered only by work
      * @return the states, in the workflow's order
      */
-    public static List<String> openStates(final Workflow workflow, final Set<String> working) {
+    public static List<String> openStates(final Workflow workflow) {
         return workflow.states().stream()
-                .filter(state -> !workflow.closed().contains(state) && !working.contains(state))
+                .filter(
+                        state ->
+                                !workflow.closed().contains(state)
+                                        && !workflow.working().contains(state))
                 .filter(Correction::sendable)
                 .limit(MOST_CHOICES)
                 .toList();
@@ -102,42 +103,31 @@ public record Correction(String kind, List<String> choices) {
 
     /**
      * The correction of an issue's state none of the workflow's: a move into one of the open
-     * states; none when the workflow has no such state the window can send back, or while the work
-     * rules have faults, since a working state whose rule could not be read would then be offered
-     * as open. A story has no state of its own to correct.
+     * states; none when the workflow has no such state the window can send back. A story has no
+     * state of its own to correct.
      *
      * @param workflow the board's workflow
-     * @param work the board's work rules
      * @return the correction, or null when nothing can be offered
      */
-    public static @org.jspecify.annotations.Nullable Correction ofState(
-            final Workflow workflow, final Work work) {
-        if (!work.faults().isEmpty()) {
-            return null;
-        }
-        final List<String> states = openStates(workflow, work.rules().keySet());
+    public static @org.jspecify.annotations.Nullable Correction ofState(final Workflow workflow) {
+        final List<String> states = openStates(workflow);
         return states.isEmpty() ? null : new Correction(MOVE, states);
     }
 
     /**
      * The correction of a story's priority that is missing or none the planner knows: the priority
-     * set to one the store can hold; none while the work rules have faults, as no correction is
-     * offered then, or when the store holds no priority.
+     * set to one the store can hold; none when the store holds no priority.
      *
-     * @param work the board's work rules
      * @param priorities the priorities the store can hold, the highest first, each one of {@link
      *     Story#PRIORITIES}
      * @return the correction, or null when nothing can be offered
      * @throws IllegalArgumentException for a priority none of {@link Story#PRIORITIES}
      */
     public static @org.jspecify.annotations.Nullable Correction ofPriority(
-            final Work work, final List<String> priorities) {
+            final List<String> priorities) {
         if (!Story.PRIORITIES.containsAll(priorities)) {
             throw new IllegalArgumentException("A priority is none of " + Story.PRIORITIES);
         }
-        if (!work.faults().isEmpty() || priorities.isEmpty()) {
-            return null;
-        }
-        return new Correction(PRIORITY, priorities);
+        return priorities.isEmpty() ? null : new Correction(PRIORITY, priorities);
     }
 }

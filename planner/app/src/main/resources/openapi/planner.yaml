@@ -1601,8 +1601,7 @@ paths:
         NotOffered, and so is a Labels by a store that holds no repository's labels. Nothing is written or pushed.
         The digest covers the project's repository and branch, the item or the repository corrected, every target
         with its version, the warning's kind, what the item holds now (`from`), the choice and every call, never the
-        board's revision. While the work rules have faults no correction of an item is offered and one asked for is
-        refused (CorrectionRefused); a repository's correction touches no item and is judged without them. A
+        board's revision. A
         repository's labels are read anew from its forge, to their last page as every read of them, before its
         calls are computed, so no call names a label someone deleted or created since they were last read; a read
         the forge refuses, or of more labels than the planner reads, is refused as a call that cannot be saved
@@ -4036,8 +4035,8 @@ components:
     CorrectionRefused:
       description: >-
         A correction is refused (CorrectionRefused): the warning no longer stands on the item or the repository,
-        another warning holds the item back (its words), the item's id names two items, the work rules have faults
-        (their words), the choice is none of those the correction offers - a Labels takes none -, the repository is
+        another warning holds the item back (its words), the item's id names two items,
+        the choice is none of those the correction offers - a Labels takes none -, the repository is
         none of the project's, or the correction is a Move, which /moves carries out. Its `item` names the story,
         the issue or the repository. A body that cannot be read is refused as a move's is (MoveNotAllowed, "The
         body is no correction."), and so is an item that cannot be saved in its repository: an offered correction
@@ -4065,7 +4064,7 @@ components:
         (StateNotAllowed), or the move is not allowed (MoveNotAllowed): it names no item or one twice, closes a parent
         over an open sub-issue, completes a story while an issue of it stands neither in Review nor closed (its reason
         naming each such issue with its state), a story's priority is set below the highest of its open issues
-        (naming the issue) or a story that an issue's priority would raise cannot be set, the work rules have faults,
+        (naming the issue) or a story that an issue's priority would raise cannot be set,
         the body cannot be read, or the item cannot be saved in its
         repository.
       content:
@@ -5205,15 +5204,15 @@ components:
         kind:
           type: string
           description: >-
-            CLOSED when the workflow closes the state, WORKING when a sound work rule exists for it, else WAITING.
-          enum: [WAITING, WORKING, CLOSED]
+            What the workflow marks the state as: CLOSED, WORKING while somebody works in it, REVIEW for the one state
+            that waits for the person's review, else WAITING.
+          enum: [WAITING, WORKING, REVIEW, CLOSED]
         measured:
           type: boolean
           description: >-
             Whether moving an issue into the state needs a stage record. An open story's state is derived from its
-            issues by the measured states alone: building starts in the first measured open state, the open state
-            before it is the backlog, and a story waits for review in the last of the measured open states that run
-            on from there.
+            issues: building starts in the first measured open state, the open state before it is the backlog, and a
+            story waits for review in the state of the kind REVIEW.
         box:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -7308,8 +7307,8 @@ components:
         correction:
           description: >-
             The one change the store offers to set the warning right, or null when it offers none: the store decides
-            it when it reads the board, and offers none while another warning holds the item back or the work rules
-            have faults. The GitHub store offers a Move for an issue's StateOutsideWorkflow, and a Priority for a story's NoPriority and UnknownPriority with the priorities the
+            it when it reads the board, and offers none while another warning holds the item
+            back. The GitHub store offers a Move for an issue's StateOutsideWorkflow, and a Priority for a story's NoPriority and UnknownPriority with the priorities the
             organization's issue field Priority holds; none when the owner has no such field or it could not be read.
           oneOf:
             - $ref: '#/components/schemas/Correction'

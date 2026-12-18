@@ -17,19 +17,11 @@ final _states = [
   for (final (name, kind) in [
     ('Backlog', 'WAITING'),
     ('Implementing', 'WORKING'),
-    ('Review', 'WAITING'),
+    ('Review', 'REVIEW'),
     ('Finished', 'CLOSED'),
     ('Rejected', 'CLOSED'),
   ])
     PlanState.from({'name': name, 'kind': kind}),
-];
-
-final _work = [
-  PlanWorkRule.from({
-    'state': 'Implementing',
-    'from': ['Backlog'],
-    'done': 'Review',
-  }),
 ];
 
 /// Each issue's group, by its id.
@@ -51,7 +43,6 @@ void main() {
       ],
       board: [_issue('B1', 'Implementing'), _issue('B2', 'Finished'), _issue('N1', 'Backlog')],
       states: _states,
-      work: _work,
     );
 
     expect(_groupOf(groups), {
@@ -72,8 +63,8 @@ void main() {
   });
 
   // Harm: an issue in a state the workflow lacks vanishes from its story's page, review is read from a fixed state
-  // name instead of the work rules, or a finished issue's old blocker pulls it out of its closed group.
-  test('a misfit goes to Other, review follows the work rules, and every closed state folds', () {
+  // name instead of its kind, or a finished issue's old blocker pulls it out of its closed group.
+  test('a misfit goes to Other, review follows the kind of the state, and every closed state folds', () {
     final issues = [
       _issue('A1', 'Parked'),
       _issue('A2', 'Review', blockedBy: ['B1']),
@@ -83,7 +74,7 @@ void main() {
     ];
     final board = [_issue('B1', 'Backlog')];
 
-    final groups = groupStoryIssues(issues: issues, board: board, states: _states, work: _work);
+    final groups = groupStoryIssues(issues: issues, board: board, states: _states);
     expect(_groupOf(groups), {
       'A1': 'other Other',
       'A2': 'review Review',
@@ -102,17 +93,23 @@ void main() {
       reason: 'the groups stand in their order and only the closed ones fold',
     );
 
-    final noRules = groupStoryIssues(issues: issues, board: board, states: _states, work: const []);
+    final unmarked = groupStoryIssues(
+      issues: issues,
+      board: board,
+      states: [
+        for (final state in _states) state.review ? PlanState.from({'name': state.name, 'kind': 'WAITING'}) : state,
+      ],
+    );
     expect(
-      _groupOf(noRules)['A2'],
+      _groupOf(unmarked)['A2'],
       'blocked Blocked',
-      reason: 'with no work rule ending in it, Review is an ordinary waiting state, left to build',
+      reason: 'not marked for review, Review is an ordinary waiting state, left to build',
     );
   });
 
   // Harm: a story whose issues are not all known reads as having nothing left, or one with nothing left as unknown.
   test('the head figures stay unknown without a count, and a count of nothing left stays 0', () {
-    final unknown = StoryHeadFigures(null, _states, _work);
+    final unknown = StoryHeadFigures(null, _states);
     expect(
       [unknown.left, unknown.total, unknown.minutes, unknown.sizes, unknown.bar],
       everyElement(isNull),
@@ -120,13 +117,10 @@ void main() {
     );
 
     final done = StoryHeadFigures(
-      StoryIssueCounter(
-        _states,
-        storyReviewStates(_states, _work),
-        const [],
-      ).count([_issue('A1', 'Review'), _issue('A2', 'Finished'), _issue('A3', 'Finished')]),
+      StoryIssueCounter(_states, const {
+        'Review',
+      }, const []).count([_issue('A1', 'Review'), _issue('A2', 'Finished'), _issue('A3', 'Finished')]),
       _states,
-      _work,
     );
     expect((done.left, done.total), (0, 3), reason: 'nothing left of three');
     expect(done.sizes, isEmpty, reason: 'no open size');
@@ -140,22 +134,17 @@ void main() {
   // of the last work is review and the board and the planner count it as left to build.
   test('under Porelo\'s own rules an analyzed or estimated issue waits under its state and only Review is review', () {
     final states = [for (final state in poreloStates) PlanState.from(state)];
-    final work = [for (final rule in poreloWork) PlanWorkRule.from(rule)];
     final groups = groupStoryIssues(
       issues: [_issue('A1', 'Analyzed'), _issue('A2', 'Estimated'), _issue('A3', 'Review')],
       board: const [],
       states: states,
-      work: work,
     );
     expect(_groupOf(groups), {'A1': 'waiting Analyzed', 'A2': 'waiting Estimated', 'A3': 'review Review'});
     final figures = StoryHeadFigures(
-      StoryIssueCounter(
-        states,
-        storyReviewStates(states, work),
-        const [],
-      ).count([_issue('A1', 'Analyzed'), _issue('A2', 'Estimated'), _issue('A3', 'Review')]),
+      StoryIssueCounter(states, const {
+        'Review',
+      }, const []).count([_issue('A1', 'Analyzed'), _issue('A2', 'Estimated'), _issue('A3', 'Review')]),
       states,
-      work,
     );
     expect(figures.bar, {StoryGroupKind.waiting: 2, StoryGroupKind.review: 1}, reason: 'the head counts as the page');
   });

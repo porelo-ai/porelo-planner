@@ -275,7 +275,7 @@ public final class MockStore implements PlanningStore {
         // Corrections are offered for an issue's state alone, which every store offers.
         final Work work = new Work(rules, file.faults(), roles);
         final org.fuin.porelo.planner.store.Correction move =
-                org.fuin.porelo.planner.store.Correction.ofState(file.workflow(), work);
+                org.fuin.porelo.planner.store.Correction.ofState(file.workflow());
         return new Board(
                 new Revision(file.revision()),
                 file.workflow(),
@@ -958,17 +958,15 @@ public final class MockStore implements PlanningStore {
     }
 
     /**
-     * The one rule for the mock board's workflow and work rules, or none when the workflow lacks
-     * the states it needs.
+     * The one rule for the mock board's workflow, or none when the workflow lacks the states it
+     * needs.
      */
     private static java.util.Optional<org.fuin.porelo.planner.core.StoryState> rule(
             final Board board) {
         final Workflow workflow = board.workflow();
         final List<String> closed = workflow.closed();
         return org.fuin.porelo.planner.core.StoryState.of(
-                workflow,
-                closed.isEmpty() ? List.of() : closed.subList(1, closed.size()),
-                org.fuin.porelo.planner.core.StoryState.working(board.work()));
+                workflow, closed.isEmpty() ? List.of() : closed.subList(1, closed.size()));
     }
 
     /** The mock makes a story over issues of its board, as the GitHub store does. */

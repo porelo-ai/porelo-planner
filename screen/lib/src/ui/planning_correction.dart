@@ -128,8 +128,9 @@ class _CorrectionMenu extends StatelessWidget {
     );
   }
 
-  /// The group of a state of each kind the workflow names, in this order.
-  static const _kinds = {'WAITING': 'Waiting', 'WORKING': 'Working', 'CLOSED': 'Closed'};
+  /// The group of a state of each kind the workflow names, in this order; the state waiting for review is a waiting
+  /// one for a move.
+  static const _kinds = {'WAITING': 'Waiting', 'REVIEW': 'Waiting', 'WORKING': 'Working', 'CLOSED': 'Closed'};
 
   /// The group of a state of a kind the window does not know, which the move still takes.
   static const _otherKind = 'Other';

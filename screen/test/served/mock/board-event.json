@@ -46,7 +46,7 @@
     "measured" : true
   }, {
     "name" : "Review",
-    "kind" : "WAITING",
+    "kind" : "REVIEW",
     "measured" : true
   }, {
     "name" : "Reworking",

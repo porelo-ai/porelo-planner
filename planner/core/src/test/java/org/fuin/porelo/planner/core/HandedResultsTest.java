@@ -1565,9 +1565,10 @@ class HandedResultsTest {
                     new Board(
                             new Revision("board@1"),
                             new Workflow(
-                                    List.of("Backlog", WORKING, DONE, "Finished"),
-                                    List.of(),
-                                    List.of("Finished")),
+                                            List.of("Backlog", WORKING, DONE, "Finished"),
+                                            List.of(),
+                                            List.of("Finished"))
+                                    .marked(List.of(WORKING), null),
                             List.of(
                                     new Story(
                                             "ST1",

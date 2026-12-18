@@ -232,7 +232,7 @@ public record MovePreview(
         }
         final String own =
                 board.repositories().isEmpty() ? "" : board.repositories().getFirst().name();
-        final Set<String> working = board.work().rules().keySet();
+        final Set<String> working = Set.copyOf(board.workflow().working());
         for (final Map.Entry<String, List<String>> carried : plan.along().entrySet()) {
             // Each issue a story's finish takes along is settled and its file deleted, so all are
             // named.

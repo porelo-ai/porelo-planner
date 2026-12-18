@@ -60,7 +60,10 @@ class HeldSettlingTest {
 
     private static final Workflow FLOW =
             new Workflow(
-                    List.of("Ready", "Implementing", "Review", "Done"), List.of(), List.of("Done"));
+                            List.of("Ready", "Implementing", "Review", "Done"),
+                            List.of(),
+                            List.of("Done"))
+                    .marked(List.of("Implementing"), "Review");
 
     @TempDir Path directory;
 

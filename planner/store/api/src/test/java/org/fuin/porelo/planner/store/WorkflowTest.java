@@ -11,10 +11,11 @@ class WorkflowTest {
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Idea", "Backlog", "Review", "Rework", "Finished"),
-                    List.of(),
-                    List.of("Finished"),
-                    List.of("Review"));
+                            List.of("Idea", "Backlog", "Review", "Rework", "Finished"),
+                            List.of(),
+                            List.of("Finished"),
+                            List.of("Review"))
+                    .marked(List.of(), "Review");
 
     private static String read(
             final String given, final boolean whole, final List<Warning> warnings) {
@@ -96,5 +97,30 @@ class WorkflowTest {
                                 .boxes())
                 .as("taken at 40")
                 .containsKey("Done");
+    }
+
+    @Test
+    void aMarkOnAnUnknownOrClosedStateOrTwoMarksOnOneAreRefused() {
+        // Harm: a store builds a board whose closed work is worked on, or with no review anyone
+        // reaches.
+        final Workflow plain =
+                new Workflow(
+                                List.of("New", "Building", "Review", "Done"),
+                                List.of(),
+                                List.of("Done"))
+                        .marked(List.of("Building"), "Review");
+        for (final org.assertj.core.api.ThrowableAssert.ThrowingCallable wrong :
+                List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                        () -> plain.marked(List.of("Parked"), null),
+                        () -> plain.marked(List.of("Done"), null),
+                        () -> plain.marked(List.of(), "Parked"),
+                        () -> plain.marked(List.of(), "Done"),
+                        () -> plain.marked(List.of("Review"), "Review"))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(wrong)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(plain.marked(List.of("Review", "Building"), null).working())
+                .as("in the workflow's order")
+                .containsExactly("Building", "Review");
     }
 }

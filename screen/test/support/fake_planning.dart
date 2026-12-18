@@ -18,7 +18,7 @@ Map<String, dynamic> smallBoard({String revision = 'r1'}) => {
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
     {'name': 'Building', 'kind': 'WORKING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
     {'name': 'Finished', 'kind': 'CLOSED', 'box': 'Prepare finished'},
   ],
   'phases': [

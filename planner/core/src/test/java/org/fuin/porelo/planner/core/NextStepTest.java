@@ -943,15 +943,16 @@ class NextStepTest {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
-                        List.of(
-                                "Backlog",
-                                "Building",
-                                "Reading",
-                                "Review",
-                                "Reworking",
-                                "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of(
+                                        "Backlog",
+                                        "Building",
+                                        "Reading",
+                                        "Review",
+                                        "Reworking",
+                                        "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building", "Reading", "Reworking"), "Review"),
                 List.of(new Story("ST1", "Story", parent, "High", null, List.of("AA1"), "", null)),
                 List.of(
                         new Issue(

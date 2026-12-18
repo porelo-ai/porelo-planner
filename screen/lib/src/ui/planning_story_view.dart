@@ -115,13 +115,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     final board = detail.board;
     // Every issue of the page too, so a blocker a search hides or the board's list lacks still blocks.
     final held = [...?issues, ...board.stories.expand((story) => story.issues), ...board.noStory];
-    final groups = groupStoryIssues(
-      issues: shown,
-      board: held,
-      states: board.states,
-      work: board.snapshot?.work ?? const [],
-      storyWork: story?.work,
-    );
+    final groups = groupStoryIssues(issues: shown, board: held, states: board.states, storyWork: story?.work);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -267,7 +261,6 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     final figures = StoryHeadFigures(
       known ? StoryIssueCounter(board.states, planningReviewStates(board.snapshot), held).count(issues) : null,
       board.states,
-      board.snapshot?.work ?? const [],
     );
     final theme = Theme.of(context);
     final minutes = switch ((figures.left, figures.minutes)) {

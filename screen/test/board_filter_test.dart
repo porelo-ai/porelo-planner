@@ -12,7 +12,7 @@ import 'support/story_work_support.dart';
 const _workflow = [
   {'name': 'Backlog', 'kind': 'WAITING'},
   {'name': 'Implementing', 'kind': 'WORKING'},
-  {'name': 'Approval', 'kind': 'WAITING'},
+  {'name': 'Approval', 'kind': 'REVIEW'},
   {'name': 'Finished', 'kind': 'CLOSED'},
 ];
 
@@ -137,7 +137,7 @@ void main() {
   // Harm: a story counted as needing review for issues in review while the story itself is not, though only a
   // story as a whole can be tested, so the count promises reviews that cannot be made.
   test('Needs your review keeps the stories in the state the work rules end in, never by the name Review', () {
-    expect(filter.review, {'Approval'}, reason: 'the state the rule\'s work ends in');
+    expect(filter.review, {'Approval'}, reason: 'the state the workflow marks for review');
     expect(filter.storyReview, 'Approval', reason: 'the story waits there for review');
     expect(filter.matches(stories['SR']!, PlanningFilter.review), isTrue, reason: 'the story stands in Approval');
     final unread = PlanStory.from(_story('SY', 'Approval', [], whole: false));

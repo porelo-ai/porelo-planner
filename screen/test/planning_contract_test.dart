@@ -57,7 +57,7 @@ void main() {
     final states = [
       for (final (name, kind) in [
         ('Backlog', 'WAITING'),
-        ('Review', 'WAITING'),
+        ('Review', 'REVIEW'),
         ('Done', 'CLOSED'),
         ('Cancelled', 'CLOSED'),
       ])
@@ -79,15 +79,13 @@ void main() {
         {'id': 'PL4', 'state': 'Review'},
       ],
     });
-    expect(story.closedIssues(states, const [], 'Cancelled')!.map((issue) => issue.id), [
+    expect(story.closedIssues(states, 'Cancelled')!.map((issue) => issue.id), [
       'PL1',
       'PL4',
     ], reason: 'neither the held issue nor the one under it');
-    expect(
-      story.closedIssues(states, const [], 'Done')!.map((issue) => issue.id),
-      isEmpty,
-      reason: 'the first closed state completes, whatever the later one is named',
-    );
+    expect(story.closedIssues(states, 'Done')!.map((issue) => issue.id), [
+      'PL4',
+    ], reason: 'the first closed state completes, whatever the later one is named');
   });
 
   // Harm: after a save, a reopened story still showing the day it was closed until the board is read again.

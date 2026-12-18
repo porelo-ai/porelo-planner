@@ -39,6 +39,26 @@ void main() {
     expect(planningStoryReviewState(snapshot), 'Review', reason: 'the review count keeps its state');
   });
 
+  // Harm: the board takes the state the last work ends in for the review, though the project marks another, so the
+  // Review filter and the count ask the person to review what is not ready.
+  test('the state the project marks is review, wherever its work rules end', () {
+    final board = poreloBoard(const []);
+    board['states'] = [
+      for (final state in poreloStates)
+        {
+          ...state,
+          'kind': switch (state['name']) {
+            'Review' => 'WAITING',
+            'Finishing' => 'REVIEW',
+            _ => state['kind'],
+          },
+        },
+    ];
+    expect(planningStoryReviewState(PlanningSnapshot.from(board)), 'Finishing');
+    board['work'] = <Object>[];
+    expect(planningStoryReviewState(PlanningSnapshot.from(board)), 'Finishing', reason: 'without a rule too');
+  });
+
   // Harm: the Review filter keeps a story whose analysis waits for the person's next step.
   test('the board keeps an analyzed story under In analysis and never under Review', () {
     final filter = PlanningBoardFilter(

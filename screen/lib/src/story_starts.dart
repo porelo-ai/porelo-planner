@@ -175,7 +175,9 @@ extension StoryStarts on PlanningBoard {
     if (snapshot!.revision.isEmpty) return 'the planning revision was not reported';
     if (PlanningBoard.heldBy(story.warnings) case final words?) return words;
     final kind = state(story.state)?.kind;
-    if (!{'WAITING', 'WORKING', 'CLOSED'}.contains(kind)) return 'the story state does not permit starting work';
+    if (!{'WAITING', 'WORKING', 'REVIEW', 'CLOSED'}.contains(kind)) {
+      return 'the story state does not permit starting work';
+    }
     if (_needsWorkRead(story) && !identical(_workSnapshots[story.id], snapshot)) {
       return workProblems[story.id] ??
           (workUnsupported.contains(story.id)
@@ -188,7 +190,7 @@ extension StoryStarts on PlanningBoard {
     }
     final work = workOf(story);
     if (runAttention(story) case final attention? when !_passes(story, attention, passOver)) return attention;
-    if (work == null && (kind == 'WAITING' || kind == 'CLOSED' || workedByHand(story))) return null;
+    if (work == null && (kind != 'WORKING' || workedByHand(story))) return null;
     return switch (work?.atWork) {
       false => null,
       true =>

@@ -2,15 +2,12 @@ package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,7 +26,7 @@ public final class MinutesLeft {
 
     private final List<String> closed;
 
-    private final Set<String> review;
+    private final @Nullable String review;
 
     private final Map<String, Double> byRepository = new HashMap<>();
 
@@ -42,7 +39,7 @@ public final class MinutesLeft {
      */
     public MinutesLeft(final Board board) {
         this.closed = board.workflow().closed();
-        this.review = reviewStates(board);
+        this.review = board.workflow().review();
         final Map<String, List<Double>> repositorySamples = new HashMap<>();
         final Map<String, List<Double>> sizeSamples = new HashMap<>();
         for (final Issue issue : board.issues()) {
@@ -82,7 +79,7 @@ public final class MinutesLeft {
      * @return its minutes left, or null when it has none
      */
     public @Nullable Double left(final Issue issue) {
-        if (closed.contains(issue.state()) || review.contains(issue.state())) {
+        if (closed.contains(issue.state()) || issue.state().equals(review)) {
             return null;
         }
         Double expected = issue.estimate();
@@ -143,29 +140,6 @@ public final class MinutesLeft {
      */
     public static Map<String, Double> of(final Board board) {
         return new MinutesLeft(board).all(board);
-    }
-
-    /**
-     * The review state, alone or none: of the states a work rule's work ends in that are neither
-     * working nor closed, the one latest in the workflow, as the window tells review too.
-     *
-     * @param board the board
-     * @return the review state, or none
-     */
-    private static Set<String> reviewStates(final Board board) {
-        final Set<String> ends = new HashSet<>();
-        for (final WorkRule rule : board.work().rules().values()) {
-            ends.add(rule.done());
-        }
-        ends.removeAll(board.work().rules().keySet());
-        ends.removeAll(board.workflow().closed());
-        String last = null;
-        for (final String state : board.workflow().states()) {
-            if (ends.contains(state)) {
-                last = state;
-            }
-        }
-        return last == null ? Set.of() : Set.of(last);
     }
 
     private static Double median(final List<Double> samples) {

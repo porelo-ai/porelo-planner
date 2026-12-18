@@ -22,9 +22,16 @@ class MinutesLeftTest {
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Idea", "Backlog", "Implementing", "Review", "Finished", "Rejected"),
-                    List.of(),
-                    List.of("Finished", "Rejected"));
+                            List.of(
+                                    "Idea",
+                                    "Backlog",
+                                    "Implementing",
+                                    "Review",
+                                    "Finished",
+                                    "Rejected"),
+                            List.of(),
+                            List.of("Finished", "Rejected"))
+                    .marked(List.of("Implementing"), "Review");
 
     private final List<Issue> issues = new ArrayList<>();
 
@@ -47,24 +54,32 @@ class MinutesLeftTest {
         // The states of porelo-project's workflow and the work rules a tracked project runs.
         final Workflow workflow =
                 new Workflow(
-                        List.of(
-                                "Idea",
-                                "Accepted",
-                                "In analysis",
-                                "Analyzed",
-                                "Under estimation",
-                                "Estimated",
-                                "Backlog",
-                                "Implementing",
-                                "Reading",
-                                "Reworking",
-                                "Review",
-                                "Rework",
-                                "Finishing",
-                                "Finished",
-                                "Rejected"),
-                        List.of(),
-                        List.of("Finished", "Rejected"));
+                                List.of(
+                                        "Idea",
+                                        "Accepted",
+                                        "In analysis",
+                                        "Analyzed",
+                                        "Under estimation",
+                                        "Estimated",
+                                        "Backlog",
+                                        "Implementing",
+                                        "Reading",
+                                        "Reworking",
+                                        "Review",
+                                        "Rework",
+                                        "Finishing",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"))
+                        .marked(
+                                List.of(
+                                        "In analysis",
+                                        "Under estimation",
+                                        "Implementing",
+                                        "Reading",
+                                        "Reworking"),
+                                "Review");
         final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>();
         rules.put("In analysis", rule(List.of("Idea", "Accepted"), "Analyzed", null, null));
         rules.put("Under estimation", rule(List.of("Analyzed"), "Estimated", null, null));

@@ -185,7 +185,8 @@ class PlanEventsHttpTest {
                                         .withPlan(marks.get(id))));
         return new Board(
                 new Revision("board@" + ++revision),
-                new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of()),
+                new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",

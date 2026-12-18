@@ -120,8 +120,8 @@ final class FixtureProject implements AutoCloseable {
                 """
                         states:
                           - {name: Backlog, closed: false}
-                          - {name: Implementing, closed: false, measured: true}
-                          - {name: Review, closed: false, measured: true}
+                          - {name: Implementing, closed: false, measured: true, working: true}
+                          - {name: Review, closed: false, measured: true, review: true}
                           - {name: Rework, closed: false}
                           - {name: Finished, closed: true, measured: true}
                         phases:

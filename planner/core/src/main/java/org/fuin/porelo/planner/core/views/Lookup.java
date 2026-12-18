@@ -114,8 +114,7 @@ final class Lookup {
     List<Behind> behind() {
         if (behind == null) {
             final List<Behind> found = new ArrayList<>();
-            final var rule =
-                    StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()));
+            final var rule = StoryState.of(board.workflow(), List.of());
             if (rule.isPresent()) {
                 for (final Story story : board.stories()) {
                     if (board.workflow().closed().contains(story.state())) {

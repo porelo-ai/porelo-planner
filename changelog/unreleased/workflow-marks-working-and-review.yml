@@ -1,0 +1,2 @@
+title: "A project's `stories/workflow.yml` marks the states work runs in with `working: true` and the one state that waits for review with `review: true`, and a file without either mark is refused; moves, corrections and a story's state follow these marks, so a fault in the work rules refuses no move, and a rule left out as unsound no longer changes what kind of state its state is."
+type: changed

@@ -106,7 +106,7 @@ public final class Corrections {
      * @return what saving it writes
      * @throws Moves.Refused {@code NoSuchStory} or {@code NoSuchIssue} for an item the board lacks,
      *     {@link #REFUSED} when the warning no longer stands, another warning holds the item, the
-     *     work rules have faults, the correction is a move or the choice is none it offers
+     *     correction is a move or the choice is none it offers
      * @throws UnsupportedOperationException when the store offers no correction of the warning
      */
     static Preview check(final Board board, final Asked asked) {
@@ -161,12 +161,6 @@ public final class Corrections {
         final Optional<String> held = board.holdsMove(id);
         if (held.isPresent()) {
             throw refused(asked, held.get());
-        }
-        if (!board.work().faults().isEmpty()) {
-            // A working state whose rule could not be read would be offered as an open one.
-            throw refused(
-                    asked,
-                    "The work rules have faults: " + String.join("; ", board.work().faults()));
         }
         final Correction correction = warnings.get(at).correction();
         if (correction == null) {

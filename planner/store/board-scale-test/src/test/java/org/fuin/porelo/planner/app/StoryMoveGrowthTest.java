@@ -39,11 +39,12 @@ class StoryMoveGrowthTest {
     /** A story in Idea dropped on Backlog's box carries its issues standing in Idea along. */
     private static final Workflow WORKFLOW =
             new Workflow(
-                    STATES,
-                    List.of(new Workflow.Phase("All", STATES)),
-                    List.of("Finished", "Rejected"),
-                    List.of(),
-                    Map.of("Backlog", "Plan"));
+                            STATES,
+                            List.of(new Workflow.Phase("All", STATES)),
+                            List.of("Finished", "Rejected"),
+                            List.of(),
+                            Map.of("Backlog", "Plan"))
+                    .marked(List.of("Implementing"), "Review");
 
     /**
      * The board's stories. As a board grows, its stories grow with it: each holds a hundredth of

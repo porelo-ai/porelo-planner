@@ -2300,8 +2300,20 @@ class ReadingPlacesTest extends WorkRunSupport {
         final Fixture f = new Fixture();
         noReading(f);
         waiting(f);
-        // Review gets a rule, so the rules end in a closed state to stay sound.
+        // Review gets a rule, so it is marked working and the rules end in a closed state to stay
+        // sound.
         Board board = f.store.board();
+        board =
+                new Board(
+                        board.revision(),
+                        board.workflow()
+                                .marked(
+                                        List.of("Building", "Reading", "Review", "Reworking"),
+                                        null),
+                        board.stories(),
+                        board.issues(),
+                        board.work(),
+                        board.repositories());
         for (final String state : List.of("Building", "Review", "Reworking")) {
             board =
                     NextStepTest.withRule(

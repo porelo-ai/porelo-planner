@@ -286,12 +286,13 @@ class ReportIntakeTest extends WorkRunSupport {
                             board.revision(),
                             // Rejected as well, so the other story can be closed over AA1.
                             new org.fuin.porelo.planner.store.Workflow(
-                                    java.util.stream.Stream.concat(
-                                                    board.workflow().states().stream(),
-                                                    java.util.stream.Stream.of("Rejected"))
-                                            .toList(),
-                                    board.workflow().phases(),
-                                    List.of("Finished", "Rejected")),
+                                            java.util.stream.Stream.concat(
+                                                            board.workflow().states().stream(),
+                                                            java.util.stream.Stream.of("Rejected"))
+                                                    .toList(),
+                                            board.workflow().phases(),
+                                            List.of("Finished", "Rejected"))
+                                    .marked(board.workflow().working(), board.workflow().review()),
                             List.of(
                                     board.stories().getFirst(),
                                     new Story(

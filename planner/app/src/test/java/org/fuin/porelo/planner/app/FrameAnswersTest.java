@@ -46,7 +46,8 @@ class FrameAnswersTest {
             List.of("Idea", "Backlog", "Implementing", "Finished");
 
     private static final Workflow WORKFLOW =
-            new Workflow(STATES, List.of(new Workflow.Phase("All", STATES)), List.of("Finished"));
+            new Workflow(STATES, List.of(new Workflow.Phase("All", STATES)), List.of("Finished"))
+                    .marked(List.of("Implementing"), null);
 
     private static final Snapshot NO_WORK = new Snapshot(0, Map.of());
 

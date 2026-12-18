@@ -312,8 +312,7 @@ final class PlanMarks {
             this.rule =
                     StoryState.of(
                                     workflow,
-                                    closed.isEmpty() ? List.of() : closed.subList(1, closed.size()),
-                                    StoryState.working(board.work()))
+                                    closed.isEmpty() ? List.of() : closed.subList(1, closed.size()))
                             .orElse(null);
         }
 

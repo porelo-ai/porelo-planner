@@ -354,6 +354,13 @@ class PlanState {
   /// The kind reported by the daemon.
   final String kind;
 
+  /// Whether finished work waits in it for the person's review, as the project's workflow marks it.
+  bool get review => kind == 'REVIEW';
+
+  /// Whether an open item waits in it for a person, the state that waits for review included: no run works there, and
+  /// a person's move may enter it.
+  bool get waits => kind == 'WAITING' || review;
+
   /// Whether moving an issue into it needs a stage record; the planner derives an open story's state from these.
   final bool measured;
 
@@ -845,18 +852,17 @@ class PlanStory {
   WorkEnded? get ended => work?.ended;
 
   /// The issues a move of this story to [to] closes with it, as the planner carries them: none for a reopen, those in
-  /// the last done state for the first closed state, and every open one for a later closed state; an issue held back
+  /// the review state for the first closed state, and every open one for a later closed state; an issue held back
   /// by a warning, its own or a parent's among the story's, is never carried. Null when its issues are not all known
   /// in the workflow.
-  List<PlanIssue>? closedIssues(List<PlanState> states, List<PlanWorkRule> work, String to) {
+  List<PlanIssue>? closedIssues(List<PlanState> states, String to) {
     int place(PlanIssue issue) => states.indexWhere((state) => state.name == issue.state);
     if (!issuesReported || issues.any((issue) => place(issue) < 0)) return null;
     if (!states.any((state) => state.name == to && state.kind == 'CLOSED')) return const [];
     if (_completes(states, to)) {
-      final done = _lastDone(states, work);
       return [
         for (final issue in issues)
-          if (issue.state == done && !_held(issue)) issue,
+          if (states[place(issue)].review && !_held(issue)) issue,
       ];
     }
     return [
@@ -881,16 +887,6 @@ class PlanStory {
   /// Whether [to] completes the work: the workflow's first closed state, whatever a later one is named.
   static bool _completes(List<PlanState> states, String to) =>
       states.where((state) => state.kind == 'CLOSED').firstOrNull?.name == to;
-
-  /// The state the last of the work rules leads to in workflow order, or null when there is none.
-  static String? _lastDone(List<PlanState> states, List<PlanWorkRule> work) {
-    int place(String state) => states.indexWhere((each) => each.name == state);
-    String? last;
-    for (final rule in work) {
-      if (last == null || place(rule.done) > place(last)) last = rule.done;
-    }
-    return last;
-  }
 
   /// The issues that are part of the story's work: every one but those rejected, which nobody builds.
   List<PlanIssue> get workIssues => [

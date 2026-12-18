@@ -25,9 +25,10 @@ class VelocityTest {
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Implementing", "Review", "Finished", "Rejected"),
-                    List.of(),
-                    List.of("Finished", "Rejected"));
+                            List.of("Implementing", "Review", "Finished", "Rejected"),
+                            List.of(),
+                            List.of("Finished", "Rejected"))
+                    .marked(List.of("Implementing"), "Review");
 
     private final List<Issue> issues = new ArrayList<>();
 

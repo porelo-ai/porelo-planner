@@ -1,14 +1,12 @@
-/// The planner's one rule for an open story's state, mirrored for the stand-in: read from the workflow's order and
-/// its measured states alone, as the planner's core reads it.
+/// The planner's one rule for an open story's state, mirrored for the stand-in: read from the workflow's order, its
+/// measured states and each state's kind alone, as the planner's core reads it.
 ///
-/// F is the first measured open state, where building starts; B the open state just before it; R, the review
-/// state, the first measured open state from F on that is directly followed by an open state that is not measured,
-/// or in a workflow without one the last state F's phase names, when that state is open, measured and after F;
-/// W every measured open state from F on but R and the last open state, before or after R alike; R or later every
-/// open state from R on that is not in W, and the closed states. Issues in the rejecting state, or in a state the
-/// workflow lacks, are left out. With every issue left in R or later, the story waits in R; otherwise, with an issue
-/// left in W, it stands in the furthest W state among them; otherwise each issue in R or later counts as B, and the
-/// story stands in the furthest state so counted.
+/// F is the first measured open state, where building starts; B the open state just before it; R the state of kind
+/// REVIEW, at F or after it; W every state of kind WORKING from F on, before or after R alike; R or later every open
+/// state from R on that is not in W, and the closed states. Issues in the rejecting state, or in a state the workflow
+/// lacks, are left out. With every issue left in R or later, the story waits in R; otherwise, with an issue left in W,
+/// it stands in the furthest W state among them; otherwise each issue in R or later counts as B, and the story stands
+/// in the furthest state so counted.
 class PlanningStoryRule {
   PlanningStoryRule._(this._states, this._closed, this._backlog, this._review, this._built);
 
@@ -24,9 +22,9 @@ class PlanningStoryRule {
   final int _review;
   final Set<int> _built;
 
-  /// The rule for [states], each a served state with its name, kind and measured flag, and the served [phases], each
-  /// with its name and states, or null when F, B or R cannot be found in them.
-  static PlanningStoryRule? of(List<Map<String, dynamic>> states, [List<Map<String, dynamic>> phases = const []]) {
+  /// The rule for [states], each a served state with its name, kind and measured flag, or null when F, B or R cannot be
+  /// found in them.
+  static PlanningStoryRule? of(List<Map<String, dynamic>> states) {
     final names = [for (final state in states) state['name'] as String];
     final closed = {
       for (final state in states)
@@ -38,37 +36,11 @@ class PlanningStoryRule {
       if (measuredOpen(at)) first = at;
     }
     if (first <= 0 || closed.contains(names[first - 1])) return null;
-    var review = -1;
-    var lastOpen = -1;
-    for (var at = first; at < names.length; at++) {
-      if (!closed.contains(names[at])) lastOpen = at;
-      if (review < 0 &&
-          measuredOpen(at) &&
-          at + 1 < names.length &&
-          !closed.contains(names[at + 1]) &&
-          states[at + 1]['measured'] != true) {
-        review = at;
-      }
-    }
-    if (review < 0) {
-      // As the planner: the last state F's phase names that is open, measured, after F and no working state, where a
-      // rework that is a working state of its own leaves no open state that is not measured after Review.
-      final phase = phases
-          .map((each) => (each['states'] as List).cast<String>())
-          .where((each) => each.contains(names[first]))
-          .firstOrNull;
-      for (final name in (phase ?? const <String>[]).reversed) {
-        final at = names.indexOf(name);
-        if (at > first && measuredOpen(at) && states[at]['kind'] != 'WORKING') {
-          review = at;
-          break;
-        }
-      }
-    }
-    if (review < 0) return null;
+    final review = states.indexWhere((state) => state['kind'] == 'REVIEW');
+    if (review < first) return null;
     final built = {
       for (var at = first; at < names.length; at++)
-        if (measuredOpen(at) && at != review && at != lastOpen) at,
+        if (states[at]['kind'] == 'WORKING') at,
     };
     return PlanningStoryRule._(names, closed, first - 1, review, built);
   }

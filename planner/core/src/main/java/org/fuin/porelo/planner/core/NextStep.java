@@ -394,7 +394,7 @@ public final class NextStep {
             final WorkRule next =
                     WorkRules.check(board.workflow(), board.work()).rules().get(target);
             final boolean working =
-                    board.work().rules().containsKey(target)
+                    board.workflow().working().contains(target)
                             || target.equals(binding.rule().then())
                             || target.equals(binding.rule().blocked());
             if (working && next == null) {
@@ -506,7 +506,7 @@ public final class NextStep {
         final boolean owned = owns(board, binding);
         // As at a build's end, a reading the build's state leads to must have a sound rule.
         final boolean reading =
-                board.work().rules().containsKey(target) || target.equals(binding.rule().then());
+                board.workflow().working().contains(target) || target.equals(binding.rule().then());
         final Optional<String> storyHeld = board.holdsWork(binding.story());
         for (final String id : binding.issues()) {
             final Optional<String> held = storyHeld.or(() -> board.holdsWork(id));

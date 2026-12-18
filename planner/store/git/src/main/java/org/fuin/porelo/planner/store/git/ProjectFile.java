@@ -5,7 +5,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
@@ -239,12 +238,6 @@ public final class ProjectFile {
         }
         final Work rules =
                 WorkReader.read(work, repositories.stream().map(Repository::name).toList());
-        try {
-            workflow.checkBoxes(rules.rules().keySet());
-        } catch (final IllegalArgumentException e) {
-            throw refusal(name, e);
-        }
-        final Set<String> working = StoryState.working(rules);
         return new TrackedProject(
                 home == null ? null : forge(home),
                 tracker.owner(),
@@ -263,7 +256,7 @@ public final class ProjectFile {
                     @Override
                     public @org.jspecify.annotations.Nullable String storyState(
                             final List<String> issueStates) {
-                        return workflow.storyState(null, issueStates, working);
+                        return workflow.storyState(null, issueStates);
                     }
 
                     @Override
@@ -271,15 +264,14 @@ public final class ProjectFile {
                             final String storyState,
                             final List<String> ids,
                             final List<String> issueStates) {
-                        return workflow.storyRule(working)
+                        return workflow.storyRule()
                                 .flatMap(rule -> rule.behind(storyState, ids, issueStates));
                     }
 
                     @Override
                     public java.util.Optional<String> fault() {
-                        return workflow.storyRule(working).isEmpty()
-                                ? java.util.Optional.of(
-                                        org.fuin.porelo.planner.core.StoryState.NO_RULE)
+                        return workflow.storyRule().isEmpty()
+                                ? java.util.Optional.of(StoryState.NO_RULE)
                                 : java.util.Optional.empty();
                     }
                 },
@@ -297,16 +289,16 @@ public final class ProjectFile {
             states:
               - {name: New, closed: false}
               - {name: Accepted, closed: false, box: Accept}
-              - {name: In analysis, closed: false}
+              - {name: In analysis, closed: false, working: true}
               - {name: Analyzed, closed: false}
-              - {name: Under estimation, closed: false}
+              - {name: Under estimation, closed: false, working: true}
               - {name: Estimated, closed: false}
-              - {name: Backlog check, closed: false}
+              - {name: Backlog check, closed: false, working: true}
               - {name: Backlog, closed: false, box: Straight to Backlog}
-              - {name: Implementing, closed: false, measured: true}
-              - {name: Reading, closed: false, measured: true}
-              - {name: Reworking, closed: false, measured: true}
-              - {name: Review, closed: false, measured: true}
+              - {name: Implementing, closed: false, measured: true, working: true}
+              - {name: Reading, closed: false, measured: true, working: true}
+              - {name: Reworking, closed: false, measured: true, working: true}
+              - {name: Review, closed: false, measured: true, review: true}
               - {name: Finished, closed: true, measured: true, box: Prepare finished}
               - {name: Rejected, closed: true, box: Prepare rejection}
             phases:

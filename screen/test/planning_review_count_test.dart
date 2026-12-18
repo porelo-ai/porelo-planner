@@ -25,7 +25,7 @@ Map<String, dynamic> _board(int review) => {
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
     {'name': 'Building', 'kind': 'WORKING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
     {'name': 'Finished', 'kind': 'CLOSED'},
   ],
   'phases': [

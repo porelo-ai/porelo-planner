@@ -93,9 +93,12 @@ class BoardReadsTest {
         return new Board(
                 new Revision("porelo-store@c1"),
                 new Workflow(
-                        List.of("Backlog", "Implementing", "Review", "Finished"),
-                        List.of(new Workflow.Phase("Open", List.of("Backlog", "Implementing"))),
-                        List.of("Finished")),
+                                List.of("Backlog", "Implementing", "Review", "Finished"),
+                                List.of(
+                                        new Workflow.Phase(
+                                                "Open", List.of("Backlog", "Implementing"))),
+                                List.of("Finished"))
+                        .marked(List.of("Implementing"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",
@@ -232,7 +235,7 @@ class BoardReadsTest {
                 .andExpect(jsonPath("$.states[0].name").value("Backlog"))
                 .andExpect(jsonPath("$.states[0].kind").value("WAITING"))
                 .andExpect(jsonPath("$.states[1].kind").value("WORKING"))
-                .andExpect(jsonPath("$.states[2].kind").value("WAITING"))
+                .andExpect(jsonPath("$.states[2].kind").value("REVIEW"))
                 .andExpect(jsonPath("$.states[3].kind").value("CLOSED"))
                 .andExpect(jsonPath("$.phases[0].states[1]").value("Implementing"))
                 .andExpect(jsonPath("$.work.length()").value(1))

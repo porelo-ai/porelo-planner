@@ -376,9 +376,7 @@ public final class StoryRules {
      */
     public static boolean openBeforeReview(final Board board, final String state) {
         return openBeforeReview(
-                board.workflow(),
-                StoryState.of(board.workflow(), List.of(), StoryState.working(board.work())),
-                state);
+                board.workflow(), StoryState.of(board.workflow(), List.of()), state);
     }
 
     /** The one definition of open before review, for a caller that holds the story state rule. */
@@ -510,7 +508,7 @@ public final class StoryRules {
                     board.workflow(),
                     issues,
                     StoryRules.children(board),
-                    StoryState.of(board.workflow(), List.of(), StoryState.working(board.work())));
+                    StoryState.of(board.workflow(), List.of()));
         }
 
         /**
@@ -550,8 +548,7 @@ public final class StoryRules {
         public Indexed(final Board board, final BoardIndex index) {
             this.board = board;
             this.index = index;
-            this.rule =
-                    StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()));
+            this.rule = StoryState.of(board.workflow(), List.of());
         }
 
         /**

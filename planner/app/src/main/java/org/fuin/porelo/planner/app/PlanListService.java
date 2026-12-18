@@ -337,8 +337,7 @@ public class PlanListService {
         if (board == null) {
             return null;
         }
-        final Optional<StoryState> rule =
-                StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()));
+        final Optional<StoryState> rule = StoryState.of(board.workflow(), List.of());
         if (rule.isEmpty()) {
             return null;
         }

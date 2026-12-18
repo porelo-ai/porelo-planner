@@ -201,7 +201,10 @@ class WorkRecordTest {
         return new org.fuin.porelo.planner.store.Board(
                 new org.fuin.porelo.planner.store.Revision("r1"),
                 new org.fuin.porelo.planner.store.Workflow(
-                        List.of("Backlog", "Reading", "Finished"), List.of(), List.of("Finished")),
+                                List.of("Backlog", "Reading", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Reading"), null),
                 List.of(),
                 issues,
                 new org.fuin.porelo.planner.store.Work(Map.of(), List.of()),

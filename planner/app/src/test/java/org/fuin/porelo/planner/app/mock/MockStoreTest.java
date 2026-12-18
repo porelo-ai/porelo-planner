@@ -592,7 +592,8 @@ class MockStoreTest {
                 new Board(
                         FIRST,
                         new org.fuin.porelo.planner.store.Workflow(
-                                states, List.of(), List.of("Finished", "Rejected")),
+                                        states, List.of(), List.of("Finished", "Rejected"))
+                                .marked(List.of("Building"), "Review"),
                         List.of(
                                 // Open, as a story over rejected issues only stands.
                                 new Story(
@@ -1192,9 +1193,9 @@ class MockStoreTest {
     }
 
     @Test
-    void whileItsWorkRulesHaveFaultsTheMockOffersNoCorrection() throws Exception {
-        // Harm: the window's planning tests offer a correction a store would withhold, into
-        // a working state whose rule could not be read.
+    void whileItsWorkRulesHaveFaultsTheMockStillOffersItsCorrections() throws Exception {
+        // Harm: the window's planning tests miss a correction every store offers, since a fault in
+        // the work rules withholds none, or offer one into a state a run works in.
         final String json;
         try (java.io.InputStream in =
                 MockStore.class.getClassLoader().getResourceAsStream(MockStore.BOARD)) {
@@ -1219,10 +1220,14 @@ class MockStoreTest {
                                         faulty.issues().stream()
                                                 .flatMap(i -> i.warnings().stream()))
                                 .map(org.fuin.porelo.planner.store.Warning::correction)
+                                .filter(java.util.Objects::nonNull)
                                 .toList())
-                .as("no correction offered")
+                .as("the corrections offered")
                 .isNotEmpty()
-                .containsOnlyNulls();
+                .allSatisfy(
+                        correction ->
+                                assertThat(correction.choices())
+                                        .doesNotContainAnyElementsOf(faulty.workflow().working()));
     }
 
     @Test

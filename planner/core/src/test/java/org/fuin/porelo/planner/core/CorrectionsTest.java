@@ -282,6 +282,26 @@ class CorrectionsTest {
     }
 
     @Test
+    void aCorrectionOnABoardWhoseWorkRulesCannotBeReadIsMade() {
+        // Harm: one bad line in the work rules keeps the person from setting a story right.
+        final Board plain = withPriorityWarning(Warning.noPriority());
+        final CountingStore store =
+                new CountingStore(
+                        new Board(
+                                plain.revision(),
+                                plain.workflow(),
+                                plain.stories(),
+                                plain.issues(),
+                                new org.fuin.porelo.planner.store.Work(
+                                        Map.of(), List.of("stories/work.yml: not YAML")),
+                                plain.repositories()));
+
+        assertThat(preview(store, asked("ST1", Warning.NO_PRIORITY, "High")).writes())
+                .as("the story's priority alone")
+                .isEqualTo(new Writes(Map.of(), Map.of(), Map.of(), Map.of("ST1", "High")));
+    }
+
+    @Test
     void aPriorityTheCorrectionDoesNotOfferIsRefusedAndWritesNothing() {
         // Harm: a priority none of the planner's written into the store, which the board would
         // read again as unknown.

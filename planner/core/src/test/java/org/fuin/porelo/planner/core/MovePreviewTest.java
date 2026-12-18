@@ -48,7 +48,8 @@ class MovePreviewTest {
     private final Board board =
             new Board(
                     new Revision("r1"),
-                    new Workflow(STATES, List.of(), CLOSED),
+                    new Workflow(STATES, List.of(), CLOSED)
+                            .marked(List.of("Implementing", "Reading"), "Review"),
                     List.of(
                             story("ST1", "Implementing", "PL1", "F1"),
                             story("ST2", "Backlog", "PL2"),
@@ -230,7 +231,8 @@ class MovePreviewTest {
     private final Board finishing =
             new Board(
                     new Revision("r1"),
-                    new Workflow(STATES, List.of(), CLOSED),
+                    new Workflow(STATES, List.of(), CLOSED)
+                            .marked(List.of("Implementing", "Reading"), "Review"),
                     List.of(
                             // Open, as a story over rejected issues only stands.
                             story("ST4", "Backlog", "PL5", "PL6"),

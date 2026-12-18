@@ -96,10 +96,11 @@ class NoStoryReleaseTest {
                 new Board(
                         source.revision(),
                         new Workflow(
-                                workflow.states(),
-                                workflow.phases(),
-                                workflow.closed(),
-                                List.of("Building", "Reading", "Review")),
+                                        workflow.states(),
+                                        workflow.phases(),
+                                        workflow.closed(),
+                                        List.of("Building", "Reading", "Review"))
+                                .marked(workflow.working(), workflow.review()),
                         source.stories(),
                         issues,
                         source.work(),

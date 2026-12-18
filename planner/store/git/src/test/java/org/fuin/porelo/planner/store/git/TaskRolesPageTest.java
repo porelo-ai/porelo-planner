@@ -30,9 +30,16 @@ class TaskRolesPageTest {
     /** A workflow holding every state the example names, Finished its one closed state. */
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Backlog", "Building", "Reviewing", "Reworking", "Review", "Finished"),
-                    List.of(),
-                    List.of("Finished"));
+                            List.of(
+                                    "Backlog",
+                                    "Building",
+                                    "Reviewing",
+                                    "Reworking",
+                                    "Review",
+                                    "Finished"),
+                            List.of(),
+                            List.of("Finished"))
+                    .marked(List.of("Building", "Reviewing", "Reworking"), "Review");
 
     private static String page() throws IOException {
         return Files.readString(root().resolve(PAGE));

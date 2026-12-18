@@ -51,7 +51,8 @@ class MovesTest {
     private static Board board(final Work work, final String first) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(STATES, List.of(), CLOSED),
+                new Workflow(STATES, List.of(), CLOSED)
+                        .marked(List.of("Building", "Reading"), "Review"),
                 List.of(
                         story("ST1", "Backlog", "PL1", "PL2"),
                         storyOf("ST2", "Backlog"),
@@ -152,7 +153,7 @@ class MovesTest {
         final Board working =
                 new Board(
                         new Revision("r1"),
-                        board.workflow(),
+                        board.workflow().marked(List.of("Idea"), "Review"),
                         List.of(story("ST1", "Finished", "PL5"), storyOf("ST2", "Backlog")),
                         List.of(issue("PL5", "Finished", null)),
                         new Work(Map.of("Idea", rule(null)), List.of()));
@@ -172,23 +173,27 @@ class MovesTest {
                 new Board(
                         new Revision("r1"),
                         new Workflow(
-                                List.of(
-                                        "New",
-                                        "Estimated",
-                                        "Backlog check",
-                                        "Backlog",
-                                        "Building",
-                                        "Review",
-                                        "Finished",
-                                        "Rejected"),
-                                List.of(
-                                        new Workflow.Phase("Estimation", List.of("Estimated")),
-                                        new Workflow.Phase(
-                                                "Backlog", List.of("Backlog check", "Backlog")),
-                                        new Workflow.Phase("Build", List.of("Building", "Review"))),
-                                CLOSED,
-                                List.of(),
-                                Map.of("Backlog", "Straight to Backlog")),
+                                        List.of(
+                                                "New",
+                                                "Estimated",
+                                                "Backlog check",
+                                                "Backlog",
+                                                "Building",
+                                                "Review",
+                                                "Finished",
+                                                "Rejected"),
+                                        List.of(
+                                                new Workflow.Phase(
+                                                        "Estimation", List.of("Estimated")),
+                                                new Workflow.Phase(
+                                                        "Backlog",
+                                                        List.of("Backlog check", "Backlog")),
+                                                new Workflow.Phase(
+                                                        "Build", List.of("Building", "Review"))),
+                                        CLOSED,
+                                        List.of(),
+                                        Map.of("Backlog", "Straight to Backlog"))
+                                .marked(List.of("Backlog check", "Building"), "Review"),
                         List.of(story("ST1", "Estimated", "PL1"), story("ST2", "Review", "PL2")),
                         List.of(
                                 issue("PL1", "Estimated", null),
@@ -214,11 +219,14 @@ class MovesTest {
                 new Board(
                         new Revision("r1"),
                         new Workflow(
-                                STATES,
-                                List.of(new Workflow.Phase("Ideas", List.of("Idea", "Backlog"))),
-                                CLOSED,
-                                List.of("Building"),
-                                Map.of("Backlog", "Accept")),
+                                        STATES,
+                                        List.of(
+                                                new Workflow.Phase(
+                                                        "Ideas", List.of("Idea", "Backlog"))),
+                                        CLOSED,
+                                        List.of("Building"),
+                                        Map.of("Backlog", "Accept"))
+                                .marked(List.of("Building", "Reading"), "Review"),
                         List.of(story("ST1", "Idea", "PL9")),
                         List.of(issue("PL9", "Rejected", null), issue("PL9.1", "Idea", "PL9")),
                         WORK);
@@ -236,11 +244,14 @@ class MovesTest {
                 new Board(
                         new Revision("r1"),
                         new Workflow(
-                                STATES,
-                                List.of(new Workflow.Phase("Ideas", List.of("Idea", "Backlog"))),
-                                CLOSED,
-                                List.of(),
-                                Map.of("Backlog", "Accept")),
+                                        STATES,
+                                        List.of(
+                                                new Workflow.Phase(
+                                                        "Ideas", List.of("Idea", "Backlog"))),
+                                        CLOSED,
+                                        List.of(),
+                                        Map.of("Backlog", "Accept"))
+                                .marked(List.of("Building", "Reading"), "Review"),
                         List.of(story("ST1", "Idea", "PL1", "PL2")),
                         List.of(
                                 issue("PL1", "Idea", null),
@@ -260,15 +271,18 @@ class MovesTest {
                 new Board(
                         new Revision("r1"),
                         new Workflow(
-                                STATES,
-                                List.of(
-                                        new Workflow.Phase("Ideas", List.of("Idea", "Backlog")),
-                                        new Workflow.Phase(
-                                                "Build", List.of("Building", "Reading", "Review")),
-                                        new Workflow.Phase("Done", CLOSED)),
-                                CLOSED,
-                                List.of(),
-                                Map.of("Backlog", "Accept", "Finished", "Prepare finished")),
+                                        STATES,
+                                        List.of(
+                                                new Workflow.Phase(
+                                                        "Ideas", List.of("Idea", "Backlog")),
+                                                new Workflow.Phase(
+                                                        "Build",
+                                                        List.of("Building", "Reading", "Review")),
+                                                new Workflow.Phase("Done", CLOSED)),
+                                        CLOSED,
+                                        List.of(),
+                                        Map.of("Backlog", "Accept", "Finished", "Prepare finished"))
+                                .marked(List.of("Building", "Reading"), "Review"),
                         List.of(
                                 story("ST1", "Idea", "PL1"),
                                 storyOf("ST2", "Idea"),
@@ -550,16 +564,28 @@ class MovesTest {
     }
 
     @Test
-    void workRulesWithFaultsRefuseEveryMove() {
-        // A working state whose rule could not be read would be entered without its work.
-        final Board faulty = board(new Work(Map.of(), List.of("stories/work.yml: not YAML")));
-        final Moves.Refused refused =
-                catchThrowableOfType(
-                        Moves.Refused.class,
-                        () -> Moves.check(faulty, List.of(issue("PL1", "Review")), NO_RUNS));
-        assertThat(refused).as("refused").isNotNull();
-        assertThat(refused.name()).isEqualTo("MoveNotAllowed");
-        assertThat(refused.getMessage()).contains("stories/work.yml: not YAML");
+    void aMoveOnABoardWhoseWorkRulesCannotBeReadIsPlanned() {
+        // Harm: one bad line in the work rules keeps the person from moving any issue.
+        final Board faulty =
+                Carried.board(
+                        new Work(Map.of(), List.of("stories/work.yml: not YAML")),
+                        List.of(story("ST1", "Review", "PL1")),
+                        List.of(issue("PL1", "Review", null), issue("PL2", "Backlog", null)));
+
+        assertThat(Moves.check(faulty, List.of(issue("PL2", "Review")), NO_RUNS).issues())
+                .as("an issue's own move")
+                .containsExactly(entry("PL2", "Review"));
+        assertThat(Moves.check(faulty, List.of(story("ST1", "Finished")), NO_RUNS).issues())
+                .as("a finished story takes the issues in review along")
+                .containsExactly(entry("PL1", "Finished"));
+        assertThat(
+                        refused(
+                                        faulty,
+                                        List.of(issue("PL2", "Implementing")),
+                                        (issue, stories) -> true)
+                                .name())
+                .as("a working state stays one while its rule cannot be read")
+                .isEqualTo("EnteredOnlyByWork");
     }
 
     @Test
@@ -982,7 +1008,8 @@ class MovesTest {
     private static Board warnedBoard(final Story story, final Issue... issues) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(STATES, List.of(), CLOSED),
+                new Workflow(STATES, List.of(), CLOSED)
+                        .marked(List.of("Building", "Reading"), "Review"),
                 List.of(story),
                 List.of(issues),
                 WORK,
@@ -1177,18 +1204,19 @@ class MovesTest {
         return new Board(
                 new Revision("r1"),
                 new Workflow(
-                        List.of(
-                                "Idea",
-                                "Backlog",
-                                "Implementing",
-                                "Reworking",
-                                "Review",
-                                "Rework",
-                                "Finished",
-                                "Rejected"),
-                        List.of(),
-                        CLOSED,
-                        List.of("Implementing", "Reworking", "Review")),
+                                List.of(
+                                        "Idea",
+                                        "Backlog",
+                                        "Implementing",
+                                        "Reworking",
+                                        "Review",
+                                        "Rework",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                CLOSED,
+                                List.of("Implementing", "Reworking", "Review"))
+                        .marked(List.of("Implementing", "Reworking"), "Review"),
                 List.of(warning == null ? low : low.withWarnings(List.of(warning))),
                 List.of(
                         issue("PL1", "Review", null).withPriority("Highest"),
@@ -1244,6 +1272,59 @@ class MovesTest {
 
         assertThat(refused.name()).isEqualTo("MoveNotAllowed");
         assertThat(refused.parameters()).containsEntry("item", "ST1");
+    }
+
+    @Test
+    void theCarriedWorkflowTakesAndRefusesTheMovesOfThisTable() {
+        // Harm: on the board of a project without files of its own a move refused until now is
+        // saved, or one taken until now is refused.
+        final Board board =
+                Carried.board(
+                        Carried.WORK,
+                        List.of(story("ST1", "Backlog", "PL1"), story("ST3", "Review", "PL3")),
+                        List.of(issue("PL1", "Backlog", null), issue("PL3", "Review", null)));
+        // Of each target: an issue by itself, the same under a run of its story, a story in Backlog
+        // and one in Review.
+        final List<String> table = new ArrayList<>();
+        for (final String to : Carried.WORKFLOW.states()) {
+            table.add(
+                    to
+                            + " | "
+                            + answer(board, issue("PL1", to), NO_RUNS)
+                            + " | "
+                            + answer(board, issue("PL1", to), ST1_RUNS)
+                            + " | "
+                            + answer(board, story("ST1", to), NO_RUNS)
+                            + " | "
+                            + answer(board, story("ST3", to), NO_RUNS));
+        }
+        final String work =
+                " | {PL1=%1$s} | EnteredOnlyByWork | EnteredOnlyByWork | EnteredOnlyByWork";
+        assertThat(table)
+                .containsExactly(
+                        "New | {PL1=New} | {PL1=New} | MoveNotAllowed | MoveNotAllowed",
+                        "Accepted | {PL1=Accepted} | {PL1=Accepted} | MoveNotAllowed | MoveNotAllowed",
+                        "In analysis" + work.formatted("In analysis"),
+                        "Analyzed | {PL1=Analyzed} | {PL1=Analyzed} | MoveNotAllowed | MoveNotAllowed",
+                        "Under estimation" + work.formatted("Under estimation"),
+                        "Estimated | {PL1=Estimated} | {PL1=Estimated} | MoveNotAllowed | MoveNotAllowed",
+                        "Backlog check" + work.formatted("Backlog check"),
+                        "Backlog | {} | {} | {} | MoveNotAllowed",
+                        "Implementing" + work.formatted("Implementing"),
+                        "Reading" + work.formatted("Reading"),
+                        "Reworking" + work.formatted("Reworking"),
+                        "Review | {PL1=Review} | {PL1=Review} | MoveNotAllowed | {}",
+                        "Finished | {PL1=Finished} | {PL1=Finished} | MoveNotAllowed | {PL3=Finished}",
+                        "Rejected | {PL1=Rejected} | {PL1=Rejected} | {PL1=Rejected} | {PL3=Rejected}");
+    }
+
+    /** The issues a move writes, or the name of its refusal. */
+    private static String answer(final Board board, final Moves.Move move, final Moves.Runs runs) {
+        try {
+            return Moves.check(board, List.of(move), runs).issues().toString();
+        } catch (final Moves.Refused refused) {
+            return refused.name();
+        }
     }
 
     private static Moves.Refused refused(final Board board, final List<Moves.Move> moves) {

@@ -15,16 +15,21 @@ class WorkRulesTest {
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of(
-                            "Backlog",
-                            "Implementing",
-                            "Reading",
-                            "Reworking",
-                            "Review",
-                            "Rework",
-                            "Finished"),
-                    List.of(),
-                    List.of("Finished"));
+                            List.of(
+                                    "Backlog",
+                                    "Implementing",
+                                    "Reading",
+                                    "Reworking",
+                                    "Review",
+                                    "Rework",
+                                    "Finished"),
+                            List.of(),
+                            List.of("Finished"))
+                    .marked(List.of("Implementing", "Reading", "Reworking"), "Review");
+
+    /** The workflow with Rework a working state too, where a readiness check works. */
+    private static final Workflow CHECKED_IN_REWORK =
+            WORKFLOW.marked(List.of("Implementing", "Reading", "Reworking", "Rework"), "Review");
 
     private static WorkRule rule(
             final List<String> from,
@@ -57,6 +62,21 @@ class WorkRulesTest {
         assertThat(checked.faults()).as("no fault in sound rules").isEmpty();
         assertThat(checked.rules().keySet())
                 .as("every rule kept, in the file's order")
+                .containsExactly("Implementing", "Reading", "Reworking");
+    }
+
+    @Test
+    void aRuleWhoseStateTheWorkflowDoesNotMarkWorkingIsNamedAndDropped() {
+        // Harm: a run works in a state a person moves issues into by hand.
+        final Map<String, WorkRule> rules = sound();
+        rules.put("Rework", rule(List.of("Review"), "Review", "Reading", null));
+        final WorkRules.Checked checked = WorkRules.check(WORKFLOW, new Work(rules, List.of()));
+        assertThat(checked.faults())
+                .as("the rule's state named")
+                .containsExactly(
+                        "stories/work.yml: Rework: not marked working in stories/workflow.yml");
+        assertThat(checked.rules().keySet())
+                .as("the other rules kept")
                 .containsExactly("Implementing", "Reading", "Reworking");
     }
 
@@ -303,7 +323,8 @@ class WorkRulesTest {
             final List<String> from, final String fault) {
         final Map<String, WorkRule> rules = sound();
         rules.put("Rework", readiness(from));
-        final WorkRules.Checked checked = WorkRules.check(WORKFLOW, new Work(rules, List.of()));
+        final WorkRules.Checked checked =
+                WorkRules.check(CHECKED_IN_REWORK, new Work(rules, List.of()));
         assertThat(checked.faults()).as("the fault named").contains(fault);
         assertThat(checked.rules()).as("the check dropped").doesNotContainKey("Rework");
     }
@@ -313,7 +334,8 @@ class WorkRulesTest {
     void aReadinessCheckFromOneOpenIdleStateIsKept() {
         final Map<String, WorkRule> rules = sound();
         rules.put("Rework", readiness(List.of("Backlog")));
-        final WorkRules.Checked checked = WorkRules.check(WORKFLOW, new Work(rules, List.of()));
+        final WorkRules.Checked checked =
+                WorkRules.check(CHECKED_IN_REWORK, new Work(rules, List.of()));
         assertThat(checked.faults()).as("no fault").isEmpty();
         assertThat(checked.rules()).as("the check kept").containsKey("Rework");
     }

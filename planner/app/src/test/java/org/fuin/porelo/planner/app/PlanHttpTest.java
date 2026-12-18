@@ -49,8 +49,8 @@ class PlanHttpTest {
         board =
                 new Board(
                         new Revision("board@1"),
-                        new Workflow(
-                                List.of("Backlog", "Building", "Review"), List.of(), List.of()),
+                        new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of())
+                                .marked(List.of("Building"), "Review"),
                         List.of(
                                 new Story(
                                         "ST1",

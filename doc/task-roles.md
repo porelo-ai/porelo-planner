@@ -96,6 +96,7 @@ of its faults.
 
 - A rule: `role is missing`, `role '<name>' is not defined under roles`, or `role '<name>' did not load` beside
   that role's own fault.
+- A rule whose state the workflow does not mark: `not marked working in stories/workflow.yml`.
 - A role named `operator` in any case: `the name operator is taken by the person at the machine`.
 - A role without one of its parts: `end is missing`, `workspace is missing`, `rights is missing`.
 - An unknown word: `unknown key '<key>'`, `end '<word>' is none of push, findings, points and result`,

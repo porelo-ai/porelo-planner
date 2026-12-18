@@ -64,9 +64,10 @@ class CorrectionsEndpointTest {
         return new Board(
                 new Revision(revision),
                 new Workflow(
-                        List.of("Backlog", "Building", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Backlog", "Building", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                         "ST1",
@@ -436,24 +437,31 @@ class CorrectionsEndpointTest {
     }
 
     @Test
-    void whileTheWorkRulesHaveFaultsAPreviewIsRefusedWithThemAndWritesNothing() throws Exception {
-        // Harm: an item put into a working state whose rule could not be read.
+    void aFaultInTheWorkRulesRefusesNoPreviewOfACorrection() throws Exception {
+        // Harm: one bad line in the work rules keeps the person from setting an item right.
         final Board read = current;
+        final String sound =
+                post("corrections/preview", asked("Review") + "}")
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
         current =
                 new Board(
                         read.revision(),
                         read.workflow(),
                         read.stories(),
                         read.issues(),
-                        new Work(read.work().rules(), List.of("work.yml: Review is no rule")),
+                        new Work(Map.of(), List.of("stories/work.yml: not YAML")),
                         read.repositories());
 
-        post("corrections/preview", asked("Review") + "}")
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:CorrectionRefused"))
-                .andExpect(
-                        jsonPath("$.detail")
-                                .value("The work rules have faults: work.yml: Review is no rule"));
+        assertThat(
+                        post("corrections/preview", asked("Review") + "}")
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString())
+                .as("answered as with sound rules")
+                .isEqualTo(sound)
+                .doesNotContain("work rules");
         assertThat(saved).as("nothing written").isEmpty();
     }
 

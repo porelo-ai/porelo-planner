@@ -246,9 +246,10 @@ class WorkerEndpointTest {
                 new Board(
                         new Revision("r1"),
                         new Workflow(
-                                List.of("Backlog", "Implementing", "Finished"),
-                                List.of(),
-                                List.of("Finished")),
+                                        List.of("Backlog", "Implementing", "Finished"),
+                                        List.of(),
+                                        List.of("Finished"))
+                                .marked(List.of("Implementing"), null),
                         current.stories(),
                         List.of(
                                 issue("AB01", null, Worker.MANUAL),

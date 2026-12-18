@@ -211,7 +211,8 @@ class StoryRulesTest {
         final Board board =
                 new Board(
                         new Revision("r1"),
-                        new Workflow(STATES, List.of(), CLOSED),
+                        new Workflow(STATES, List.of(), CLOSED)
+                                .marked(List.of("Implementing", "Reworking"), "Review"),
                         List.of(story("ST1", "Low", "Review", "PL1", "PL2")),
                         List.of(
                                 issue("PL1", "High", "Review"),
@@ -432,7 +433,8 @@ class StoryRulesTest {
     private static Board board(final List<Story> stories, final Issue... issues) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(STATES, List.of(), CLOSED, MEASURED),
+                new Workflow(STATES, List.of(), CLOSED, MEASURED)
+                        .marked(List.of("Implementing", "Reworking"), "Review"),
                 stories,
                 List.of(issues),
                 new Work(Map.of(), List.of()));

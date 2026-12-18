@@ -64,7 +64,10 @@ class OrderedRunOffersTest extends WorkRunSupport {
         f.store.current =
                 new Board(
                         base.revision(),
-                        new Workflow(states, List.of(), List.of("Finished")),
+                        new Workflow(states, List.of(), List.of("Finished"))
+                                .marked(
+                                        List.copyOf(rules.keySet()),
+                                        states.contains("Review") ? "Review" : null),
                         List.of(
                                 new Story(
                                         "ST1",

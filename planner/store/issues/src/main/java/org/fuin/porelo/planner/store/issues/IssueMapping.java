@@ -25,7 +25,6 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -215,8 +214,7 @@ public final class IssueMapping {
                             parent.worker(), Risk.highest(List.of(issue.risk(), parent.risk())));
         }
         issue = outsideWorkflow(issue, workflow);
-        final Work work = config.work();
-        final Correction move = work == null ? null : Correction.ofState(workflow, work);
+        final Correction move = config.corrects() ? Correction.ofState(workflow) : null;
         return issue.withWarnings(
                 offering(issue.warnings(), move, Set.of(Warning.STATE_OUTSIDE_WORKFLOW)));
     }
@@ -248,9 +246,7 @@ public final class IssueMapping {
                         states,
                         workflow,
                         new LinkedHashSet<>());
-        final Work work = config.work();
-        final Correction priority =
-                work == null ? null : Correction.ofPriority(work, config.priorities());
+        final Correction priority = Correction.ofPriority(config.priorities());
         return story.withWarnings(
                 offering(
                         story.warnings(),
@@ -309,20 +305,20 @@ public final class IssueMapping {
         return read(
                 items,
                 Set.of(),
-                new Mapping(workflow, repositories, null, null, null, List.of()),
+                new Mapping(workflow, repositories, null, null, false, List.of()),
                 states,
                 Map.of());
     }
 
     /**
-     * What the items are mapped by; without work rules, as for local items, no correction is
-     * offered, and without priorities the organization's field holds, no priority's.
+     * What the items are mapped by; for local items no correction is offered, and without
+     * priorities the organization's field holds, no priority's.
      *
      * @param workflow the workflow
      * @param repositories the project's repositories, its own first
      * @param forge the forge the links of items outside the project are made on, or null for none
      * @param owner the owner of the project, or null for none
-     * @param work the work rules, or null for none
+     * @param corrects whether an issue's state outside the workflow is offered a correction
      * @param priorities the priorities the tracker's field holds
      */
     public record Mapping(
@@ -330,7 +326,7 @@ public final class IssueMapping {
             List<String> repositories,
             @Nullable URI forge,
             @Nullable String owner,
-            @Nullable Work work,
+            boolean corrects,
             List<String> priorities) {
 
         /** The repository that holds the stories. */
@@ -548,10 +544,8 @@ public final class IssueMapping {
         // A state is set right by a move the person picks, a story's priority by one the
         // organization's field holds; a story's state, an issue's priority and every other warning
         // only by hand.
-        final Work work = config.work();
-        final Correction move = work == null ? null : Correction.ofState(workflow, work);
-        final Correction priority =
-                work == null ? null : Correction.ofPriority(work, config.priorities());
+        final Correction move = config.corrects() ? Correction.ofState(workflow) : null;
+        final Correction priority = Correction.ofPriority(config.priorities());
         final Comparator<ItemView> order = byPriorityThenRank();
         final List<Map.Entry<Story, ItemView>> storyOrder =
                 stories.stream().sorted(Comparator.comparing(Map.Entry::getValue, order)).toList();

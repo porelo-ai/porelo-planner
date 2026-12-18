@@ -4,12 +4,49 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class CorrectionTest {
 
-    private static final Work NO_WORK = new Work(Map.of(), List.of());
+    @Test
+    void theCarriedWorkflowOffersTheStatesNoWorkAloneEnters() {
+        // Harm: a correction that starts work on an issue past the gate, or closes it.
+        final Workflow carried =
+                new Workflow(
+                                List.of(
+                                        "New",
+                                        "Accepted",
+                                        "In analysis",
+                                        "Analyzed",
+                                        "Under estimation",
+                                        "Estimated",
+                                        "Backlog check",
+                                        "Backlog",
+                                        "Implementing",
+                                        "Reading",
+                                        "Reworking",
+                                        "Review",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"))
+                        .marked(
+                                List.of(
+                                        "In analysis",
+                                        "Under estimation",
+                                        "Backlog check",
+                                        "Implementing",
+                                        "Reading",
+                                        "Reworking"),
+                                "Review");
+
+        final Correction move = Correction.ofState(carried);
+
+        assertThat(move).as("a Move is offered").isNotNull();
+        assertThat(move.choices())
+                .as("the open states no work alone enters, in the workflow's order")
+                .containsExactly("New", "Accepted", "Analyzed", "Estimated", "Backlog", "Review");
+    }
 
     @Test
     void aMoveOffersNoStateTheWindowCouldNotSendBackAsAChoice() {
@@ -18,7 +55,7 @@ class CorrectionTest {
         final Workflow workflow =
                 new Workflow(List.of("Backlog", "Ready.1", "Done"), List.of(), List.of("Done"));
 
-        final Correction move = Correction.ofState(workflow, NO_WORK);
+        final Correction move = Correction.ofState(workflow);
 
         assertThat(move).as("a Move is still offered").isNotNull();
         assertThat(move.choices())
@@ -32,7 +69,7 @@ class CorrectionTest {
         final Workflow workflow =
                 new Workflow(List.of("Ready.1", "Done"), List.of(), List.of("Done"));
 
-        assertThat(Correction.ofState(workflow, NO_WORK)).as("no correction").isNull();
+        assertThat(Correction.ofState(workflow)).as("no correction").isNull();
     }
 
     @Test

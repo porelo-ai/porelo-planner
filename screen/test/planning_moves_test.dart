@@ -554,10 +554,11 @@ void main() {
   // Harm: a refused issue batch leaves earlier issue changes published.
   test('issue batches remain atomic and reject working destinations', () {
     final source = _fixture();
-    // Building measured, the planner's rule reads the workflow: Elsewhere before it, Building its review.
+    // Building measured, the planner's rule reads the workflow: Elsewhere before it, Review marked after it.
     source['states'] = [
       for (final state in (source['states'] as List<dynamic>).cast<Map<String, dynamic>>())
         {...state, 'measured': state['name'] == 'Building'},
+      {'name': 'Review', 'kind': 'REVIEW', 'measured': true},
     ];
     // A run of its story keeps the working state to the work.
     ((source['stories'] as List<dynamic>).first as Map<String, dynamic>)['work'] = <String, dynamic>{};
@@ -983,7 +984,7 @@ void main() {
       for (final state in states)
         if (state['kind'] == 'CLOSED') state['name'] as String,
     };
-    final rule = PlanningStoryRule.of(states, (board['phases'] as List<dynamic>).cast<Map<String, dynamic>>())!;
+    final rule = PlanningStoryRule.of(states)!;
     final checked = <String>[];
     final breaking = <String>[];
     for (final story in (board['stories'] as List<dynamic>).cast<Map<String, dynamic>>()) {
@@ -1151,7 +1152,7 @@ void main() {
     'states': [
       {'name': 'Ready', 'kind': 'WAITING'},
       {'name': 'Building', 'kind': 'WORKING'},
-      {'name': done, 'kind': 'WAITING'},
+      {'name': done, 'kind': 'REVIEW'},
       {'name': 'Finished', 'kind': 'CLOSED'},
       {'name': 'Rejected', 'kind': 'CLOSED'},
     ],

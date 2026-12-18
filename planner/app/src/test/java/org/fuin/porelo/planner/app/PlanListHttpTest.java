@@ -610,11 +610,11 @@ class PlanListHttpTest {
         return new Board(
                 new Revision("board@" + ++revision),
                 new Workflow(
-                        // Review is R: the first measured state before an open one not measured.
-                        List.of("Backlog", "Building", "Review", "Merging"),
-                        List.of(),
-                        List.of(),
-                        List.of("Building", "Review")),
+                                List.of("Backlog", "Building", "Review", "Merging"),
+                                List.of(),
+                                List.of(),
+                                List.of("Building", "Review"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(story("ST1", "Story", "AA1"), story("ST2", "Other", "AA2")),
                 List.of(issue("AA1", "Parent", 60.0), issue("AA2", "Other", 30.0)),
                 new Work(

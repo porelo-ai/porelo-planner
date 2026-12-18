@@ -18,7 +18,7 @@ Map<String, dynamic> _issue(String id, String state) => {
 Map<String, dynamic> _board({bool reasons = true}) => {
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
     {'name': 'Finished', 'kind': 'CLOSED'},
     {'name': 'Rejected', 'kind': 'CLOSED'},
   ],

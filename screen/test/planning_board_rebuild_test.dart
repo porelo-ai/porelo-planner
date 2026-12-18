@@ -17,7 +17,7 @@ void main() {
       'states': [
         {'name': 'Ready', 'kind': 'WAITING'},
         {'name': 'Building', 'kind': 'WORKING'},
-        {'name': 'Review', 'kind': 'WAITING'},
+        {'name': 'Review', 'kind': 'REVIEW'},
       ],
       'phases': [
         {

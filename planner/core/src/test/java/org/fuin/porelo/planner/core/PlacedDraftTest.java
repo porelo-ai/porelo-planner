@@ -82,10 +82,11 @@ class PlacedDraftTest {
                 new Board(
                         source.revision(),
                         new Workflow(
-                                workflow.states(),
-                                workflow.phases(),
-                                workflow.closed(),
-                                List.of("Building", "Reading", "Review")),
+                                        workflow.states(),
+                                        workflow.phases(),
+                                        workflow.closed(),
+                                        List.of("Building", "Reading", "Review"))
+                                .marked(workflow.working(), workflow.review()),
                         List.of(
                                 story("ST1", "Low", "AA1", "AA2"),
                                 story("ST2", "High", "AA3", "BB1")),

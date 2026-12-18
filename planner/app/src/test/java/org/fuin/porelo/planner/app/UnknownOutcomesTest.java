@@ -61,7 +61,10 @@ class UnknownOutcomesTest {
 
     private static final Workflow FLOW =
             new Workflow(
-                    List.of("Ready", "Implementing", "Review", "Done"), List.of(), List.of("Done"));
+                            List.of("Ready", "Implementing", "Review", "Done"),
+                            List.of(),
+                            List.of("Done"))
+                    .marked(List.of("Implementing"), "Review");
 
     private static final String TITLE = "A new thing";
 

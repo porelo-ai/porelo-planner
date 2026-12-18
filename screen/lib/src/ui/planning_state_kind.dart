@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../planning_board.dart';
-import '../story_groups.dart';
 
 /// What a workflow state means to the person, as the screen draws it; a workflow names its states itself, so a state
 /// the screen cannot place is [other] and drawn with a neutral mark.
@@ -52,13 +51,12 @@ const _named = {
 
 /// The states that wait for the person's review: the one [planningStoryReviewState] names, or none. An earlier work's
 /// end, such as an analysis's, waits for the person's next step and shows by its own state, never as review.
-Set<String> planningReviewStates(PlanningSnapshot? snapshot) =>
-    snapshot == null ? const {} : storyReviewStates(snapshot.states, snapshot.work);
+Set<String> planningReviewStates(PlanningSnapshot? snapshot) => {?planningStoryReviewState(snapshot)};
 
-/// The state a story waits in for the person's review, as [storyReviewState] tells it; null when there is none. Only
-/// a story as a whole is reviewed, so only a story in this state needs the person's review.
+/// The state a story waits in for the person's review, the one the project's workflow marks so; null when the board
+/// reports none. Only a story as a whole is reviewed, so only a story in this state needs the person's review.
 String? planningStoryReviewState(PlanningSnapshot? snapshot) =>
-    snapshot == null ? null : storyReviewState(snapshot.states, snapshot.work);
+    snapshot?.states.where((state) => state.review).firstOrNull?.name;
 
 /// What [state] means, with [review] the states that wait for the person's review; review and a closed kind go
 /// before a name, so a workflow that names its states differently is still placed where its kinds allow.
@@ -66,7 +64,7 @@ PlanningStateKind planningStateKind(PlanState state, Set<String> review) {
   if (review.contains(state.name)) return PlanningStateKind.review;
   final named = _named[state.name];
   if (state.kind == 'CLOSED') return named == PlanningStateKind.rejected ? named! : PlanningStateKind.done;
-  // Being built is the planner's working kind alone: a state no work rule measures waits, whatever its name.
+  // Being built is the planner's working kind alone: a state the workflow does not mark working waits, whatever its name.
   if (state.kind == 'WORKING') return PlanningStateKind.implementing;
   if (named != null && named != PlanningStateKind.rejected) return named;
   return PlanningStateKind.other;

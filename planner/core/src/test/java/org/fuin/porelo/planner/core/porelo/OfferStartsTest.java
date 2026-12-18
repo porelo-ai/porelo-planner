@@ -962,7 +962,10 @@ class OfferStartsTest {
                 new org.fuin.porelo.planner.store.Board(
                         new org.fuin.porelo.planner.store.Revision("r1"),
                         new org.fuin.porelo.planner.store.Workflow(
-                                List.of("Review", "Finished"), List.of(), List.of("Finished")),
+                                        List.of("Review", "Finished"),
+                                        List.of(),
+                                        List.of("Finished"))
+                                .marked(List.of(), "Review"),
                         List.of(),
                         List.of(),
                         new org.fuin.porelo.planner.store.Work(java.util.Map.of(), List.of()),

@@ -35,7 +35,8 @@ class MoveReasonsTest {
     private static final Board READY =
             new Board(
                     new Revision("r1"),
-                    new Workflow(STATES, List.of(), CLOSED),
+                    new Workflow(STATES, List.of(), CLOSED)
+                            .marked(List.of("Building", "Reading"), "Review"),
                     List.of(
                             story("ST1", "Review", "PL1", "PL2", "PL5"),
                             story("ST2", "Backlog", "PL3", "PL4"),
@@ -89,7 +90,8 @@ class MoveReasonsTest {
         final Board board =
                 new Board(
                         new Revision("r1"),
-                        new Workflow(STATES, List.of(), CLOSED),
+                        new Workflow(STATES, List.of(), CLOSED)
+                                .marked(List.of("Building", "Reading"), "Review"),
                         List.of(story("ST5", "Backlog", "PL8", "PL9")),
                         List.of(issue("PL8", "Backlog", null), issue("PL9", "Rejected", null)),
                         WORK);

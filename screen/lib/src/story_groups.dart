@@ -58,29 +58,13 @@ class StoryIssueGroup {
   bool get foldedByDefault => kind == StoryGroupKind.closed;
 }
 
-/// The state finished work waits in for the person's review, the one rule the board, the story page and the planner
-/// count review by: of the states a work rule's work ends in that are neither a rule's own working state nor closed,
-/// the one latest in the workflow, where the last work ends; null when there is none. An earlier work's end, such as
-/// an analysis's or an estimate's, waits for the person's next step and is left to build, never review.
-String? storyReviewState(List<PlanState> states, List<PlanWorkRule> work) {
-  final closed = {
-    for (final state in states)
-      if (state.kind == 'CLOSED') state.name,
-  };
-  final working = {for (final rule in work) rule.state};
-  final ends = {
-    for (final rule in work)
-      if (rule.done.isNotEmpty && !working.contains(rule.done) && !closed.contains(rule.done)) rule.done,
-  };
-  String? last;
-  for (final state in states) {
-    if (ends.contains(state.name)) last = state.name;
-  }
-  return last;
-}
-
-/// The states that wait for the person's review: the one [storyReviewState] names, or none.
-Set<String> storyReviewStates(List<PlanState> states, List<PlanWorkRule> work) => {?storyReviewState(states, work)};
+/// The group an issue's state puts it in, by the state's kind; a kind the window does not know has none.
+const _groupKinds = {
+  'WORKING': StoryGroupKind.working,
+  'WAITING': StoryGroupKind.waiting,
+  'REVIEW': StoryGroupKind.review,
+  'CLOSED': StoryGroupKind.closed,
+};
 
 /// Groups [issues] by state: working, blocked, each waiting state, each review state, other, and each closed state,
 /// in workflow order and without empty groups.
@@ -91,11 +75,9 @@ List<StoryIssueGroup> groupStoryIssues({
   required List<PlanIssue> issues,
   required List<PlanIssue> board,
   required List<PlanState> states,
-  required List<PlanWorkRule> work,
   PlanWork? storyWork,
 }) {
   final kinds = {for (final state in states) state.name: state.kind};
-  final review = storyReviewStates(states, work);
   final known = {for (final issue in issues) issue.id: issue, for (final issue in board) issue.id: issue};
   // A state the workflow lacks is no closed state, so its issue still blocks, as the planner counts it.
   bool open(PlanIssue issue) => kinds[issue.state] != 'CLOSED';
@@ -107,7 +89,7 @@ List<StoryIssueGroup> groupStoryIssues({
         .where((task) => task.ended == null && task.agent.isNotEmpty && task.issues.contains(issue.id))
         .firstOrNull
         ?.agent;
-    final building = open(issue) && !review.contains(issue.state);
+    final building = open(issue) && kinds[issue.state] != 'REVIEW';
     final blockers = [
       if (building && issue.blockedByReported)
         for (final id in issue.blockedBy)
@@ -117,23 +99,15 @@ List<StoryIssueGroup> groupStoryIssues({
     final row = StoryIssueRow(issue, blockers: blockers, runAgent: agent);
     if (blockers.isNotEmpty) {
       blockedRows.add(row);
-    } else if (kinds.containsKey(issue.state) &&
-        (review.contains(issue.state) || {'WORKING', 'WAITING', 'CLOSED'}.contains(kinds[issue.state]))) {
+    } else if (_groupKinds.containsKey(kinds[issue.state])) {
       byState.putIfAbsent(issue.state, () => []).add(row);
     } else {
       otherRows.add(row);
     }
   }
-  StoryGroupKind kindOf(PlanState state) => review.contains(state.name)
-      ? StoryGroupKind.review
-      : switch (state.kind) {
-          'WORKING' => StoryGroupKind.working,
-          'WAITING' => StoryGroupKind.waiting,
-          _ => StoryGroupKind.closed,
-        };
   final groups = [
     for (final state in states)
-      if (byState[state.name] case final rows?) StoryIssueGroup(kindOf(state), state.name, rows),
+      if (byState[state.name] case final rows?) StoryIssueGroup(_groupKinds[state.kind]!, state.name, rows),
     if (blockedRows.isNotEmpty) StoryIssueGroup(StoryGroupKind.blocked, 'Blocked', blockedRows),
     if (otherRows.isNotEmpty) StoryIssueGroup(StoryGroupKind.other, 'Other', otherRows),
   ];
@@ -144,7 +118,7 @@ List<StoryIssueGroup> groupStoryIssues({
 /// The figures of a story's head, all from the count of its issues, each null when it is not known.
 class StoryHeadFigures {
   /// Reads [counts], which is null when the story's issues are not all known or the board is not live.
-  StoryHeadFigures(StoryIssueCounts? counts, List<PlanState> states, List<PlanWorkRule> work)
+  StoryHeadFigures(StoryIssueCounts? counts, List<PlanState> states)
     : left = counts?.left,
       total = counts?.states.values.fold<int>(counts.blocked, (sum, count) => sum + count),
       minutes = counts?.minutes,
@@ -155,7 +129,7 @@ class StoryHeadFigures {
               for (final entry in counts.sizes.entries) '${entry.value} ${entry.key}',
               if (counts.unsized > 0) '${counts.unsized} unsized',
             ],
-      bar = counts == null ? null : _bar(counts, states, work);
+      bar = counts == null ? null : _bar(counts, states);
 
   /// The issues left to build, the blocked ones included.
   final int? left;
@@ -175,8 +149,7 @@ class StoryHeadFigures {
   /// The story's issues by kind of group, in group order, only kinds that occur.
   final Map<StoryGroupKind, int>? bar;
 
-  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<PlanState> states, List<PlanWorkRule> work) {
-    final review = storyReviewStates(states, work);
+  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<PlanState> states) {
     final kinds = {for (final state in states) state.name: state.kind};
     final counts = <StoryGroupKind, int>{};
     void add(StoryGroupKind kind, int count) {
@@ -185,17 +158,7 @@ class StoryHeadFigures {
 
     add(StoryGroupKind.blocked, issues.blocked);
     for (final MapEntry(key: name, value: count) in issues.states.entries) {
-      add(
-        review.contains(name)
-            ? StoryGroupKind.review
-            : switch (kinds[name]) {
-                'WORKING' => StoryGroupKind.working,
-                'WAITING' => StoryGroupKind.waiting,
-                'CLOSED' => StoryGroupKind.closed,
-                _ => StoryGroupKind.other,
-              },
-        count,
-      );
+      add(_groupKinds[kinds[name]] ?? StoryGroupKind.other, count);
     }
     return {for (final kind in StoryGroupKind.values) kind: ?counts[kind]};
   }

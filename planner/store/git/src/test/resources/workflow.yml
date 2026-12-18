@@ -1,18 +1,19 @@
 # The states of work, in board order, and their phases, as the project's own repository keeps them in
 # stories/workflow.yml.
 # closed: the work is over. measured: moving an issue into this state needs a stage record.
+# working: work is done in this state. review: the one state that waits for the person's review.
 states:
   - {name: Idea, closed: false}
   - {name: Accepted, closed: false}
-  - {name: In analysis, closed: false}
+  - {name: In analysis, closed: false, working: true}
   - {name: Analyzed, closed: false}
-  - {name: Under estimation, closed: false}
+  - {name: Under estimation, closed: false, working: true}
   - {name: Estimated, closed: false}
   - {name: Backlog, closed: false}
-  - {name: Implementing, closed: false, measured: true}
-  - {name: Reading, closed: false, measured: true}
-  - {name: Reworking, closed: false, measured: true}
-  - {name: Review, closed: false, measured: true}
+  - {name: Implementing, closed: false, measured: true, working: true}
+  - {name: Reading, closed: false, measured: true, working: true}
+  - {name: Reworking, closed: false, measured: true, working: true}
+  - {name: Review, closed: false, measured: true, review: true}
   - {name: Rework, closed: false}
   - {name: Finishing, closed: false, measured: true}
   - {name: Finished, closed: true, measured: true}

@@ -51,10 +51,17 @@ class PlanMarksTest {
     /** Review, the state after building, is R; Implementing is where building starts. */
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Backlog", "Implementing", "Review", "Finishing", "Done", "Rejected"),
-                    List.of(),
-                    List.of("Done", "Rejected"),
-                    List.of("Implementing", "Review"));
+                            List.of(
+                                    "Backlog",
+                                    "Implementing",
+                                    "Review",
+                                    "Finishing",
+                                    "Done",
+                                    "Rejected"),
+                            List.of(),
+                            List.of("Done", "Rejected"),
+                            List.of("Implementing", "Review"))
+                    .marked(List.of("Implementing"), "Review");
 
     /**
      * The store: it answers the board held, which a test sets, and from its second read on the

@@ -16,8 +16,8 @@ class WorkflowTest {
         return """
                 states:
                   - {name: Idea, closed: false}
-                  - {name: Rework, closed: false}
-                  - {name: Reworking, closed: false, measured: true}
+                  - {name: Rework, closed: false, review: true}
+                  - {name: Reworking, closed: false, measured: true, working: true}
                   - {name: Finished, closed: true}
                   - {name: Rejected, closed: true}
                 phases:
@@ -149,8 +149,54 @@ class WorkflowTest {
         final Path inline = root.resolve("inline.yml");
         Files.writeString(
                 inline,
-                "# leading comment\nstates: # states comment\n  - {name: Idea, closed: false} # state comment\nphases: [] # phases comment\n");
-        assertThat(Workflow.read(inline).states()).containsExactly("Idea");
+                "# leading comment\nstates: # states comment\n  - {name: Building, closed: false, working: true} # state comment\n  - {name: Review, closed: false, review: true}\nphases: [] # phases comment\n");
+        assertThat(Workflow.read(inline).states()).containsExactly("Building", "Review");
+    }
+
+    @Test
+    void readsWhichStatesAreWorkingAndWhichOneWaitsForReview() throws Exception {
+        // Harm: a board that takes a hand move into a state a run works in.
+        final org.fuin.porelo.planner.store.Workflow board =
+                Workflow.read(Path.of("src/test/resources/workflow.yml")).board();
+        assertThat(board.working())
+                .as("the states marked working, in the workflow's order")
+                .containsExactly(
+                        "In analysis", "Under estimation", "Implementing", "Reading", "Reworking");
+        assertThat(board.review()).as("the state marked review").isEqualTo("Review");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"working", "review"})
+    void refusesAWorkflowThatMarksNoStateSo(String mark) {
+        // Harm: a project read without the mark lets a hand move into a state a run works in, or
+        // gives no story its review.
+        for (final String without :
+                java.util.List.of(
+                        workflow().replace(", " + mark + ": true", ""),
+                        workflow().replace(mark + ": true", mark + ": false"))) {
+            assertThatThrownBy(() -> Workflow.read(without))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("stories/workflow.yml:")
+                    .hasMessageContaining("no state is marked " + mark + ": true");
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = {
+                "Finished, closed: true | Finished, closed: true, working: true | 5 | Finished is closed and cannot be marked working",
+                "Finished, closed: true | Finished, closed: true, review: true | 5 | Finished is closed and cannot be marked review",
+                "Rework, closed: false, review: true | Rework, closed: false, review: true, working: true | 3 | Rework is marked both working and review",
+                "Idea, closed: false | Idea, closed: false, review: true | 3 | Idea and Rework are both marked review"
+            })
+    void refusesMarksThatContradictNamingThePlace(
+            String given, String marked, int line, String fault) {
+        // Harm: closed work worked on again, or two places to wait for the person's review.
+        assertThatThrownBy(() -> Workflow.read(workflow().replace(given, marked)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("stories/workflow.yml:" + line + ":")
+                .hasMessageContaining(fault);
     }
 
     @Test

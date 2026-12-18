@@ -64,7 +64,7 @@ Map<String, dynamic> _boardOf(List<Map<String, dynamic>> stories) => {
   'states': const [
     {'name': 'Backlog', 'kind': 'WAITING'},
     {'name': 'Implementing', 'kind': 'WORKING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
     {'name': 'Finished', 'kind': 'CLOSED'},
   ],
   'phases': const [

@@ -101,7 +101,7 @@ final class GitHubMapping {
                 config.names(),
                 config.forge(),
                 config.project().owner(),
-                config.work(),
+                true,
                 config.priorities());
     }
 }

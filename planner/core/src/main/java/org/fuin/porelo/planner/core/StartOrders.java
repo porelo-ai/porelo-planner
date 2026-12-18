@@ -662,7 +662,8 @@ final class StartOrders {
                     story.state(), to, "The run needs attention before more work.");
         }
         if (run == null
-                && (board.work().rules().containsKey(story.state()) && !heldByManual(board, story)
+                && (board.workflow().working().contains(story.state())
+                                && !heldByManual(board, story)
                         || board.issues().stream()
                                 .anyMatch(
                                         i ->
@@ -672,9 +673,9 @@ final class StartOrders {
                                                                         && story.issues()
                                                                                 .contains(
                                                                                         i.parent()))
-                                                        && board.work()
-                                                                .rules()
-                                                                .containsKey(i.state())))) {
+                                                        && board.workflow()
+                                                                .working()
+                                                                .contains(i.state())))) {
             throw WorkRefusal.notAllowed(
                     story.state(),
                     to,

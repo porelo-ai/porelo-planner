@@ -14,7 +14,8 @@ class PlanningStoreWriteTest {
     private static final Board BOARD =
             new Board(
                     new Revision("r1"),
-                    new Workflow(List.of("Ready", "Building"), List.of(), List.of()),
+                    new Workflow(List.of("Ready", "Building"), List.of(), List.of())
+                            .marked(List.of("Building"), null),
                     List.of(),
                     List.of(),
                     new Work(Map.of(), List.of()));

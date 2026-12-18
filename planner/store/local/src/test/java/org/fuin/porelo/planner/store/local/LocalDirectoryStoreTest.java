@@ -62,9 +62,10 @@ class LocalDirectoryStoreTest {
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Idea", "Backlog", "Analyzing", "Analyzed", "Done"),
-                    List.of(),
-                    List.of("Done"));
+                            List.of("Idea", "Backlog", "Analyzing", "Analyzed", "Done"),
+                            List.of(),
+                            List.of("Done"))
+                    .marked(List.of("Analyzing"), null);
 
     static final TrackedProject PROJECT =
             new TrackedProject(

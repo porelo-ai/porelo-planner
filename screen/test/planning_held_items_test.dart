@@ -42,20 +42,21 @@ Map<String, dynamic> _story(String id, String state, {List<Object>? issues, List
   'warnings': ?warnings,
 };
 
-/// A live board in the states Ready, Building and Finished, with the stories S1 named twice, S2 parked by hand, S3
-/// parked by hand and named twice, S4 without a priority and S5 sound; S5 holds the issues I1 to I3.
+/// A live board in the states Ready, Building, Review and Finished, with the stories S1 named twice, S2 parked by hand, S3
+/// parked by hand and named twice, S4 without a priority, S5 sound and S7 in Review; S5 holds the issues I1 to I3.
 Future<PlanningBoard> _board({MockPlanningSource? given}) async {
   final source = given ?? MockPlanningSource();
   source.boards['demo'] = {
     'states': [
       {'name': 'Ready', 'kind': 'WAITING'},
       {'name': 'Building', 'kind': 'WORKING'},
+      {'name': 'Review', 'kind': 'REVIEW'},
       {'name': 'Finished', 'kind': 'CLOSED'},
     ],
     'phases': [
       {
         'name': 'Work',
-        'states': ['Ready', 'Building', 'Finished'],
+        'states': ['Ready', 'Building', 'Review', 'Finished'],
       },
     ],
     'stories': [
@@ -84,6 +85,7 @@ Future<PlanningBoard> _board({MockPlanningSource? given}) async {
           _issue('I5', 'Finished', warnings: [_trackerWarning('OpenUnderClosedState', holds: false)]),
         ],
       ),
+      _story('S7', 'Review'),
     ],
     'revision': 'r1',
   };
@@ -118,6 +120,7 @@ void main() {
       expect(board.startUnavailable(_of(board, 'S1')), 'the planner holds it: $_twice');
       expect(board.startUnavailable(_of(board, 'S4')), isNull, reason: 'a missing priority holds nothing back');
       expect(board.startUnavailable(_of(board, 'S5')), isNull);
+      expect(board.startUnavailable(_of(board, 'S7')), isNull, reason: 'a story waiting for review is started anew');
     },
   );
 
@@ -166,10 +169,11 @@ void main() {
     final board = await _board();
 
     expect(_into(board, (state) => board.issueMayEnter(_issueOf(board, 'I1'), state)), isEmpty);
-    expect(_into(board, (state) => board.issueMayEnter(_issueOf(board, 'I2'), state)), ['Ready', 'Finished']);
+    expect(_into(board, (state) => board.issueMayEnter(_issueOf(board, 'I2'), state)), ['Ready', 'Review', 'Finished']);
     expect(_into(board, (state) => board.issueMayEnter(_issueOf(board, 'I3'), state)), [
       'Ready',
       'Building',
+      'Review',
       'Finished',
     ]);
   });
@@ -184,8 +188,13 @@ void main() {
     expect(PlanWarning.holding(closedUnder.warnings), isTrue, reason: 'no work starts on it');
     expect(PlanWarning.holdingChange(closedUnder.warnings), isFalse);
     expect(PlanWarning.holding(openUnder.warnings), isFalse);
-    expect(_into(board, (state) => board.issueMayEnter(closedUnder, state)), ['Ready', 'Building', 'Finished']);
-    expect(_into(board, (state) => board.issueMayEnter(openUnder, state)), ['Ready', 'Building', 'Finished']);
+    expect(_into(board, (state) => board.issueMayEnter(closedUnder, state)), [
+      'Ready',
+      'Building',
+      'Review',
+      'Finished',
+    ]);
+    expect(_into(board, (state) => board.issueMayEnter(openUnder, state)), ['Ready', 'Building', 'Review', 'Finished']);
     expect(board.issuePriorityUnavailable(closedUnder, 'High'), isNull, reason: 'its priority may be edited');
     expect(board.labelsUnavailable('I4', story: false), isNull, reason: 'and its labels');
   });

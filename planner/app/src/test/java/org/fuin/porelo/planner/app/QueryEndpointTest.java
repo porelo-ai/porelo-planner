@@ -124,9 +124,10 @@ class QueryEndpointTest {
         return new Board(
                 new Revision(revision),
                 new Workflow(
-                        List.of("Backlog", "Implementing", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Backlog", "Implementing", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Implementing"), "Review"),
                 List.of(
                         new Story(
                                 "own#900", "A story", "Backlog", "High", null, ids, "", null,

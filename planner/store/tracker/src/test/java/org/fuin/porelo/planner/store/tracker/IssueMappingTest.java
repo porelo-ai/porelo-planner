@@ -73,7 +73,7 @@ class IssueMappingTest {
                     .offering(
                             new org.fuin.porelo.planner.store.Correction(
                                     org.fuin.porelo.planner.store.Correction.MOVE,
-                                    List.of("Idea", "Backlog", "Implementing")));
+                                    List.of("Idea", "Backlog")));
 
     /** A work rule that enters Implementing alone, from Backlog. */
     private static final Work BUILDING =
@@ -192,35 +192,41 @@ class IssueMappingTest {
     }
 
     @Test
-    void whileTheWorkRulesHaveFaultsNoCorrectionIsOffered() {
-        // Harm: a working state whose rule could not be read offered as an open one.
+    void aFaultInTheWorkRulesLeavesEachCorrectionOffered() {
+        // Harm: one bad line in the work rules keeps the person from setting the board right.
         final IssueMapping.Mapped mapped =
                 read(
-                        new Work(BUILDING.rules(), List.of("work.yml: Review is no rule")),
+                        new Work(Map.of(), List.of("stories/work.yml: not YAML")),
                         new Item("example-project", 1).story().field(FieldNames.PRIORITY, ""),
                         new Item("example-lib", 6).field(FieldNames.STATUS, "Somewhere"));
 
         assertThat(mapped.stories().getFirst().warnings())
-                .as("the story's priority offered none")
-                .containsExactly(Warning.noPriority());
+                .as("the story's priority")
+                .containsExactly(Warning.noPriority().offering(PRIORITIES));
         assertThat(mapped.issues().getFirst().warnings())
-                .as("the issue's state offered none")
-                .containsExactly(Warning.stateOutsideWorkflow());
+                .as("the issue's state, a working state still left out")
+                .containsExactly(
+                        Warning.stateOutsideWorkflow()
+                                .offering(
+                                        new org.fuin.porelo.planner.store.Correction(
+                                                org.fuin.porelo.planner.store.Correction.MOVE,
+                                                List.of("Idea", "Backlog"))));
     }
 
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Idea", "Backlog", "Implementing", "Finished", "Rejected"),
-                    List.of(
-                            new Workflow.Phase(
-                                    "All",
-                                    List.of(
-                                            "Idea",
-                                            "Backlog",
-                                            "Implementing",
-                                            "Finished",
-                                            "Rejected"))),
-                    List.of("Finished", "Rejected"));
+                            List.of("Idea", "Backlog", "Implementing", "Finished", "Rejected"),
+                            List.of(
+                                    new Workflow.Phase(
+                                            "All",
+                                            List.of(
+                                                    "Idea",
+                                                    "Backlog",
+                                                    "Implementing",
+                                                    "Finished",
+                                                    "Rejected"))),
+                            List.of("Finished", "Rejected"))
+                    .marked(List.of("Implementing"), null);
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
@@ -239,17 +245,18 @@ class IssueMappingTest {
     /** A workflow the one rule reads: building in Implementing, review in Review. */
     private static final Workflow REVIEWED =
             new Workflow(
-                    List.of(
-                            "Idea",
-                            "Backlog",
-                            "Implementing",
-                            "Review",
-                            "Rework",
-                            "Finished",
-                            "Rejected"),
-                    List.of(),
-                    List.of("Finished", "Rejected"),
-                    List.of("Implementing", "Review"));
+                            List.of(
+                                    "Idea",
+                                    "Backlog",
+                                    "Implementing",
+                                    "Review",
+                                    "Rework",
+                                    "Finished",
+                                    "Rejected"),
+                            List.of(),
+                            List.of("Finished", "Rejected"),
+                            List.of("Implementing", "Review"))
+                    .marked(List.of("Implementing"), "Review");
 
     /** The one rule over {@link #REVIEWED}. */
     private static final StoryStates RULED = ruled(REVIEWED);
@@ -257,8 +264,7 @@ class IssueMappingTest {
     /** Story states by the one rule every store derives them by, over [workflow]. */
     private static StoryStates ruled(final Workflow workflow) {
         final org.fuin.porelo.planner.core.StoryState rule =
-                org.fuin.porelo.planner.core.StoryState.of(
-                                workflow, List.of("Rejected"), java.util.Set.of())
+                org.fuin.porelo.planner.core.StoryState.of(workflow, List.of("Rejected"))
                         .orElseThrow();
         return new StoryStates() {
             @Override
@@ -508,18 +514,19 @@ class IssueMappingTest {
         // Harm: a story stays Analyzed beside its issue in Implementing.
         final Workflow porelo =
                 new Workflow(
-                        List.of(
-                                "Idea",
-                                "Analyzed",
-                                "Backlog",
-                                "Implementing",
-                                "Review",
-                                "Rework",
-                                "Finished",
-                                "Rejected"),
-                        List.of(),
-                        List.of("Finished", "Rejected"),
-                        List.of("Implementing", "Review", "Finished"));
+                                List.of(
+                                        "Idea",
+                                        "Analyzed",
+                                        "Backlog",
+                                        "Implementing",
+                                        "Review",
+                                        "Rework",
+                                        "Finished",
+                                        "Rejected"),
+                                List.of(),
+                                List.of("Finished", "Rejected"),
+                                List.of("Implementing", "Review", "Finished"))
+                        .marked(List.of("Implementing"), "Review");
         final StoryStates states = ruled(porelo);
         final ProjectConfig config =
                 new ProjectConfig(

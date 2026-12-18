@@ -377,12 +377,14 @@ class WorkOrderTest {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
-                        List.of("Backlog", "Building", "Review", "Finished"),
-                        phased
-                                ? List.of(
-                                        new Workflow.Phase("build", List.of("Building", "Review")))
-                                : List.of(),
-                        List.of("Finished")),
+                                List.of("Backlog", "Building", "Review", "Finished"),
+                                phased
+                                        ? List.of(
+                                                new Workflow.Phase(
+                                                        "build", List.of("Building", "Review")))
+                                        : List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                 "project#1",

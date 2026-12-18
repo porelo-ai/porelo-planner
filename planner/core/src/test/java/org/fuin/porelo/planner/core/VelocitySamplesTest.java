@@ -217,7 +217,8 @@ class VelocitySamplesTest {
         }
         return new Board(
                 new Revision("r1"),
-                new Workflow(List.of("Building", "Finished"), List.of(), List.of("Finished")),
+                new Workflow(List.of("Building", "Finished"), List.of(), List.of("Finished"))
+                        .marked(List.of("Building"), null),
                 List.of(),
                 issues,
                 new Work(Map.of(), List.of()),

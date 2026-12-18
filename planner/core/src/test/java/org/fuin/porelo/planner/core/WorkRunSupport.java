@@ -1501,10 +1501,11 @@ abstract class WorkRunSupport {
         return new Board(
                 board.revision(),
                 new Workflow(
-                        board.workflow().states(),
-                        board.workflow().phases(),
-                        board.workflow().closed(),
-                        List.of()),
+                                board.workflow().states(),
+                                board.workflow().phases(),
+                                board.workflow().closed(),
+                                List.of())
+                        .marked(board.workflow().working(), board.workflow().review()),
                 board.stories(),
                 board.issues(),
                 board.work(),
@@ -1612,10 +1613,11 @@ abstract class WorkRunSupport {
                 new Board(
                         source.revision(),
                         new Workflow(
-                                source.workflow().states(),
-                                List.of(),
-                                source.workflow().closed(),
-                                List.of("Building", "Reading", "Review")),
+                                        source.workflow().states(),
+                                        List.of(),
+                                        source.workflow().closed(),
+                                        List.of("Building", "Reading", "Review"))
+                                .marked(source.workflow().working(), source.workflow().review()),
                         List.of(
                                 new Story(
                                         "ST1",

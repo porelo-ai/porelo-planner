@@ -24,7 +24,10 @@ class PlanFactsTest {
         return new Board(
                 new Revision("r1"),
                 new Workflow(
-                        List.of("Backlog", "Building", "Finished"), List.of(), List.of("Finished")),
+                                List.of("Backlog", "Building", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), null),
                 List.of(
                         new Story("ST1", "One", "Backlog", "High", null, List.of("DD1"), "", null),
                         new Story("ST2", "Two", "Backlog", "High", null, List.of("RR1"), "", null)),

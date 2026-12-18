@@ -32,7 +32,12 @@ public final class Workflow {
         }
     }
 
-    private record State(boolean closed, boolean measured, @Nullable String box) {}
+    private record State(
+            boolean closed,
+            boolean measured,
+            boolean working,
+            boolean review,
+            @Nullable String box) {}
 
     private final String file;
     private final Map<String, State> definitions;
@@ -61,14 +66,14 @@ public final class Workflow {
      * Reads the text of a workflow file, one strict YAML document, as {@link #read(Path)} reads the
      * file.
      *
-     * @param text the text of {@code workflow.yml}
+     * @param text the text of {@code stories/workflow.yml}
      * @return the immutable workflow
      * @throws IllegalArgumentException when the text is invalid, in the words {@link #read(Path)}
-     *     gives with the file named {@code workflow.yml}
+     *     gives with the file named {@code stories/workflow.yml}
      */
     public static Workflow read(String text) {
         try {
-            return parse("workflow.yml", text);
+            return parse("stories/workflow.yml", text);
         } catch (IOException ex) {
             throw new IllegalArgumentException(ex.getMessage(), ex);
         }
@@ -80,20 +85,57 @@ public final class Workflow {
             if (document == null) throw new IOException(file + ":1: expected a workflow mapping");
             final Map<String, Node> root = mapping(file, document, Set.of("states", "phases"));
             final Map<String, State> definitions = new LinkedHashMap<>();
+            String reviewed = null;
             for (final Node node : sequence(file, required(file, document, root, "states"))) {
                 final Map<String, Node> state =
-                        mapping(file, node, Set.of("name", "closed", "measured", "box"));
+                        mapping(
+                                file,
+                                node,
+                                Set.of("name", "closed", "measured", "working", "review", "box"));
                 final String name = name(file, required(file, node, state, "name"));
                 final boolean closed = bool(file, required(file, node, state, "closed"));
                 final boolean measured =
                         state.containsKey("measured") && bool(file, state.get("measured"));
+                final boolean working = marked(file, state, "working", name, closed);
+                final boolean review = marked(file, state, "review", name, closed);
+                if (working && review)
+                    throw fault(file, node, "state " + name + " is marked both working and review");
                 final String box = state.containsKey("box") ? box(file, state.get("box")) : null;
-                if (definitions.putIfAbsent(name, new State(closed, measured, box)) != null)
+                if (working && box != null)
+                    throw fault(
+                            file,
+                            node,
+                            "state "
+                                    + name
+                                    + " is a working state and takes no box; a box stands only on a"
+                                    + " waiting or a closed state");
+                final State read = new State(closed, measured, working, review, box);
+                if (definitions.putIfAbsent(name, read) != null)
                     throw fault(file, node, "duplicate state " + name);
+                if (review) {
+                    if (reviewed != null)
+                        throw fault(
+                                file,
+                                node,
+                                "states " + reviewed + " and " + name + " are both marked review");
+                    reviewed = name;
+                }
             }
             if (definitions.isEmpty())
                 throw fault(
                         file, required(file, document, root, "states"), "states must not be empty");
+            // Without them a hand move would enter a state a run works in, and no story would wait
+            // for its review.
+            if (definitions.values().stream().noneMatch(State::working))
+                throw fault(
+                        file,
+                        required(file, document, root, "states"),
+                        "no state is marked working: true");
+            if (reviewed == null)
+                throw fault(
+                        file,
+                        required(file, document, root, "states"),
+                        "no state is marked review: true");
             final List<Phase> phases = new ArrayList<>();
             final Set<String> names = new HashSet<>();
             final Set<String> grouped = new HashSet<>();
@@ -173,24 +215,6 @@ public final class Workflow {
     }
 
     /**
-     * Refuses a box on a working state, which takes its drop on its heading to start its work.
-     *
-     * @param working the states the work rules name
-     * @throws IllegalArgumentException naming the first state that is working and has a box
-     */
-    public void checkBoxes(Set<String> working) {
-        for (final String state : boxes().keySet()) {
-            if (working.contains(state))
-                throw new IllegalArgumentException(
-                        file
-                                + ": state "
-                                + state
-                                + " is a working state and takes no box; a box stands only on a"
-                                + " waiting or a closed state");
-        }
-    }
-
-    /**
      * @return phase groups in display order
      */
     public List<Phase> phases() {
@@ -207,7 +231,8 @@ public final class Workflow {
     }
 
     /**
-     * This workflow as a board holds it: its states, phases, closed and measured states.
+     * This workflow as a board holds it: its states, phases, boxes and what each state is marked
+     * as.
      *
      * @return the board's workflow
      */
@@ -222,18 +247,19 @@ public final class Workflow {
                         .toList(),
                 states.stream().filter(this::closed).toList(),
                 states.stream().filter(this::measured).toList(),
-                boxes());
+                boxes(),
+                states.stream().filter(name -> state(name).working()).toList(),
+                states.stream().filter(name -> state(name).review()).findFirst().orElse(null));
     }
 
     /**
      * The one rule an open story's state is derived from its issues by, or none when this workflow
      * lacks the states it needs.
      *
-     * @param working the working states of the project's work rules ({@link StoryState#working})
      * @return the rule, or empty
      */
-    public Optional<StoryState> storyRule(final java.util.Collection<String> working) {
-        return StoryState.of(board(), states.stream().filter(this::rejected).toList(), working);
+    public Optional<StoryState> storyRule() {
+        return StoryState.of(board(), states.stream().filter(this::rejected).toList());
     }
 
     /**
@@ -244,17 +270,13 @@ public final class Workflow {
      *     given when no issue is left once the rejected ones are left out, or when this workflow
      *     gives no rule
      * @param issueStates the states of the story's issues, in the order its head names them
-     * @param working the working states of the project's work rules
      * @return the story's state, null only when none is derived and none is stated
      * @throws NullPointerException when {@code issueStates} or one of its states is null
      * @throws IllegalArgumentException when an issue state is unknown to the workflow
      */
-    public @Nullable String storyState(
-            @Nullable String stated,
-            List<String> issueStates,
-            java.util.Collection<String> working) {
+    public @Nullable String storyState(@Nullable String stated, List<String> issueStates) {
         issueStates.forEach(this::state);
-        final String derived = storyRule(working).map(rule -> rule.state(issueStates)).orElse(null);
+        final String derived = storyRule().map(rule -> rule.state(issueStates)).orElse(null);
         return derived == null ? stated : derived;
     }
 
@@ -326,6 +348,17 @@ public final class Workflow {
                             + org.fuin.porelo.planner.store.Workflow.MOST_BOX
                             + " characters");
         return label;
+    }
+
+    /** Whether a state carries a mark; a closed state, where no work is left, carries none. */
+    private static boolean marked(
+            String file, Map<String, Node> state, String key, String name, boolean closed)
+            throws IOException {
+        final Node mark = state.get(key);
+        if (mark == null || !bool(file, mark)) return false;
+        if (closed)
+            throw fault(file, mark, "state " + name + " is closed and cannot be marked " + key);
+        return true;
     }
 
     private static boolean bool(String file, Node node) throws IOException {

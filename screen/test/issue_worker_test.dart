@@ -29,7 +29,7 @@ Map<String, dynamic> _board({String manualState = 'Backlog', Object? work}) => {
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
     {'name': 'Implementing', 'kind': 'WORKING'},
-    {'name': 'Review', 'kind': 'WAITING'},
+    {'name': 'Review', 'kind': 'REVIEW'},
     {'name': 'Finished', 'kind': 'CLOSED'},
   ],
   'phases': [

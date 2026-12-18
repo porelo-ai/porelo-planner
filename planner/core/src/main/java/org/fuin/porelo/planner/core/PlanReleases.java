@@ -318,7 +318,7 @@ public final class PlanReleases {
         final String key = story == null ? run : story;
         final Board board = NoStoryRuns.with(store.board(), key);
         final String to =
-                StoryState.of(board.workflow(), List.of(), StoryState.working(board.work()))
+                StoryState.of(board.workflow(), List.of())
                         .map(StoryState::building)
                         .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
         final List<String> modes = WorkProposal.propose(board, key, to).modes();

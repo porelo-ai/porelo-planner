@@ -29,18 +29,19 @@ final class StandInBoard {
 
     static final Workflow WORKFLOW =
             new Workflow(
-                    List.of(
-                            "Idea",
-                            "Backlog",
-                            "In analysis",
-                            "Analyzed",
-                            "Building",
-                            "Reading",
-                            "Reworking",
-                            "Review",
-                            "Finished"),
-                    List.of(),
-                    List.of("Finished"));
+                            List.of(
+                                    "Idea",
+                                    "Backlog",
+                                    "In analysis",
+                                    "Analyzed",
+                                    "Building",
+                                    "Reading",
+                                    "Reworking",
+                                    "Review",
+                                    "Finished"),
+                            List.of(),
+                            List.of("Finished"))
+                    .marked(List.of("In analysis", "Building", "Reading", "Reworking"), "Review");
 
     static TrackedProject project() {
         return new TrackedProject(

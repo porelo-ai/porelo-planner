@@ -30,10 +30,11 @@ class DraftCheckTest {
     /** Backlog is the state before the first measured one, Implementing. */
     private static final Workflow WORKFLOW =
             new Workflow(
-                    List.of("Backlog", "Implementing", "Review", "Finishing", "Done"),
-                    List.of(),
-                    List.of("Done"),
-                    List.of("Implementing", "Review"));
+                            List.of("Backlog", "Implementing", "Review", "Finishing", "Done"),
+                            List.of(),
+                            List.of("Done"),
+                            List.of("Implementing", "Review"))
+                    .marked(List.of("Implementing"), "Review");
 
     static Board board(final Issue... issues) {
         return new Board(

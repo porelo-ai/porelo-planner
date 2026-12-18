@@ -32,17 +32,18 @@ final class Fakes {
 
     static final Workflow WORKFLOW =
             new Workflow(
-                    List.of(
-                            "Idea",
-                            "Backlog",
-                            "Implementing",
-                            "Review",
-                            "Rework",
-                            "Finished",
-                            "Rejected"),
-                    List.of(),
-                    List.of("Finished", "Rejected"),
-                    List.of("Implementing", "Review", "Finished"));
+                            List.of(
+                                    "Idea",
+                                    "Backlog",
+                                    "Implementing",
+                                    "Review",
+                                    "Rework",
+                                    "Finished",
+                                    "Rejected"),
+                            List.of(),
+                            List.of("Finished", "Rejected"),
+                            List.of("Implementing", "Review", "Finished"))
+                    .marked(List.of("Implementing"), "Review");
 
     private static final Role AUTHOR =
             new Role(

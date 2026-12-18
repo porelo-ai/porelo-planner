@@ -122,7 +122,8 @@ class CommandOutboxTest {
     private static Board board(final Issue... issues) {
         return new Board(
                 new Revision("r1"),
-                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of()),
+                new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
+                        .marked(List.of("Building"), "Review"),
                 List.of(),
                 List.of(issues),
                 new Work(Map.of(), List.of()));

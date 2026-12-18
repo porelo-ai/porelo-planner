@@ -50,9 +50,10 @@ class FreedBlockersHttpTest {
         return new Board(
                 new Revision("r" + revision),
                 new Workflow(
-                        List.of("Backlog", "Building", "Review", "Finished"),
-                        List.of(),
-                        List.of("Finished")),
+                                List.of("Backlog", "Building", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished"))
+                        .marked(List.of("Building"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",
