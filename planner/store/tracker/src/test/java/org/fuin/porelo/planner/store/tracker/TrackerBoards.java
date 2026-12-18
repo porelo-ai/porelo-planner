@@ -63,6 +63,10 @@ final class TrackerBoards {
                     java.util.function.@Nullable UnaryOperator<List<BatchResult>>>
             executeAnswered = new java.util.concurrent.atomic.AtomicReference<>();
 
+    /** How many batches the next execute sends, the rest answered without being sent, when set. */
+    final java.util.concurrent.atomic.AtomicReference<@Nullable Integer> executeSends =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
     /** Runs once after the next look the store makes has been answered, when set. */
     final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> afterLook =
             new java.util.concurrent.atomic.AtomicReference<>();
@@ -109,7 +113,19 @@ final class TrackerBoards {
                     }
                     final java.util.function.UnaryOperator<List<BatchResult>> answers =
                             executeAnswered.getAndSet(null);
-                    final List<BatchResult> results = counting.execute(batches, within);
+                    final Integer sends = executeSends.getAndSet(null);
+                    final List<BatchResult> results = new java.util.ArrayList<>();
+                    if (sends == null) {
+                        results.addAll(counting.execute(batches, within));
+                    } else {
+                        results.addAll(counting.execute(batches.subList(0, sends), within));
+                        batches.subList(sends, batches.size())
+                                .forEach(
+                                        unsent ->
+                                                results.add(
+                                                        new BatchResult.Conflict(
+                                                                unsent.id(), Map.of(), List.of())));
+                    }
                     return answers == null ? results : answers.apply(results);
                 }
             };

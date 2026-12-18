@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -90,6 +91,7 @@ final class StageResults {
             throw WorkRefusal.invalidSettings();
         }
         HandedResults.offer(offer);
+        final HandedResults.@Nullable Handed readFor = readAnew(task, offer);
         return record.<Supplier<HandedResults.Answer>>locked(
                         session -> {
                             final Snapshot snapshot = saves.read(session);
@@ -97,8 +99,13 @@ final class StageResults {
                             if (known != null && !known.task().equals(task)) {
                                 throw WorkRefusal.taskNotAnswered(task, offer);
                             }
-                            final boolean waiting =
-                                    known != null && HandedResults.WAITING.equals(known.status());
+                            final boolean waiting = HandedResults.again(known);
+                            final boolean unsure = unsure(known);
+                            if (unsure && !java.util.Objects.equals(known, readFor)) {
+                                // Another hand-in ended unanswered since the issues were read, so
+                                // this one would be judged on a board without its write.
+                                throw HandedResults.refused(List.of(HandedResults.IN_FLIGHT));
+                            }
                             if (known != null && !waiting) {
                                 final HandedResults.Answer replayed =
                                         replayed(session, snapshot, offer, known);
@@ -195,7 +202,9 @@ final class StageResults {
                                                 HandedResults.MISSING, board, binding.issues());
                                 return () -> missed;
                             }
-                            final String unowned = unowned(board, binding);
+                            final StageResult result = stageResult(binding, kind, handIn);
+                            final String unowned =
+                                    unowned(board, binding, unsure ? reached(result) : Map.of());
                             if (unowned != null) {
                                 final List<String> said = List.of("issues: " + unowned);
                                 final Snapshot refused =
@@ -228,7 +237,7 @@ final class StageResults {
                                 throw HandedResults.refused(said);
                             }
                             final ResultFlight flight =
-                                    saved(session, snapshot, offer, task, binding, kind, handIn);
+                                    saved(session, snapshot, offer, task, binding, result);
                             return () -> land(flight);
                         })
                 .get();
@@ -256,6 +265,74 @@ final class StageResults {
             StageResult result) {}
 
     /**
+     * Reads the issues of a result that may stand at the tracker anew, outside the record's lock,
+     * since the board held does not show a write whose answer was lost; a read that fails leaves
+     * the result as it is, to be handed in again.
+     *
+     * @return what the record kept of the offer when its issues were read, or null when none were
+     */
+    private HandedResults.@Nullable Handed readAnew(final String task, final String offer) {
+        final HandedResults.Handed known = record.latest().results().get(offer);
+        if (known == null || !unsure(known) || !known.task().equals(task)) {
+            return null;
+        }
+        // An item is read onto the board held, which a refused access dropped.
+        store.board();
+        try {
+            for (final String id : known.issues()) {
+                try {
+                    store.refreshItem(id);
+                } catch (final StoreException.NoSuchIssue gone) {
+                    // The judgment under the lock says what that means for the result.
+                }
+            }
+        } catch (final UnsupportedOperationException wholeOnly) {
+            store.refresh();
+        }
+        return known;
+    }
+
+    private static boolean unsure(final HandedResults.@Nullable Handed handed) {
+        return handed != null && HandedResults.UNSURE.equals(handed.status());
+    }
+
+    /**
+     * Whether a save that failed may stand in whole or in part, though nothing of the result itself
+     * was refused: the tracker gave no answer, or a limit, a change or a lost access cut the save
+     * short.
+     */
+    private static boolean mayStand(final StoreException failed) {
+        if (failed instanceof StoreException.PartlySaved) {
+            return failed.getCause() instanceof StoreException.Unreachable
+                    || failed.getCause() instanceof StoreException.Changed
+                    || failed.getCause() instanceof StoreException.NoForgeAccess;
+        }
+        return failed instanceof StoreException.Unreachable
+                && !(failed instanceof StoreException.RateLimited);
+    }
+
+    private static StageResult stageResult(
+            final NextStep.Binding binding,
+            final StageResult.Kind kind,
+            final HandedResults.HandIn handIn) {
+        return HandedResults.result(
+                kind,
+                binding.state(),
+                binding.rule().done(),
+                // A readiness check's rule names its one from state, checked by WorkRules.
+                binding.rule().from().getFirst(),
+                java.util.Objects.requireNonNull(handIn.result()));
+    }
+
+    /** The state the result moves each of its issues to. */
+    private static Map<String, String> reached(final StageResult result) {
+        final Map<String, String> states = new java.util.HashMap<>();
+        result.issues().forEach(issue -> states.put(issue.id(), issue.to()));
+        result.verdicts().forEach(verdict -> states.put(verdict.id(), verdict.to()));
+        return states;
+    }
+
+    /**
      * Marks a checked result pending in one short step of the record, so no stop between saves it
      * twice and a close waits for it; its save is written by {@link #land(ResultFlight)}.
      */
@@ -265,16 +342,7 @@ final class StageResults {
             final String offer,
             final String task,
             final NextStep.Binding binding,
-            final StageResult.Kind kind,
-            final HandedResults.HandIn handIn) {
-        final StageResult result =
-                HandedResults.result(
-                        kind,
-                        binding.state(),
-                        binding.rule().done(),
-                        // A readiness check's rule names its one from state, checked by WorkRules.
-                        binding.rule().from().getFirst(),
-                        java.util.Objects.requireNonNull(handIn.result()));
+            final StageResult result) {
         final String save = UUID.randomUUID().toString();
         final HandedResults.@Nullable Handed before = snapshot.results().get(offer);
         session.preflight(HandedResults.pending(snapshot, offer, task, binding.issues(), save));
@@ -314,7 +382,11 @@ final class StageResults {
                                                     HandedResults.with(
                                                             now,
                                                             offer,
-                                                            HandedResults.WAITING,
+                                                            // A try before that may stand
+                                                            // stays so.
+                                                            unsure(flight.before())
+                                                                    ? HandedResults.UNSURE
+                                                                    : HandedResults.WAITING,
                                                             task,
                                                             issues,
                                                             List.of(),
@@ -322,7 +394,10 @@ final class StageResults {
                                                     offer,
                                                     issues,
                                                     WorkRun.RESULT_WAITS)));
-        } catch (final StoreException.Busy | StoreException.StaleRevision notStarted) {
+        } catch (final StoreException.Busy
+                | StoreException.StaleRevision
+                | StoreException.RateLimited
+                | StoreException.Changed notStarted) {
             // The store refuses these before it writes anything, so the result is taken again
             // later.
             throw RunSaves.settledAfter(
@@ -332,6 +407,32 @@ final class StageResults {
                                     flight,
                                     now -> HandedResults.kept(now, offer, flight.before())));
         } catch (final RuntimeException | Error failed) {
+            if (failed instanceof final StoreException unanswered && mayStand(unanswered)) {
+                throw RunSaves.settledAfter(
+                        unanswered,
+                        () ->
+                                settleResult(
+                                        flight,
+                                        now -> {
+                                            final Snapshot kept =
+                                                    HandedResults.with(
+                                                            now,
+                                                            offer,
+                                                            HandedResults.UNSURE,
+                                                            task,
+                                                            issues,
+                                                            List.of(),
+                                                            "");
+                                            return unanswered.getCause()
+                                                            instanceof StoreException.NoForgeAccess
+                                                    ? asking(
+                                                            kept,
+                                                            offer,
+                                                            issues,
+                                                            WorkRun.RESULT_WAITS)
+                                                    : kept;
+                                        }));
+            }
             final List<String> said =
                     List.of(
                             "result: The store did not save the result: "
@@ -531,8 +632,11 @@ final class StageResults {
      * Why the offer's issues can no longer take its result: no longer its own, out of its working
      * state, or taken over by a person; null when they all can. An issue its tracker has closed
      * while it was in work still takes it, and the result leaves it closed.
+     *
+     * @param reached the state a try before may have moved each issue to, empty when none may have
      */
-    private static @Nullable String unowned(final Board board, final NextStep.Binding binding) {
+    private static @Nullable String unowned(
+            final Board board, final NextStep.Binding binding, final Map<String, String> reached) {
         java.util.Optional<String> held = board.holdsWork(binding.story());
         for (final String id : binding.issues()) {
             held = held.or(() -> board.holdsEdit(id));
@@ -549,7 +653,7 @@ final class StageResults {
         }
         for (final String id : binding.issues()) {
             final Issue issue = board.issue(id).orElseThrow();
-            if (!issue.state().equals(binding.state())) {
+            if (!issue.state().equals(binding.state()) && !issue.state().equals(reached.get(id))) {
                 return id + " no longer stands in " + binding.state() + ".";
             }
             if (issue.worker() == Worker.MANUAL) {

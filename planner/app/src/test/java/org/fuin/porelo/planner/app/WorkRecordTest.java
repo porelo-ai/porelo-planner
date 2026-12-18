@@ -1892,6 +1892,41 @@ class WorkRecordTest {
     }
 
     @Test
+    void aResultThatMayStandAtTheTrackerIsStillSoAfterARestart() throws Exception {
+        // Harm: a record the planner wrote itself cannot be opened, so the person's running work
+        // is lost with it, or the result is sent on a board that does not show its first write.
+        final String offer = "00000000-0000-0000-0000-000000000004";
+        final HandedResults.Handed handed =
+                new HandedResults.Handed(
+                        HandedResults.UNSURE, "task", List.of("AA1"), List.of(), "", 2, "");
+        final Run run = writeTaskRecord("workstation");
+        final var environment = Map.of("XDG_STATE_HOME", directory.toString());
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                session.write(
+                                        new Snapshot(
+                                                2,
+                                                Map.of(run.story(), run),
+                                                Map.of(),
+                                                Map.of(offer, handed)));
+                                return true;
+                            });
+        }
+
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            final WorkRun.Record record =
+                    records.open("project", "https://example.org/store.git", null);
+            new WorkRun(new NoStore(), ProjectRules.NONE, record, java.time.Clock.systemUTC())
+                    .repair();
+            assertThat(record.latest().results())
+                    .as("the offer's outcome after a restart and its repair")
+                    .isEqualTo(Map.of(offer, handed));
+        }
+    }
+
+    @Test
     void aRecordWrittenBeforeSavesWereNamedOpensAndTheRepairAtOpenSettlesItsMarks()
             throws Exception {
         // Harm: a record that a save left pending before saves were named refused as malformed,

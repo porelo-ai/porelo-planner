@@ -1,0 +1,2 @@
+title: A finished stage's result that meets a rate limit, an unreachable tracker or a changed issue is handed in again instead of being refused for good, and one the tracker wrote without an answer counts as saved.
+type: fixed

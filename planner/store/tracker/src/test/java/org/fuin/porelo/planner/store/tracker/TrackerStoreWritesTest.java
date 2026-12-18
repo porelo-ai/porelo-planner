@@ -463,6 +463,123 @@ class TrackerStoreWritesTest {
         assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
     }
 
+    /** A readiness check's verdict that each issue named is ready. */
+    private static StageResult ready(final String... ids) {
+        return new StageResult(
+                StageResult.Kind.READINESS,
+                List.of(),
+                java.util.Arrays.stream(ids)
+                        .map(id -> new StageResult.Verdict(id, "Idea", "Backlog", null))
+                        .toList());
+    }
+
+    /** Answers the second batch of the next execute, which is not sent, as given. */
+    private void secondBatchAnswers(
+            final java.util.function.Function<BatchResult, BatchResult> answer) {
+        boards.executeSends.set(1);
+        boards.executeAnswered.set(
+                results -> List.of(results.getFirst(), answer.apply(results.get(1))));
+    }
+
+    @Test
+    void aStageResultWhoseAnswerIsLostIsPartlySavedByAnUnreachableTrackerAndResumedWithoutAWrite() {
+        // Harm: a result the tracker wrote is told as surely unsent, or the next hand-in of it
+        // writes it a second time.
+        store.board();
+        boards.executeAnswered.set(
+                results -> {
+                    throw new TrackerException(new Failure.Unreachable("The answer was lost."));
+                });
+        assertThatThrownBy(() -> store.saveResult(ready(TrackerBoards.ISSUE_ID)))
+                .as("the result whose answer is lost")
+                .isInstanceOf(StoreException.PartlySaved.class)
+                .hasCauseInstanceOf(StoreException.Unreachable.class);
+        store.refreshItem(TrackerBoards.ISSUE_ID);
+        boards.counting.reset();
+
+        final Board board = store.saveResult(ready(TrackerBoards.ISSUE_ID));
+
+        assertThat(boards.counting.executes()).as("executes of the resumed result").isEmpty();
+        assertThat(board.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue on the board answered")
+                .contains("Backlog");
+    }
+
+    @Test
+    void aStageResultARateLimitCutShortIsToldAsPartlySavedAndItsRestIsWrittenLater() {
+        // Harm: a result of two issues of which one is written is told as unreadable, which
+        // refuses it for good, or as wholly unsent, so the written issue refuses the next try.
+        final IssueRef other = boards.memory.seed("The other issue", "Idea");
+        store.board();
+        final StageResult result = ready(TrackerBoards.ISSUE_ID, idOf(other));
+        secondBatchAnswers(
+                unsent ->
+                        new BatchResult.NotWritten(
+                                unsent.batch(),
+                                null,
+                                new Failure.RateLimited(Duration.ofSeconds(30), "Too many.")));
+
+        assertThatThrownBy(() -> store.saveResult(result))
+                .as("the result of which one issue is written")
+                .isInstanceOf(StoreException.PartlySaved.class)
+                .hasCauseInstanceOf(StoreException.RateLimited.class);
+        assertThat(column(boards.issue)).as("the issue written").isEqualTo("Backlog");
+        assertThat(column(other)).as("the issue not sent").isEqualTo("Idea");
+
+        store.saveResult(result);
+
+        assertThat(column(other)).as("the rest, written later").isEqualTo("Backlog");
+    }
+
+    @Test
+    void aStageResultWhoseAccessEndsAfterOneIssueIsToldAsPartlySavedAndItsRestIsWrittenLater() {
+        // Harm: told as refused before writing, or as unreadable once the board is dropped, so the
+        // issue written makes the next hand-in be refused for good.
+        for (final boolean namesTheCommand : List.of(true, false)) {
+            final TrackerBoards own = new TrackerBoards();
+            final PlanningStore opened = own.store();
+            final IssueRef other = own.memory.seed("The other issue", "Idea");
+            opened.board();
+            final StageResult result = ready(TrackerBoards.ISSUE_ID, idOf(other));
+            own.executeSends.set(1);
+            own.executeAnswered.set(
+                    results ->
+                            List.of(
+                                    results.getFirst(),
+                                    new BatchResult.NotWritten(
+                                            results.get(1).batch(),
+                                            namesTheCommand
+                                                    ? new org.fuin.porelo.issues.api.model
+                                                            .CommandId("stage-move")
+                                                    : null,
+                                            new Failure.CredentialRefused("No access."))));
+
+            assertThatThrownBy(() -> opened.saveResult(result))
+                    .as("one issue written, the refusal names a command: %s", namesTheCommand)
+                    .isInstanceOf(StoreException.PartlySaved.class)
+                    .hasCauseInstanceOf(StoreException.NoForgeAccess.class);
+
+            final Board after = opened.saveResult(result);
+
+            assertThat(after.issue(idOf(other)).map(Issue::state))
+                    .as("the rest, written once the access is back")
+                    .contains("Backlog");
+        }
+    }
+
+    @Test
+    void aStageResultThatMeetsAChangedIssueBesideAWrittenOneIsToldAsPartlySaved() {
+        // Harm: told as changed, which says nothing was written, though one issue moved.
+        final IssueRef other = boards.memory.seed("The other issue", "Idea");
+        store.board();
+        secondBatchAnswers(unsent -> new BatchResult.Conflict(unsent.batch(), Map.of(), List.of()));
+
+        assertThatThrownBy(() -> store.saveResult(ready(TrackerBoards.ISSUE_ID, idOf(other))))
+                .as("the result of which one issue is written")
+                .isInstanceOf(StoreException.PartlySaved.class)
+                .hasCauseInstanceOf(StoreException.Changed.class);
+    }
+
     @Test
     void aStoreTheInterfaceOpenerOpensWritesAMoveInOneExecute() {
         // Harm: the opener's store still needs an issues service to write, so a store opened on

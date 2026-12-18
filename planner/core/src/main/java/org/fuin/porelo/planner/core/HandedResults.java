@@ -49,6 +49,12 @@ public final class HandedResults {
      */
     public static final String WAITING = "WAITING";
 
+    /**
+     * An offer whose result was sent and may stand at the tracker, which gave no answer; it is
+     * handed in again and judged on its issues read anew, so a write that stands counts as saved.
+     */
+    public static final String UNSURE = "UNSURE";
+
     /** The most outcomes kept; a new one drops the oldest. */
     public static final int MOST_KEPT = 500;
 
@@ -80,8 +86,8 @@ public final class HandedResults {
     /**
      * What the record keeps of an offer's hand-in: no plan text, only what a replay answers.
      *
-     * @param status {@value #SAVED}, {@value #MISSING}, {@value #REFUSED}, {@value #PENDING} or
-     *     {@value #WAITING}
+     * @param status {@value #SAVED}, {@value #MISSING}, {@value #REFUSED}, {@value #PENDING},
+     *     {@value #WAITING} or {@value #UNSURE}
      * @param task the task the offer was bound to
      * @param issues the offer's issues
      * @param faults the refusal's faults, empty unless refused
@@ -774,8 +780,20 @@ public final class HandedResults {
                             + (handed.faults().isEmpty() ? "" : handed.faults().getFirst());
             case PENDING -> "the save of its result is still in flight";
             case WAITING -> "the save of its result waits for the person's access to the forge";
+            case UNSURE -> "the tracker did not say whether its result was saved";
             default -> "its result is saved";
         };
+    }
+
+    /**
+     * Whether an offer's result is to be handed in again.
+     *
+     * @param handed what the record keeps of the offer, or null when nothing was handed in
+     * @return true while it waits for access or may stand unanswered
+     */
+    static boolean again(final @Nullable Handed handed) {
+        return handed != null
+                && (WAITING.equals(handed.status()) || UNSURE.equals(handed.status()));
     }
 
     /**
@@ -788,7 +806,8 @@ public final class HandedResults {
     public static void validate(final String offer, final Handed handed) {
         if (!UUID.fromString(offer).toString().equals(offer)
                 || handed.order() < 0
-                || !Set.of(SAVED, MISSING, REFUSED, PENDING, WAITING).contains(handed.status())
+                || !Set.of(SAVED, MISSING, REFUSED, PENDING, WAITING, UNSURE)
+                        .contains(handed.status())
                 || handed.issues().isEmpty()
                 || handed.faults().size() > MOST_FAULTS
                 || REFUSED.equals(handed.status()) == handed.faults().isEmpty()

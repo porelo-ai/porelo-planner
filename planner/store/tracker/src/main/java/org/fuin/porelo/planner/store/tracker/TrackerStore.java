@@ -1468,7 +1468,12 @@ public final class TrackerStore implements PlanningStore {
         final PlanRun.Ran ran =
                 told(held.config(), new PlanRun(reader.tracker(), parts.within()).run(plan));
         refuseLimited(held.config(), ran);
-        final Board board = ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
+        // A refused access dropped the board held, and the next read is whole: nothing to lay on.
+        final Board board =
+                ran.issues().isEmpty() || snapshot == null
+                        ? held.board()
+                        : answered(mark, ran.issues());
+        final boolean stands = ran.commands().stream().anyMatch(TrackerStore::mayStand);
         for (final org.fuin.porelo.planner.store.CommandWritten each :
                 ran.commands().stream()
                         .map(one -> told(held.config(), ran.issues(), ran.made(), one))
@@ -1477,20 +1482,58 @@ public final class TrackerStore implements PlanningStore {
                 case org.fuin.porelo.planner.store.CommandWritten.Done done -> {}
                 case org.fuin.porelo.planner.store.CommandWritten.Unchanged unchanged -> {}
                 case org.fuin.porelo.planner.store.CommandWritten.Conflict conflict ->
-                        throw new StoreException.Changed(List.of(conflict.command()));
+                        throw cutShort(
+                                held.config(),
+                                stands,
+                                new StoreException.Changed(List.of(conflict.command())));
                 case org.fuin.porelo.planner.store.CommandWritten.Partly partly ->
                         throw partly.why();
                 case org.fuin.porelo.planner.store.CommandWritten.Failed failed ->
-                        throw failed.why();
+                        throw cutShort(held.config(), stands, failed.why());
                 case org.fuin.porelo.planner.store.CommandWritten.Unknown unknown ->
                         throw unknown.why();
-                case org.fuin.porelo.planner.store.CommandWritten.NotSent notSent ->
-                        throw new StoreException.Unreadable(
-                                held.config().own(),
-                                "the result for " + notSent.command() + " was not sent");
+                case org.fuin.porelo.planner.store.CommandWritten.NotSent notSent -> {
+                    final org.fuin.porelo.issues.api.Failure why =
+                            ran.failures().get(notSent.command());
+                    throw why == null
+                            ? new StoreException.Unreadable(
+                                    held.config().own(),
+                                    "the result for " + notSent.command() + " was not sent")
+                            : cutShort(
+                                    held.config(),
+                                    stands,
+                                    toldFailure(
+                                            held.config(),
+                                            new org.fuin.porelo.issues.api.TrackerException(why)));
+                }
             }
         }
         return board;
+    }
+
+    /** Whether the tracker wrote a command, in whole or in part, or may have. */
+    private static boolean mayStand(final org.fuin.porelo.planner.store.CommandWritten written) {
+        return written instanceof org.fuin.porelo.planner.store.CommandWritten.Done
+                || written instanceof org.fuin.porelo.planner.store.CommandWritten.Partly
+                || written instanceof org.fuin.porelo.planner.store.CommandWritten.Unknown;
+    }
+
+    /**
+     * A refusal that stopped one issue of a result while another may be written, told as partly
+     * saved when its own kind says that nothing was written.
+     */
+    private static RuntimeException cutShort(
+            final ProjectConfig config, final boolean stands, final RuntimeException why) {
+        if (!stands || !StoreException.refusedBeforeWriting(why)) {
+            return why;
+        }
+        final StoreException.PartlySaved saved =
+                new StoreException.PartlySaved(
+                        config.own(),
+                        List.of(),
+                        "the tracker wrote part of the result: " + why.getMessage());
+        saved.initCause(why);
+        return saved;
     }
 
     /** The mapping of the planner's commands onto batches, on the issues held. */

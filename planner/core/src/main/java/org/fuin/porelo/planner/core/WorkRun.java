@@ -668,7 +668,7 @@ public final class WorkRun implements RefusedEventResave {
         return offer.status().equals("STARTED")
                 && RunSaves.staged(offer.binding())
                 && offer.binding().rule().result() != null
-                && (kept == null || HandedResults.WAITING.equals(kept.status()));
+                && (kept == null || HandedResults.again(kept));
     }
 
     /**

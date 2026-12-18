@@ -1564,9 +1564,9 @@ final class ReadingPlaces {
         final HandedResults.Handed handed = snapshot.results().get(known.id());
         if (handed != null
                 && (HandedResults.SAVED.equals(handed.status())
-                        || HandedResults.WAITING.equals(handed.status())
+                        || HandedResults.again(handed)
                         || HandedResults.PENDING.equals(handed.status()))) {
-            // A result waiting for the forge access is handed in again, its issues where they are;
+            // A result that waits or may stand is handed in again, its issues where they are;
             // one whose save is still in flight moves them with that save.
             return snapshot;
         }

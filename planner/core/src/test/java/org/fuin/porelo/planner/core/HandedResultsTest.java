@@ -698,6 +698,164 @@ class HandedResultsTest {
         }
     }
 
+    static Stream<StoreException> passing() {
+        return Stream.of(
+                new StoreException.RateLimited(
+                        "alpha", "slow down", java.time.Duration.ofSeconds(30)),
+                new StoreException.Unreachable("alpha", "the connection was refused"),
+                new StoreException.Changed(List.of("AA1")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("passing")
+    void aResultTheTrackerDidNotTakeThisTimeIsSavedOnceByALaterHandIn(
+            final StoreException passing) {
+        // Harm: a finished stage's work lost for good, since a limit, an outage or an edit of the
+        // moment was recorded as the result's own refusal and answered to every later hand-in.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.failure = passing;
+
+        assertThat(catchThrowable(() -> f.handIn(offer, valid())))
+                .as("the store's own answer, so the hand-in is tried again")
+                .isSameAs(passing);
+        assertThat(
+                        WorkRun.awaitsResult(
+                                f.record.value,
+                                f.record.value.runs().get("ST1").offers().getFirst()))
+                .as("the result is still awaited, so the task's end is held for it")
+                .isTrue();
+        f.store.failure = null;
+        final HandedResults.Answer answer = f.handIn(offer, valid());
+        f.handIn(offer, valid());
+
+        assertThat(answer.outcome()).as("the later hand-in").isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results).as("saved once").hasSize(1);
+        assertThat(f.store.state("AA1")).as("the issue in its done state").isEqualTo(DONE);
+    }
+
+    static Stream<StoreException> unanswered() {
+        final StoreException unreachable =
+                new StoreException.Unreachable("alpha", "the answer was lost");
+        final StoreException partly =
+                new StoreException.PartlySaved(
+                        "alpha", List.of(), "the tracker did not say whether it was written");
+        partly.initCause(new StoreException.Unreachable("alpha", "the answer was lost"));
+        return Stream.of(unreachable, partly);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unanswered")
+    void aResultWrittenWithItsAnswerLostCountsAsSavedOnTheNextHandInAndIsNotWrittenTwice(
+            final StoreException lost) {
+        // Harm: a result the tracker wrote is refused because its issue stands in the done state
+        // already, or is written a second time over a board that does not show the first write.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.lost = lost;
+        assertThat(catchThrowable(() -> f.handIn(offer, valid()))).as("no answer").isSameAs(lost);
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the board held does not show the write")
+                .isEqualTo(WORKING);
+
+        final HandedResults.Answer answer = f.handIn(offer, valid());
+
+        assertThat(answer.outcome()).as("the next hand-in").isEqualTo(HandedResults.SAVED);
+        assertThat(answer.board().issue("AA1").orElseThrow().state())
+                .as("the board answered")
+                .isEqualTo(DONE);
+        assertThat(f.store.results).as("written once").hasSize(1);
+        assertThat(f.store.sentOnAnOldBoard)
+                .as("no try is sent on a board not read anew")
+                .isFalse();
+    }
+
+    @Test
+    void aResultWrittenInPartBeforeItsAccessEndedAsksThePersonAndIsSavedByALaterHandIn() {
+        // Harm: the issue written makes the next hand-in be refused for good, or the person never
+        // learns that a token is what the rest waits for.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final StoreException partly =
+                new StoreException.PartlySaved("alpha", List.of(), "a part is written");
+        partly.initCause(new StoreException.NoForgeAccess("https://github.com", null));
+        f.store.lost = partly;
+
+        assertThat(catchThrowable(() -> f.handIn(offer, valid())))
+                .as("the store's own answer, so the hand-in is tried again")
+                .isSameAs(partly);
+        assertThat(f.reason("AA1")).as("the ask").isEqualTo(WorkRun.RESULT_WAITS);
+
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("the later hand-in")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results).as("written once").hasSize(1);
+        assertThat(f.reason("AA1")).as("nothing asked").isNotEqualTo(WorkRun.RESULT_WAITS);
+    }
+
+    @Test
+    void aResultWhoseWriteMayStandStaysSoOverALaterRefusalForTheForgeAccess() {
+        // Harm: a refusal before writing, met by a later try, makes the planner forget that the
+        // first one may stand, so the result the tracker holds is refused.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.lost = new StoreException.Unreachable("alpha", "the answer was lost");
+        catchThrowable(() -> f.handIn(offer, valid()));
+        for (final StoreException refused :
+                List.<StoreException>of(
+                        new StoreException.NoForgeAccess("https://github.com", null),
+                        new StoreException.Busy("alpha"))) {
+            f.store.failure = refused;
+            assertThat(catchThrowable(() -> f.handIn(offer, valid())))
+                    .as("the later refusal")
+                    .isSameAs(refused);
+        }
+        f.store.failure = null;
+
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("the hand-in after them")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results).as("written once").hasSize(1);
+    }
+
+    @Test
+    void aResultWhoseWriteMayStandWaitsWhileTheBoardCannotBeReadAnew() {
+        // Harm: a try judged on the old board while the tracker is still away.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.lost = new StoreException.Unreachable("alpha", "the answer was lost");
+        catchThrowable(() -> f.handIn(offer, valid()));
+        final StoreException away = new StoreException.Unreachable("alpha", "still away");
+        f.store.unread = away;
+
+        assertThat(catchThrowable(() -> f.handIn(offer, valid())))
+                .as("the board's read failed")
+                .isSameAs(away);
+        assertThat(f.store.attempts).as("no second try was sent").isEqualTo(1);
+        f.store.unread = null;
+
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("the hand-in once the board is read")
+                .isEqualTo(HandedResults.SAVED);
+    }
+
+    @Test
+    void aResultWhoseWriteMayStandIsRefusedOnceAPersonMovedItsIssueElsewhere() {
+        // Harm: a resend over a person's own move.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.failure = new StoreException.Unreachable("alpha", "the connection was refused");
+        catchThrowable(() -> f.handIn(offer, valid()));
+        f.store.failure = null;
+        f.store.change("AA1", i -> ResultStore.inState(i, "Backlog"));
+
+        assertThat(catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid())))
+                .as("the issue left the stage")
+                .isNotNull();
+        assertThat(f.store.results).as("nothing written").isEmpty();
+        assertThat(f.store.state("AA1")).as("the person's move").isEqualTo("Backlog");
+    }
+
     @Test
     void aResultRefusedForTheForgeAccessIsSavedByAHandInAfterItsTaskEnded() {
         // Harm: a finished analysis lost as missing because its task ended before the person
@@ -1547,6 +1705,21 @@ class HandedResultsTest {
         final List<StageResult> results = new ArrayList<>();
         @Nullable StoreException failure;
 
+        /** Thrown once after the next result is written, its write unseen until a new read. */
+        @Nullable StoreException lost;
+
+        /** Thrown by each new read of the board. */
+        @Nullable StoreException unread;
+
+        /** Whether the board was dropped, as the tracker's store does once access is refused. */
+        boolean dropped;
+
+        /** The board answered while a write stands that no read has seen. */
+        private @Nullable Board held;
+
+        /** Whether a result was sent while the board held did not show a write that stands. */
+        boolean sentOnAnOldBoard;
+
         /**
          * Runs once inside the next result save, as another call's change while it is at GitHub.
          */
@@ -1620,11 +1793,27 @@ class HandedResultsTest {
 
         @Override
         public Board board() {
-            return current;
+            if (dropped) {
+                dropped = false;
+                held = null;
+            }
+            return held == null ? current : held;
+        }
+
+        @Override
+        public Board refreshItem(final String id) {
+            if (dropped) {
+                throw new StoreException.Unreadable("alpha", "no board is held yet");
+            }
+            return PlanningStore.super.refreshItem(id);
         }
 
         @Override
         public Board refresh() {
+            if (unread != null) {
+                throw unread;
+            }
+            held = null;
             return current;
         }
 
@@ -1638,6 +1827,7 @@ class HandedResultsTest {
         @Override
         public Board saveResult(final StageResult result) {
             attempts++;
+            sentOnAnOldBoard |= held != null;
             final Runnable meanwhile = during;
             if (meanwhile != null) {
                 during = null;
@@ -1645,6 +1835,12 @@ class HandedResultsTest {
             }
             if (failure != null) {
                 throw failure;
+            }
+            // As the tracker's store does: a result that stands already writes nothing more.
+            if (results.contains(result)
+                    && result.issues().stream()
+                            .allMatch(issue -> state(issue.id()).equals(issue.to()))) {
+                return current;
             }
             for (final StageResult.ForIssue issue : result.issues()) {
                 if (!state(issue.id()).equals(issue.from())) {
@@ -1656,10 +1852,18 @@ class HandedResultsTest {
                     throw new StoreException.NotSavable(verdict.id(), "moved");
                 }
             }
+            final Board before = current;
             results.add(result);
             result.issues().forEach(issue -> change(issue.id(), i -> inState(i, issue.to())));
             result.verdicts()
                     .forEach(verdict -> change(verdict.id(), i -> inState(i, verdict.to())));
+            final StoreException unseen = lost;
+            if (unseen != null) {
+                lost = null;
+                held = before;
+                dropped = unseen.getCause() instanceof StoreException.NoForgeAccess;
+                throw unseen;
+            }
             return current;
         }
 
