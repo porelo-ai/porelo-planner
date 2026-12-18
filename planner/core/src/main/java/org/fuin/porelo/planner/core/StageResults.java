@@ -116,7 +116,7 @@ final class StageResults {
                                 // this one would be judged on a board without its write.
                                 throw HandedResults.refused(List.of(HandedResults.IN_FLIGHT));
                             }
-                            if (known != null && !waiting) {
+                            if (known != null && !waiting && !HandedResults.putOff(known)) {
                                 final HandedResults.Answer replayed =
                                         replayed(session, snapshot, offer, known);
                                 return () -> replayed;
@@ -302,8 +302,8 @@ final class StageResults {
      * @param result the result
      * @param board the board it was judged on
      * @param judge judges the result's texts against a board
-     * @param stood by each issue asked, how the parts the result writes over stood on that first
-     *     board, which every later try is held to
+     * @param stood by each issue asked, how the parts a result writes over stood when the offer's
+     *     first result was judged, which every later try and hand-in is held to
      */
     private record ResultFlight(
             Mark mark,
@@ -420,13 +420,19 @@ final class StageResults {
             final Consumer<Board> judge) {
         final String save = save(offer, result);
         final HandedResults.@Nullable Handed before = snapshot.results().get(offer);
-        session.preflight(HandedResults.pending(snapshot, offer, task, asked, save));
-        final Mark mark =
-                record.mark(save, now -> HandedResults.pending(now, offer, task, asked, save));
-        final Map<String, Map<String, String>> stood = new java.util.HashMap<>();
+        final Map<String, Map<String, String>> stood = new java.util.LinkedHashMap<>();
         for (final String id : asked) {
-            board.issue(id).ifPresent(issue -> stood.put(id, store.stood(issue)));
+            final Map<String, String> first = before == null ? null : before.stood().get(id);
+            final Map<String, String> parts =
+                    first != null ? first : board.issue(id).map(store::stood).orElse(Map.of());
+            if (!parts.isEmpty()) {
+                stood.put(id, parts);
+            }
         }
+        session.preflight(HandedResults.pending(snapshot, offer, task, asked, save, stood));
+        final Mark mark =
+                record.mark(
+                        save, now -> HandedResults.pending(now, offer, task, asked, save, stood));
         return new ResultFlight(
                 mark, save, offer, task, story, binding, asked, before, result, board, judge,
                 stood);
@@ -561,7 +567,8 @@ final class StageResults {
                 unowned(
                         board,
                         flight.binding().of(left),
-                        flight.before() != null || flight.result().ids().size() > 1
+                        flight.before() != null && !HandedResults.putOff(flight.before())
+                                        || flight.result().ids().size() > 1
                                 ? reached(flight.result())
                                 : Map.of());
         if (unowned == null) {
@@ -867,12 +874,29 @@ final class StageResults {
                 failed,
                 now ->
                         !stands && atWork(now, flight.offer())
-                                ? HandedResults.kept(now, flight.offer(), flight.before())
+                                ? putOff(now, flight)
                                 : again(
                                         now,
                                         flight,
                                         left,
                                         "its task ended before its result could be saved"));
+    }
+
+    /** The result as it was before, with how its parts stood at the offer's first judging. */
+    private static Snapshot putOff(final Snapshot now, final ResultFlight flight) {
+        final HandedResults.Handed before = flight.before();
+        if (before != null) {
+            return HandedResults.kept(now, flight.offer(), before.withStood(flight.stood()));
+        }
+        return flight.stood().isEmpty()
+                ? HandedResults.kept(now, flight.offer(), null)
+                : HandedResults.waits(
+                        now,
+                        flight.offer(),
+                        HandedResults.PUT_OFF,
+                        flight.task(),
+                        flight.asked(),
+                        flight.stood());
     }
 
     /**
@@ -903,7 +927,10 @@ final class StageResults {
             final String status,
             final List<String> issues,
             final List<String> faults) {
-        return HandedResults.with(now, flight.offer(), status, flight.task(), issues, faults, "");
+        return HandedResults.REFUSED.equals(status)
+                ? HandedResults.with(now, flight.offer(), status, flight.task(), issues, faults, "")
+                : HandedResults.waits(
+                        now, flight.offer(), status, flight.task(), issues, flight.stood());
     }
 
     /**

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -51,6 +52,15 @@ public final class HandedResults {
      */
     public static final String UNSURE = "UNSURE";
 
+    /**
+     * An offer whose result was put off before anything was written, as by a limit: to every
+     * question as if none was handed in, but how the parts stood as it was judged is kept.
+     */
+    public static final String PUT_OFF = "PUT_OFF";
+
+    /** The most parts of one issue the record keeps. */
+    private static final int MOST_PARTS = 16;
+
     /** Why an issue of a result that may stand asks the person. */
     static final String UNTOLD = "the tracker did not say whether its result was saved";
 
@@ -86,7 +96,7 @@ public final class HandedResults {
      * What the record keeps of an offer's hand-in: no plan text, only what a replay answers.
      *
      * @param status {@value #SAVED}, {@value #MISSING}, {@value #REFUSED}, {@value #PENDING},
-     *     {@value #WAITING} or {@value #UNSURE}
+     *     {@value #WAITING}, {@value #UNSURE} or {@value #PUT_OFF}
      * @param task the task the offer was bound to
      * @param issues the offer's issues; of a result refused, unsure or pending in part, those alone
      *     that do not surely stand
@@ -95,6 +105,9 @@ public final class HandedResults {
      * @param order the record's generation when it was written, the oldest the lowest
      * @param save the id of the save in flight while {@value #PENDING}, which alone settles it;
      *     empty otherwise, and for a mark written before saves were named
+     * @param stood by issue, how the parts a result writes over stood when the offer's first result
+     *     was judged, as the store tells them; none once its outcome is told for good, and in a
+     *     record written before they were kept
      */
     public record Handed(
             String status,
@@ -103,12 +116,38 @@ public final class HandedResults {
             List<String> faults,
             String reason,
             long order,
-            String save) {
+            String save,
+            Map<String, Map<String, String>> stood) {
 
-        /** Copies the lists. */
+        /** Copies what it is given. */
         public Handed {
             issues = List.copyOf(issues);
             faults = List.copyOf(faults);
+            final Map<String, Map<String, String>> copied = new LinkedHashMap<>();
+            stood.forEach(
+                    (id, parts) ->
+                            copied.put(
+                                    id, Collections.unmodifiableMap(new LinkedHashMap<>(parts))));
+            stood = Collections.unmodifiableMap(copied);
+        }
+
+        /** An outcome that keeps nothing of how the parts stood. */
+        public Handed(
+                final String status,
+                final String task,
+                final List<String> issues,
+                final List<String> faults,
+                final String reason,
+                final long order,
+                final String save) {
+            this(status, task, issues, faults, reason, order, save, Map.of());
+        }
+
+        /** The same with how the parts of its issues stood. */
+        Handed withStood(final Map<String, Map<String, String>> parts) {
+            final Map<String, Map<String, String>> own = new LinkedHashMap<>(parts);
+            own.keySet().retainAll(issues);
+            return new Handed(status, task, issues, faults, reason, order, save, own);
         }
     }
 
@@ -781,6 +820,7 @@ public final class HandedResults {
             case PENDING -> "the save of its result is still in flight";
             case WAITING -> "the save of its result waits for the person's access to the forge";
             case UNSURE -> UNTOLD;
+            case PUT_OFF -> why(null);
             default -> "its result is saved";
         };
     }
@@ -796,6 +836,23 @@ public final class HandedResults {
                 && (WAITING.equals(handed.status()) || UNSURE.equals(handed.status()));
     }
 
+    /** Whether an offer's result was only put off, so one is taken as if it was the first. */
+    static boolean putOff(final @Nullable Handed handed) {
+        return handed != null && PUT_OFF.equals(handed.status());
+    }
+
+    /**
+     * What an offer's hand-in came to.
+     *
+     * @param snapshot the record
+     * @param offer the offer
+     * @return what the record keeps of it, or null when none was handed in or it was only put off
+     */
+    static @Nullable Handed told(final Snapshot snapshot, final String offer) {
+        final Handed handed = snapshot.results().get(offer);
+        return putOff(handed) ? null : handed;
+    }
+
     /**
      * Checks a handed result as the record keeps it.
      *
@@ -806,7 +863,7 @@ public final class HandedResults {
     public static void validate(final String offer, final Handed handed) {
         if (!UUID.fromString(offer).toString().equals(offer)
                 || handed.order() < 0
-                || !Set.of(SAVED, MISSING, REFUSED, PENDING, WAITING, UNSURE)
+                || !Set.of(SAVED, MISSING, REFUSED, PENDING, WAITING, UNSURE, PUT_OFF)
                         .contains(handed.status())
                 || handed.issues().isEmpty()
                 || handed.faults().size() > MOST_FAULTS
@@ -829,6 +886,14 @@ public final class HandedResults {
         }
         Ids.task(handed.task());
         handed.issues().forEach(Ids::issue);
+        // The values are compared alone, never answered or logged, so any a person wrote may be.
+        if (!handed.stood().isEmpty()
+                && (Set.of(SAVED, MISSING, REFUSED).contains(handed.status())
+                        || !handed.issues().containsAll(handed.stood().keySet())
+                        || handed.stood().values().stream()
+                                .anyMatch(parts -> parts.size() > MOST_PARTS))) {
+            throw new IllegalArgumentException("a handed result keeps parts it cannot have");
+        }
         // A mark written before saves were named carries no id; the repair at open refuses it.
         if (!handed.save().isEmpty()
                 && (!PENDING.equals(handed.status())
@@ -864,6 +929,31 @@ public final class HandedResults {
     }
 
     /**
+     * Records an offer's result as one to be handed in again.
+     *
+     * @param snapshot the record
+     * @param offer the offer
+     * @param status {@value #WAITING}, {@value #UNSURE} or {@value #PUT_OFF}
+     * @param task the task the offer is bound to
+     * @param issues the issues that do not surely stand
+     * @param stood how the parts stood when the offer's first result was judged, by issue
+     * @return the record with the result
+     */
+    static Snapshot waits(
+            final Snapshot snapshot,
+            final String offer,
+            final String status,
+            final String task,
+            final List<String> issues,
+            final Map<String, Map<String, String>> stood) {
+        return kept(
+                snapshot,
+                offer,
+                new Handed(status, task, issues, List.of(), "", snapshot.generation() + 1, "")
+                        .withStood(stood));
+    }
+
+    /**
      * Records an offer's result as pending under the save that writes it.
      *
      * @param snapshot the record
@@ -871,6 +961,7 @@ public final class HandedResults {
      * @param task the task the offer is bound to
      * @param issues the offer's issues
      * @param save the save's own id
+     * @param stood how the parts stood when the offer's first result was judged, by issue
      * @return the record with the pending result
      */
     static Snapshot pending(
@@ -878,11 +969,13 @@ public final class HandedResults {
             final String offer,
             final String task,
             final List<String> issues,
-            final String save) {
+            final String save,
+            final Map<String, Map<String, String>> stood) {
         return kept(
                 snapshot,
                 offer,
-                new Handed(PENDING, task, issues, List.of(), "", snapshot.generation() + 1, save));
+                new Handed(PENDING, task, issues, List.of(), "", snapshot.generation() + 1, save)
+                        .withStood(stood));
     }
 
     /**

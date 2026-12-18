@@ -714,7 +714,7 @@ public final class WorkRun implements RefusedEventResave {
      * @return true while the offer awaits its result's outcome
      */
     public static boolean awaitsResult(final Snapshot snapshot, final Offer offer) {
-        final HandedResults.Handed kept = snapshot.results().get(offer.id());
+        final HandedResults.Handed kept = HandedResults.told(snapshot, offer.id());
         return offer.status().equals("STARTED")
                 && RunSaves.staged(offer.binding())
                 && offer.binding().rule().result() != null

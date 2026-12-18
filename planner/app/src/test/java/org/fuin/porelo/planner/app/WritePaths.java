@@ -1532,15 +1532,21 @@ final class WritePaths {
     static WritePathRig.Call stageResult(final WritePathRig rig, final String task, final int n)
             throws Exception {
         final String offer = started(rig, task, "In analysis", n);
+        final byte[] bytes =
+                resultOf(rig, n, "Read it.").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return () -> rig.takeResult(task, offer, bytes);
+    }
+
+    /** The result of {@link #stageResult} with the plan given. */
+    static String resultOf(final WritePathRig rig, final int n, final String plan) {
         final ObjectNode result = WritePathRig.JSON.createObjectNode();
         result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
         for (final String id : rig.issuesOf(storyOf(n))) {
             final ObjectNode issue = result.withArray("issues").addObject();
-            issue.put("id", id).put("plan", "Read it.").put("size", "L");
+            issue.put("id", id).put("plan", plan).put("size", "L");
             issue.put("sizeWhy", "Two modules.").putArray("toBeChecked").add("The bound.");
         }
-        final byte[] bytes = result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        return () -> rig.takeResult(task, offer, bytes);
+        return result.toString();
     }
 
     static String started(final WritePathRig rig, final String to, final int n) throws Exception {

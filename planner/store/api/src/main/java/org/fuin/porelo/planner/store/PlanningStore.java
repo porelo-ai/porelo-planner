@@ -541,13 +541,26 @@ public interface PlanningStore {
 
     /**
      * Writes one command alone, checked on its target as read right before the write. A store that
-     * keeps its own lock writes it with its own call for it, which reads the board after.
+     * keeps its own lock writes it with its own call for it, which reads the board after. A stage's
+     * result over a part a person wrote since it was first judged is a conflict naming the part.
      *
      * @param command the command
      * @return written, or a conflict for the owner account
      * @throws StoreException a refusal, as the command's own call gives it
      */
     default Written writeAlone(final Command command) {
+        if (command instanceof Command.SaveResult save && !save.stood().isEmpty()) {
+            final List<String> taken =
+                    board().issue(save.issue())
+                            .map(issue -> taken(issue, save.result(), save.stood()))
+                            .orElse(List.of());
+            if (!taken.isEmpty()) {
+                return new Written.Conflict(
+                        taken.stream()
+                                .map(part -> CommandQueue.Known.Untold.THEIRS + part)
+                                .toList());
+            }
+        }
         return DirectQueue.one(this, command);
     }
 

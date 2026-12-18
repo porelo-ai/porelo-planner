@@ -110,6 +110,10 @@ final class RecordCodec {
             if (result instanceof ObjectNode handed && !handed.has("save")) {
                 handed.put("save", "");
             }
+            // One written before the parts were kept knows nothing of how they stood.
+            if (result instanceof ObjectNode handed && !handed.has("stood")) {
+                handed.putObject("stood");
+            }
         }
         for (final JsonNode run : tree.path("runs")) {
             if (run instanceof ObjectNode object && !object.has("plan")) {

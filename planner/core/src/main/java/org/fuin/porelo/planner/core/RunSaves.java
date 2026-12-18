@@ -374,7 +374,12 @@ final class RunSaves {
             for (final String id : left) {
                 final List<String> places = untold.changed().get(id);
                 if (places != null) {
-                    changed.put(id, CommandQueue.Known.Untold.theirs(places));
+                    final List<String> theirs = CommandQueue.Known.Untold.theirs(places);
+                    // One changed elsewhere is judged by how its parts stood once it is handed in
+                    // again, where the record keeps that.
+                    if (!theirs.isEmpty() || !known.stood().containsKey(id)) {
+                        changed.put(id, theirs);
+                    }
                 }
             }
             if (!changed.isEmpty()) {
@@ -385,8 +390,8 @@ final class RunSaves {
             }
         }
         final Snapshot unsure =
-                HandedResults.with(
-                        snapshot, offer, HandedResults.UNSURE, known.task(), left, List.of(), "");
+                HandedResults.waits(
+                        snapshot, offer, HandedResults.UNSURE, known.task(), left, known.stood());
         if (StageResults.atWork(unsure, offer)) {
             return unsure;
         }

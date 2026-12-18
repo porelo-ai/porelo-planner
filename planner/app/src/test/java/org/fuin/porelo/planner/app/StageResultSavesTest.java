@@ -255,6 +255,130 @@ class StageResultSavesTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "ANSWER_LOST, plan, Plan, NOTHING",
+        "ANSWER_LOST, size, Size, NOTHING",
+        "ANSWER_LOST, plan, Plan, LIMIT",
+        "ANSWER_LOST, plan, Plan, STOP",
+        "LIMIT, plan, Plan, NOTHING",
+        "LIMIT, size, Size, NOTHING",
+        "LIMIT, plan, Plan, STOP"
+    })
+    void whatAPersonWroteBeforeAResultIsHandedInAgainIsKeptAndTheResultRefusedNamingIt(
+            final Cut first, final String what, final String named, final Cut between)
+            throws Exception {
+        // Harm: the tracker's answer is lost or its limit puts the result off, a person writes the
+        // plan meanwhile, and the same result, handed in again, is written over their words.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", 1);
+            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
+            cut(rig, first, result);
+            assertThat(rig.tracker.held(issue).body()).as("nothing landed").doesNotContain("Read");
+
+            rig.tracker.personEdits(issue, what, issue);
+            cut(rig, between, result);
+            result.run();
+
+            assertThat(rig.tracker.personKept(issue, what, issue)).as("theirs").isTrue();
+            assertThat(rig.tracker.held(issue).body()).as("the plan").doesNotContain("Read it.");
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
+            assertThat(handed(rig).faults())
+                    .as("what the task reads")
+                    .singleElement()
+                    .satisfies(fault -> assertThat(fault).contains(issue, "its " + named));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ANSWER_LOST, NOTHING",
+        "ANSWER_LOST, LIMIT",
+        "ANSWER_LOST, STOP",
+        "LIMIT, NOTHING",
+        "LIMIT, STOP"
+    })
+    void aResultHandedInAgainOverNothingOfAPersonIsSavedWhole(final Cut first, final Cut between)
+            throws Exception {
+        // Harm: finished work is refused as changed though nobody wrote anything.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            cut(rig, first, result);
+            cut(rig, between, result);
+
+            result.run();
+
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            for (final String issue : rig.issuesOf(STORY)) {
+                assertThat(rig.tracker.held(issue).at("Analyzed")).as("%s moved", issue).isTrue();
+                assertThat(rig.tracker.held(issue).body())
+                        .as("the plan of %s, once", issue)
+                        .containsOnlyOnce("Read it.");
+            }
+            assertThat(rig.heldSaves()).as("nothing left for the person").isEmpty();
+        }
+    }
+
+    @Test
+    void anotherResultOfTheSameOfferIsHeldToHowThePartsStoodAtTheFirst() throws Exception {
+        // Harm: the task hands in other words after a lost answer, and they are written over what
+        // a person wrote since the first ones were judged.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", 1);
+            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
+            cut(rig, Cut.ANSWER_LOST, result);
+            final String offer = rig.work().snapshot().results().keySet().iterator().next();
+
+            rig.tracker.personEdits(issue, "plan", issue);
+            rig.takeResult(
+                    "build",
+                    offer,
+                    WritePaths.resultOf(rig, 1, "Read it twice.")
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+            assertThat(rig.tracker.personKept(issue, "plan", issue)).as("theirs").isTrue();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
+        }
+    }
+
+    /** What cuts a hand-in short with nothing of it written, or comes between two. */
+    private enum Cut {
+        NOTHING,
+        ANSWER_LOST,
+        LIMIT,
+        STOP
+    }
+
+    private static void cut(final WritePathRig rig, final Cut cut, final WritePathRig.Call result)
+            throws Exception {
+        switch (cut) {
+            case NOTHING -> {}
+            case ANSWER_LOST -> {
+                rig.tracker.unknownOutcome(words -> true);
+                org.assertj.core.api.Assertions.catchThrowable(result::run);
+                rig.tracker.unknownOutcome(words -> false);
+            }
+            case LIMIT -> {
+                final java.time.Duration wait = java.time.Duration.ofMinutes(2);
+                rig.tracker.gate(
+                        request -> {
+                            if (request.write()) {
+                                throw new org.fuin.porelo.issues.api.TrackerException(
+                                        new org.fuin.porelo.issues.api.Failure.RateLimited(
+                                                wait, "Too many calls."));
+                            }
+                        });
+                org.assertj.core.api.Assertions.catchThrowable(result::run);
+                rig.tracker.gate(null);
+                rig.clock.pass(wait.plusMinutes(1));
+            }
+            case STOP -> {
+                rig.end();
+                rig.start();
+            }
+        }
+    }
+
     /** A person edits the issue at the tracker once the result's first write begins. */
     private static void edits(final WritePathRig rig, final String issue, final String what) {
         final AtomicBoolean once = new AtomicBoolean();

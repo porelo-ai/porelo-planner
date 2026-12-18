@@ -561,6 +561,38 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aResultOverAPartAPersonWroteSinceItsJudgingIsAnsweredAsAConflictNamingIt()
+            throws Exception {
+        // Harm: a result put off is sent again on the file as a person left it meanwhile, and
+        // their plan is written over.
+        final LocalDirectoryStore store = store();
+        final NewIssue.Added added = issue(store);
+        store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
+        final Map<String, String> stood = store.stood(store().issue(added.id()));
+        final Path file = items.resolve("engine-1.md");
+        Files.writeString(file, Files.readString(file) + "\n## Plan\n\nTheirs.\n");
+        final Board read = store.refresh();
+        final String text = Files.readString(file);
+
+        final org.fuin.porelo.planner.store.Written written =
+                store.writeAlone(
+                        new org.fuin.porelo.planner.store.Command.SaveResult(
+                                "save/0",
+                                added.id(),
+                                analysis(added.id()),
+                                null,
+                                org.fuin.porelo.planner.store.Basis.of(read),
+                                org.fuin.porelo.planner.store.Recheck.none(),
+                                stood));
+
+        assertThat(Files.readString(file)).as("the file").isEqualTo(text);
+        assertThat(written)
+                .as("the answer")
+                .isEqualTo(
+                        new org.fuin.porelo.planner.store.Written.Conflict(List.of("THEIRS:Plan")));
+    }
+
+    @Test
     void aReadinessCheckMovesTheIssueAndAddsWhyItIsNotReadyOnceToItsFindings() throws Exception {
         // Harm: a readiness check sizes an issue or rewrites its body, loses why it went back, or
         // adds the reason again when the same save is sent after a move by hand.

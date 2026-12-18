@@ -81,6 +81,24 @@ class HandedResultsTest {
                                 1,
                                 ""),
                         new HandedResults.Handed(
+                                HandedResults.SAVED,
+                                "analyze",
+                                List.of("AA1"),
+                                List.of(),
+                                "",
+                                1,
+                                "",
+                                java.util.Map.of("AA1", java.util.Map.of("Plan", ""))),
+                        new HandedResults.Handed(
+                                HandedResults.UNSURE,
+                                "analyze",
+                                List.of("AA1"),
+                                List.of(),
+                                "",
+                                1,
+                                "",
+                                java.util.Map.of("AA2", java.util.Map.of("Plan", ""))),
+                        new HandedResults.Handed(
                                 HandedResults.REFUSED,
                                 "analyze",
                                 List.of("AA1"),
@@ -1333,7 +1351,8 @@ class HandedResultsTest {
                         offer.offer(),
                         "task",
                         List.of("AA1"),
-                        java.util.UUID.randomUUID().toString());
+                        java.util.UUID.randomUUID().toString(),
+                        java.util.Map.of());
         final Snapshot before = f.record.value;
 
         final WorkRefusal refused =
@@ -1357,7 +1376,8 @@ class HandedResultsTest {
                         offer.offer(),
                         "task",
                         List.of("AA1"),
-                        java.util.UUID.randomUUID().toString());
+                        java.util.UUID.randomUUID().toString(),
+                        java.util.Map.of());
 
         f.end(offer);
 
@@ -1376,7 +1396,12 @@ class HandedResultsTest {
             final Offered offer = f.started();
             f.record.value =
                     HandedResults.pending(
-                            f.record.value, offer.offer(), "task", List.of("AA1"), save);
+                            f.record.value,
+                            offer.offer(),
+                            "task",
+                            List.of("AA1"),
+                            save,
+                            java.util.Map.of());
 
             f.run.repair();
 
@@ -1404,7 +1429,13 @@ class HandedResultsTest {
         final Offered offer = f.started();
         final String save = java.util.UUID.randomUUID().toString();
         f.record.value =
-                HandedResults.pending(f.record.value, offer.offer(), "task", List.of("AA1"), save);
+                HandedResults.pending(
+                        f.record.value,
+                        offer.offer(),
+                        "task",
+                        List.of("AA1"),
+                        save,
+                        java.util.Map.of());
         f.queue.known.put(
                 save, new org.fuin.porelo.planner.store.CommandQueue.Known.Written(List.of("AA1")));
 
@@ -1419,6 +1450,38 @@ class HandedResultsTest {
         assertThat(f.store.attempts).as("the store is not asked").isZero();
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "body, true, UNSURE",
+        "THEIRS:Plan, true, REFUSED",
+        "body, false, REFUSED"
+    })
+    void atOpenAResultIsRefusedForAChangeOfItsOwnPartsAloneWhereItIsKnownHowTheyStood(
+            final String place, final boolean known, final String status) {
+        // Harm: a title edited as the planner started has the finished work refused for good, or
+        // a result nobody can judge any more is sent over a person's plan.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final String save = java.util.UUID.randomUUID().toString();
+        final java.util.Map<String, java.util.Map<String, String>> stood =
+                known ? java.util.Map.of("AA1", java.util.Map.of("Plan", "")) : java.util.Map.of();
+        f.record.value =
+                HandedResults.pending(
+                        f.record.value, offer.offer(), "task", List.of("AA1"), save, stood);
+        f.queue.known.put(
+                save,
+                new org.fuin.porelo.planner.store.CommandQueue.Known.Untold(
+                        List.of(), java.util.Map.of("AA1", List.of(place))));
+
+        f.run.repair();
+
+        final HandedResults.Handed handed = f.record.value.results().get(offer.offer());
+        assertThat(handed.status()).as("the result").isEqualTo(status);
+        assertThat(handed.stood())
+                .as("how its parts stood, kept until it is told for good")
+                .isEqualTo(status.equals("UNSURE") ? stood : java.util.Map.of());
+    }
+
     @Test
     void atOpenALateResultTheQueueKeptWrittenAsksNothingAnyMore() {
         // Harm: the issues stand in their done state and ask the person for a step that was made,
@@ -1431,7 +1494,13 @@ class HandedResultsTest {
                 .isEqualTo("NEXT_STEP_UNAVAILABLE");
         final String save = java.util.UUID.randomUUID().toString();
         f.record.value =
-                HandedResults.pending(f.record.value, offer.offer(), "task", List.of("AA1"), save);
+                HandedResults.pending(
+                        f.record.value,
+                        offer.offer(),
+                        "task",
+                        List.of("AA1"),
+                        save,
+                        java.util.Map.of());
         f.queue.known.put(
                 save, new org.fuin.porelo.planner.store.CommandQueue.Known.Written(List.of("AA1")));
 
@@ -1477,7 +1546,8 @@ class HandedResultsTest {
                         offer.offer(),
                         "task",
                         List.of("AA1"),
-                        java.util.UUID.randomUUID().toString());
+                        java.util.UUID.randomUUID().toString(),
+                        java.util.Map.of());
         f.end(offer);
 
         f.run.repair();

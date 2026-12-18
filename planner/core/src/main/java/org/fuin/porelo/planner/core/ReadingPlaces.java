@@ -1561,7 +1561,7 @@ final class ReadingPlaces {
             final Offer known,
             final String task,
             final Ended ended) {
-        final HandedResults.Handed handed = snapshot.results().get(known.id());
+        final HandedResults.Handed handed = HandedResults.told(snapshot, known.id());
         if (handed != null
                 && (HandedResults.SAVED.equals(handed.status())
                         || HandedResults.again(handed)

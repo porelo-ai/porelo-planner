@@ -345,6 +345,63 @@ class SaveStopsTest {
     }
 
     @Test
+    void whatAPersonWroteAfterAStopBeforeTheOutboxTookTheResultIsKept() throws Exception {
+        // Harm: the planner stops as it notes a result, a person writes a plan while it is off,
+        // and the result handed in again is written over their words.
+        final Path state = state("stopped");
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final String edited = rig.issuesOf(STORY).get(1);
+
+            new SaveStops(rig, state)
+                    .after(
+                            result,
+                            SaveStops.Step.NOTE,
+                            () -> rig.tracker.personEdits(edited, "plan", edited));
+            result.run();
+
+            assertThat(rig.tracker.personKept(edited, "plan", edited)).as("theirs").isTrue();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
+            assertThat(handed(rig).issues()).as("refused").containsExactly(edited);
+        }
+    }
+
+    @Test
+    void aTitleAPersonWroteAsTheStartSendsTheResultAgainDoesNotRefuseIt() throws Exception {
+        // Harm: a title edited in the moment between the start's read and its write has the
+        // stage's finished work refused for good.
+        final Path state = state("stopped");
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final String edited = rig.issuesOf(STORY).get(1);
+            final java.util.concurrent.atomic.AtomicBoolean once =
+                    new java.util.concurrent.atomic.AtomicBoolean();
+
+            new SaveStops(rig, state)
+                    .after(
+                            result,
+                            SaveStops.Step.BEGIN,
+                            () ->
+                                    rig.atCall =
+                                            method -> {
+                                                if (method.equals("judgment")
+                                                        && once.compareAndSet(false, true)) {
+                                                    rig.tracker.personEdits(
+                                                            edited, "title", edited);
+                                                }
+                                            });
+            assertThat(once).as("edited before the write").isTrue();
+            assertThat(handed(rig).status()).as("not refused").isNotEqualTo(HandedResults.REFUSED);
+
+            result.run();
+
+            assertThat(rig.tracker.personKept(edited, "title", edited)).as("theirs").isTrue();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            at(rig, "Analyzed");
+        }
+    }
+
+    @Test
     void aResultOfWhichAPartOfAnIssueLandedIsCompletedAfterAStop() throws Exception {
         // Harm: the tracker took some of an issue's writes before the stop, which count as a
         // person's, so the rest of the finished work is refused.

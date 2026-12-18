@@ -1898,7 +1898,14 @@ class WorkRecordTest {
         final String offer = "00000000-0000-0000-0000-000000000004";
         final HandedResults.Handed handed =
                 new HandedResults.Handed(
-                        HandedResults.UNSURE, "task", List.of("AA1"), List.of(), "", 2, "");
+                        HandedResults.UNSURE,
+                        "task",
+                        List.of("AA1"),
+                        List.of(),
+                        "",
+                        2,
+                        "",
+                        Map.of("AA1", Map.of("Plan", "", "Size", "M")));
         final Run run = writeTaskRecord("workstation");
         final var environment = Map.of("XDG_STATE_HOME", directory.toString());
         try (WorkRecord records = new WorkRecord(environment, false)) {
@@ -1923,6 +1930,23 @@ class WorkRecordTest {
             assertThat(record.latest().results())
                     .as("the offer's outcome after a restart and its repair")
                     .isEqualTo(Map.of(offer, handed));
+        }
+
+        // As written before it kept how the parts stood.
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final ObjectNode document = (ObjectNode) json.readTree(Files.readString(file));
+        assertThat(((ObjectNode) document.path("results").path(offer)).remove("stood"))
+                .as("the record keeps how the parts stood")
+                .isNotNull();
+        Files.writeString(file, json.writeValueAsString(document));
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            final HandedResults.Handed older =
+                    records.open("project", "https://example.org/store.git", null)
+                            .locked(session -> session.read().results())
+                            .get(offer);
+            assertThat(older.status()).as("the older result").isEqualTo(HandedResults.UNSURE);
+            assertThat(older.stood()).as("how its parts stood").isEmpty();
         }
     }
 
