@@ -1460,7 +1460,9 @@ final class CommandRunner implements CommandQueue {
             return outcome;
         }
         final boolean versions = !window.isEmpty() || !caller.isEmpty();
-        if (!versions && ofRun || outbox.stopped(group)) {
+        if (!versions && ofRun
+                || outbox.stopped(group)
+                || outbox.saved(group).filter(CommandOutbox.Saved::stopped).isPresent()) {
             // A run's is told by its run; one of which a command was refused did not end written.
             return outcome;
         }
@@ -2060,16 +2062,33 @@ final class CommandRunner implements CommandQueue {
         }
         final @Nullable Board board = after(answer, written);
         if (run.answered() && !run.ofRun()) {
+            told(run, board);
+        } else if (!run.ofRun() && answer.board() == null) {
             try {
-                outbox.refusedFor(run.group(), board == null ? "" : board.revision().value());
+                outbox.leftInPart(run.group(), left(board, run.targets().values()));
             } catch (final RuntimeException unkept) {
                 LOG.warn(
-                        "Group {} was refused and its caller told, but it stays held: {}",
+                        "What the written part of group {} left could not be kept: {}",
                         LogText.of(run.group()),
                         cause(unkept));
             }
         }
         return refused(run, false);
+    }
+
+    /** Has the outbox end a refused group, now or once its rest ended, as its caller is told. */
+    private void told(final Run run, final @Nullable Board board) {
+        try {
+            outbox.refusedFor(
+                    run.group(),
+                    board == null ? "" : board.revision().value(),
+                    left(board, run.targets().values()));
+        } catch (final RuntimeException unkept) {
+            LOG.warn(
+                    "Group {} was refused and its caller told, but it stays held: {}",
+                    LogText.of(run.group()),
+                    cause(unkept));
+        }
     }
 
     /** The refusal of a group for its first command that does not stand. */
@@ -2379,7 +2398,13 @@ final class CommandRunner implements CommandQueue {
                         run.created(),
                         until,
                         limit == null ? Objects.requireNonNull(busy(waits, by)) : limit);
-        return run.stopped().isEmpty() ? waiting : refused(run, true);
+        if (run.stopped().isEmpty()) {
+            return waiting;
+        }
+        if (run.answered()) {
+            told(run, board);
+        }
+        return refused(run, true);
     }
 
     /** Has a group put back to wait run again once its wait passed, and answers it held so long. */
@@ -2416,7 +2441,7 @@ final class CommandRunner implements CommandQueue {
     private void unforeseen(final String group, final Throwable why) {
         final @Nullable Throwable unforeseen = CommandOutbox.Why.unforeseen(why);
         if (unforeseen != null) {
-            UnforeseenLog.save(LOG, outbox.project(), group, unforeseen);
+            UnforeseenLog.save(LOG, LogText.of(outbox.project()), LogText.of(group), unforeseen);
         }
     }
 

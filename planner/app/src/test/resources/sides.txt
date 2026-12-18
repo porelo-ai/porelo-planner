@@ -130,6 +130,7 @@ app.Refusal neutral
 app.ReleaseNotes tracker
 app.ReportReading planner
 app.RequestBodies neutral
+app.ResultValues tracker
 app.RunController wiring
 app.RunnerQueues tracker
 app.SaveHolds neutral
@@ -156,6 +157,7 @@ app.TrackerController tracker
 app.TrackerQueryController tracker
 app.TrackerRequests tracker
 app.TrackerService tracker
+app.UnforeseenLog neutral
 app.UnitReload neutral
 app.UnknownOutcomes tracker
 app.WholeNumbers neutral

@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.slf4j.Logger;
 
 /**
@@ -25,8 +24,8 @@ final class UnforeseenLog {
      * Logs what broke a save as one warning, unless it was logged before.
      *
      * @param log the log of the class that met it
-     * @param project the save's project
-     * @param save the save's id
+     * @param project the save's project, safe to log
+     * @param save the save's id, safe to log
      * @param failure what broke it
      */
     static void save(
@@ -34,7 +33,7 @@ final class UnforeseenLog {
         if (!LOGGED.add(failure)) {
             return;
         }
-        final List<Object> values = new ArrayList<>(List.of(LogText.of(save), LogText.of(project)));
+        final List<Object> values = new ArrayList<>(List.of(save, project));
         final StringBuilder format =
                 new StringBuilder("The save {} of project {} failed for a reason nobody foresaw: ");
         Problems.chain(failure, format, values);

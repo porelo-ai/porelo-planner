@@ -119,14 +119,14 @@ final class OutboxRecovery {
             return entry.to(State.DONE, Why.NONE);
         }
         if (!showable(command)) {
-            return entry.to(State.HELD, new Why("PartlySaved", subject(entry.target()), ""));
+            return entry.to(State.HELD, Why.kept("PartlySaved", entry.target(), "", List.of(), ""));
         }
         final String judged = entry.judged().get(entry.target());
         final Version now = Basis.of(board).of(entry.target());
         if (judged != null && now != null && now.value().equals(judged)) {
             return entry.to(State.QUEUED, Why.NONE).resumed(true);
         }
-        return entry.to(State.HELD, new Why("Changed", subject(entry.target()), ""));
+        return entry.to(State.HELD, Why.kept("Changed", entry.target(), "", List.of(), ""));
     }
 
     /**
@@ -164,16 +164,12 @@ final class OutboxRecovery {
         return ids;
     }
 
-    static String subject(final String target) {
-        return new Why("Changed", target, "").sound() ? target : "";
-    }
-
     /** Keeps a source's open groups aside, every command of them held, never run again. */
     static List<Earlier> keptAside(
             final List<Earlier> kept, final Source old, final List<Entry> list, final Clock clock) {
         final List<Entry> held = new ArrayList<>();
         for (final Entry entry : list) {
-            final Why changed = new Why("Changed", subject(entry.target()), "");
+            final Why changed = Why.kept("Changed", entry.target(), "", List.of(), "");
             held.add(
                     entry.state() == State.IN_FLIGHT
                             // A try begun on the other source ends here.

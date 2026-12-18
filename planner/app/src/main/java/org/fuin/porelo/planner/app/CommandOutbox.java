@@ -91,6 +91,12 @@ final class CommandOutbox implements AutoCloseable {
     /** The most groups written whole the file keeps, the newest. */
     static final int MOST_WRITTEN = 1000;
 
+    /**
+     * The longest a command waits before the tracker is asked again: one that asked for more is
+     * asked once a day, and tells its wait anew, so no wait is endless.
+     */
+    static final java.time.Duration MOST_WAIT = java.time.Duration.ofDays(1);
+
     /** The most characters a reason's subject holds. */
     static final int MOST_SUBJECT = 256;
 
@@ -187,32 +193,57 @@ final class CommandOutbox implements AutoCloseable {
          * it is, the kind the window knows.
          */
         static Why of(final Throwable cause) {
-            final Why why =
-                    cause instanceof StoreException refusal
-                                    && !(refusal instanceof StoreException.Fault)
-                            ? new Why(
-                                    refusal instanceof StoreException.Unreachable
-                                            ? "Unreachable"
-                                            : refusal.getClass().getSimpleName(),
-                                    refusal.subject(),
-                                    refusal instanceof StoreException.NoForgeAccess access
-                                                    && access.right() != null
-                                            ? access.right()
-                                            : "")
-                            : new Why("NotOffered", "", "");
-            final Why kept = why.sound() ? why : new Why(why.name(), "", "");
             final @Nullable Throwable unforeseen = unforeseen(cause);
-            if (unforeseen == null) {
-                return kept;
+            final String thrown = unforeseen == null ? "" : unforeseen.getClass().getSimpleName();
+            if (!(cause instanceof StoreException refusal)
+                    || refusal instanceof StoreException.Fault) {
+                return kept("NotOffered", "", "", List.of(), thrown);
             }
-            final Why named =
-                    new Why(
-                            kept.name(),
-                            kept.subject(),
-                            kept.right(),
-                            kept.places(),
-                            unforeseen.getClass().getSimpleName());
-            return named.sound() ? named : kept;
+            final @Nullable String right =
+                    refusal instanceof StoreException.NoForgeAccess access ? access.right() : null;
+            return kept(
+                    refusal.getClass().getSimpleName(),
+                    refusal.subject(),
+                    right == null ? "" : right,
+                    List.of(),
+                    thrown);
+        }
+
+        /** A refusal as a run or a call told it, in the words the file may keep. */
+        static Why of(final SaveFailure told) {
+            final @Nullable String right = told.right();
+            return kept(told.name(), told.subject(), right == null ? "" : right, List.of(), "");
+        }
+
+        /**
+         * The reason the file keeps for a refusal: every reason written is made here, so none is
+         * one the next start refuses with the whole file. A tracker that limits its calls or has
+         * not answered its board yet is kept as Unreachable, the kind the window knows; any other
+         * kind not known as NotOffered. What else cannot be kept is left out.
+         */
+        static Why kept(
+                final String name,
+                final String subject,
+                final String right,
+                final List<String> places,
+                final String thrown) {
+            final String kind =
+                    switch (name) {
+                        case "RateLimited", "Loading" -> "Unreachable";
+                        default -> REASONS.contains(name) ? name : "NotOffered";
+                    };
+            final String by = CLASS.matcher(thrown).matches() ? thrown : "";
+            final Why whole = new Why(kind, subject, right, places, by);
+            if (whole.sound()) {
+                return whole;
+            }
+            final Why placed = new Why(kind, "", "", places, by);
+            if (placed.sound()) {
+                return placed;
+            }
+            final Why bare = new Why(kind, "", "", List.of(), by);
+            // An access refused at an address that cannot be kept is a login refused.
+            return bare.sound() ? bare : new Why("CredentialRefused", "", "", List.of(), by);
         }
 
         /**
@@ -769,6 +800,7 @@ final class CommandOutbox implements AutoCloseable {
      *     newest {@link #MOST_WRITTEN} kept
      * @param ended the number of the newest group that ended, counted up by one for each and never
      *     taken back when a group kept makes room
+     * @param parts what is known of the groups of this source that stand in part
      */
     record Document(
             int format,
@@ -778,11 +810,53 @@ final class CommandOutbox implements AutoCloseable {
             List<Earlier> earlier,
             List<RecordDue> recordsDue,
             List<Saved> written,
-            long ended) {
+            long ended,
+            List<Part> parts) {
 
-        /** Copies the groups ended. */
+        /** Copies the groups ended and those that stand in part. */
         Document {
             written = List.copyOf(written);
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /**
+     * What is known of a group while only a part of it stands, kept until it leaves the commands,
+     * so a later write or a restart ends it as one that ended in one write.
+     *
+     * @param group the group's id
+     * @param told the ids of its refused commands, and those held behind them, whose refusal its
+     *     caller was told
+     * @param made what its creates made, by the command's id
+     * @param left the version its written part left of each item it wrote, by item id, kept for a
+     *     window's group and only for an item whose version showed its write alone
+     */
+    record Part(String group, List<String> told, Map<String, Made> made, Map<String, String> left) {
+
+        /** Copies the ids, what was made and the versions. */
+        Part {
+            told = List.copyOf(told);
+            made = Map.copyOf(made);
+            left = Map.copyOf(left);
+        }
+
+        /** Whether nothing is known of it. */
+        boolean none() {
+            return told.isEmpty() && made.isEmpty() && left.isEmpty();
+        }
+    }
+
+    /**
+     * What a create made.
+     *
+     * @param item the item's id
+     * @param issues the ids of the issues made with it
+     */
+    record Made(String item, List<String> issues) {
+
+        /** Copies the issues. */
+        Made {
+            issues = List.copyOf(issues);
         }
     }
 
@@ -1199,6 +1273,9 @@ final class CommandOutbox implements AutoCloseable {
     /** The number of the newest group that ended. */
     private long ended;
 
+    /** What is known of the groups of this source that stand in part. */
+    private List<Part> parts = List.of();
+
     private final Map<String, Command> live = new HashMap<>();
 
     /** The groups the planner sends again on its own after an untold try, while they run. */
@@ -1420,17 +1497,21 @@ final class CommandOutbox implements AutoCloseable {
         final long numbered = read == null ? 0 : read.ended();
         // A group found wholly written leaves the commands kept written, as one that ended in a
         // run does, so its state is never told as a save that does not exist.
-        final Ending ending = leaving(now, saved, numbered, Map.of(), null);
+        final List<Part> known =
+                read == null || !read.source().equals(source) ? List.of() : read.parts();
+        final Ending ending = leaving(now, nextDue, saved, numbered, known, Map.of(), null);
+        final List<Entry> stay = OutboxRecovery.pruned(ending.without(now), nextDue);
         final Document next =
                 new Document(
                         FORMAT,
                         project,
                         source,
-                        OutboxRecovery.pruned(now, nextDue),
+                        stay,
                         OutboxRecovery.prunedKept(kept),
                         nextDue,
-                        newest(ending.written()),
-                        ending.ended());
+                        newest(ending.written(), needed(stay)),
+                        ending.ended(),
+                        standing(known, stay));
         if (read == null
                 ? !next.entries().isEmpty() || !next.earlier().isEmpty()
                 : !next.equals(read)) {
@@ -1441,6 +1522,7 @@ final class CommandOutbox implements AutoCloseable {
         recordsDue = next.recordsDue();
         written = next.written();
         ended = next.ended();
+        parts = next.parts();
         // Those of another source are kept no more, which is not the same as never come.
         went(
                 read != null && !read.source().equals(source) ? read.written() : ending.written(),
@@ -1504,6 +1586,7 @@ final class CommandOutbox implements AutoCloseable {
                     entries = List.copyOf(next);
                     went(written, kept);
                     written = List.copyOf(kept);
+                    parts = document.parts();
                     group.commands().forEach(command -> live.put(command.id(), command));
                 });
     }
@@ -1518,9 +1601,20 @@ final class CommandOutbox implements AutoCloseable {
             final List<RecordDue> due,
             final List<Saved> kept,
             final long number) {
+        return fitted(next, due, kept, number, standing(parts, next));
+    }
+
+    /** As {@link #fitted(List, List, List, long)}, with what is known of those in part. */
+    private Document fitted(
+            final List<Entry> next,
+            final List<RecordDue> due,
+            final List<Saved> kept,
+            final long number,
+            final List<Part> known) {
         final Set<String> needed = needed(next);
-        final List<Saved> keep = new ArrayList<>(newest(kept));
-        Document document = new Document(FORMAT, project, source, next, earlier, due, keep, number);
+        final List<Saved> keep = new ArrayList<>(newest(kept, needed));
+        Document document =
+                new Document(FORMAT, project, source, next, earlier, due, keep, number, known);
         int over = worst(document) - (MOST - RESERVE);
         while (over > 0) {
             // As many at once as make the room by their own size, measured again after.
@@ -1535,7 +1629,8 @@ final class CommandOutbox implements AutoCloseable {
                     freed += OutboxFile.size(saved);
                 }
             }
-            document = new Document(FORMAT, project, source, next, earlier, due, keep, number);
+            document =
+                    new Document(FORMAT, project, source, next, earlier, due, keep, number, known);
             if (!any) {
                 return document;
             }
@@ -1544,11 +1639,96 @@ final class CommandOutbox implements AutoCloseable {
         return document;
     }
 
-    /** The newest {@link #MOST_WRITTEN} groups ended. */
-    private static List<Saved> newest(final List<Saved> kept) {
-        return kept.size() > MOST_WRITTEN
-                ? kept.subList(kept.size() - MOST_WRITTEN, kept.size())
-                : kept;
+    /**
+     * The groups ended, at most {@link #MOST_WRITTEN}: the oldest give way first, and those a group
+     * still waiting is judged behind only once no other is left.
+     */
+    private static List<Saved> newest(final List<Saved> kept, final Set<String> needed) {
+        int over = kept.size() - MOST_WRITTEN;
+        if (over <= 0) {
+            return kept;
+        }
+        final List<Saved> stay = new ArrayList<>(kept.size());
+        for (int at = 0; at < kept.size(); at++) {
+            final Saved each = kept.get(at);
+            // The newest always stays: it is the one that just ended.
+            if (over > 0 && at < kept.size() - 1 && !needed.contains(each.group())) {
+                over--;
+            } else {
+                stay.add(each);
+            }
+        }
+        return over > 0 ? stay.subList(over, stay.size()) : stay;
+    }
+
+    /**
+     * What is known of the groups that still stand in part among the commands given: a refusal told
+     * only while its command stays refused, and what was made or left only by commands that stand.
+     */
+    private static List<Part> standing(final List<Part> known, final List<Entry> list) {
+        if (known.isEmpty()) {
+            return known;
+        }
+        final Map<String, List<Entry>> groups = groups(list);
+        final List<Part> stand = new ArrayList<>();
+        for (final Part part : known) {
+            final List<Entry> of = groups.getOrDefault(part.group(), List.of());
+            if (of.stream().allMatch(e -> e.state() == State.DONE) || ofRun(of.getFirst())) {
+                continue;
+            }
+            final Set<String> stopped = new HashSet<>();
+            final Set<String> done = new HashSet<>();
+            final Set<String> wrote = new HashSet<>();
+            for (final Entry entry : of) {
+                if (entry.stopped()) {
+                    stopped.add(entry.id());
+                } else if (entry.state() == State.DONE) {
+                    done.add(entry.id());
+                    wrote.add(entry.target());
+                }
+            }
+            final Map<String, Made> made = new LinkedHashMap<>(part.made());
+            made.keySet().retainAll(done);
+            final Map<String, String> left = new LinkedHashMap<>(part.left());
+            left.keySet().retainAll(wrote);
+            final Part now =
+                    new Part(
+                            part.group(),
+                            part.told().stream().filter(stopped::contains).toList(),
+                            made,
+                            of.getFirst().window().isEmpty() ? Map.of() : left);
+            if (!now.none()) {
+                stand.add(now);
+            }
+        }
+        return List.copyOf(stand);
+    }
+
+    /** What is known of a group that stands in part, or nothing. */
+    private static Part part(final List<Part> known, final String group) {
+        return known.stream()
+                .filter(each -> each.group().equals(group))
+                .findFirst()
+                .orElseGet(() -> new Part(group, List.of(), Map.of(), Map.of()));
+    }
+
+    /** The parts given with one put in the place of what was known of its group. */
+    private static List<Part> with(final List<Part> known, final Part part) {
+        final List<Part> all = new ArrayList<>(known);
+        all.removeIf(each -> each.group().equals(part.group()));
+        all.add(part);
+        return all;
+    }
+
+    private static Map<String, List<Entry>> groups(final List<Entry> list) {
+        final Map<String, List<Entry>> groups = new LinkedHashMap<>();
+        list.forEach(e -> groups.computeIfAbsent(e.group(), id -> new ArrayList<>()).add(e));
+        return groups;
+    }
+
+    /** Whether a command is a story's run's, which tells by itself how its group ended. */
+    private static boolean ofRun(final Entry entry) {
+        return !entry.story().isEmpty() && entry.window().isEmpty() && entry.caller().isEmpty();
     }
 
     /** The groups those still waiting or under way are judged behind. */
@@ -1558,8 +1738,22 @@ final class CommandOutbox implements AutoCloseable {
         return needed;
     }
 
-    /** The groups kept as ended with the number of the newest. */
-    private record Ending(List<Saved> written, long ended) {}
+    /**
+     * The groups kept as ended with the number of the newest.
+     *
+     * @param written the groups ended
+     * @param ended the number of the newest
+     * @param refused the ids of those that end refused now, whose commands leave the file
+     */
+    private record Ending(List<Saved> written, long ended, Set<String> refused) {
+
+        /** The commands given without those of the groups that end refused. */
+        List<Entry> without(final List<Entry> list) {
+            return refused.isEmpty()
+                    ? list
+                    : list.stream().filter(e -> !refused.contains(e.group())).toList();
+        }
+    }
 
     /**
      * What a group written whole left, told with the write that ends it.
@@ -1572,53 +1766,61 @@ final class CommandOutbox implements AutoCloseable {
 
     /**
      * Keeps each group every command of which now stands as ended, in the same write that ends it,
-     * so there is no moment in which a save the outbox took is told as one it never had.
+     * so there is no moment in which a save the outbox took is told as one it never had. One whose
+     * rest now stands beside commands whose refusal its caller was told ends refused.
      *
      * @param next the commands as they are to stand
+     * @param due the records due then
      * @param kept the groups ended so far
      * @param number the number of the newest of them
-     * @param created what each create made, by its command's id
+     * @param known what is known of the groups that stood in part before
+     * @param created what each create of this write made, by its command's id
      * @param left what the group this write ends left, or null when it is not known yet
      */
     private Ending leaving(
             final List<Entry> next,
+            final List<RecordDue> due,
             final List<Saved> kept,
             final long number,
+            final List<Part> known,
             final Map<String, CommandOutcome.Created> created,
             final @Nullable Left left) {
-        final Map<String, List<Entry>> groups = new LinkedHashMap<>();
-        next.forEach(e -> groups.computeIfAbsent(e.group(), id -> new ArrayList<>()).add(e));
+        final Map<String, List<Entry>> groups = groups(next);
+        final Set<String> refused = new HashSet<>();
         final Set<String> needed = needed(next);
         final List<Saved> all = new ArrayList<>(kept);
         long count = number;
         for (final Map.Entry<String, List<Entry>> each : groups.entrySet()) {
             final List<Entry> of = each.getValue();
             final Entry first = of.getFirst();
-            if (of.stream().anyMatch(e -> e.state() != State.DONE)
-                    || all.stream().anyMatch(saved -> saved.group().equals(each.getKey()))
-                    || !first.story().isEmpty()
-                            && first.window().isEmpty()
-                            && first.caller().isEmpty()
-                            // A stage's result is asked for by its hand-in, also after a stop.
-                            && !first.kind().equals(RESULT_KIND)) {
+            // A stage's result is asked for by its hand-in, also after a stop.
+            if (ofRun(first) && !first.kind().equals(RESULT_KIND)
+                    || all.stream().anyMatch(saved -> saved.group().equals(each.getKey()))) {
                 continue;
             }
-            final Set<String> items = new java.util.LinkedHashSet<>();
-            for (final Entry entry : of) {
-                final CommandOutcome.@Nullable Created made = created.get(entry.id());
-                if (made == null) {
-                    items.add(entry.target());
-                } else {
-                    items.add(made.item());
-                    items.addAll(made.issues());
-                }
-            }
+            final Part part = part(known, each.getKey());
             final boolean told = left != null && left.group().equals(each.getKey());
-            final Map<String, String> versions =
-                    told ? new HashMap<>(java.util.Objects.requireNonNull(left).left()) : Map.of();
+            final Map<String, String> versions = new HashMap<>(part.left());
             if (told) {
-                versions.keySet().retainAll(items);
+                versions.putAll(java.util.Objects.requireNonNull(left).left());
             }
+            final Map<String, Made> made = new HashMap<>(part.made());
+            created.forEach((id, one) -> made.put(id, new Made(one.item(), one.issues())));
+            if (of.stream().anyMatch(e -> e.state() != State.DONE)) {
+                if (toldWhole(of, part.told(), due)) {
+                    all.add(
+                            refusal(
+                                    of,
+                                    told ? java.util.Objects.requireNonNull(left).revision() : "",
+                                    made,
+                                    versions,
+                                    ++count));
+                    refused.add(each.getKey());
+                }
+                continue;
+            }
+            final Set<String> items = items(of, made);
+            versions.keySet().retainAll(items);
             all.add(
                     new Saved(
                             each.getKey(),
@@ -1637,7 +1839,48 @@ final class CommandOutbox implements AutoCloseable {
                             Map.of(),
                             List.of()));
         }
-        return new Ending(List.copyOf(all), count);
+        return new Ending(List.copyOf(all), count, refused);
+    }
+
+    /** The items the commands given wrote, what a create made in the place of its target. */
+    private static Set<String> items(final List<Entry> of, final Map<String, Made> made) {
+        final Set<String> items = new java.util.LinkedHashSet<>();
+        for (final Entry entry : of) {
+            final @Nullable Made one = made.get(entry.id());
+            if (one == null) {
+                items.add(entry.target());
+            } else {
+                items.add(one.item());
+                items.addAll(one.issues());
+            }
+        }
+        return items;
+    }
+
+    /**
+     * Whether a group has nothing left to send or to record and its caller was told of every
+     * command of it that does not stand, none of which may stand.
+     */
+    private static boolean toldWhole(
+            final List<Entry> of,
+            final java.util.Collection<String> told,
+            final List<RecordDue> due) {
+        final Set<String> ids = new HashSet<>();
+        of.forEach(e -> ids.add(e.id()));
+        return of.stream().anyMatch(e -> e.state() == State.REFUSED)
+                && of.stream()
+                        .allMatch(
+                                e ->
+                                        e.state() == State.DONE
+                                                || surelyUnwritten(e) && told.contains(e.id()))
+                && due.stream().noneMatch(mark -> ids.contains(mark.id()));
+    }
+
+    /** Whether a command was refused, or held behind one that was, with nothing of it written. */
+    private static boolean surelyUnwritten(final Entry entry) {
+        return entry.stopped()
+                && !entry.resumed()
+                && (entry.state() == State.REFUSED || entry.tries().isEmpty());
     }
 
     /**
@@ -1666,7 +1909,7 @@ final class CommandOutbox implements AutoCloseable {
      * left of the items they wrote, the later group's over the earlier's, and writes them so before
      * any call of the group: the person's own earlier move is then no change to refuse it for,
      * while a change by anyone else since is still refused. An item no group behind it left a
-     * version of, as one refused, held or not read after its write, keeps the version it was judged
+     * version of, as one not written or not read after its write, keeps the version it was judged
      * on.
      *
      * @param group the group's id
@@ -1677,6 +1920,8 @@ final class CommandOutbox implements AutoCloseable {
         final List<Entry> of = group(group);
         final Map<String, String> left = new HashMap<>();
         for (final String earlier : of.getFirst().behind()) {
+            // One refused or held in part left what its written part left.
+            left.putAll(part(parts, earlier).left());
             written.stream()
                     .filter(saved -> saved.group().equals(earlier))
                     .findFirst()
@@ -1802,28 +2047,68 @@ final class CommandOutbox implements AutoCloseable {
      * Ends a group refused before anything uncertain was written whose caller is answered so: it
      * leaves the commands, nothing of it is held, and its reason and what it would have written can
      * be read as long as it is kept. One with a command waiting, begun, held as it may stand, or
-     * with a record still due stays as it is.
+     * with a record still due stays, and leaves by itself once that ended, as its caller was told
+     * of those refused now.
      *
      * @param group the group's id
      * @param revision the board's revision after it, empty when none was read
+     * @param left the version its written part left of each item whose version showed it alone
      * @return whether it left
      */
-    synchronized boolean refusedFor(final String group, final String revision) {
+    synchronized boolean refusedFor(
+            final String group, final String revision, final Map<String, String> left) {
         running();
         final List<Entry> of = entries.stream().filter(e -> e.group().equals(group)).toList();
-        final Set<String> ids = new HashSet<>();
-        of.forEach(e -> ids.add(e.id()));
-        if (of.stream().noneMatch(e -> e.state() == State.REFUSED)
-                || of.stream().anyMatch(e -> e.goes() || e.stopped() && e.resumed())
-                || of.stream().anyMatch(e -> e.state() == State.HELD && !e.tries().isEmpty())
-                || recordsDue.stream().anyMatch(mark -> ids.contains(mark.id()))) {
+        final List<String> told =
+                of.stream().filter(CommandOutbox::surelyUnwritten).map(Entry::id).toList();
+        final Part known = part(parts, group);
+        final Map<String, String> versions = new HashMap<>(known.left());
+        versions.putAll(left);
+        if (!toldWhole(of, told, recordsDue)) {
+            kept(new Part(group, told, known.made(), versions));
             return false;
         }
         ended(
-                refusal(of, revision),
+                refusal(of, revision, known.made(), versions, ended + 1),
                 entries.stream().filter(e -> !e.group().equals(group)).toList(),
                 recordsDue);
         return true;
+    }
+
+    /**
+     * Keeps what the written part of a group that stays left, read after its write, so a group
+     * queued behind it is judged on it.
+     *
+     * @param group the group's id
+     * @param left the version left of each item whose version showed the group's write alone
+     */
+    synchronized void leftInPart(final String group, final Map<String, String> left) {
+        running();
+        final Part known = part(parts, group);
+        final Map<String, String> versions = new HashMap<>(known.left());
+        versions.putAll(left);
+        kept(new Part(group, known.told(), known.made(), versions));
+    }
+
+    /** Writes what is known of a group that stands in part, if that is more than the file holds. */
+    private void kept(final Part part) {
+        final List<Part> next = standing(with(parts, part), entries);
+        if (Set.copyOf(next).equals(Set.copyOf(parts))) {
+            return;
+        }
+        disk.write(
+                new Document(
+                        FORMAT,
+                        project,
+                        source,
+                        entries,
+                        earlier,
+                        recordsDue,
+                        written,
+                        ended,
+                        next),
+                MOST,
+                () -> parts = next);
     }
 
     /** Keeps a group as ended beside the commands and marks given, in one write of the file. */
@@ -1845,9 +2130,20 @@ final class CommandOutbox implements AutoCloseable {
             // The save that just ended is kept whatever gave way for it.
             final List<Saved> with = new ArrayList<>(document.written());
             with.add(saved);
-            document = new Document(FORMAT, project, source, next, earlier, due, with, number);
+            document =
+                    new Document(
+                            FORMAT,
+                            project,
+                            source,
+                            next,
+                            earlier,
+                            due,
+                            with,
+                            number,
+                            document.parts());
         }
         final List<Saved> settled = document.written();
+        final List<Part> stand = document.parts();
         final Set<String> left = new HashSet<>();
         next.forEach(e -> left.add(e.id()));
         disk.write(
@@ -1863,6 +2159,7 @@ final class CommandOutbox implements AutoCloseable {
                     entries = List.copyOf(next);
                     recordsDue = List.copyOf(due);
                     ended = number;
+                    parts = stand;
                     went(all, settled);
                     written = settled;
                 });
@@ -2236,7 +2533,8 @@ final class CommandOutbox implements AutoCloseable {
         final Map<String, State> states = new LinkedHashMap<>();
         for (final Failed each : failed) {
             final Entry entry = entries.get(inFlight(each.id()));
-            final boolean may = each.moved().isEmpty() && (each.may() || entry.resumed());
+            // One begun before may stand whatever refuses it now, its own write being the change.
+            final boolean may = each.may() || entry.resumed();
             states.put(
                     each.id(),
                     may && board != null && OutboxRecovery.shows(command(entry), board)
@@ -2271,11 +2569,7 @@ final class CommandOutbox implements AutoCloseable {
             final Why why =
                     each.moved().isEmpty()
                             ? Why.of(each.cause())
-                            : new Why(
-                                    "Changed",
-                                    OutboxRecovery.subject(each.moved()),
-                                    "",
-                                    each.places());
+                            : Why.kept("Changed", each.moved(), "", each.places(), "");
             stops.put(each.id(), why);
             final Throwable call = root(each.cause());
             if (!tried.add(call)) {
@@ -2369,25 +2663,32 @@ final class CommandOutbox implements AutoCloseable {
                             : entry.to(State.REFUSED, why));
         }
         ended(
-                refusal(refused, ""),
+                refusal(refused, "", Map.of(), Map.of(), ended + 1),
                 entries.stream().filter(e -> !e.group().equals(group)).toList(),
                 recordsDue);
     }
 
-    /** A refused group as it is kept once its caller was told. */
-    private Saved refusal(final List<Entry> of, final String revision) {
+    /** A refused group as it is kept once its caller was told, with what its written part left. */
+    private Saved refusal(
+            final List<Entry> of,
+            final String revision,
+            final Map<String, Made> made,
+            final Map<String, String> left,
+            final long number) {
         final Entry first =
                 of.stream().filter(e -> e.state() == State.REFUSED).findFirst().orElseThrow();
         final List<Entry> stand = of.stream().filter(e -> e.state() == State.DONE).toList();
+        final Map<String, String> versions = new HashMap<>(left);
+        versions.keySet().retainAll(items(stand, made));
         return new Saved(
                 first.group(),
                 first.window(),
                 clock.instant(),
                 revision,
-                (stand.isEmpty() ? of : stand).stream().map(Entry::target).distinct().toList(),
-                Map.of(),
+                List.copyOf(items(stand.isEmpty() ? of : stand, made)),
+                first.window().isEmpty() ? Map.of() : versions,
                 Note.NONE,
-                ended + 1,
+                number,
                 first.caller(),
                 first.why(),
                 Map.of(),
@@ -2467,7 +2768,7 @@ final class CommandOutbox implements AutoCloseable {
         ended(
                 at,
                 entry.resumed() ? State.HELD : State.REFUSED,
-                new Why("Changed", OutboxRecovery.subject(moved), "", places),
+                Why.kept("Changed", moved, "", places, ""),
                 Answer.NONE,
                 false);
     }
@@ -2593,7 +2894,8 @@ final class CommandOutbox implements AutoCloseable {
     /**
      * Puts begun commands back to wait for the tracker, in one write of the file, when the tracker
      * limited its calls and turned them away before writing anything of them: each waits until the
-     * wait given has passed, and is then sent again by the planner itself.
+     * wait given has passed, {@link #MOST_WAIT} at the longest, and is then sent again by the
+     * planner itself.
      *
      * @param ids the commands' ids, in their group's order
      * @param wait how long the tracker asked not to be asked again
@@ -2617,7 +2919,8 @@ final class CommandOutbox implements AutoCloseable {
     synchronized Instant waitFor(
             final List<String> ids, final java.time.Duration wait, final Set<String> partly) {
         running();
-        final Instant until = clock.instant().plus(wait);
+        final Instant until =
+                clock.instant().plus(wait.compareTo(MOST_WAIT) > 0 ? MOST_WAIT : wait);
         final Map<Integer, Entry> waiting = new LinkedHashMap<>();
         for (final String id : ids) {
             final int at = inFlight(id);
@@ -2808,7 +3111,15 @@ final class CommandOutbox implements AutoCloseable {
                 written.stream().filter(saved -> !saved.group().equals(group)).toList();
         disk.write(
                 new Document(
-                        FORMAT, project, source, entries, earlier, recordsDue, others, this.ended),
+                        FORMAT,
+                        project,
+                        source,
+                        entries,
+                        earlier,
+                        recordsDue,
+                        others,
+                        this.ended,
+                        parts),
                 MOST,
                 () -> written = others);
         return true;
@@ -2982,6 +3293,7 @@ final class CommandOutbox implements AutoCloseable {
                     entries = List.copyOf(next);
                     went(written, kept);
                     written = List.copyOf(kept);
+                    parts = document.parts();
                 });
     }
 
@@ -3050,10 +3362,12 @@ final class CommandOutbox implements AutoCloseable {
         gone.forEach(e -> ids.add(e.id()));
         final List<RecordDue> due =
                 recordsDue.stream().filter(mark -> !ids.contains(mark.id())).toList();
+        final List<Part> stand = standing(parts, left);
         disk.write(
-                new Document(FORMAT, project, source, left, kept, due, written, ended),
+                new Document(FORMAT, project, source, left, kept, due, written, ended, stand),
                 MOST,
                 () -> {
+                    parts = stand;
                     gone.forEach(e -> live.remove(e.id()));
                     entries = left;
                     earlier = kept;
@@ -3258,15 +3572,20 @@ final class CommandOutbox implements AutoCloseable {
                     }
                 });
         with.forEach(next::set);
-        final List<Entry> kept = prune ? OutboxRecovery.pruned(next, due) : List.copyOf(next);
         final List<RecordDue> marks = List.copyOf(due);
         final Ending ending =
-                prune ? leaving(next, written, ended, created, left) : new Ending(written, ended);
+                prune
+                        ? leaving(next, marks, written, ended, parts, created, left)
+                        : new Ending(written, ended, Set.of());
+        final List<Entry> kept =
+                prune ? OutboxRecovery.pruned(ending.without(next), due) : List.copyOf(next);
+        final List<Part> stand = standing(known(next, created, left), kept);
         final Document document =
                 ending.ended() == ended
                         ? new Document(
-                                FORMAT, project, source, kept, earlier, marks, written, ended)
-                        : fitted(kept, marks, ending.written(), ending.ended());
+                                FORMAT, project, source, kept, earlier, marks, written, ended,
+                                stand)
+                        : fitted(kept, marks, ending.written(), ending.ended(), stand);
         disk.write(
                 document,
                 MOST,
@@ -3281,7 +3600,32 @@ final class CommandOutbox implements AutoCloseable {
                     ended = document.ended();
                     went(ending.written(), document.written());
                     written = document.written();
+                    parts = stand;
                 });
+    }
+
+    /** What is known of the groups in part, with what a write made and left. */
+    private List<Part> known(
+            final List<Entry> next,
+            final Map<String, CommandOutcome.Created> created,
+            final @Nullable Left left) {
+        List<Part> known = parts;
+        for (final Entry entry : next) {
+            final CommandOutcome.@Nullable Created one = created.get(entry.id());
+            if (one != null) {
+                final Part part = part(known, entry.group());
+                final Map<String, Made> made = new LinkedHashMap<>(part.made());
+                made.put(entry.id(), new Made(one.item(), one.issues()));
+                known = with(known, new Part(part.group(), part.told(), made, part.left()));
+            }
+        }
+        if (left != null && !left.left().isEmpty()) {
+            final Part part = part(known, left.group());
+            final Map<String, String> versions = new LinkedHashMap<>(part.left());
+            versions.putAll(left.left());
+            known = with(known, new Part(part.group(), part.told(), part.made(), versions));
+        }
+        return known;
     }
 
     // --- helpers

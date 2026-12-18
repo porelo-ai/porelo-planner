@@ -303,17 +303,21 @@ final class OutboxFile {
 
     /**
      * Reads a file of form 10 or earlier as this form: no group that ended had a number, a caller,
-     * a reason or states, so the numbers begin after it; no reason named a failure's class; no
-     * command kept when it began, and each could not stand without every one of its group before
-     * it; no try was looked up or ended more commands than its own.
+     * a reason or states, so the numbers begin after it; nothing was known of one in part; no
+     * reason named a failure's class; no command kept when it began, and each could not stand
+     * without every one of its group before it; no try was looked up or ended more commands than
+     * its own.
      *
      * @return false when the file holds what its form did not keep
      */
     static boolean unnumbered(final JsonNode tree) {
-        if (!(tree instanceof ObjectNode document) || document.has("ended")) {
+        if (!(tree instanceof ObjectNode document)
+                || document.has("ended")
+                || document.has("parts")) {
             return false;
         }
         document.put("ended", 0L);
+        document.putArray("parts");
         for (final JsonNode each : document.get("written").values()) {
             if (!(each instanceof ObjectNode saved) || saved.has("number")) {
                 return false;
@@ -424,6 +428,46 @@ final class OutboxFile {
         }
         marked(document.recordsDue(), document.entries());
         saved(document.written(), document.ended(), document.source().repository());
+        parts(document.parts(), document.entries());
+    }
+
+    /**
+     * Checks what is known of the groups in part: each of a group of this source once, a refusal
+     * told only of a command that does not stand, what was made and left only by those that do.
+     */
+    static void parts(final List<CommandOutbox.Part> parts, final List<Entry> entries) {
+        final java.util.Map<String, List<Entry>> groups = new java.util.HashMap<>();
+        entries.forEach(e -> groups.computeIfAbsent(e.group(), id -> new ArrayList<>()).add(e));
+        final Set<String> seen = new HashSet<>();
+        for (final CommandOutbox.Part part : parts) {
+            final List<Entry> of = groups.getOrDefault(part.group(), List.of());
+            final Set<String> stopped = new HashSet<>();
+            final Set<String> done = new HashSet<>();
+            final Set<String> wrote = new HashSet<>();
+            for (final Entry entry : of) {
+                if (entry.stopped()) {
+                    stopped.add(entry.id());
+                } else if (entry.state() == State.DONE) {
+                    done.add(entry.id());
+                    wrote.add(entry.target());
+                }
+            }
+            if (of.isEmpty()
+                    || !seen.add(part.group())
+                    || part.none()
+                    || !stopped.containsAll(part.told())
+                    || !done.containsAll(part.made().keySet())
+                    || !wrote.containsAll(part.left().keySet())
+                    || !part.left().values().stream().allMatch(OutboxFile::item)
+                    || !part.made().values().stream()
+                            .allMatch(
+                                    made ->
+                                            item(made.item())
+                                                    && made.issues().stream()
+                                                            .allMatch(OutboxFile::item))) {
+                throw new IllegalArgumentException("a part of no group");
+            }
+        }
     }
 
     /**
@@ -508,10 +552,18 @@ final class OutboxFile {
 
     /** Whether a text is an item's id as a store answers one: short, with no space or control. */
     static boolean item(final String id) {
-        return !id.isEmpty()
-                && id.length() <= MOST_SUBJECT
-                && id.codePoints()
-                        .noneMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c));
+        if (id.isEmpty() || id.length() > MOST_SUBJECT) {
+            return false;
+        }
+        // Every item of every group kept is checked at each write: a plain loop keeps that cheap.
+        for (int at = 0; at < id.length(); at++) {
+            // No white space and no control character lies beyond the first plane.
+            final char c = id.charAt(at);
+            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static void sound(final Source source) {
@@ -651,16 +703,23 @@ final class OutboxFile {
                                 document.earlier(),
                                 document.recordsDue(),
                                 document.written(),
-                                document.ended()))
+                                document.ended(),
+                                document.parts()))
                 .length;
     }
 
     /**
      * Writes the file, and changes memory as told once the new file is in place: a failure before
      * the move leaves both as they were; a failure to sync after it leaves memory following the
-     * file, and the caller is told the change may stand.
+     * file, and the caller is told the change may stand. A document the next start would refuse is
+     * never written, since every save in the file would be lost with it.
      */
     void write(final Document document, final int most, final Runnable moved) {
+        try {
+            checked(document);
+        } catch (final RuntimeException invalid) {
+            throw unavailable("The outbox was not changed, as the change fails its check", invalid);
+        }
         final byte[] bytes = bytes(document);
         if (bytes.length > most) {
             throw unavailable("The outbox has no room for this change.");

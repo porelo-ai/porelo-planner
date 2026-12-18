@@ -561,7 +561,16 @@ final class SerializationCheck {
                                 Map.of("AA1", "Working"),
                                 Map.of("AA1", "Review"),
                                 List.of())),
-                7);
+                7,
+                // A group in part: an issue made, a version left and a refusal told.
+                List.of(
+                        new CommandOutbox.Part(
+                                "00000000-0000-0000-0000-000000000098",
+                                List.of("00000000-0000-0000-0000-000000000098/1"),
+                                Map.of(
+                                        "00000000-0000-0000-0000-000000000098/0",
+                                        new CommandOutbox.Made("AA2", List.of("AA3"))),
+                                Map.of("AA1", "v2"))));
     }
 
     private static CommandOutbox.Entry entry(

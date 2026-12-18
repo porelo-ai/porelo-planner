@@ -321,6 +321,33 @@ class QueuedSavesTest {
     }
 
     @Test
+    void aThousandLaterSavesNeverTakeWhatAWaitingSaveStandsOn() {
+        // Harm: while a person's second move waits for the tracker, other saves push out what
+        // their first one left, and it is refused as changed by that move of their own.
+        final Tracker tracker = new Tracker();
+        final CommandOutbox outbox = outbox(tracker);
+        outbox.enqueue(sized("g1", SIZE, Basis.of(tracker.board), "w1"));
+        outbox.enqueue(sized("g2", SIZE, Basis.of(tracker.board), "w1"));
+        outbox.begin("g1/c");
+        outbox.done(
+                List.of("g1/c"),
+                Map.of(),
+                new CommandOutbox.Left("g1", "r1", Map.of("AA1", "left-by-g1")));
+
+        for (int each = 0; each <= CommandOutbox.MOST_WRITTEN; each++) {
+            outbox.keep("x" + each, "", "r" + each, List.of("AA1"), Map.of());
+        }
+        outbox.close();
+
+        final CommandOutbox again = outbox(tracker);
+        assertThat(again.saved("x" + CommandOutbox.MOST_WRITTEN)).as("the newest").isPresent();
+        assertThat(again.saved("x0")).as("another made room").isEmpty();
+        assertThat(again.saved("g1")).as("what the waiting save stands on").isPresent();
+        assertThat(again.rebase("g2")).isTrue();
+        assertThat(again.told("g2").getFirst().judged()).containsEntry("AA1", "left-by-g1");
+    }
+
+    @Test
     void anOutboxOfTheFormBeforeWindowsOpensWithNoWindow() throws IOException {
         // Harm: saves kept by the planner before the update lost or refused by the updated one.
         final Tracker tracker = new Tracker();

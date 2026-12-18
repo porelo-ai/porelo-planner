@@ -1283,6 +1283,35 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aCommandBegunBeforeAStopThatMeetsAConflictIsHeldNotRefused() {
+        // Harm: a change that may stand from before the stop told as surely not written.
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.begin("c1");
+        first.close();
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        assertThat(outbox.resumed("c1")).isTrue();
+        outbox.begin("c1");
+
+        outbox.end(
+                List.of(
+                        new CommandOutbox.Failed(
+                                "c1",
+                                new StoreException.Changed(List.of("AA1")),
+                                false,
+                                false,
+                                List.of("STATE"),
+                                "AA1")),
+                List.of(),
+                BEFORE);
+
+        assertThat(state(outbox, "c1")).isEqualTo(State.HELD);
+        assertThat(outbox.told("g1").getFirst().places()).containsExactly("STATE");
+    }
+
+    @Test
     void onlyAHeldGroupIsDroppedOrResentAndOneOfAnotherSourceIsNeverResent() {
         // Harm: a waiting save dropped unseen, or a save judged on one branch sent to another.
         final CommandOutbox outbox = outbox("main");
@@ -2456,6 +2485,7 @@ class CommandOutboxTest {
     /** Takes a file back to form 10: nothing that tells how a save or a command ended by itself. */
     static void formTen(final tools.jackson.databind.node.ObjectNode document) {
         document.remove("ended");
+        document.remove("parts");
         final tools.jackson.databind.JsonNode written = document.get("written");
         if (written != null) {
             written.values()

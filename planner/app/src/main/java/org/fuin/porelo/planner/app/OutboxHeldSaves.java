@@ -73,14 +73,7 @@ final class OutboxHeldSaves implements HeldSaves {
             final @Nullable SaveFailure stopped) {
         try {
             if (stopped != null) {
-                outbox.keepStopped(
-                        group,
-                        revision,
-                        items,
-                        new CommandOutbox.Why(
-                                stopped.name(),
-                                stopped.subject(),
-                                stopped.right() == null ? "" : stopped.right()));
+                outbox.keepStopped(group, revision, items, CommandOutbox.Why.of(stopped));
                 return true;
             }
             // Kept in the file as a group the runner wrote whole is, with no versions to judge by.

@@ -360,7 +360,8 @@ Each command of a save ends on its own, and the outbox keeps how, whoever made t
   would have written can be read by its id for as long as the outbox keeps ended saves. Only a refusal nobody waits
   for, as a queued save's, is held for the person.
 - **Not sent**: the tracker limited its calls, or the project stayed busy. It keeps its place over a restart and is
-  sent again by the planner once the tracker's own wait has passed, and only what is missing of it.
+  sent again by the planner once the tracker's own wait has passed, a day at the longest, and only what is missing of
+  it.
 - **Unknown**: the tracker did not say whether it stands. It is looked up, never sent again unseen.
 - **Needless**: the board shows it already, or a later change replaced it. It leaves and writes nothing.
 - **Held**: no look can settle it, or no caller waits for its answer, so a person decides.

@@ -588,6 +588,319 @@ class SaveEndingsTest {
                 .containsExactly(id(0), "example-project#90");
     }
 
+    /** One of every kind of refusal a store can throw. */
+    private static List<StoreException> everyKind() {
+        return List.of(
+                new StoreException.NoSuchStory("ST1"),
+                new StoreException.NoSuchIssue("example-project#1"),
+                new StoreException.WorkflowMissing("example-project"),
+                new StoreException.CredentialRefused("example-project"),
+                new StoreException.NoForgeAccess(FORGE, "issues"),
+                new StoreException.Unreachable("example-project", "No route."),
+                new StoreException.RateLimited("example-project", "Too many calls.", WAIT),
+                new StoreException.Unreadable("example-project", "Cut off."),
+                new StoreException.ItemsDirectoryRefused("/home/person/items", "Not a folder."),
+                new StoreException.Changed(List.of("example-project#1")),
+                new StoreException.BasisIncomplete(List.of("example-project#1")),
+                new StoreException.StaleRevision("r1"),
+                new StoreException.NotSavable("example-project#1", "Not in this state."),
+                new StoreException.InStory("example-project#1", "ST1", "story"),
+                new StoreException.Busy("example-project"),
+                new StoreException.Loading(
+                        "example-project",
+                        new org.fuin.porelo.planner.store.ReadProgress(
+                                java.time.Instant.EPOCH,
+                                0,
+                                null,
+                                null,
+                                "example-project",
+                                org.fuin.porelo.planner.store.ReadProgress.Kind.values()[0],
+                                null)),
+                new StoreException.VaultLocked(FORGE),
+                new StoreException.PartlySaved("example-project", List.of(), "Cut off."),
+                new StoreException.LabelsNotKept("example-project", "Not offered."),
+                new StoreException.Fault(
+                        "example-project", new IllegalStateException("A rule broke.")));
+    }
+
+    /** The kinds of a sealed refusal that can be thrown, those below another among them. */
+    private static java.util.stream.Stream<Class<?>> kinds(final Class<?> sealed) {
+        final Class<?>[] below = sealed.getPermittedSubclasses();
+        final java.util.stream.Stream<Class<?>> own =
+                java.lang.reflect.Modifier.isAbstract(sealed.getModifiers())
+                        ? java.util.stream.Stream.empty()
+                        : java.util.stream.Stream.of(sealed);
+        return below == null
+                ? own
+                : java.util.stream.Stream.concat(
+                        own, java.util.Arrays.stream(below).flatMap(SaveEndingsTest::kinds));
+    }
+
+    @Test
+    void whateverRefusalStopsASaveTheNextStartStillOpensTheOutbox() {
+        // Harm: one stage of a save stands, the next one meets the tracker's limit, and the next
+        // start refuses the project's whole outbox, every waiting and held save in it.
+        assertThat(everyKind())
+                .as("every kind a store can throw")
+                .extracting(Object::getClass)
+                .containsExactlyInAnyOrderElementsOf(kinds(StoreException.class).toList());
+        final org.assertj.core.api.SoftAssertions each = new org.assertj.core.api.SoftAssertions();
+        final Path file = directory.resolve(CommandOutbox.FILE);
+        int number = 0;
+        for (final StoreException refusal : everyKind()) {
+            final String kind = refusal.getClass().getSimpleName();
+            final String save = "5c2c4a8e-0000-4000-8000-" + String.format("%012d", ++number);
+            each.assertThat(CommandOutbox.Why.of(refusal).sound())
+                    .as(kind + " as a command keeps it")
+                    .isTrue();
+            new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS)
+                    .wroteOnCall(
+                            save,
+                            "r3",
+                            List.of(id(0)),
+                            org.fuin.porelo.planner.core.work.SaveFailure.of(refusal));
+            try {
+                restart();
+                final SaveState told = service.state("alpha", save);
+                each.assertThat(told.state()).as(kind).isEqualTo(SaveState.StateEnum.HELD);
+                each.assertThat(told.reason()).as(kind).isNotBlank();
+                each.assertThat(told.items()).as(kind).containsExactly(id(0));
+            } catch (final WorkRefusal closed) {
+                each.fail("%s closes the outbox: %s", kind, closed.getMessage());
+                try {
+                    Files.delete(file);
+                } catch (final java.io.IOException undeleted) {
+                    throw new java.io.UncheckedIOException(undeleted);
+                }
+                start();
+            }
+        }
+        each.assertAll();
+    }
+
+    @Test
+    void aChangeTheNextStartWouldRefuseIsNeverWritten() throws Exception {
+        // Harm: one save kept in a shape the reader refuses takes every other save with it.
+        final CommandGroup waiting = movingAll("Backlog");
+        outbox.enqueue(waiting);
+        final Path file = directory.resolve(CommandOutbox.FILE);
+        final byte[] before = Files.readAllBytes(file);
+
+        assertThatThrownBy(
+                        () ->
+                                outbox.keepStopped(
+                                        "5c2c4a8e-0000-4000-8000-000000000001",
+                                        "r3",
+                                        List.of(id(0)),
+                                        new CommandOutbox.Why("Whatever", "", "")))
+                .isInstanceOf(WorkRefusal.class);
+
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+        restart();
+        assertThat(outbox.waiting()).containsExactly(waiting.id());
+    }
+
+    /** Takes the first move, refuses the second, and turns the third away by the limit. */
+    private void refusesOneAndLimitsTheNext() {
+        next.set(
+                batches -> {
+                    final List<BatchResult> results =
+                            new ArrayList<>(memory.execute(batches.subList(0, 1), WAIT));
+                    results.add(
+                            new BatchResult.NotWritten(
+                                    batches.get(1).id(),
+                                    batches.get(1).commands().getFirst().id(),
+                                    new Failure.Refused(null, "Not in this state.")));
+                    results.add(new BatchResult.NotWritten(batches.get(2).id(), null, LIMITED));
+                    return results;
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aRefusalItsCallerWasToldLeavesTheHeldSavesOnceTheRestIsWritten(final boolean restarted) {
+        // Harm: a move the person was told is refused stays among the held saves for good, offered
+        // to be sent again.
+        refusesOneAndLimitsTheNext();
+        final CommandGroup save = movingAll("Backlog");
+        assertThat(runner.submit(save)).isInstanceOf(CommandOutcome.Refused.class);
+        if (restarted) {
+            restart();
+        }
+        clock.pass(WAIT);
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(column(2)).as("the rest is written").isEqualTo("Backlog");
+        assertThat(outbox.pending()).as("nothing is held").isEmpty();
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).reason()).isNotBlank();
+        assertThat(state(save).items()).containsExactly(id(0), id(2));
+        restart();
+        assertThat(state(save).items()).as("after a restart").containsExactly(id(0), id(2));
+    }
+
+    @Test
+    void aRefusalNobodyWasToldStaysHeldOnceTheRestIsWritten() {
+        // Harm: a move that failed while nobody waited for its answer vanishes without a word.
+        refusesOneAndLimitsTheNext();
+        final CommandGroup save = movingAll("Backlog").from("window-1");
+        outbox.enqueue(save);
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+        clock.pass(WAIT);
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(column(2)).as("the rest is written").isEqualTo("Backlog");
+        assertThat(outbox.pending()).as("still offered to the person").hasSize(1);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+    }
+
+    /** Runs the worker over the groups queued until none may be sent now, then ends it. */
+    private void worked() throws InterruptedException {
+        final CommandRunner working = runner;
+        final Thread worker = Thread.ofPlatform().start(() -> working.work(NO_LOCK));
+        final long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!working.queued().isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(5);
+        }
+        assertThat(working.queued()).as("the worker ran every group").isEmpty();
+        assertThat(working.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(5000);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anIssueMadeBeforeTheLimitIsNamedOnceTheRestIsWritten(final boolean restarted) {
+        // Harm: a save that made an issue tells its repository instead of the issue, so nobody
+        // finds what it made.
+        next.set(
+                batches -> {
+                    final List<BatchResult> results =
+                            new ArrayList<>(memory.execute(batches.subList(0, 1), WAIT));
+                    batches.subList(1, batches.size())
+                            .forEach(
+                                    rest ->
+                                            results.add(
+                                                    new BatchResult.NotWritten(
+                                                            rest.id(), null, LIMITED)));
+                    return results;
+                });
+        final String group = "5c2c4a8e-0000-4000-8000-000000000003";
+        final CommandGroup save =
+                new CommandGroup(
+                        group,
+                        List.of(
+                                new Command.CreateIssue(
+                                        group + "/0",
+                                        new NewIssue(
+                                                "example-project",
+                                                "The new issue",
+                                                "It must be true.",
+                                                null),
+                                        Basis.none(),
+                                        Recheck.none()),
+                                new Command.Write(
+                                        group + "/1",
+                                        id(0),
+                                        new Writes(Map.of(id(0), "Backlog"), Map.of()),
+                                        Basis.of(store.board()),
+                                        Recheck.none())));
+        runner.submit(save);
+        if (restarted) {
+            restart();
+        }
+        clock.pass(WAIT);
+        runner.resumeDue(NO_LOCK);
+
+        final String made =
+                memory.refs().stream()
+                        .map(memory::copyOf)
+                        .filter(entry -> entry.title.equals("The new issue"))
+                        .map(entry -> "example-project#" + entry.number)
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).items()).containsExactly(made, id(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSecondMoveStandsOnTheFirstSaveOfItsWindowRefusedInPart(final boolean answered)
+            throws Exception {
+        // Harm: a person's second move of an issue refused as changed by the person's own first
+        // move, because another move of that first save was refused.
+        final Board seen = store.board();
+        final CommandGroup first =
+                CommandGroups.of(
+                                new Writes(Map.of(id(0), "Backlog", id(1), "Backlog"), Map.of()),
+                                Basis.of(seen),
+                                Recheck.none(),
+                                seen,
+                                Map.of())
+                        .from("window-1");
+        final CommandGroup second =
+                CommandGroups.of(
+                                new Writes(Map.of(id(0), "Building"), Map.of()),
+                                Basis.of(seen),
+                                Recheck.none(),
+                                seen,
+                                Map.of())
+                        .from("window-1");
+        next.set(
+                batches -> {
+                    if (answered) {
+                        runner.queue(second);
+                    }
+                    final List<BatchResult> results = new ArrayList<>();
+                    for (final Batch batch : batches) {
+                        results.addAll(
+                                batch.commands().toString().contains(refs.get(1).toString())
+                                        ? List.of(
+                                                new BatchResult.NotWritten(
+                                                        batch.id(),
+                                                        batch.commands().getFirst().id(),
+                                                        new Failure.Refused(
+                                                                null, "Not in this state.")))
+                                        : memory.execute(List.of(batch), WAIT));
+                    }
+                    return results;
+                });
+        if (answered) {
+            assertThat(runner.submit(first)).isInstanceOf(CommandOutcome.Refused.class);
+        } else {
+            runner.queue(first);
+            runner.queue(second);
+        }
+        worked();
+
+        assertThat(column(1)).as("refused").isEqualTo("Idea");
+        assertThat(column(0)).as("moved on by the second save").isEqualTo("Building");
+        assertThat(state(second).state()).isEqualTo(SaveState.StateEnum.SAVED);
+    }
+
+    @Test
+    void aWaitNoClockCanHoldEndsAndTheSaveIsWritten() {
+        // Harm: a wait too long to be counted leaves the save begun, never sent again until a
+        // restart, or a save waits for years.
+        final Failure endless =
+                new Failure.RateLimited(Duration.ofSeconds(Long.MAX_VALUE), "Too many calls.");
+        next.set(
+                batches ->
+                        batches.stream()
+                                .<BatchResult>map(
+                                        batch ->
+                                                new BatchResult.NotWritten(
+                                                        batch.id(), null, endless))
+                                .toList());
+        final CommandGroup save = movingAll("Backlog");
+        runner.submit(save);
+
+        clock.pass(Duration.ofDays(1));
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+    }
+
     @Test
     void anUnforeseenFailureIsKeptWithItsClassAndNoneOfItsWordsReachTheWindow() throws Exception {
         // Harm: a fault nobody can look into, or one that tells the window a path or a token.
