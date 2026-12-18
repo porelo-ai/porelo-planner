@@ -243,6 +243,14 @@ final class WriteEach {
             case Command.SetStoryIssues set ->
                     new Command.SetStoryIssues(
                             set.id(), set.story(), set.issues(), set.basis(), told);
+            case Command.SaveResult save ->
+                    new Command.SaveResult(
+                            save.id(),
+                            save.issue(),
+                            save.result(),
+                            save.stage(),
+                            save.basis(),
+                            told);
             case Command.CreateIssue create ->
                     new Command.CreateIssue(create.id(), create.issue(), create.basis(), told);
             case Command.CreateIdea create ->

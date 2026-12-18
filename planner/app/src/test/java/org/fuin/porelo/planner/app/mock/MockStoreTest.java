@@ -471,12 +471,12 @@ class MockStoreTest {
         // it.
         final Board before = store.board();
 
-        assertThatThrownBy(() -> store.saveResult(result("Idea")))
+        assertThatThrownBy(() -> saved(result("Idea")))
                 .as("a result for an issue no longer in the stage's state")
                 .isInstanceOf(StoreException.NotSavable.class);
         assertThat(store.board()).as("the board after the refusal").isEqualTo(before);
 
-        final Board after = store.saveResult(result("Backlog"));
+        final Board after = saved(result("Backlog"));
 
         assertThat(after.issue("B542").orElseThrow())
                 .as("the issue after the result")
@@ -491,6 +491,14 @@ class MockStoreTest {
                                     .contains("- Measure it.");
                         });
         assertThat(after.revision().value()).as("the next revision").isEqualTo("mock@2");
+    }
+
+    @Test
+    void aResultSentAgainOnceItsIssueMovedChangesNothing() {
+        // Harm: the window's tests see a result refused that every store takes once more.
+        final Board after = saved(result("Backlog"));
+
+        assertThat(saved(result("Backlog")).issues()).as("the issues").isEqualTo(after.issues());
     }
 
     // Harm: the window's tests of a readiness check pass against a mock that sizes the issue,
@@ -509,9 +517,9 @@ class MockStoreTest {
         final Issue before = store.board().issue("B542").orElseThrow();
         final Issue readyBefore = store.board().issue("B543").orElseThrow();
 
-        final Board after = store.saveResult(back);
+        final Board after = saved(back);
         store.save(after.revision(), moves(Map.of("B542", "Backlog", "B543", "Backlog")));
-        store.saveResult(back);
+        saved(back);
 
         assertThat(store.board().issue("B542").orElseThrow())
                 .as("moved back, its size and text as they were")
@@ -539,9 +547,9 @@ class MockStoreTest {
     // estimate follows an analysis, which a store replaces.
     @Test
     void anEstimateAfterAnAnalysisReplacesTheSizeAndPlanAndDropsWhatIsNoLongerToBeChecked() {
-        store.saveResult(result("Backlog"));
+        saved(result("Backlog"));
         final Board after =
-                store.saveResult(
+                saved(
                         new StageResult(
                                 StageResult.Kind.ESTIMATE,
                                 List.of(
@@ -1499,5 +1507,9 @@ class MockStoreTest {
                                         && board.workflow().states().contains(i.state())
                                         && !board.workflow().closed().contains(i.state()))
                 .isPresent();
+    }
+
+    private Board saved(final StageResult result) {
+        return store.saveResult(store.board().revision(), result, null);
     }
 }

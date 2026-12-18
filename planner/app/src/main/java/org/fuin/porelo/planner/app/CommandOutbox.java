@@ -63,15 +63,18 @@ final class CommandOutbox implements AutoCloseable {
      * begin and no untold mark on its tries, one of form 9 or earlier with no note on a group kept
      * written, one of form 10 or earlier with no number, caller, reason or states on an ended
      * group, no class of an unexpected failure, and every command of a group waiting on each one
-     * before it.
+     * before it, and one of form 11 or earlier with no stage's result among its commands.
      */
-    static final int FORMAT = 11;
+    static final int FORMAT = 12;
 
     /** The fixed id a Labels correction's command once had, before each had one of its own. */
     static final String LEGACY_LABELS_ID = "labels";
 
     /** The kind of a Labels correction's command in the file. */
     static final String LABELS_KIND = "labels";
+
+    /** The kind of a stage's result of one issue in the file. */
+    static final String RESULT_KIND = "result";
 
     /** The most bytes the file holds. */
     static final int MOST = WorkRecord.MOST_RECORD;
@@ -421,8 +424,9 @@ final class CommandOutbox implements AutoCloseable {
      * @param priorities a write's story priorities
      * @param issueReasons a write's issue reasons
      * @param storyReasons a write's story reasons
-     * @param values the named values: fields, a text's kind and title, a story's own words; for a
-     *     write, the text each issue's {@code Plan} field is set to, by id, empty to clear it
+     * @param values the named values: a stage's result, fields, a text's kind and title, a story's
+     *     own words; for a write, the text each issue's {@code Plan} field is set to, by id, empty
+     *     to clear it
      * @param parts the parts a text writes
      * @param removed the parts a text removes
      * @param labels the labels a text sets, when {@code labelsSet}
@@ -1594,7 +1598,9 @@ final class CommandOutbox implements AutoCloseable {
                     || all.stream().anyMatch(saved -> saved.group().equals(each.getKey()))
                     || !first.story().isEmpty()
                             && first.window().isEmpty()
-                            && first.caller().isEmpty()) {
+                            && first.caller().isEmpty()
+                            // A stage's result is asked for by its hand-in, also after a stop.
+                            && !first.kind().equals(RESULT_KIND)) {
                 continue;
             }
             final Set<String> items = new java.util.LinkedHashSet<>();

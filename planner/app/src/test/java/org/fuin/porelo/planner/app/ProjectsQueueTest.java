@@ -1017,6 +1017,42 @@ class ProjectsQueueTest {
     }
 
     @Test
+    void aStageResultsGroupIsDroppedWhenNothingOfItBeganAndHeldElse() {
+        // Harm: the queue writes a result after the restart beside the hand-in that makes it anew.
+        durable();
+        pending =
+                List.of(
+                        group(GROUP_NONE, CommandOutbox.State.QUEUED),
+                        group(GROUP_AGAIN, CommandOutbox.State.QUEUED),
+                        group(GROUP_WINDOW, CommandOutbox.State.QUEUED));
+        begunBefore = java.util.Set.of(GROUP_AGAIN);
+
+        Projects.reconciled(
+                new Fake(A, new Store(tracker), () -> {}),
+                new Snapshot(
+                        1,
+                        Map.of(),
+                        Map.of(),
+                        Map.of("offer-1", saving(GROUP_NONE), "offer-2", saving(GROUP_AGAIN))));
+
+        assertThat(events)
+                .as("a window's group alone is left to the queue")
+                .containsExactly("unqueue " + GROUP_NONE, "hold " + GROUP_AGAIN);
+    }
+
+    /** A stage's result whose save was in flight. */
+    private static org.fuin.porelo.planner.core.HandedResults.Handed saving(final String save) {
+        return new org.fuin.porelo.planner.core.HandedResults.Handed(
+                org.fuin.porelo.planner.core.HandedResults.PENDING,
+                "task",
+                List.of("AA1"),
+                List.of(),
+                "",
+                0,
+                save);
+    }
+
+    @Test
     void aSaveTheQueueEndsOutsideAWindowsCallIsToldToTheListeners() {
         // Harm: windows showing the board before a group the queue ran again after a restart.
         final Projects projects = projects(durable());

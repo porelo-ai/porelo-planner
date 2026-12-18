@@ -172,22 +172,34 @@ final class RunSaves {
     /**
      * Repairs the record once, as a project opens: a run a save left pending, which only a save
      * that died midway leaves, is halted, and readers of an older record are named their builds. A
-     * result left pending is refused as not ended. Neither readers nor writers repair, since a run
-     * pending while they read is a save's own in flight.
+     * result left pending is saved when the queue tells it written; else it may stand, and is
+     * handed in again or, once its task ended, asks the person. Neither readers nor writers repair,
+     * since a run pending while they read is a save's own in flight.
      */
     void repair() {
+        final List<String> unsettled = new ArrayList<>();
         record.locked(
                 session -> {
-                    repaired(session);
+                    repaired(session, unsettled);
                     return read(session);
                 });
+        for (final String save : unsettled) {
+            try {
+                // The record has it now, so nothing of it is kept to be sent beside a new try.
+                queue.forget(save);
+            } catch (final RuntimeException kept) {
+                told.accept("The result save " + save + " stays held: " + kept.getMessage());
+            }
+        }
     }
 
     /**
-     * Halts each run a save left pending and refuses each result whose save did not end: at open no
+     * Halts each run a save left pending and settles each result whose save did not end: at open no
      * save of this planner is in flight, so every mark is one a stopped planner left.
+     *
+     * @param unsettled takes the saves of the results that may stand
      */
-    private static void repaired(final Session session) {
+    private void repaired(final Session session, final List<String> unsettled) {
         final Snapshot read = session.read();
         final Map<String, Run> runs = new LinkedHashMap<>(read.runs());
         for (final Run run : read.runs().values()) {
@@ -203,16 +215,33 @@ final class RunSaves {
         Snapshot snapshot = read.withRuns(read.generation(), runs);
         for (final Map.Entry<String, HandedResults.Handed> result : read.results().entrySet()) {
             final HandedResults.Handed known = result.getValue();
-            if (HandedResults.PENDING.equals(known.status())) {
-                snapshot =
-                        HandedResults.with(
-                                snapshot,
-                                result.getKey(),
-                                HandedResults.REFUSED,
-                                known.task(),
-                                known.issues(),
-                                List.of(HandedResults.NOT_ENDED),
-                                "");
+            if (!HandedResults.PENDING.equals(known.status())) {
+                continue;
+            }
+            final String offer = result.getKey();
+            final boolean wrote = StageResults.wrote(queue, known.save());
+            snapshot =
+                    HandedResults.with(
+                            snapshot,
+                            offer,
+                            wrote ? HandedResults.SAVED : HandedResults.UNSURE,
+                            known.task(),
+                            known.issues(),
+                            List.of(),
+                            "");
+            if (wrote) {
+                continue;
+            }
+            if (!known.save().isEmpty()) {
+                unsettled.add(known.save());
+            }
+            final Run run = StageResults.run(snapshot, offer);
+            if (run != null && !StageResults.atWork(snapshot, offer)) {
+                final Draft draft = new Draft(run);
+                StageResults.unavailable(
+                        draft, known.issues(), HandedResults.why(snapshot.results().get(offer)));
+                snapshot = replace(snapshot, draft.freeze());
+                tell(draft);
             }
         }
         if (!snapshot.equals(read)) {
@@ -984,10 +1013,13 @@ final class RunSaves {
                 continue;
             }
             final NextStep.Progress p = each.getValue();
-            if (now.reason().equals(WorkRun.RESULT_WAITS)
-                    && !then.reason().equals(WorkRun.RESULT_WAITS)) {
+            final boolean asked =
+                    now.reason().equals(WorkRun.RESULT_WAITS)
+                                    && !then.reason().equals(WorkRun.RESULT_WAITS)
+                            || now.reason().equals("NEXT_STEP_UNAVAILABLE") && !then.needsYou();
+            if (asked) {
                 if (!p.needsYou()) {
-                    draft.progress.put(each.getKey(), p.attention(WorkRun.RESULT_WAITS));
+                    draft.progress.put(each.getKey(), p.attention(now.reason()));
                     kept = true;
                 }
             } else if (then.reason().equals(WorkRun.RESULT_WAITS)

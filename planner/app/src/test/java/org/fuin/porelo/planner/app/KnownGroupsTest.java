@@ -63,6 +63,16 @@ class KnownGroupsTest {
                     }
 
                     @Override
+                    public Board saveResult(
+                            final Basis basis,
+                            final org.fuin.porelo.planner.store.StageResult result,
+                            final org.fuin.porelo.planner.store.@Nullable StageEntry stage,
+                            final Recheck recheck) {
+                        failed();
+                        return BOARD;
+                    }
+
+                    @Override
                     public Board save(
                             final Basis basis,
                             final org.fuin.porelo.planner.store.Writes writes,
@@ -221,6 +231,41 @@ class KnownGroupsTest {
                 .isInstanceOfSatisfying(
                         Known.Written.class,
                         written -> assertThat(written.items()).startsWith("porelo-lib#7"));
+    }
+
+    @Test
+    void aRunsStageResultIsToldAsWrittenBeforeAndAfterAStop() {
+        // Harm: a result written just before a stop is not known as written, so it is written
+        // again over what a person made of its issue since.
+        final ProjectQueue queue = opened();
+        final CommandGroup result =
+                new CommandGroup(
+                        "r1",
+                        List.of(
+                                new Command.SaveResult(
+                                        "r1/0",
+                                        "porelo-lib#2",
+                                        new org.fuin.porelo.planner.store.StageResult(
+                                                org.fuin.porelo.planner.store.StageResult.Kind
+                                                        .READINESS,
+                                                List.of(),
+                                                List.of(
+                                                        new org.fuin.porelo.planner.store
+                                                                .StageResult.Verdict(
+                                                                "porelo-lib#2",
+                                                                "Idea",
+                                                                "Idea",
+                                                                null))),
+                                        null,
+                                        Basis.none(),
+                                        Recheck.none())),
+                        "porelo-lib#1");
+        assertThat(queue.submit(result)).isInstanceOf(CommandOutcome.Done.class);
+
+        assertThat(queue.known("r1")).as("at once").isInstanceOf(Known.Written.class);
+        queue.drain(java.time.Duration.ofSeconds(5));
+
+        assertThat(opened().known("r1")).as("after a stop").isInstanceOf(Known.Written.class);
     }
 
     @Test

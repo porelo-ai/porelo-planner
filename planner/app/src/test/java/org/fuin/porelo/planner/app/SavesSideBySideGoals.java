@@ -8,7 +8,6 @@ import static org.fuin.porelo.planner.app.SaveKind.STAGE_RESULT;
 import static org.fuin.porelo.planner.app.StandingSave.CALL;
 import static org.fuin.porelo.planner.app.StandingSave.GOES_ON;
 import static org.fuin.porelo.planner.app.StandingSave.RECORD;
-import static org.fuin.porelo.planner.app.StandingSave.STORE;
 import static org.fuin.porelo.planner.app.StandingSave.TURN;
 
 import java.util.LinkedHashMap;
@@ -46,7 +45,7 @@ final class SavesSideBySideGoals {
                             besides(EDIT, RECORD, RECORD, RECORD, RECORD, RECORD),
                             besides(CREATE, RECORD, TURN, RECORD, RECORD, RECORD),
                             besides(MOVE, RECORD, RECORD, RECORD, RECORD, RECORD),
-                            besides(STAGE_RESULT, STORE, STORE, STORE, STORE, STORE),
+                            besides(STAGE_RESULT, CALL, CALL, CALL, CALL, CALL),
                             besides(CORRECTION, RECORD, RECORD, RECORD, RECORD, RECORD)));
 
     /**

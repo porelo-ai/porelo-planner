@@ -1526,12 +1526,12 @@ final class WritePaths {
         return offer;
     }
 
-    private static JsonNode report(final WritePathRig rig, final String task, final String event)
+    static JsonNode report(final WritePathRig rig, final String task, final String event)
             throws Exception {
         return rig.call("POST", "/tasks/" + task + "/events", List.of(), event);
     }
 
-    private static String event(final String offer, final String event, final String answer) {
+    static String event(final String offer, final String event, final String answer) {
         return "{\"offer\":\""
                 + offer
                 + "\",\"event\":\""

@@ -107,6 +107,20 @@ public record StageResult(Kind kind, List<ForIssue> issues, List<Verdict> verdic
     }
 
     /**
+     * Answers the result of one of its issues alone.
+     *
+     * @param id the issue's id
+     * @return the result that names this issue alone
+     * @throws IllegalArgumentException when the result does not name the issue
+     */
+    public StageResult only(final String id) {
+        return new StageResult(
+                kind,
+                issues.stream().filter(issue -> issue.id().equals(id)).toList(),
+                verdicts.stream().filter(verdict -> verdict.id().equals(id)).toList());
+    }
+
+    /**
      * Answers every issue the result names, in its order.
      *
      * @return the issues' ids

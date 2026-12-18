@@ -528,10 +528,10 @@ class LocalDirectoryStoreTest {
                                         null,
                                         List.of(),
                                         List.of())));
-        store.saveResult(result);
+        saved(store, result);
         // The issue is moved back by hand, so the same result can be handed in again.
         store.save(store.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
-        store.saveResult(result);
+        saved(store, result);
 
         final String text = Files.readString(items.resolve("engine-1.md"));
         assertThat(store().issue(added.id()).minutes())
@@ -541,6 +541,23 @@ class LocalDirectoryStoreTest {
                 .as("the figures and one entry of the stage, with the end the store wrote")
                 .contains("\"Stages\" : 1", "\"Tokens\" : 100", "1970-01-01T00:00:00Z");
         assertThat(text.split("task/1:2", -1)).as("the stage is kept once").hasSize(2);
+    }
+
+    @Test
+    void aResultSentAgainOnceItsIssueMovedWritesNothingMore() throws Exception {
+        // Harm: a result whose answer was lost is refused when it is sent again, since its issue
+        // stands in the state it moved it to, or counts its stage twice.
+        final LocalDirectoryStore store = store((id, result) -> Optional.of(STAGE));
+        final NewIssue.Added added = issue(store);
+        store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
+        saved(store, analysis(added.id()));
+        final String written = Files.readString(items.resolve("engine-1.md"));
+
+        saved(store, analysis(added.id()));
+
+        assertThat(Files.readString(items.resolve("engine-1.md")))
+                .as("the issue after the second save")
+                .isEqualTo(written);
     }
 
     @Test
@@ -563,11 +580,11 @@ class LocalDirectoryStoreTest {
                                 new StageResult.Verdict(added.id(), "Analyzing", "Idea", why),
                                 new StageResult.Verdict(ready.id(), "Analyzing", "Backlog", null)));
 
-        store.saveResult(back);
+        saved(store, back);
         store.save(
                 store.board().revision(),
                 new Writes(Map.of(added.id(), "Analyzing", ready.id(), "Analyzing"), Map.of()));
-        store.saveResult(back);
+        saved(store, back);
 
         final Issue read = store().issue(added.id());
         assertThat(read.state()).as("moved back").isEqualTo("Idea");
@@ -928,7 +945,7 @@ class LocalDirectoryStoreTest {
         final NewIssue.Added second = issue(store);
         store.save(
                 second.board().revision(), new Writes(Map.of(first.id(), "Analyzing"), Map.of()));
-        store.saveResult(analysis(first.id()));
+        saved(store, analysis(first.id()));
         final String stages = stages("engine-1.md");
         final NewIdea.Added story =
                 store.createStoryFromIssues(
@@ -1179,7 +1196,7 @@ class LocalDirectoryStoreTest {
                 .as("the board still warns")
                 .extracting(Warning::kind)
                 .contains("LocalStagesUnclear");
-        assertThatThrownBy(() -> store.saveResult(analysis(added.id())))
+        assertThatThrownBy(() -> saved(store, analysis(added.id())))
                 .as("a stage is refused in fixed words")
                 .isInstanceOf(StoreException.NotSavable.class)
                 .hasMessageContaining("its stages cannot be read, so no stage is saved over them");
@@ -1414,5 +1431,13 @@ class LocalDirectoryStoreTest {
         hooked.directoryChecks.set(0);
         store.save(held, new Writes(Map.of(added.id(), "Backlog"), Map.of()));
         assertThat(hooked.directoryChecks).as("a write").hasValue(1);
+    }
+
+    /** Saves a stage's result, with the stage the store's figures give. */
+    private static Board saved(final LocalDirectoryStore store, final StageResult result) {
+        return store.saveResult(
+                store.board().revision(),
+                result,
+                store.stage(result.ids().getFirst(), result).orElse(null));
     }
 }

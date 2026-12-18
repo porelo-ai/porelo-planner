@@ -179,20 +179,15 @@ class StageResultHttpTest {
 
         assertThat(saved.path("outcome").asString()).as("the outcome").isEqualTo("SAVED");
         assertThat(store.results)
-                .as("one save of both verdicts")
-                .singleElement()
-                .satisfies(
-                        result ->
-                                assertThat(result.verdicts())
-                                        .containsExactly(
-                                                new StageResult.Verdict(
-                                                        "AA1", READINESS, "Backlog", null),
-                                                new StageResult.Verdict(
-                                                        "AA2",
-                                                        READINESS,
-                                                        "Estimated",
-                                                        "Not ready: it lacks a plan. No plan"
-                                                                + " section.")));
+                .as("each verdict written once")
+                .flatExtracting(StageResult::verdicts)
+                .containsExactly(
+                        new StageResult.Verdict("AA1", READINESS, "Backlog", null),
+                        new StageResult.Verdict(
+                                "AA2",
+                                READINESS,
+                                "Estimated",
+                                "Not ready: it lacks a plan. No plan section."));
         assertThat(List.of(store.state("AA1"), store.state("AA2")))
                 .as("the ready one in the backlog, the other back")
                 .containsExactly("Backlog", "Estimated");
@@ -1313,7 +1308,11 @@ class StageResultHttpTest {
         }
 
         @Override
-        public Board saveResult(final StageResult result) {
+        public Board saveResult(
+                final Revision revision,
+                final StageResult result,
+                final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
+                        stage) {
             final CountDownLatch reached = held;
             final CountDownLatch go = release;
             if (reached != null && go != null) {

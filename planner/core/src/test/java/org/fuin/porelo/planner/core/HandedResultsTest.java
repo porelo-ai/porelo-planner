@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -23,6 +24,7 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -687,9 +689,17 @@ class HandedResultsTest {
             final Offered offer = f.started();
             f.store.failure = passing;
 
-            assertThat(catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid())))
-                    .as("the store's own answer, which the window tries again later")
-                    .isSameAs(passing);
+            final StoreException told =
+                    catchThrowableOfType(StoreException.class, () -> f.handIn(offer, valid()));
+            if (passing instanceof StoreException.StaleRevision) {
+                assertThat(told)
+                        .as("a board that keeps moving is told as busy, tried again later too")
+                        .isInstanceOf(StoreException.Busy.class);
+            } else {
+                assertThat(told)
+                        .as("the store's own answer, which the window tries again later")
+                        .isSameAs(passing);
+            }
             f.store.failure = null;
             f.handIn(offer, valid());
 
@@ -854,6 +864,161 @@ class HandedResultsTest {
                 .isNotNull();
         assertThat(f.store.results).as("nothing written").isEmpty();
         assertThat(f.store.state("AA1")).as("the person's move").isEqualTo("Backlog");
+    }
+
+    @Test
+    void anEditBetweenTheWorkingOutAndTheWriteIsWorkedOutAnewAndTheEditStays() {
+        // Harm: a person's edit of the moment refuses a finished stage's result until somebody
+        // hands it in again, or the result is written over the edit.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.during =
+                () -> {
+                    f.store.change("AA1", issue -> withWorker(issue, Worker.AGENT, "Edited."));
+                    throw new StoreException.Changed(List.of("AA1"));
+                };
+
+        final HandedResults.Answer answer = f.handIn(offer, valid());
+
+        assertThat(answer.outcome()).as("the one hand-in").isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.results).as("written once").hasSize(1);
+        assertThat(f.store.attempts).as("the refused try and the one after it").isEqualTo(2);
+        assertThat(f.store.current.issue("AA1").orElseThrow().title())
+                .as("the person's edit")
+                .isEqualTo("Edited.");
+        assertThat(f.reason("AA1")).as("nobody is asked").isEqualTo("NONE");
+    }
+
+    @Test
+    void aResultTheQueueDoesNotEndIsHandedInAgainAndSaved() {
+        // Harm: a result the queue holds, or whose group still runs, is recorded as refused, so
+        // the finished stage's work is lost and its task is told to stop.
+        final java.util.Map<String, Supplier<CommandOutcome>> ends =
+                java.util.Map.of(
+                        "held, it may stand",
+                        () ->
+                                new CommandOutcome.Held(
+                                        List.of(), List.of(), "The answer was lost.", true),
+                        "held, nothing written",
+                        () ->
+                                new CommandOutcome.Held(
+                                        List.of(), List.of(), "The disk is full.", false),
+                        "its group runs already",
+                        () -> {
+                            throw new IllegalArgumentException("The group is queued already.");
+                        });
+        ends.forEach(
+                (why, end) -> {
+                    final Stage f = new Stage();
+                    final Offered offer = f.started();
+                    f.queue.result = end;
+
+                    assertThat(catchThrowable(() -> f.handIn(offer, valid())))
+                            .as("the hand-in: %s", why)
+                            .isNotNull();
+
+                    assertThat(f.handIn(offer, valid()).outcome())
+                            .as("the hand-in after it: %s", why)
+                            .isEqualTo(HandedResults.SAVED);
+                    assertThat(f.store.results).as("written once: %s", why).hasSize(1);
+                });
+    }
+
+    @Test
+    void aResultThatMeetsAChangeEachTimeIsSentAgainThreeTimesAndWaitsForALaterHandIn() {
+        // Harm: an issue edited without end keeps one hand-in trying for ever, or its result is
+        // lost for good.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final StoreException changed = new StoreException.Changed(List.of("AA1"));
+        f.store.failure = changed;
+
+        assertThat(catchThrowable(() -> f.handIn(offer, valid()))).as("told").isSameAs(changed);
+        assertThat(f.store.attempts).as("the first try and three more").isEqualTo(4);
+        f.store.failure = null;
+
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("the later hand-in")
+                .isEqualTo(HandedResults.SAVED);
+    }
+
+    @Test
+    void aResultWhoseIssueLeftTheStageBeforeItsWriteAsksThePerson() {
+        // Harm: a result written over a person's own move, or refused with nobody told.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.during =
+                () -> {
+                    f.store.change("AA1", issue -> ResultStore.inState(issue, "Backlog"));
+                    throw new StoreException.Changed(List.of("AA1"));
+                };
+
+        final WorkRefusal refused =
+                catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid()));
+
+        assertThat(refused).as("the hand-in is refused").isNotNull();
+        assertThat(faults(refused))
+                .as("why")
+                .containsExactly("issues: AA1 no longer stands in " + WORKING + ".");
+        assertThat(f.store.results).as("nothing written").isEmpty();
+        assertThat(f.store.state("AA1")).as("the person's move").isEqualTo("Backlog");
+        assertThat(f.reason("AA1"))
+                .as("the issue asks the person")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+    }
+
+    @Test
+    void aResultThatMayStandWhenItsTaskIsStoppedAsksThePerson() {
+        // Harm: the task that would hand the result in again is gone, and the story shows no
+        // mark under Needs you, so its issue stands in its working state unseen.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.lost = new StoreException.Unreachable("alpha", "the answer was lost");
+        catchThrowable(() -> f.handIn(offer, valid()));
+        assertThat(f.reason("AA1")).as("its task hands it in again").isEqualTo("NONE");
+
+        f.stopped(offer);
+
+        assertThat(f.reason("AA1"))
+                .as("the issue asks the person")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(f.told)
+                .as("the line why")
+                .containsExactly(
+                        "Issue AA1 of story ST1: the tracker did not say whether its result was"
+                                + " saved");
+
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("a hand-in after all")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.reason("AA1")).as("nothing asked any more").isEqualTo("NONE");
+    }
+
+    @Test
+    void aResultNotSavedOnceItsTaskIsStoppedDuringTheSaveAsksThePerson() {
+        // Harm: the end came while the save ran and asked nothing; the save then ends without
+        // an answer or refused for the moment, and no one hands the result in again.
+        for (final StoreException ends :
+                List.<StoreException>of(
+                        new StoreException.Unreachable("alpha", "the answer was lost"),
+                        new StoreException.Busy("alpha"))) {
+            final Stage f = new Stage();
+            final Offered offer = f.started();
+            f.store.during =
+                    () -> {
+                        f.stopped(offer);
+                        throw ends;
+                    };
+
+            assertThat(catchThrowable(() -> f.handIn(offer, valid()))).as("told").isSameAs(ends);
+
+            assertThat(f.reason("AA1"))
+                    .as("the issue asks the person after %s", ends)
+                    .isEqualTo("NEXT_STEP_UNAVAILABLE");
+            assertThat(f.handIn(offer, valid()).outcome())
+                    .as("a hand-in after all")
+                    .isEqualTo(HandedResults.SAVED);
+        }
     }
 
     @Test
@@ -1203,9 +1368,9 @@ class HandedResultsTest {
     }
 
     @Test
-    void atOpenAResultLeftPendingIsRefusedWithoutAskingTheStore() {
-        // Prevents a result saved twice after the planner stopped during its save, and a
-        // result kept pending for good.
+    void atOpenAResultLeftPendingIsHandedInAgainAndWrittenOnce() {
+        // Harm: the planner stopped during a result's save, and the finished stage's work is
+        // refused for good, or stays pending so nobody may hand it in again.
         for (final String save : List.of(java.util.UUID.randomUUID().toString(), "")) {
             final Stage f = new Stage();
             final Offered offer = f.started();
@@ -1215,18 +1380,65 @@ class HandedResultsTest {
 
             f.run.repair();
 
-            final HandedResults.Handed handed = f.record.value.results().get(offer.offer());
-            assertThat(handed.status())
-                    .as("the pending save is recorded as refused, named or not")
-                    .isEqualTo(HandedResults.REFUSED);
-            assertThat(handed.faults()).as("the fault").containsExactly(HandedResults.NOT_ENDED);
-            final WorkRefusal again =
-                    catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid()));
-            assertThat(faults(again))
-                    .as("a later hand-in")
-                    .containsExactly(HandedResults.NOT_ENDED);
-            assertThat(f.store.attempts).as("the store is not asked").isZero();
+            assertThat(f.record.value.results().get(offer.offer()).status())
+                    .as("the pending save, named or not, may stand")
+                    .isEqualTo(HandedResults.UNSURE);
+            assertThat(f.store.attempts).as("the store is not asked at open").isZero();
+            assertThat(
+                            WorkRun.awaitsResult(
+                                    f.record.value,
+                                    f.record.value.runs().get("ST1").offers().getFirst()))
+                    .as("its task hands it in again")
+                    .isTrue();
+            assertThat(f.handIn(offer, valid()).outcome())
+                    .as("the later hand-in")
+                    .isEqualTo(HandedResults.SAVED);
+            assertThat(f.store.results).as("written once").hasSize(1);
         }
+    }
+
+    @Test
+    void atOpenAResultTheQueueKeptWrittenCountsAsSaved() {
+        // Harm: a result written before the stop is written again over what a person edited since.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        final String save = java.util.UUID.randomUUID().toString();
+        f.record.value =
+                HandedResults.pending(f.record.value, offer.offer(), "task", List.of("AA1"), save);
+        f.queue.known.put(
+                save, new org.fuin.porelo.planner.store.CommandQueue.Known.Written(List.of("AA1")));
+
+        f.run.repair();
+
+        assertThat(f.record.value.results().get(offer.offer()).status())
+                .as("the result")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.handIn(offer, valid()).outcome())
+                .as("a hand-in after it")
+                .isEqualTo(HandedResults.SAVED);
+        assertThat(f.store.attempts).as("the store is not asked").isZero();
+    }
+
+    @Test
+    void atOpenAResultLeftPendingOfATaskThatEndedAsksThePerson() {
+        // Harm: the end asked nothing since the save was still running, the planner stopped, and
+        // after the start nobody hands the result in and nobody is asked.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.record.value =
+                HandedResults.pending(
+                        f.record.value,
+                        offer.offer(),
+                        "task",
+                        List.of("AA1"),
+                        java.util.UUID.randomUUID().toString());
+        f.end(offer);
+
+        f.run.repair();
+
+        assertThat(f.reason("AA1"))
+                .as("the issue asks the person")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
     }
 
     @Test
@@ -1484,10 +1696,14 @@ class HandedResultsTest {
     }
 
     private static Issue withWorker(final Issue issue, final Worker worker) {
+        return withWorker(issue, worker, issue.title());
+    }
+
+    private static Issue withWorker(final Issue issue, final Worker worker, final String title) {
         return new Issue(
                 issue.id(),
                 issue.repository(),
-                issue.title(),
+                title,
                 issue.state(),
                 issue.size(),
                 issue.blockedBy(),
@@ -1632,6 +1848,18 @@ class HandedResultsTest {
                             "box",
                             "workstation",
                             new Ended("2026-01-01T00:00:00Z", true, "", "Done", 0)));
+        }
+
+        /** Ends the offer's task as one the person stopped. */
+        void stopped(final Offered offer) {
+            run.report(
+                    "task",
+                    new Report(
+                            offer.offer(),
+                            Event.ENDED,
+                            "box",
+                            "workstation",
+                            new Ended("2026-01-01T00:00:00Z", false, "stopped", "", 0)));
         }
 
         /**
@@ -1825,7 +2053,11 @@ class HandedResultsTest {
         }
 
         @Override
-        public Board saveResult(final StageResult result) {
+        public Board saveResult(
+                final Revision revision,
+                final StageResult result,
+                final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
+                        stage) {
             attempts++;
             sentOnAnOldBoard |= held != null;
             final Runnable meanwhile = during;

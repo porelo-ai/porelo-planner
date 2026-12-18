@@ -557,13 +557,7 @@ class TrackerStoreWritesTest {
         boards.counting.reset();
 
         final Board board =
-                store.saveResult(
-                        new StageResult(
-                                StageResult.Kind.READINESS,
-                                List.of(),
-                                List.of(
-                                        new StageResult.Verdict(
-                                                TrackerBoards.ISSUE_ID, "Idea", "Backlog", null))));
+                java.util.Objects.requireNonNull(save(ready(TrackerBoards.ISSUE_ID)).board());
 
         assertThat(boards.counting.reads()).as("reads of the result").isEmpty();
         assertThat(boards.counting.executes()).as("executes of the result").hasSize(1);
@@ -573,14 +567,73 @@ class TrackerStoreWritesTest {
         assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
     }
 
-    /** A readiness check's verdict that each issue named is ready. */
-    private static StageResult ready(final String... ids) {
-        return new StageResult(
-                StageResult.Kind.READINESS,
-                List.of(),
-                java.util.Arrays.stream(ids)
-                        .map(id -> new StageResult.Verdict(id, "Idea", "Backlog", null))
-                        .toList());
+    /** A readiness check's result that the issue named is ready. */
+    private static Command ready(final String id) {
+        return result(id, null, null);
+    }
+
+    private static Command result(
+            final String id,
+            final @org.jspecify.annotations.Nullable String reason,
+            final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
+                    stage) {
+        return new Command.SaveResult(
+                "result-" + id,
+                id,
+                new StageResult(
+                        StageResult.Kind.READINESS,
+                        List.of(),
+                        List.of(new StageResult.Verdict(id, "Idea", "Backlog", reason))),
+                stage,
+                Basis.none(),
+                Recheck.none());
+    }
+
+    @Test
+    void aResultSentAgainWritesItsCommentAndItsSumsOnce() {
+        // Harm: a result sent again after its answer was lost counts the stage's minutes twice
+        // and says why the issue is not ready twice.
+        store.board();
+        final Command result =
+                result(
+                        TrackerBoards.ISSUE_ID,
+                        "It names no plan",
+                        new org.fuin.porelo.planner.store.StageEntry(
+                                "k1", "plan", "ok", "agent", null, null, 12.5, 0, Map.of()));
+        boards.executeAnswered.set(
+                results -> {
+                    throw new TrackerException(new Failure.Unreachable("The answer was lost."));
+                });
+        assertThat(save(result).commands())
+                .as("the try whose answer is lost")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unknown.class);
+        final var comments = boards.memory.read(new View.Comments(boards.issue));
+        assertThat(comments).as("the comments the tracker wrote").isNotEmpty();
+        final var fields =
+                boards.memory
+                        .read(new View.Issues(boards.issue))
+                        .issue(boards.issue)
+                        .orElseThrow()
+                        .fields();
+        store.refreshItem(TrackerBoards.ISSUE_ID);
+
+        assertThat(save(result).commands())
+                .as("the result sent again")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unchanged.class);
+
+        assertThat(boards.memory.read(new View.Comments(boards.issue)))
+                .as("the comments, each once")
+                .isEqualTo(comments);
+        assertThat(
+                        boards.memory
+                                .read(new View.Issues(boards.issue))
+                                .issue(boards.issue)
+                                .orElseThrow()
+                                .fields())
+                .as("the sums, counted once")
+                .isEqualTo(fields);
     }
 
     /** Answers the second batch of the next execute, which is not sent, as given. */
@@ -592,7 +645,38 @@ class TrackerStoreWritesTest {
     }
 
     @Test
-    void aStageResultWhoseAnswerIsLostIsPartlySavedByAnUnreachableTrackerAndResumedWithoutAWrite() {
+    void aStageResultJudgedBeforeAPersonsEditIsRefusedAsChangedAndWritesNothing() {
+        // Harm: a result worked out on the issue before an edit is written over what the person
+        // made of it, and nobody is told.
+        final Basis judged = Basis.of(store.board());
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "A title a person gave");
+        store.refreshItem(TrackerBoards.ISSUE_ID);
+        boards.counting.reset();
+        final Command.SaveResult now = (Command.SaveResult) ready(TrackerBoards.ISSUE_ID);
+
+        final GroupWritten written =
+                save(
+                        new Command.SaveResult(
+                                now.id(), now.issue(), now.result(), null, judged, now.recheck()));
+
+        assertThat(written.commands())
+                .as("the result judged on the older issue")
+                .singleElement()
+                .satisfies(each -> assertThat(each.stands()).as("written").isFalse())
+                .satisfiesAnyOf(
+                        each -> assertThat(each).isInstanceOf(CommandWritten.Conflict.class),
+                        each ->
+                                assertThat(((CommandWritten.Failed) each).why())
+                                        .isInstanceOf(StoreException.Changed.class));
+        assertThat(boards.counting.executes()).as("writes sent").isEmpty();
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Idea");
+        assertThat(boards.memory.copyOf(boards.issue).title)
+                .as("the person's title")
+                .isEqualTo("A title a person gave");
+    }
+
+    @Test
+    void aStageResultWhoseAnswerIsLostMayStandAndIsResumedWithoutAWrite() {
         // Harm: a result the tracker wrote is told as surely unsent, or the next hand-in of it
         // writes it a second time.
         store.board();
@@ -600,28 +684,37 @@ class TrackerStoreWritesTest {
                 results -> {
                     throw new TrackerException(new Failure.Unreachable("The answer was lost."));
                 });
-        assertThatThrownBy(() -> store.saveResult(ready(TrackerBoards.ISSUE_ID)))
+        assertThat(save(ready(TrackerBoards.ISSUE_ID)).commands())
                 .as("the result whose answer is lost")
-                .isInstanceOf(StoreException.PartlySaved.class)
-                .hasCauseInstanceOf(StoreException.Unreachable.class);
+                .singleElement()
+                .isInstanceOfSatisfying(
+                        CommandWritten.Unknown.class,
+                        unknown ->
+                                assertThat(unknown.why())
+                                        .as("why")
+                                        .isInstanceOf(StoreException.PartlySaved.class)
+                                        .hasCauseInstanceOf(StoreException.Unreachable.class));
         store.refreshItem(TrackerBoards.ISSUE_ID);
         boards.counting.reset();
 
-        final Board board = store.saveResult(ready(TrackerBoards.ISSUE_ID));
+        assertThat(save(ready(TrackerBoards.ISSUE_ID)).commands())
+                .as("the result sent again")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unchanged.class);
 
         assertThat(boards.counting.executes()).as("executes of the resumed result").isEmpty();
-        assertThat(board.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
-                .as("the issue on the board answered")
+        assertThat(store.board().issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue on the board")
                 .contains("Backlog");
     }
 
     @Test
-    void aStageResultARateLimitCutShortIsToldAsPartlySavedAndItsRestIsWrittenLater() {
-        // Harm: a result of two issues of which one is written is told as unreadable, which
+    void aStageResultARateLimitCutShortTellsWhichIssueStandsAndItsRestIsWrittenLater() {
+        // Harm: a result of two issues of which one is written is told as wholly refused, which
         // refuses it for good, or as wholly unsent, so the written issue refuses the next try.
         final IssueRef other = boards.memory.seed("The other issue", "Idea");
         store.board();
-        final StageResult result = ready(TrackerBoards.ISSUE_ID, idOf(other));
+        final Command[] result = {ready(TrackerBoards.ISSUE_ID), ready(idOf(other))};
         secondBatchAnswers(
                 unsent ->
                         new BatchResult.NotWritten(
@@ -629,20 +722,21 @@ class TrackerStoreWritesTest {
                                 null,
                                 new Failure.RateLimited(Duration.ofSeconds(30), "Too many.")));
 
-        assertThatThrownBy(() -> store.saveResult(result))
-                .as("the result of which one issue is written")
-                .isInstanceOf(StoreException.PartlySaved.class)
-                .hasCauseInstanceOf(StoreException.RateLimited.class);
+        assertThat(save(result).commands())
+                .as("one issue written, the other not sent")
+                .satisfiesExactly(
+                        first -> assertThat(first).isInstanceOf(CommandWritten.Done.class),
+                        second -> assertThat(second).isInstanceOf(CommandWritten.NotSent.class));
         assertThat(column(boards.issue)).as("the issue written").isEqualTo("Backlog");
         assertThat(column(other)).as("the issue not sent").isEqualTo("Idea");
 
-        store.saveResult(result);
+        save(result);
 
         assertThat(column(other)).as("the rest, written later").isEqualTo("Backlog");
     }
 
     @Test
-    void aStageResultWhoseAccessEndsAfterOneIssueIsToldAsPartlySavedAndItsRestIsWrittenLater() {
+    void aStageResultWhoseAccessEndsAfterOneIssueTellsItAndItsRestIsWrittenLater() {
         // Harm: told as refused before writing, or as unreadable once the board is dropped, so the
         // issue written makes the next hand-in be refused for good.
         for (final boolean namesTheCommand : List.of(true, false)) {
@@ -650,7 +744,7 @@ class TrackerStoreWritesTest {
             final PlanningStore opened = own.store();
             final IssueRef other = own.memory.seed("The other issue", "Idea");
             opened.board();
-            final StageResult result = ready(TrackerBoards.ISSUE_ID, idOf(other));
+            final List<Command> result = List.of(ready(TrackerBoards.ISSUE_ID), ready(idOf(other)));
             own.executeSends.set(1);
             own.executeAnswered.set(
                     results ->
@@ -664,30 +758,49 @@ class TrackerStoreWritesTest {
                                                     : null,
                                             new Failure.CredentialRefused("No access."))));
 
-            assertThatThrownBy(() -> opened.saveResult(result))
+            assertThat(
+                            opened.write(opened.judgment(new CommandGroup("group", result)), result)
+                                    .commands())
                     .as("one issue written, the refusal names a command: %s", namesTheCommand)
-                    .isInstanceOf(StoreException.PartlySaved.class)
-                    .hasCauseInstanceOf(StoreException.NoForgeAccess.class);
+                    .satisfiesExactly(
+                            first -> assertThat(first).isInstanceOf(CommandWritten.Done.class),
+                            second -> {
+                                if (namesTheCommand) {
+                                    assertThat(second)
+                                            .isInstanceOfSatisfying(
+                                                    CommandWritten.Failed.class,
+                                                    failed ->
+                                                            assertThat(failed.why())
+                                                                    .isInstanceOf(
+                                                                            StoreException
+                                                                                    .NoForgeAccess
+                                                                                    .class));
+                                } else {
+                                    assertThat(second).isInstanceOf(CommandWritten.NotSent.class);
+                                }
+                            });
 
-            final Board after = opened.saveResult(result);
+            opened.board();
+            opened.write(opened.judgment(new CommandGroup("group", result)), result);
 
-            assertThat(after.issue(idOf(other)).map(Issue::state))
+            assertThat(opened.board().issue(idOf(other)).map(Issue::state))
                     .as("the rest, written once the access is back")
                     .contains("Backlog");
         }
     }
 
     @Test
-    void aStageResultThatMeetsAChangedIssueBesideAWrittenOneIsToldAsPartlySaved() {
-        // Harm: told as changed, which says nothing was written, though one issue moved.
+    void aStageResultThatMeetsAChangedIssueBesideAWrittenOneTellsBoth() {
+        // Harm: told as changed alone, which says nothing was written, though one issue moved.
         final IssueRef other = boards.memory.seed("The other issue", "Idea");
         store.board();
         secondBatchAnswers(unsent -> new BatchResult.Conflict(unsent.batch(), Map.of(), List.of()));
 
-        assertThatThrownBy(() -> store.saveResult(ready(TrackerBoards.ISSUE_ID, idOf(other))))
-                .as("the result of which one issue is written")
-                .isInstanceOf(StoreException.PartlySaved.class)
-                .hasCauseInstanceOf(StoreException.Changed.class);
+        assertThat(save(ready(TrackerBoards.ISSUE_ID), ready(idOf(other))).commands())
+                .as("one issue written, the other changed")
+                .satisfiesExactly(
+                        first -> assertThat(first).isInstanceOf(CommandWritten.Done.class),
+                        second -> assertThat(second).isNotInstanceOf(CommandWritten.Done.class));
     }
 
     @Test

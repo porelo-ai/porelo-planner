@@ -1508,7 +1508,11 @@ class WorkServiceTest {
         }
 
         @Override
-        public Board saveResult(final StageResult result) {
+        public Board saveResult(
+                final Revision revision,
+                final StageResult result,
+                final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
+                        stage) {
             results.add(result);
             final Map<String, String> to = new java.util.LinkedHashMap<>();
             result.issues().forEach(issue -> to.put(issue.id(), issue.to()));

@@ -29,6 +29,7 @@ public final class Rebasing {
             case Command.SetText set -> set.item();
             case Command.SetBlockers set -> set.issue();
             case Command.SetStoryIssues set -> set.story();
+            case Command.SaveResult save -> save.issue();
             case Command.CorrectLabels labels -> labels.repository();
             case Command.Comment comment -> comment.issue();
             // A new issue changes the story it goes under, so a later write of that story in the
@@ -92,6 +93,14 @@ public final class Rebasing {
             case Command.SetStoryIssues set ->
                     new Command.SetStoryIssues(
                             set.id(), set.story(), set.issues(), rebased, set.recheck());
+            case Command.SaveResult save ->
+                    new Command.SaveResult(
+                            save.id(),
+                            save.issue(),
+                            save.result(),
+                            save.stage(),
+                            rebased,
+                            save.recheck());
             default -> command;
         };
     }

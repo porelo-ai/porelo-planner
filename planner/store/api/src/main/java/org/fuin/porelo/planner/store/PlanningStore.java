@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store;
 
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A project's planning store, read through one interface; nothing behind it is visible to a caller.
@@ -917,19 +918,56 @@ public interface PlanningStore {
     }
 
     /**
-     * Saves what a stage handed back for its issues, each with its new state, in one save on the
-     * store as it stands when saved: a stage runs for minutes, and a change elsewhere meanwhile
-     * does not refuse it. All of it is written, or none.
+     * Saves what a stage handed back for an issue, with its new state, against the version the
+     * caller judged it on.
      *
-     * @param result the stage's result
+     * @param basis the issue's version the caller judged the result on
+     * @param result the stage's result, of one issue
+     * @param stage the stage's figures with the mark that counts them once, or null for none
+     * @param recheck the rules checked again on dependencies read now
      * @return the board after the save
+     */
+    default Board saveResult(
+            final Basis basis,
+            final StageResult result,
+            final @Nullable StageEntry stage,
+            final Recheck recheck) {
+        return held(
+                basis,
+                board -> Set.copyOf(result.ids()),
+                recheck,
+                revision -> saveResult(revision, result, stage));
+    }
+
+    /**
+     * Saves what a stage handed back for an issue, with its new state. An issue that stands in its
+     * new state already takes what of the result it does not hold yet, so one sent again after its
+     * answer was lost is written once; a stage whose mark the issue holds is not counted again.
+     *
+     * @param revision the board's revision the result is laid on
+     * @param result the stage's result
+     * @param stage the stage's figures with the mark that counts them once, or null for none
+     * @return the board after the save
+     * @throws StoreException.StaleRevision if the board moved on
      * @throws StoreException.NoSuchIssue if the board has no issue the result names
-     * @throws StoreException.NotSavable if an issue no longer stands in the state the stage
-     *     completes, its new state is closed, or its file cannot take the result
+     * @throws StoreException.NotSavable if an issue stands neither in the state the stage completes
+     *     nor in its new one, its new state is closed, or its file cannot take the result
      * @throws StoreException.Busy if another save or a check holds the project too long
      */
-    default Board saveResult(final StageResult result) {
-        throw new UnsupportedOperationException("This store does not save stage results");
+    default Board saveResult(
+            final Revision revision, final StageResult result, final @Nullable StageEntry stage) {
+        throw new UnsupportedOperationException(NOT_OFFERED);
+    }
+
+    /**
+     * Answers the figures of the stage that handed a result back, as they are saved with it.
+     *
+     * @param issue the issue's id
+     * @param result the stage's result
+     * @return its figures, or empty when none are known
+     */
+    default java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
+        return java.util.Optional.empty();
     }
 
     /**

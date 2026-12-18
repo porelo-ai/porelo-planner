@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StageEntry;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
@@ -379,8 +380,23 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
-    public Board saveResult(final StageResult result) {
-        return store.saveResult(result);
+    public Board saveResult(
+            final Basis basis,
+            final StageResult result,
+            final @Nullable StageEntry stage,
+            final Recheck recheck) {
+        return store.saveResult(basis, result, stage, recheck);
+    }
+
+    @Override
+    public Board saveResult(
+            final Revision revision, final StageResult result, final @Nullable StageEntry stage) {
+        return store.saveResult(revision, result, stage);
+    }
+
+    @Override
+    public java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
+        return store.stage(issue, result);
     }
 
     @Override

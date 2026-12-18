@@ -14,21 +14,31 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The results stages hand in: taken once per offer, saved through the store with the offer's
- * outcome recorded, and a repeated hand-in answered by the first outcome. The result goes to the
- * store itself and is marked and settled on the record; the run's saves, which know nothing of it,
- * read the record, record a refusal no run owns and abandon a mark that could not settle.
+ * The results stages hand in: taken once per offer, saved through the queue with the offer's
+ * outcome recorded, and a repeated hand-in answered by the first outcome. The result is one command
+ * for each of its issues, judged on the versions the board showed; it is marked and settled on the
+ * record; the run's saves, which know nothing of it, read the record, record a refusal no run owns
+ * and abandon a mark that could not settle.
  */
 final class StageResults {
+
+    /** How often a result refused as changed is worked out anew and sent again for one hand-in. */
+    static final int MOST_AGAIN = 3;
 
     private final PlanningStore store;
     private final Record record;
@@ -203,6 +213,16 @@ final class StageResults {
                                 return () -> missed;
                             }
                             final StageResult result = stageResult(binding, kind, handIn);
+                            final String save = save(offer, result);
+                            if (unsure && wrote(saves.queue(), save)) {
+                                // The queue wrote this very result, whatever was made of its
+                                // issues since: it is never written again over that.
+                                write(session, savedNow(snapshot, offer, task, binding.issues()));
+                                final HandedResults.Answer stands =
+                                        new HandedResults.Answer(
+                                                HandedResults.SAVED, board, binding.issues());
+                                return () -> stands;
+                            }
                             final String unowned =
                                     unowned(board, binding, unsure ? reached(result) : Map.of());
                             if (unowned != null) {
@@ -237,7 +257,16 @@ final class StageResults {
                                 throw HandedResults.refused(said);
                             }
                             final ResultFlight flight =
-                                    saved(session, snapshot, offer, task, binding, result);
+                                    saved(
+                                            session,
+                                            snapshot,
+                                            offer,
+                                            task,
+                                            run.story(),
+                                            binding,
+                                            result,
+                                            board,
+                                            judge);
                             return () -> land(flight);
                         })
                 .get();
@@ -251,18 +280,36 @@ final class StageResults {
      * @param save the save's id
      * @param offer the offer
      * @param task the task
+     * @param story the story whose run the offer is of
      * @param binding the offer's binding
      * @param before the offer's result before the save
      * @param result the result
+     * @param board the board it was judged on
+     * @param judge judges the result's texts against a board
      */
     private record ResultFlight(
             Mark mark,
             String save,
             String offer,
             String task,
+            String story,
             NextStep.Binding binding,
             HandedResults.@Nullable Handed before,
-            StageResult result) {}
+            StageResult result,
+            Board board,
+            Consumer<Board> judge) {}
+
+    /** The id of a result's save, which the same result of the same offer has each time. */
+    private static String save(final String offer, final StageResult result) {
+        return UUID.nameUUIDFromBytes(
+                        (offer + "/" + result).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString();
+    }
+
+    /** Whether the queue surely wrote the whole save. */
+    static boolean wrote(final CommandQueue queue, final String save) {
+        return !save.isEmpty() && queue.known(save) instanceof CommandQueue.Known.Written;
+    }
 
     /**
      * Reads the issues of a result that may stand at the tracker anew, outside the record's lock,
@@ -276,10 +323,15 @@ final class StageResults {
         if (known == null || !unsure(known) || !known.task().equals(task)) {
             return null;
         }
+        readAnew(known.issues());
+        return known;
+    }
+
+    private void readAnew(final List<String> issues) {
         // An item is read onto the board held, which a refused access dropped.
         store.board();
         try {
-            for (final String id : known.issues()) {
+            for (final String id : issues) {
                 try {
                     store.refreshItem(id);
                 } catch (final StoreException.NoSuchIssue gone) {
@@ -289,7 +341,6 @@ final class StageResults {
         } catch (final UnsupportedOperationException wholeOnly) {
             store.refresh();
         }
-        return known;
     }
 
     private static boolean unsure(final HandedResults.@Nullable Handed handed) {
@@ -341,141 +392,439 @@ final class StageResults {
             final Snapshot snapshot,
             final String offer,
             final String task,
+            final String story,
             final NextStep.Binding binding,
-            final StageResult result) {
-        final String save = UUID.randomUUID().toString();
+            final StageResult result,
+            final Board board,
+            final Consumer<Board> judge) {
+        final String save = save(offer, result);
         final HandedResults.@Nullable Handed before = snapshot.results().get(offer);
         session.preflight(HandedResults.pending(snapshot, offer, task, binding.issues(), save));
         final Mark mark =
                 record.mark(
                         save,
                         now -> HandedResults.pending(now, offer, task, binding.issues(), save));
-        return new ResultFlight(mark, save, offer, task, binding, before, result);
+        return new ResultFlight(
+                mark, save, offer, task, story, binding, before, result, board, judge);
     }
 
-    /** Writes a marked result through the store, holding no lock of the record, and settles it. */
+    /**
+     * Writes a marked result through the queue, holding no lock of the record, and settles it. One
+     * refused as changed is judged on its issues read anew and what of it does not stand yet is
+     * sent again, at most {@value #MOST_AGAIN} times; the person is asked only when its issues can
+     * no longer take it.
+     */
     HandedResults.Answer land(final ResultFlight flight) {
-        final String offer = flight.offer();
-        final String task = flight.task();
-        final List<String> issues = flight.binding().issues();
-        final Board saved;
-        try {
-            saved = store.saveResult(flight.result());
-        } catch (final UnsupportedOperationException notOffered) {
-            // A store that saves no result saved nothing, so the result is taken again.
-            throw RunSaves.settledAfter(
-                    notOffered,
-                    () ->
-                            settleResult(
-                                    flight,
-                                    now -> HandedResults.kept(now, offer, flight.before())));
-        } catch (final StoreException.NoForgeAccess noAccess) {
-            // Nothing was written; kept as waiting, so the task's end loses no result handed in
-            // again once the owner account handed a token on.
-            throw RunSaves.settledAfter(
-                    noAccess,
-                    () ->
-                            settleResult(
-                                    flight,
-                                    now ->
-                                            asking(
-                                                    HandedResults.with(
-                                                            now,
-                                                            offer,
-                                                            // A try before that may stand
-                                                            // stays so.
-                                                            unsure(flight.before())
-                                                                    ? HandedResults.UNSURE
-                                                                    : HandedResults.WAITING,
-                                                            task,
-                                                            issues,
-                                                            List.of(),
-                                                            ""),
-                                                    offer,
-                                                    issues,
-                                                    WorkRun.RESULT_WAITS)));
-        } catch (final StoreException.Busy
-                | StoreException.StaleRevision
-                | StoreException.RateLimited
-                | StoreException.Changed notStarted) {
-            // The store refuses these before it writes anything, so the result is taken again
-            // later.
-            throw RunSaves.settledAfter(
-                    notStarted,
-                    () ->
-                            settleResult(
-                                    flight,
-                                    now -> HandedResults.kept(now, offer, flight.before())));
-        } catch (final RuntimeException | Error failed) {
-            if (failed instanceof final StoreException unanswered && mayStand(unanswered)) {
-                throw RunSaves.settledAfter(
-                        unanswered,
-                        () ->
-                                settleResult(
-                                        flight,
-                                        now -> {
-                                            final Snapshot kept =
-                                                    HandedResults.with(
-                                                            now,
-                                                            offer,
-                                                            HandedResults.UNSURE,
-                                                            task,
-                                                            issues,
-                                                            List.of(),
-                                                            "");
-                                            return unanswered.getCause()
-                                                            instanceof StoreException.NoForgeAccess
-                                                    ? asking(
-                                                            kept,
-                                                            offer,
-                                                            issues,
-                                                            WorkRun.RESULT_WAITS)
-                                                    : kept;
-                                        }));
+        final List<String> left = new java.util.ArrayList<>(flight.result().ids());
+        Board board = flight.board();
+        for (int again = 0; ; again++) {
+            final CommandOutcome outcome;
+            try {
+                if (again > 0 || flight.before() != null) {
+                    // What an earlier try left there is sent again by this one, never beside it.
+                    saves.queue().forget(flight.save());
+                }
+                outcome = saves.queue().submit(group(flight, left, board));
+            } catch (final StoreException | WorkRefusal | Error refused) {
+                throw ended(flight, refused, left, false);
+            } catch (final RuntimeException untold) {
+                // The queue's own refusal, as of a group it still has: what became of it is unsure.
+                throw ended(flight, untold, left, true);
             }
-            final List<String> said =
-                    List.of(
-                            "result: The store did not save the result: "
-                                    + HandedResults.bound(
-                                            failed.getMessage() == null
-                                                    ? failed.getClass().getSimpleName()
-                                                    : failed.getMessage()));
-            // An Error is thrown on as it is, after its result is recorded as refused.
-            throw RunSaves.settledAfter(
-                    failed instanceof Error ? failed : HandedResults.refused(said),
-                    () ->
-                            settleResult(
-                                    flight,
-                                    now ->
-                                            waitEnded(
-                                                    HandedResults.with(
-                                                            now,
-                                                            offer,
-                                                            HandedResults.REFUSED,
-                                                            task,
-                                                            issues,
-                                                            said,
-                                                            ""),
-                                                    offer,
-                                                    issues,
-                                                    "its result was refused: " + said.getFirst())));
+            switch (outcome) {
+                case CommandOutcome.Done done -> {
+                    final List<String> issues = flight.binding().issues();
+                    settleResult(
+                            flight, now -> savedNow(now, flight.offer(), flight.task(), issues));
+                    final Board after = done.board();
+                    return new HandedResults.Answer(
+                            HandedResults.SAVED, after == null ? store.board() : after, issues);
+                }
+                case CommandOutcome.Held held -> {
+                    written(held.done(), left);
+                    throw ended(
+                            flight,
+                            held.mayHaveWritten()
+                                    ? RunSaves.heldInPart(held)
+                                    : new StoreException.Busy(""),
+                            left,
+                            held.mayHaveWritten());
+                }
+                case CommandOutcome.Refused refused -> {
+                    written(refused.done(), left);
+                    final Throwable cause = refused.cause();
+                    if (!(cause instanceof StoreException.Changed) || again >= MOST_AGAIN) {
+                        throw ended(flight, cause, left, false);
+                    }
+                    board = judgedAnew(flight, left, cause);
+                }
+            }
         }
-        settleResult(
+    }
+
+    /** Takes the issues whose commands stand from those left. */
+    private static void written(final List<Command> done, final List<String> left) {
+        done.forEach(command -> left.remove(((Command.SaveResult) command).issue()));
+    }
+
+    /** The commands of a result's issues, each on the version the board shows of its issue. */
+    private CommandGroup group(
+            final ResultFlight flight, final List<String> issues, final Board board) {
+        final Basis all = Basis.of(board);
+        final StageResult result = flight.result();
+        final List<Command> commands = new java.util.ArrayList<>();
+        for (final String id : issues) {
+            final Version version = all.of(id);
+            commands.add(
+                    new Command.SaveResult(
+                            flight.save() + "/" + commands.size(),
+                            id,
+                            result.only(id),
+                            result.ids().size() == 1 ? store.stage(id, result).orElse(null) : null,
+                            version == null ? Basis.none() : new Basis(Map.of(id, version)),
+                            Recheck.none()));
+        }
+        return new CommandGroup(flight.save(), commands, flight.story());
+    }
+
+    /**
+     * Judges a result refused as changed on its issues read anew.
+     *
+     * @param left the issues not written yet
+     * @param changed the refusal
+     * @return the board it was judged on, to be sent on
+     */
+    private Board judgedAnew(
+            final ResultFlight flight, final List<String> left, final Throwable changed) {
+        final Board board;
+        try {
+            readAnew(left);
+            final Board read = store.board();
+            final Run run = run(record.latest(), flight.offer());
+            board = run == null ? read : NoStoryRuns.with(read, run);
+        } catch (final RuntimeException unread) {
+            changed.addSuppressed(unread);
+            throw ended(flight, changed, left, false);
+        }
+        try {
+            flight.judge().accept(board);
+        } catch (final RuntimeException texts) {
+            // Refused for its texts, which records nothing: it may be sent again repaired.
+            throw later(flight, texts, left);
+        }
+        // One of several may have moved its issue though the queue names another as changed. What
+        // stands is settled, whatever was made of it since.
+        final String unowned =
+                unowned(
+                        board,
+                        flight.binding().of(left),
+                        flight.before() != null || flight.result().ids().size() > 1
+                                ? reached(flight.result())
+                                : Map.of());
+        if (unowned == null) {
+            return board;
+        }
+        final List<String> said = said("issues: " + unowned, flight, left);
+        throw settledAfter(
+                flight, HandedResults.refused(said), now -> refused(now, flight, left, said));
+    }
+
+    /** A refusal's faults: what was refused, then the issues whose part is saved and stands. */
+    private static List<String> said(
+            final String refused, final ResultFlight flight, final List<String> left) {
+        final List<String> stand = standing(flight, left);
+        return stand.isEmpty()
+                ? List.of(refused)
+                : List.of(
+                        refused,
+                        "issues: "
+                                + names(stand)
+                                + (stand.size() == 1
+                                        ? " is saved and stands."
+                                        : " are saved and stand."));
+    }
+
+    /** The issues named in a fault, as many as leave it within its bound. */
+    private static String names(final List<String> issues) {
+        final StringBuilder names = new StringBuilder(issues.getFirst());
+        int named = 1;
+        while (named < issues.size()
+                && names.length() + issues.get(named).length() <= HandedResults.MOST_LINE / 2) {
+            names.append(", ").append(issues.get(named++));
+        }
+        return named == issues.size()
+                ? names.toString()
+                : names + " and " + (issues.size() - named) + " more";
+    }
+
+    private static List<String> standing(final ResultFlight flight, final List<String> left) {
+        return flight.binding().issues().stream().filter(id -> !left.contains(id)).toList();
+    }
+
+    /**
+     * The result recorded as refused for the issues left alone, which ask the person; those that
+     * stand ask nothing for it.
+     */
+    private Snapshot refused(
+            final Snapshot now,
+            final ResultFlight flight,
+            final List<String> left,
+            final List<String> said) {
+        final boolean ended = !atWork(now, flight.offer());
+        return progressed(
+                HandedResults.with(
+                        now,
+                        flight.offer(),
+                        HandedResults.REFUSED,
+                        flight.task(),
+                        List.copyOf(left),
+                        said,
+                        ""),
+                flight.offer(),
+                draft -> {
+                    unavailable(draft, left, "its result was refused: " + said.getFirst());
+                    asksNothing(draft, standing(flight, left), ended);
+                });
+    }
+
+    static @Nullable Run run(final Snapshot snapshot, final String offer) {
+        return snapshot.runs().values().stream()
+                .filter(r -> r.offers().stream().anyMatch(o -> o.id().equals(offer)))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** Settles a failed save and gives up what the queue keeps of it, since the record has it. */
+    private RuntimeException settledAfter(
+            final ResultFlight flight,
+            final Throwable failure,
+            final java.util.function.UnaryOperator<Snapshot> outcome) {
+        final RuntimeException told =
+                RunSaves.settledAfter(failure, () -> settleResult(flight, outcome));
+        try {
+            saves.queue().forget(flight.save());
+        } catch (final RuntimeException kept) {
+            // It stays held there, and the next hand-in of the result gives it up.
+            told.addSuppressed(kept);
+        }
+        return told;
+    }
+
+    /**
+     * Settles a result that was not written whole by what its failure says: handed in again after a
+     * refusal of the moment, or when it may stand, and refused for good otherwise.
+     *
+     * @param failure what ended it
+     * @param left the issues not written, fewer than the result's once some of it stands
+     * @param untold whether the queue did not tell what became of it
+     * @return the failure to throw
+     */
+    private RuntimeException ended(
+            final ResultFlight flight,
+            final Throwable failure,
+            final List<String> left,
+            final boolean untold) {
+        final String offer = flight.offer();
+        final boolean stands = left.size() < flight.result().ids().size();
+        final Throwable failed =
+                stands
+                                && failure instanceof StoreException refused
+                                && StoreException.refusedBeforeWriting(refused)
+                        ? cutShort(refused)
+                        : failure;
+        if (failed instanceof StoreException.NoForgeAccess) {
+            // Nothing was written; kept as waiting, so the task's end loses no result handed in
+            // again once the owner account handed a token on. A try before that may stand stays so.
+            return settledAfter(
+                    flight,
+                    failed,
+                    now ->
+                            asking(
+                                    recorded(
+                                            now,
+                                            flight,
+                                            unsure(flight.before())
+                                                    ? HandedResults.UNSURE
+                                                    : HandedResults.WAITING,
+                                            List.of()),
+                                    offer,
+                                    flight.binding().issues(),
+                                    WorkRun.RESULT_WAITS));
+        }
+        if (untold
+                || failed instanceof StoreException unanswered && mayStand(unanswered)
+                || stands && ofTheMoment(failure)) {
+            final boolean access = failed.getCause() instanceof StoreException.NoForgeAccess;
+            return settledAfter(
+                    flight,
+                    failed,
+                    now -> {
+                        if (access) {
+                            return asking(
+                                    recorded(now, flight, HandedResults.UNSURE, List.of()),
+                                    offer,
+                                    left,
+                                    WorkRun.RESULT_WAITS);
+                        }
+                        return again(now, flight, HandedResults.why(unsureNow(now, flight)));
+                    });
+        }
+        if (ofTheMoment(failed)) {
+            return later(flight, failed, left);
+        }
+        final List<String> said =
+                said(
+                        "result: The store did not save the result"
+                                + (stands ? " of " + names(left) : "")
+                                + ": "
+                                + HandedResults.bound(
+                                        failure.getMessage() == null
+                                                ? failure.getClass().getSimpleName()
+                                                : failure.getMessage()),
+                        flight,
+                        left);
+        // An Error is thrown on as it is, after its result is recorded as refused.
+        return settledAfter(
                 flight,
+                failed instanceof Error ? failed : HandedResults.refused(said),
+                now -> {
+                    final String why = "its result was refused: " + said.getFirst();
+                    // Once a part stands no hand-in makes the rest again, so the person is asked.
+                    return atWork(now, offer) && !stands
+                            ? waitEnded(
+                                    recorded(now, flight, HandedResults.REFUSED, said),
+                                    offer,
+                                    flight.binding().issues(),
+                                    why)
+                            : refused(now, flight, left, said);
+                });
+    }
+
+    /**
+     * Settles a result refused before anything more of it was written, to be taken again later: as
+     * it was before, or as one that may stand once a part of it does.
+     */
+    private RuntimeException later(
+            final ResultFlight flight, final Throwable failed, final List<String> left) {
+        final boolean stands = left.size() < flight.result().ids().size();
+        return settledAfter(
+                flight,
+                failed,
                 now ->
-                        unasked(
-                                HandedResults.with(
+                        !stands && atWork(now, flight.offer())
+                                ? HandedResults.kept(now, flight.offer(), flight.before())
+                                : again(
                                         now,
-                                        offer,
-                                        HandedResults.SAVED,
-                                        task,
-                                        issues,
-                                        List.of(),
-                                        ""),
-                                offer,
-                                issues,
-                                WorkRun.RESULT_WAITS));
-        return new HandedResults.Answer(HandedResults.SAVED, saved, issues);
+                                        flight,
+                                        "its task ended before its result could be saved"));
+    }
+
+    /**
+     * Whether a failure says nothing of the result itself: the store or the queue refused it before
+     * writing anything, or the store saves none.
+     */
+    private static boolean ofTheMoment(final Throwable failed) {
+        return failed instanceof StoreException.Busy
+                || failed instanceof StoreException.StaleRevision
+                || failed instanceof StoreException.RateLimited
+                || failed instanceof StoreException.Changed
+                || failed instanceof UnsupportedOperationException
+                || failed instanceof WorkRefusal;
+    }
+
+    /** A refusal of one issue's part while another's stands, told as a result saved in part. */
+    private static StoreException cutShort(final StoreException why) {
+        final StoreException.PartlySaved saved =
+                new StoreException.PartlySaved(
+                        "", List.of(), "a part of the result is written: " + why.getMessage());
+        saved.initCause(why);
+        return saved;
+    }
+
+    private static HandedResults.Handed unsureNow(final Snapshot now, final ResultFlight flight) {
+        return java.util.Objects.requireNonNull(
+                recorded(now, flight, HandedResults.UNSURE, List.of())
+                        .results()
+                        .get(flight.offer()));
+    }
+
+    private static Snapshot recorded(
+            final Snapshot now,
+            final ResultFlight flight,
+            final String status,
+            final List<String> faults) {
+        return HandedResults.with(
+                now, flight.offer(), status, flight.task(), flight.binding().issues(), faults, "");
+    }
+
+    /**
+     * The result to be handed in again, as one that may stand: by its task while that is at work;
+     * once it ended nobody does on their own, so the issues ask the person.
+     */
+    private Snapshot again(final Snapshot now, final ResultFlight flight, final String why) {
+        return atWork(now, flight.offer())
+                ? recorded(now, flight, HandedResults.UNSURE, List.of())
+                : asked(now, flight, HandedResults.UNSURE, List.of(), why);
+    }
+
+    /** The outcome recorded, with the issues that ask nobody yet asking the person. */
+    private Snapshot asked(
+            final Snapshot now,
+            final ResultFlight flight,
+            final String status,
+            final List<String> faults,
+            final String why) {
+        return progressed(
+                recorded(now, flight, status, faults),
+                flight.offer(),
+                draft -> unavailable(draft, flight.binding().issues(), why));
+    }
+
+    /** Has the issues ask the person for the reason, but those that ask for another already. */
+    static void unavailable(final Draft draft, final List<String> issues, final String why) {
+        for (final String id : issues) {
+            final NextStep.Progress p = draft.progress.get(id);
+            if (p != null && (!p.needsYou() || p.reason().equals(WorkRun.RESULT_WAITS))) {
+                draft.unavailable(id, p, why);
+            }
+        }
+    }
+
+    /** Whether the offer's task is still at work, so it hands its result in again itself. */
+    static boolean atWork(final Snapshot snapshot, final String offer) {
+        return snapshot.runs().values().stream()
+                .flatMap(run -> run.offers().stream())
+                .anyMatch(o -> o.id().equals(offer) && o.status().equals("STARTED"));
+    }
+
+    /** The result recorded as saved, its issues asking nothing for it any more. */
+    private Snapshot savedNow(
+            final Snapshot now, final String offer, final String task, final List<String> issues) {
+        // Once the task ended, nothing else of the offer asks for a next step but its result.
+        final boolean ended = !atWork(now, offer);
+        return progressed(
+                HandedResults.with(now, offer, HandedResults.SAVED, task, issues, List.of(), ""),
+                offer,
+                draft -> asksNothing(draft, issues, ended));
+    }
+
+    /**
+     * Has the issues ask nothing for a result that is saved.
+     *
+     * @param ended whether the offer's task ended, so a next step missing was the result's alone
+     */
+    private static void asksNothing(
+            final Draft draft, final List<String> issues, final boolean ended) {
+        for (final String id : issues) {
+            draft.progress.computeIfPresent(
+                    id,
+                    (key, p) ->
+                            p.reason().equals(WorkRun.RESULT_WAITS)
+                                            || ended && p.reason().equals("NEXT_STEP_UNAVAILABLE")
+                                    ? new NextStep.Progress(
+                                            p.rounds(), p.findings(), false, "NONE", p.answer())
+                                    : p);
+        }
     }
 
     /** The issues of the story that ask nobody yet, asking the person under the reason. */
@@ -494,31 +843,6 @@ final class StageResults {
                                                 id,
                                                 (key, p) ->
                                                         p.needsYou() ? p : p.attention(reason))));
-    }
-
-    /** The issues that ask under the reason, asking nothing any more. */
-    private Snapshot unasked(
-            final Snapshot snapshot,
-            final String offer,
-            final List<String> issues,
-            final String reason) {
-        return progressed(
-                snapshot,
-                offer,
-                draft ->
-                        issues.forEach(
-                                id ->
-                                        draft.progress.computeIfPresent(
-                                                id,
-                                                (key, p) ->
-                                                        p.reason().equals(reason)
-                                                                ? new NextStep.Progress(
-                                                                        p.rounds(),
-                                                                        p.findings(),
-                                                                        false,
-                                                                        "NONE",
-                                                                        p.answer())
-                                                                : p)));
     }
 
     /**

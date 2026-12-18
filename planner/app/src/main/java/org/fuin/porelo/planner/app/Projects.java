@@ -708,11 +708,12 @@ public final class Projects {
     }
 
     /**
-     * Settles each run's group the outbox kept, before the repair halts the run: a run's group runs
-     * again only through a new Start, never behind its halt. A group none of whose commands was
-     * begun, now or before, is removed, since nothing of it was written; any other is held for the
-     * owner account, as it may stand in part. A stop between this and the repair leaves the marks,
-     * and the next open does the same again, so the order holds across a crash.
+     * Settles each run's group the outbox kept, a stage's result among them, before the repair
+     * halts the run: a run's group runs again only through a new Start, never behind its halt. A
+     * group none of whose commands was begun, now or before, is removed, since nothing of it was
+     * written; any other is held for the owner account, as it may stand in part. A stop between
+     * this and the repair leaves the marks, and the next open does the same again, so the order
+     * holds across a crash.
      *
      * @param queue the project's queue, its outbox open
      * @param snapshot the work record as it stands, a save's pending marks included
@@ -725,6 +726,8 @@ public final class Projects {
                 marked.add(pending.id());
             }
         }
+        // A result's save is made anew by its hand-in, never behind it by the queue.
+        snapshot.results().values().forEach(result -> marked.add(result.save()));
         for (final CommandOutbox.Group group : queue.pending()) {
             if (group.earlier() || !marked.contains(group.id())) {
                 continue;

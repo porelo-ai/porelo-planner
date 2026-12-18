@@ -186,6 +186,11 @@ final class OutboxStates {
                 target = set.story();
                 changes = ids(set.issues());
             }
+            case Command.SaveResult save -> {
+                kind = CommandOutbox.RESULT_KIND;
+                target = save.issue();
+                changes = values(ResultValues.of(save.result(), save.stage()));
+            }
             case Command.CorrectLabels labels -> {
                 kind = CommandOutbox.LABELS_KIND;
                 target = labels.repository();
@@ -454,6 +459,14 @@ final class OutboxStates {
                     new Command.SetBlockers(commandId, target, changes.ids(), basis, recheck);
             case "storyIssues" ->
                     new Command.SetStoryIssues(commandId, target, changes.ids(), basis, recheck);
+            case CommandOutbox.RESULT_KIND ->
+                    new Command.SaveResult(
+                            commandId,
+                            target,
+                            ResultValues.result(target, changes.values()),
+                            ResultValues.stage(changes.values()),
+                            basis,
+                            recheck);
             case "labels" -> {
                 final List<RepositoryWarning.Call> calls = new ArrayList<>();
                 for (final CallData call : changes.calls()) {

@@ -106,7 +106,8 @@ final class OutboxFile {
         if (format.intValue() < 8 && !upgraded(tree, format.intValue())
                 || format.intValue() < 9 && !begunless(tree)
                 || format.intValue() < 10 && !noteless(tree)
-                || format.intValue() < FORMAT && !unnumbered(tree)) {
+                || format.intValue() < 11 && !unnumbered(tree)
+                || format.intValue() < FORMAT && holdsResult(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -372,6 +373,11 @@ final class OutboxFile {
         }
         reason.put("thrown", "");
         return true;
+    }
+
+    /** Whether a file holds a stage's result, which one of form 11 or earlier never did. */
+    private static boolean holdsResult(final JsonNode tree) {
+        return tree.findValuesAsString("kind").contains(CommandOutbox.RESULT_KIND);
     }
 
     /** Gives each try of form 2 no forge's answer; false for tries not of that form. */

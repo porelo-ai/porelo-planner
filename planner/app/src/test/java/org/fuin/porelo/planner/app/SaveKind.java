@@ -35,7 +35,7 @@ enum SaveKind {
         }
     },
     /** What a task hands back for the issues of its story. */
-    STAGE_RESULT("a stage result", "saveResult") {
+    STAGE_RESULT("a stage result", "write") {
         @Override
         WritePathRig.Call prepare(final WritePathRig rig, final int at) throws Exception {
             return WritePaths.stageResult(rig, "build" + at, 41 + at);

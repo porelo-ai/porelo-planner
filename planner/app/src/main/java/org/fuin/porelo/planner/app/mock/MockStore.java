@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StageEntry;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -564,18 +565,19 @@ public final class MockStore implements PlanningStore {
      * Saves a stage's result into the board in memory: each issue's state, size and a text built
      * from the result, or for a readiness check each issue's state and why one is not ready kept as
      * its reason; refused as a whole when an issue no longer stands in the state the stage
-     * completes or would move to a closed state.
+     * completes or where the result moves it, or would move to a closed state.
      */
     @Override
-    public synchronized Board saveResult(final StageResult result) {
-        final Board board = current;
+    public synchronized Board saveResult(
+            final Revision revision, final StageResult result, final @Nullable StageEntry stage) {
+        final Board board = fresh(revision);
         final Map<String, StageResult.ForIssue> given = new LinkedHashMap<>();
         final Map<String, String> states = new LinkedHashMap<>();
         // A readiness check moves its issues alone and keeps why one is not ready.
         final Map<String, Writes.Reason> notReady = new LinkedHashMap<>();
         for (final StageResult.Verdict verdict : result.verdicts()) {
             final Issue known = issueOf(board, verdict.id());
-            if (!known.state().equals(verdict.from())) {
+            if (!known.state().equals(verdict.from()) && !known.state().equals(verdict.to())) {
                 throw new StoreException.NotSavable(
                         verdict.id(),
                         "It stands in " + known.state() + ", not in " + verdict.from());
@@ -592,7 +594,7 @@ public final class MockStore implements PlanningStore {
         }
         for (final StageResult.ForIssue issue : result.issues()) {
             final Issue known = issueOf(board, issue.id());
-            if (!known.state().equals(issue.from())) {
+            if (!known.state().equals(issue.from()) && !known.state().equals(issue.to())) {
                 throw new StoreException.NotSavable(
                         issue.id(), "It stands in " + known.state() + ", not in " + issue.from());
             }

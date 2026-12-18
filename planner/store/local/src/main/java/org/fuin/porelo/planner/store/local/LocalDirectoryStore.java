@@ -643,15 +643,20 @@ public final class LocalDirectoryStore implements PlanningStore {
                 .board();
     }
 
+    @Override
+    public Optional<StageEntry> stage(final String issue, final StageResult result) {
+        return metrics.stage(issue, result);
+    }
+
     /**
-     * Saves a stage's result into its issues as they stand now, and, for a result of one issue, its
-     * stage: added to the issue's stages and figures once, a stage of the same key kept already
-     * counting as saved.
+     * Saves a stage's result into its issues, and, for a result of one issue, its stage: added to
+     * the issue's stages and figures once, a stage of the same key kept already counting as saved.
      */
     @Override
-    public Board saveResult(final StageResult result) {
+    public Board saveResult(
+            final Revision revision, final StageResult result, final @Nullable StageEntry stage) {
         return write(
-                        null,
+                        revision,
                         plan -> {
                             final Workflow workflow = plan.now.board().workflow();
                             for (final StageResult.Verdict verdict : result.verdicts()) {
@@ -661,13 +666,7 @@ public final class LocalDirectoryStore implements PlanningStore {
                                 final String id = given.id();
                                 final LocalItem item = issue(plan.now, id);
                                 final Issue issue = plan.now.board().issue(id).orElseThrow();
-                                if (!issue.state().equals(given.from())) {
-                                    throw new StoreException.NotSavable(
-                                            id,
-                                            "it stands in "
-                                                    + issue.state()
-                                                    + ", not in the state the stage completes");
-                                }
+                                completes(issue, given.from(), given.to());
                                 if (!workflow.states().contains(given.to())
                                         || workflow.closed().contains(given.to())) {
                                     throw new StoreException.NotSavable(
@@ -695,16 +694,24 @@ public final class LocalDirectoryStore implements PlanningStore {
                                             "its body cannot hold the result: " + e.getMessage());
                                 }
                             }
-                            if (result.ids().size() == 1) {
+                            if (stage != null && result.ids().size() == 1) {
                                 final String id = result.ids().getFirst();
-                                final Optional<StageEntry> stage = metrics.stage(id, result);
-                                if (stage.isPresent()) {
-                                    staged(plan.edit(issue(plan.now, id)), id, stage.get());
-                                }
+                                staged(plan.edit(issue(plan.now, id)), id, stage);
                             }
                             return "";
                         })
                 .board();
+    }
+
+    /**
+     * Refuses an issue neither in the state the stage completes nor where a try before moved it.
+     */
+    private static void completes(final Issue issue, final String from, final String to) {
+        if (!issue.state().equals(from) && !issue.state().equals(to)) {
+            throw new StoreException.NotSavable(
+                    issue.id(),
+                    "it stands in " + issue.state() + ", not in the state the stage completes");
+        }
     }
 
     /**
@@ -717,10 +724,7 @@ public final class LocalDirectoryStore implements PlanningStore {
         final String id = verdict.id();
         final LocalItem item = issue(plan.now, id);
         final Issue issue = plan.now.board().issue(id).orElseThrow();
-        if (!issue.state().equals(verdict.from())) {
-            throw new StoreException.NotSavable(
-                    id, "it stands in " + issue.state() + ", not in the state the stage completes");
-        }
+        completes(issue, verdict.from(), verdict.to());
         if (!workflow.states().contains(verdict.to()) || workflow.closed().contains(verdict.to())) {
             throw new StoreException.NotSavable(
                     id, "a result moves it to an open state of the workflow only");

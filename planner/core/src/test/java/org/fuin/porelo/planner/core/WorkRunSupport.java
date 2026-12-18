@@ -2368,7 +2368,11 @@ abstract class WorkRunSupport {
         }
 
         @Override
-        public Board saveResult(final org.fuin.porelo.planner.store.StageResult result) {
+        public Board saveResult(
+                final Revision revision,
+                final org.fuin.porelo.planner.store.StageResult result,
+                final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
+                        stage) {
             if (failure != null) {
                 throw failure;
             }

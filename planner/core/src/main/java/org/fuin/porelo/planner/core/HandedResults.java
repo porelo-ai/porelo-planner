@@ -37,8 +37,6 @@ public final class HandedResults {
     public static final String PENDING = "PENDING";
 
     /** The fault of a result whose save a stopped planner left pending; it is not made again. */
-    static final String NOT_ENDED =
-            "result: The save of this offer's result did not end and is not made again.";
 
     /** The fault of a result handed in again while its own save is still at the store. */
     static final String IN_FLIGHT = "result: The save of this offer's result is still in flight.";
@@ -89,7 +87,7 @@ public final class HandedResults {
      * @param status {@value #SAVED}, {@value #MISSING}, {@value #REFUSED}, {@value #PENDING},
      *     {@value #WAITING} or {@value #UNSURE}
      * @param task the task the offer was bound to
-     * @param issues the offer's issues
+     * @param issues the offer's issues; of a result refused in part those refused alone
      * @param faults the refusal's faults, empty unless refused
      * @param reason why the result is missing, empty unless missing
      * @param order the record's generation when it was written, the oldest the lowest

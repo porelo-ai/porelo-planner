@@ -17,7 +17,7 @@ public final class CommandShown {
      *
      * @param command the command
      * @return false for a reason, an estimate, a rank, text parts, sections or paragraphs, labels,
-     *     a comment or a create
+     *     a comment, a stage's result or a create
      */
     public static boolean showable(final Command command) {
         return switch (command) {

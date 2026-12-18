@@ -1964,8 +1964,8 @@ class WorkRecordTest {
             assertThat(repaired.runs().get(run.story()).halted()).as("the run halted").isTrue();
             assertThat(repaired.runs().get(run.story()).pending()).as("no mark left").isNull();
             assertThat(repaired.results().get(offer).status())
-                    .as("the result refused")
-                    .isEqualTo(HandedResults.REFUSED);
+                    .as("the result, which may stand and is handed in again")
+                    .isEqualTo(HandedResults.UNSURE);
         }
     }
 

@@ -100,8 +100,7 @@ final class Batches {
      * A batch with the planner's commands it carries.
      *
      * @param batch the batch
-     * @param commands the planner's ids of its commands, in their order; for a stage result the id
-     *     of the issue
+     * @param commands the planner's ids of its commands, in their order
      */
     record Planned(Batch batch, List<String> commands) {}
 
@@ -202,7 +201,8 @@ final class Batches {
     /**
      * Names the issues whose comments the commands need read before they are planned: each issue a
      * reason is written for, so a reason a comment keeps already is never posted again, and one a
-     * try before left out is posted now.
+     * try before left out is posted now, and each issue a measured stage comments on, so the sums
+     * its comment was written with are resumed.
      *
      * @param commands the planner's commands
      * @return the issues, each read with {@code View.Comments}
@@ -215,28 +215,12 @@ final class Batches {
                             || write.writes().storyReasons().containsKey(write.target()))) {
                 needed.add(seen.ref(write.target()));
             }
-        }
-        return needed;
-    }
-
-    /**
-     * Names the issues whose comments a stage's result needs read before it is planned: each issue
-     * with a readiness reason, and the one issue a measured stage comments on, so a comment that
-     * stands already is never posted again and the sums it was written with are resumed.
-     *
-     * @param result what the stage found
-     * @param entry the stage's entry, or null when none is kept
-     * @return the issues, each read with {@code View.Comments}
-     */
-    Set<IssueRef> commentsNeeded(final StageResult result, final @Nullable StageEntry entry) {
-        final Set<IssueRef> needed = new LinkedHashSet<>();
-        for (final StageResult.Verdict verdict : result.verdicts()) {
-            if (verdict.reason() != null) {
-                needed.add(seen.ref(verdict.id()));
+            if (command instanceof Command.SaveResult save
+                    && (save.stage() != null
+                            || save.result().verdicts().stream()
+                                    .anyMatch(verdict -> verdict.reason() != null))) {
+                needed.add(seen.ref(save.issue()));
             }
-        }
-        if (entry != null && result.ids().size() == 1) {
-            needed.add(seen.ref(result.ids().getFirst()));
         }
         return needed;
     }
@@ -401,6 +385,7 @@ final class Batches {
                     case Command.SetFields set -> set.issue();
                     case Command.SetBlockers set -> set.issue();
                     case Command.SetText set -> set.item();
+                    case Command.SaveResult save -> save.issue();
                     default -> null;
                 };
         final Set<String> stories = new LinkedHashSet<>();
@@ -419,98 +404,49 @@ final class Batches {
     }
 
     /**
-     * Turns a stage's result into one batch for each issue it names: its move, its size and
-     * estimate, the sections of its body the result fills and, for the one issue of a measured
-     * stage, the stage's comment and the sums of its figures.
-     *
-     * @param result what the stage found
-     * @param entry the stage's entry, or null when none is kept
-     * @param board the board the store holds, which names the state each issue stands in
-     * @param comments the comments of each issue {@link #commentsNeeded(StageResult, StageEntry)}
-     *     names, as read now
-     * @return one batch for each issue, in the verdicts' then the issues' order
-     * @throws StoreException.NoSuchIssue if the result names an issue the window did not see
-     * @throws StoreException.NotSavable if the result moves an issue that stands elsewhere
+     * Turns a stage's result for an issue into its move, its size and estimate, the sections of its
+     * body the result fills or a verdict's reason, and, for a measured stage, the stage's comment
+     * and the sums of its figures.
      */
-    Plan plan(
-            final StageResult result,
-            final @Nullable StageEntry entry,
-            final Board board,
-            final Map<IssueRef, List<Comment>> comments) {
-        this.comments = Map.copyOf(comments);
-        final List<Planned> batches = new ArrayList<>();
-        final List<String> unchanged = new ArrayList<>();
-        // The stage's comment and sums go with the one issue of a stage that names one alone.
-        final boolean measured = entry != null && result.ids().size() == 1;
-        for (final StageResult.Verdict verdict : result.verdicts()) {
-            final Issue held = seen.issue(verdict.id());
-            completes(verdict.id(), held, verdict.from(), verdict.to(), board);
-            final String command = "stage-" + verdict.id();
-            final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
-            final Map<IssueRef, Set<Part>> extra = new LinkedHashMap<>();
-            state(out, command, held, verdict.to(), false, board);
+    private Translated result(final Command.SaveResult command, final Board board) {
+        final String id = command.issue();
+        final Issue held = seen.issue(id);
+        final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
+        final Map<IssueRef, Set<Part>> extra = new LinkedHashMap<>();
+        for (final StageResult.Verdict verdict : command.result().verdicts()) {
+            completes(id, held, verdict.from(), verdict.to(), board);
+            state(out, command.id(), held, verdict.to(), false, board);
             final String reason = verdict.reason();
             if (reason != null && !told(held, new Writes.Reason(verdict.to(), reason))) {
                 final Writes.Reason kept = new Writes.Reason(verdict.to(), reason);
                 out.add(
                         new AddComment(
-                                id(command, "readiness"),
+                                id(command.id(), "readiness"),
                                 held.ref(),
-                                comment(verdict.id(), () -> ReadinessComment.write(kept))));
+                                comment(id, () -> ReadinessComment.write(kept))));
                 // A comment is never sent twice unseen: a resend finds the issue changed.
                 Guards.add(extra, held.ref(), Guards.WHOLE);
             }
-            if (measured) {
-                sums(out, command, held, Objects.requireNonNull(entry));
-                Guards.add(extra, held.ref(), Guards.WHOLE);
-            }
-            stage(batches, unchanged, command, verdict.id(), out, extra);
         }
-        for (final StageResult.ForIssue given : result.issues()) {
-            final Issue held = seen.issue(given.id());
-            completes(given.id(), held, given.from(), given.to(), board);
-            final String command = "stage-" + given.id();
-            final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
-            final Map<IssueRef, Set<Part>> extra = new LinkedHashMap<>();
-            state(out, command, held, given.to(), false, board);
-            field(out, command, held, FieldNames.SIZE, new FieldValue.Option(given.size()));
+        for (final StageResult.ForIssue given : command.result().issues()) {
+            completes(id, held, given.from(), given.to(), board);
+            state(out, command.id(), held, given.to(), false, board);
+            field(out, command.id(), held, FieldNames.SIZE, new FieldValue.Option(given.size()));
             final Integer minutes = given.estimateMinutes();
             if (minutes != null) {
-                field(out, command, held, FieldNames.ESTIMATE, number(minutes));
+                field(out, command.id(), held, FieldNames.ESTIMATE, number(minutes));
             }
-            final @Nullable String body = resultBody(given, held, result);
+            final @Nullable String body = resultBody(given, held, command.result());
             if (body != null && !body.equals(held.body())) {
-                out.add(new SetBody(id(command, "body"), held.ref(), body));
+                out.add(new SetBody(id(command.id(), "body"), held.ref(), body));
             }
-            if (measured) {
-                sums(out, command, held, Objects.requireNonNull(entry));
-                Guards.add(extra, held.ref(), Guards.WHOLE);
-            }
-            stage(batches, unchanged, command, given.id(), out, extra);
         }
-        return new Plan(List.copyOf(batches), List.copyOf(unchanged));
-    }
-
-    private void stage(
-            final List<Planned> batches,
-            final List<String> unchanged,
-            final String command,
-            final String issue,
-            final List<org.fuin.porelo.issues.api.command.Command> commands,
-            final Map<IssueRef, Set<Part>> extra) {
-        if (commands.isEmpty()) {
-            unchanged.add(issue);
-            return;
+        final StageEntry stage = command.stage();
+        if (stage != null) {
+            sums(out, command.id(), held, stage);
+            Guards.add(extra, held.ref(), Guards.WHOLE);
         }
-        final Map<IssueRef, Set<Part>> parts = Guards.guarded(commands, seen);
-        extra.forEach((ref, each) -> each.forEach(p -> Guards.add(parts, ref, p)));
-        batches.add(
-                new Planned(
-                        new Batch(
-                                new BatchId(command),
-                                Guards.expectations(List.of(parts), seen),
-                                commands),
-                        List.of(issue)));
+        return new Translated(command.id(), id, out, extra, command.recheck());
     }
 
     private void completes(
@@ -667,6 +603,7 @@ final class Batches {
             case Command.SetText set -> text(set);
             case Command.SetBlockers set -> blockers(set);
             case Command.SetStoryIssues set -> storyIssues(set, board);
+            case Command.SaveResult save -> result(save, board);
             case Command.CorrectLabels correct -> labels(correct);
             case Command.Comment comment ->
                     one(

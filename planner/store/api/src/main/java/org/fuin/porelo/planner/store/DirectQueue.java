@@ -249,6 +249,11 @@ public final class DirectQueue implements CommandQueue {
                             store.setStoryIssues(
                                     set.basis(), set.story(), set.issues(), set.recheck()),
                             null);
+            case Command.SaveResult save ->
+                    new Written.Done(
+                            store.saveResult(
+                                    save.basis(), save.result(), save.stage(), save.recheck()),
+                            null);
             case Command.CorrectLabels labels ->
                     new Written.Done(
                             store.correctLabels(labels.repository(), labels.calls()), null);

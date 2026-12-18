@@ -44,7 +44,7 @@ class SavesThroughTheQueueTest {
                     "readAfter");
 
     @Test
-    void everySaveOfAProjectReachesItsStoreThroughTheQueueButTheStageResult() {
+    void everySaveOfAProjectReachesItsStoreThroughTheQueue() {
         // Harm: two saves of one item pass each other's check and the second undoes the first,
         // since a save that reaches the store past the queue holds no claim on its items.
         final JavaClasses classes =
@@ -78,11 +78,7 @@ class SavesThroughTheQueueTest {
         }
 
         assertThat(classes).as("the classes read").isNotEmpty();
-        // A run's stage result is written past the queue; the GitHub store writes it alone, with
-        // no other save beside it, until it runs as a command too.
-        assertThat(past)
-                .as("the saves that reach a store past the project's queue")
-                .containsExactly("StageResults.land -> saveResult");
+        assertThat(past).as("the saves that reach a store past the project's queue").isEmpty();
     }
 
     /** The gate's ways to the work record's lock that a save is written under. */

@@ -67,6 +67,7 @@ class LocalStoreNativeTest {
                         new NewIssue("engine", "Keep the data", "The data survives", "S"));
         store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
         store.saveResult(
+                store.board().revision(),
                 new StageResult(
                         StageResult.Kind.ANALYSIS,
                         List.of(
@@ -80,7 +81,8 @@ class LocalStoreNativeTest {
                                         null,
                                         List.of(),
                                         List.of())),
-                        List.of()));
+                        List.of()),
+                null);
 
         final Issue read =
                 new LocalDirectoryStore(

@@ -228,8 +228,10 @@ final class BatchesRig {
                 final StageResult result,
                 final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
                         entry) {
-            return batches.plan(
-                    result, entry, board(), comments(rig, batches.commentsNeeded(result, entry)));
+            final String issue = result.ids().getFirst();
+            return plan(
+                    new Command.SaveResult(
+                            "result", issue, result, entry, Basis.none(), Recheck.none()));
         }
 
         private final BatchesRig rig;

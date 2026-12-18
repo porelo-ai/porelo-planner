@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
@@ -35,6 +36,12 @@ final class HeldQueue implements CommandQueue {
     /** What the next submit throws instead of answering, once. */
     volatile @Nullable Throwable failure;
 
+    /** How the next stage's result ends instead of being written, once. */
+    volatile java.util.function.@Nullable Supplier<CommandOutcome> result;
+
+    /** What the queue tells of groups by their ids, as one that keeps its groups does. */
+    final java.util.Map<String, Known> known = new java.util.HashMap<>();
+
     HeldQueue(final PlanningStore store) {
         this.direct = new DirectQueue(store);
     }
@@ -49,9 +56,20 @@ final class HeldQueue implements CommandQueue {
     }
 
     @Override
+    public Known known(final String group) {
+        return known.getOrDefault(group, new Known.Untold());
+    }
+
+    @Override
     public CommandOutcome submit(final CommandGroup group) {
         synchronized (groups) {
             groups.add(group);
+        }
+        if (group.commands().getFirst() instanceof Command.SaveResult) {
+            // What is held or fails below is a save of the run; a stage's result comes beside it.
+            final java.util.function.Supplier<CommandOutcome> ends = result;
+            result = null;
+            return ends == null ? direct.submit(group) : ends.get();
         }
         final CountDownLatch in = entered;
         final CountDownLatch out = release;

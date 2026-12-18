@@ -87,6 +87,8 @@ final class HeldSaveLines {
                     Map.entry("text", HeldCommand.KindEnum.SET_TEXT),
                     Map.entry("blockers", HeldCommand.KindEnum.SET_BLOCKERS),
                     Map.entry("storyIssues", HeldCommand.KindEnum.SET_STORY_ISSUES),
+                    // A stage's result moves its issue, as a write does.
+                    Map.entry(CommandOutbox.RESULT_KIND, HeldCommand.KindEnum.WRITE),
                     Map.entry("labels", HeldCommand.KindEnum.CORRECT_LABELS),
                     Map.entry("comment", HeldCommand.KindEnum.COMMENT),
                     Map.entry("createIssue", HeldCommand.KindEnum.CREATE_ISSUE),

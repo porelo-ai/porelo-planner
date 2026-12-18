@@ -616,8 +616,7 @@ final class PlanRun {
 
     /**
      * The planner command a tracker command belongs to: a batch of one planner command owns all of
-     * its commands, since a stage names its commands apart from its issue's id; otherwise the
-     * command's id begins with its planner command's id.
+     * its commands; otherwise the command's id begins with its planner command's id.
      */
     private static @Nullable String owner(final Batches.Planned planned, final CommandId command) {
         if (planned.commands().size() == 1) {

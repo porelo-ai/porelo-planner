@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.store;
 
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One change of one item, judged on that item's version and on the items its rule read: the {@link
@@ -16,6 +17,7 @@ public sealed interface Command
                 Command.SetText,
                 Command.SetBlockers,
                 Command.SetStoryIssues,
+                Command.SaveResult,
                 Command.CorrectLabels,
                 Command.Create,
                 Command.Comment {
@@ -141,6 +143,38 @@ public sealed interface Command
             named(id);
             Ids.story(story);
             issues = List.copyOf(issues);
+        }
+    }
+
+    /**
+     * What a stage handed back for one issue: its new state with its size, its estimate and the
+     * text to lay in, or a readiness check's verdict. How it is laid into the issue is the store's
+     * knowledge. One sent again finds what an earlier try wrote and writes the rest alone.
+     *
+     * @param id the command's id
+     * @param issue the issue
+     * @param result the stage's result, of this issue alone
+     * @param stage the stage's figures with the mark that counts them once, or null when none is
+     *     known
+     * @param basis the version of the issue the result was judged on
+     * @param recheck the read set checked again
+     */
+    record SaveResult(
+            String id,
+            String issue,
+            StageResult result,
+            @Nullable StageEntry stage,
+            Basis basis,
+            Recheck recheck)
+            implements Command {
+
+        /** Checks the ids and refuses a result of any other issue. */
+        public SaveResult {
+            named(id);
+            Ids.issue(issue);
+            if (!result.ids().equals(List.of(issue))) {
+                throw new IllegalArgumentException("A result's command saves its issue alone.");
+            }
         }
     }
 

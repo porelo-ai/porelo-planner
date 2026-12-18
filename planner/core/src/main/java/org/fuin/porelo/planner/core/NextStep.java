@@ -45,6 +45,16 @@ public final class NextStep {
         }
 
         /**
+         * Answers the same binding of some of its issues.
+         *
+         * @param some the issues
+         * @return the binding of those alone
+         */
+        Binding of(final List<String> some) {
+            return new Binding(story, repository, some, lead, state, mode, rule);
+        }
+
+        /**
          * Answers the role of the offer's task, which is its rule's.
          *
          * @return the role

@@ -65,6 +65,7 @@ final class CallerRecord {
             case Command.SetBlockers set -> add(changes, set.issue(), "set what blocks it");
             case Command.SetStoryIssues set -> add(changes, set.story(), "set its issues");
             case Command.AddUnlisted add -> add(changes, add.issue(), "added this to the project");
+            case Command.SaveResult save -> add(changes, save.issue(), "saved its stage's result");
             case Command.CreateIssue _ -> createdItems(made, changes);
             case Command.CreateIdea _ -> createdItems(made, changes);
             case Command.CreateStory _ -> {

@@ -19,7 +19,6 @@ final class StandingSave implements AutoCloseable {
     static final String GOES_ON = "goes on";
     static final String RECORD = "waits for the work record";
     static final String SAVE = "waits for the save in flight";
-    static final String STORE = "waits for the store";
     static final String WORKER = "waits for the worker's save";
     static final String CALL = "waits for the board's call under way";
 
@@ -200,10 +199,7 @@ final class StandingSave implements AutoCloseable {
         if (inside(thread, ".WorkRecord$", "awaitEnded")) {
             return SAVE;
         }
-        if (inside(thread, ".CommandRunner", "awaitTurn")) {
-            return TURN;
-        }
-        return inside(thread, ".TrackerStore", "apart") ? STORE : null;
+        return inside(thread, ".CommandRunner", "awaitTurn") ? TURN : null;
     }
 
     /** Whether a thread waits for the one turn of the board that is under way. */

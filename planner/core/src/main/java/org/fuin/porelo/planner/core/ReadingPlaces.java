@@ -1568,13 +1568,23 @@ final class ReadingPlaces {
                         || HandedResults.PENDING.equals(handed.status()))) {
             // A result that waits or may stand is handed in again, its issues where they are;
             // one whose save is still in flight moves them with that save.
+            if (HandedResults.UNSURE.equals(handed.status())) {
+                // The task that would hand it in again is gone; one that waits asks already.
+                StageResults.unavailable(
+                        draft, known.binding().issues(), HandedResults.why(handed));
+            }
             return snapshot;
         }
         // A task that did not finish says why in its own words, Porelo's among them.
         final boolean said = handed == null && !ended.finished() && !ended.why().isBlank();
         final String why =
                 said ? "its task did not finish: " + line(ended.why()) : HandedResults.why(handed);
-        for (final String id : known.binding().issues()) {
+        // Of a result refused in part, the issues saved stand and ask nothing.
+        final List<String> asking =
+                handed != null && HandedResults.REFUSED.equals(handed.status())
+                        ? handed.issues()
+                        : known.binding().issues();
+        for (final String id : asking) {
             final NextStep.Progress p = draft.progress.get(id);
             if (p != null) {
                 draft.unavailable(id, p, why);

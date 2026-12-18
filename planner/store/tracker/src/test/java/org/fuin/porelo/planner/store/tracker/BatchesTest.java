@@ -947,8 +947,8 @@ class BatchesTest {
 
         final Batch batch = only(plan);
         assertThat(plan.batches().getFirst().commands())
-                .as("named for the issue")
-                .containsExactly(ref.value());
+                .as("named for its command")
+                .containsExactly("result");
         assertThat(batch.commands())
                 .as("the move, the figures, the body and the stage's comment")
                 .extracting(c -> c.getClass().getSimpleName())

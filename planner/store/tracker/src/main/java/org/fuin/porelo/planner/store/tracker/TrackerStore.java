@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.AgedHold;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.CallPhases;
-import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -363,12 +362,8 @@ public final class TrackerStore implements PlanningStore {
     /** A whole read whose items are read, while it waits to take them in; null otherwise. */
     private volatile @Nullable ReadProgress finishing;
 
-    /**
-     * Held shared by every save and alone by a stage result's save, the one save that reaches the
-     * store past the runner's claim on its issues, so no other save writes beside it.
-     */
-    private final java.util.concurrent.locks.ReentrantReadWriteLock apart =
-            new java.util.concurrent.locks.ReentrantReadWriteLock();
+    /** Whether this thread runs a save's part, which waits for a read only as long as allowed. */
+    private final ThreadLocal<Boolean> inSave = ThreadLocal.withInitial(() -> false);
 
     /** Guards the Reloads asked for. */
     private final Object reloads = new Object();
@@ -396,8 +391,7 @@ public final class TrackerStore implements PlanningStore {
      *     read of the board
      * @param parts its parts
      * @param tokens the person's token, asked for only to scrub it from a refusal's words
-     * @param lockWait how long a save waits for the first board, or beside a stage result's save,
-     *     before it is refused as busy
+     * @param lockWait how long a save waits for the first board, before it is refused as busy
      */
     public TrackerStore(
             final ProjectConfig config,
@@ -415,8 +409,7 @@ public final class TrackerStore implements PlanningStore {
      * @param again gives what the project is read with as its files name it now
      * @param parts its parts
      * @param tokens the person's token, asked for only to scrub it from a refusal's words
-     * @param lockWait how long a save waits for the first board, or beside a stage result's save,
-     *     before it is refused as busy
+     * @param lockWait how long a save waits for the first board, before it is refused as busy
      * @param touched what the writer's calls record they touched
      */
     public TrackerStore(
@@ -437,8 +430,7 @@ public final class TrackerStore implements PlanningStore {
      * @param again gives what the project is read with as its files name it now
      * @param parts its parts
      * @param tokens the person's token, asked for only to scrub it from a refusal's words
-     * @param lockWait how long a save waits for the first board, or beside a stage result's save,
-     *     before it is refused as busy
+     * @param lockWait how long a save waits for the first board, before it is refused as busy
      * @param touched what the writer's calls record they touched
      * @param looks runs the change probe's look right after a read or save
      */
@@ -460,8 +452,7 @@ public final class TrackerStore implements PlanningStore {
      * @param again gives what the project is read with as its files name it now
      * @param parts its parts
      * @param tokens the person's token, asked for only to scrub it from a refusal's words
-     * @param lockWait how long a save waits for the first board, or beside a stage result's save,
-     *     before it is refused as busy
+     * @param lockWait how long a save waits for the first board, before it is refused as busy
      * @param touched what the writer's calls record they touched
      * @param looks runs the change probe's look right after a read or save
      * @param loadWait how long a reader with no board held waits for the whole read before it is
@@ -1378,7 +1369,7 @@ public final class TrackerStore implements PlanningStore {
     public org.fuin.porelo.planner.store.GroupWritten write(
             final org.fuin.porelo.planner.store.Judgment judged, final List<Command> commands) {
         final TrackerBoardReader reader = through();
-        return saving(apart.readLock(), () -> writtenThrough(reader, commands));
+        return saving(() -> writtenThrough(reader, commands));
     }
 
     /** A save's batches as planned on the board held, with what the planning saw. */
@@ -1581,109 +1572,6 @@ public final class TrackerStore implements PlanningStore {
         }
     }
 
-    /**
-     * Writes a stage's result through the issues interface: one batch for each issue it names, in
-     * one execute, its answer laid on the board; anything not written refuses the result.
-     */
-    private Board resultThrough(final TrackerBoardReader reader, final StageResult result) {
-        final Snapshot held = current();
-        for (final String id : result.ids()) {
-            held.board().issue(id).orElseThrow(() -> new StoreException.NoSuchIssue(id));
-        }
-        final StageEntry stage =
-                result.ids().size() == 1
-                        ? parts.metrics().stage(result.ids().getFirst(), result).orElse(null)
-                        : null;
-        final Seen seen = reader.seenRead(held);
-        final ReadDependencies none =
-                new ReadDependencies(
-                        held.board(),
-                        new org.fuin.porelo.issues.api.view.IssueSet(Map.of(), List.of()),
-                        seen,
-                        held.config().workflow(),
-                        parts.storyStates());
-        final Batches batches = batches(held, seen, none);
-        final Batches.Plan plan =
-                batches.plan(
-                        result,
-                        stage,
-                        held.board(),
-                        comments(reader, batches.commentsNeeded(result, stage)));
-        final SaveMark mark = beginSave();
-        final PlanRun.Ran ran =
-                told(held.config(), new PlanRun(reader.tracker(), parts.within()).run(plan));
-        final StoreException.RateLimited limited = limited(held.config(), ran);
-        if (limited != null) {
-            throw limited;
-        }
-        // A refused access dropped the board held, and the next read is whole: nothing to lay on.
-        final Board board =
-                ran.issues().isEmpty() || snapshot == null
-                        ? held.board()
-                        : answered(mark, ran.issues());
-        final boolean stands = ran.commands().stream().anyMatch(TrackerStore::mayStand);
-        for (final org.fuin.porelo.planner.store.CommandWritten each :
-                ran.commands().stream()
-                        .map(one -> told(held.config(), ran.issues(), ran.made(), one))
-                        .toList()) {
-            switch (each) {
-                case org.fuin.porelo.planner.store.CommandWritten.Done done -> {}
-                case org.fuin.porelo.planner.store.CommandWritten.Unchanged unchanged -> {}
-                case org.fuin.porelo.planner.store.CommandWritten.Conflict conflict ->
-                        throw cutShort(
-                                held.config(),
-                                stands,
-                                new StoreException.Changed(List.of(conflict.command())));
-                case org.fuin.porelo.planner.store.CommandWritten.Partly partly ->
-                        throw partly.why();
-                case org.fuin.porelo.planner.store.CommandWritten.Failed failed ->
-                        throw cutShort(held.config(), stands, failed.why());
-                case org.fuin.porelo.planner.store.CommandWritten.Unknown unknown ->
-                        throw unknown.why();
-                case org.fuin.porelo.planner.store.CommandWritten.NotSent notSent -> {
-                    final org.fuin.porelo.issues.api.Failure why =
-                            ran.failures().get(notSent.command());
-                    throw why == null
-                            ? new StoreException.Unreadable(
-                                    held.config().own(),
-                                    "the result for " + notSent.command() + " was not sent")
-                            : cutShort(
-                                    held.config(),
-                                    stands,
-                                    toldFailure(
-                                            held.config(),
-                                            new org.fuin.porelo.issues.api.TrackerException(why)));
-                }
-            }
-        }
-        return board;
-    }
-
-    /** Whether the tracker wrote a command, in whole or in part, or may have. */
-    private static boolean mayStand(final org.fuin.porelo.planner.store.CommandWritten written) {
-        return written instanceof org.fuin.porelo.planner.store.CommandWritten.Done
-                || written instanceof org.fuin.porelo.planner.store.CommandWritten.Partly
-                || written instanceof org.fuin.porelo.planner.store.CommandWritten.Unknown;
-    }
-
-    /**
-     * A refusal that stopped one issue of a result while another may be written, told as partly
-     * saved when its own kind says that nothing was written.
-     */
-    private static RuntimeException cutShort(
-            final ProjectConfig config, final boolean stands, final RuntimeException why) {
-        if (!stands || !StoreException.refusedBeforeWriting(why)) {
-            return why;
-        }
-        final StoreException.PartlySaved saved =
-                new StoreException.PartlySaved(
-                        config.own(),
-                        List.of(),
-                        "the tracker wrote part of the result: " + why.getMessage());
-        saved.initCause(why);
-        return saved;
-    }
-
     /** The mapping of the planner's commands onto batches, on the issues held. */
     private Batches batches(
             final Snapshot held, final Seen seen, final ReadDependencies dependencies) {
@@ -1762,7 +1650,6 @@ public final class TrackerStore implements PlanningStore {
     public void comment(final String issue, final String text) {
         final TrackerBoardReader reader = through();
         saving(
-                apart.readLock(),
                 () -> {
                     commented(reader, issue, text);
                     return null;
@@ -2005,7 +1892,6 @@ public final class TrackerStore implements PlanningStore {
             try {
                 final TrackerBoardReader reader = through();
                 saving(
-                        apart.readLock(),
                         () -> {
                             commented(reader, text.getKey(), text.getValue());
                             return null;
@@ -2022,9 +1908,8 @@ public final class TrackerStore implements PlanningStore {
     }
 
     @Override
-    public Board saveResult(final StageResult result) {
-        final TrackerBoardReader reader = through();
-        return served(saving(apart.writeLock(), () -> resultThrough(reader, result)));
+    public java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
+        return parts.metrics().stage(issue, result);
     }
 
     @Override
@@ -2972,8 +2857,7 @@ public final class TrackerStore implements PlanningStore {
         final Snapshot now;
         try {
             now =
-                    apart(
-                            apart.readLock(),
+                    beside(
                             () -> {
                                 final Snapshot held = current();
                                 parts.labels().correct(repository, calls);
@@ -3172,42 +3056,31 @@ public final class TrackerStore implements PlanningStore {
                 });
     }
 
-    /**
-     * Runs a save's part holding the lock given, which a save waits for only as long as allowed.
-     */
-    private <T extends @Nullable Object> T apart(
-            final java.util.concurrent.locks.Lock held, final Supplier<T> work) {
+    /** Runs a save's part beside every other save's: the queue keeps those of one item in order. */
+    private <T extends @Nullable Object> T beside(final Supplier<T> work) {
         refuseRetired();
-        final boolean taken;
-        final long waiting = parts.nanos().getAsLong();
-        try {
-            taken = held.tryLock(lockWait.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (final InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new StoreException.Busy(config.own());
-        }
-        CallTimes.waited("the project", parts.nanos().getAsLong() - waiting);
-        if (!taken) {
-            throw new StoreException.Busy(config.own());
-        }
+        final boolean within = inSave.get();
+        inSave.set(true);
         try {
             return guarded(work);
         } finally {
-            held.unlock();
+            if (within) {
+                inSave.set(true);
+            } else {
+                inSave.remove();
+            }
         }
     }
 
     /**
-     * Runs a write through the issues interface holding the lock given, as a save: the token and
-     * the project's files are taken from what is held across calls and asked once for what is not,
-     * a board held under files of another shape is read whole first, and the hold is renewed after.
+     * Runs a write through the issues interface, as a save: the token and the project's files are
+     * taken from what is held across calls and asked once for what is not, a board held under files
+     * of another shape is read whole first, and the hold is renewed after.
      */
-    private <T extends @Nullable Object> T saving(
-            final java.util.concurrent.locks.Lock hold, final Supplier<T> work) {
+    private <T extends @Nullable Object> T saving(final Supplier<T> work) {
         final CallHold call = CallHold.open(parts.nanos());
         try {
-            return apart(
-                    hold,
+            return beside(
                     () -> {
                         final ProjectConfig now = configNow();
                         if (!current().config().standsUnder(now)) {
@@ -3350,7 +3223,7 @@ public final class TrackerStore implements PlanningStore {
 
     /** Whether this thread runs a save, which waits for a read only as long as allowed. */
     private boolean saving() {
-        return apart.getReadHoldCount() > 0 || apart.isWriteLockedByCurrentThread();
+        return inSave.get();
     }
 
     /** A failure as the store refuses it, the tracker's words scrubbed of the token. */
