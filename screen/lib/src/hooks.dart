@@ -91,14 +91,10 @@ class PlanningStartHooks {
   final PlanningWizards? wizards;
 }
 
-/// Which list the planning screen shows: a project's board, its stories by what is left of them, one of its plans, or
-/// every plan of the machine.
+/// Which list the planning screen shows: a project's board, one of its plans, or every plan of the machine.
 enum PlanningView {
   /// The board, its stories by state in columns.
   board,
-
-  /// The stories by what is left to build of them.
-  openWork,
 
   /// The plan: each agent's lane over time, with the issues placed on it.
   plan,
@@ -107,14 +103,12 @@ enum PlanningView {
   plans,
 }
 
-/// Which stories the board shows by their open work; each value keeps the stories with at least one issue of it.
+/// Which stories the board shows by where their issues stand; each value keeps the stories with at least one issue of
+/// it.
 ///
 /// A state group gathers the workflow's states by what they mean, since a workflow names its states itself; a group
 /// the workflow has no state for cannot be used, and the screen then falls back to no filter.
 enum PlanningFilter {
-  /// Stories with issues left to build.
-  openWork,
-
   /// Stories with issues being built, in a working state of building.
   implementing,
 

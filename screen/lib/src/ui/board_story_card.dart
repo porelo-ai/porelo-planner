@@ -6,7 +6,6 @@ import '../planning_board.dart';
 import 'actions.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
-import 'board_open_work.dart';
 import 'board_view_model.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
@@ -36,8 +35,6 @@ Widget boardCard(BuildContext context, BoardViewModel model, PlanStory story) {
     board.saving,
     board.live,
     board.takesMoves,
-    model.filter.known,
-    model.filter.offered,
     model.startUnavailable(story),
     board.startHold(story)?.attention,
     model.stopUnavailable(story),
@@ -49,7 +46,7 @@ Widget boardCard(BuildContext context, BoardViewModel model, PlanStory story) {
   return card;
 }
 
-/// A story's card: its header with the marks, its title, open work, its work, and its issues once opened.
+/// A story's card: its header with the marks, its title, its work, and its issues once opened.
 class StoryCard extends StatelessWidget {
   /// Takes the page's shared model and what this area shows.
   const StoryCard({required this.model, required this.story, super.key});
@@ -117,10 +114,6 @@ class StoryCard extends StatelessWidget {
                 ),
                 const SizedBox(height: Space.small),
                 Text(planningLine(story.title)),
-                if (model.filter.offered) ...[
-                  const SizedBox(height: Space.small),
-                  CardOpenWork(model: model, story: story),
-                ],
                 if (board.movingWords(story.id) case final words?) Text(words),
                 if (board.refusalOf(story.id) case final words?)
                   Text(

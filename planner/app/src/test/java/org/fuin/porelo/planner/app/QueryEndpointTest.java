@@ -198,7 +198,7 @@ class QueryEndpointTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("UnknownView"))
                 .andExpect(jsonPath("$.parameters.view").value("nosuch"))
-                .andExpect(jsonPath("$.parameters.views.length()").value(12));
+                .andExpect(jsonPath("$.parameters.views.length()").value(11));
         ask("SELECT nosuch FROM issues")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("UnknownColumn"))

@@ -6,7 +6,7 @@ import 'package:porelo_block/porelo_block.dart';
 import '../planning_board.dart';
 
 /// The boards' view choices by project, kept in the window's store: the priority limit and what is folded or unfolded;
-/// and the Plans page's sort by machine. A search, a scroll position and Open work's sort stay this window's own.
+/// and the Plans page's sort by machine. A search and a scroll position stay this window's own.
 class KeptPreferences {
   /// Reads the choices of [store]; [onProblem] takes what could not be read or kept.
   KeptPreferences(this.store, {this.onProblem}) {

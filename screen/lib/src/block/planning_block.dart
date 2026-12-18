@@ -12,7 +12,7 @@ import '../planning_machines.dart';
 import '../planning_board.dart';
 import '../models.dart';
 import '../ui/actions.dart';
-import '../ui/open_work_figures.dart';
+import '../ui/planning_state_kind.dart';
 import '../ui/planning_screen.dart';
 import 'block_key_certifier.dart';
 import 'block_place.dart';
@@ -265,7 +265,7 @@ class PlanningBlock implements Block {
   static bool _watched(List<BlockMachine> machines, String id) =>
       machines.any((machine) => machine.id == id && machine.watched && !machine.isThisComputer);
 
-  /// The rows under [machine]: Planning with its Board and Open work, each with the count of items that ask the person
+  /// The rows under [machine]: Planning with its Board, each with the count of items that ask the person
   /// on that machine. No count stands where its planner does not answer and where none waits: the rail cannot tell the
   /// two apart, the header does, and an unknown count is never 0.
   List<BlockEntry> _entriesOf(BlockMachine machine, PlanningPlace place, String? project) {
@@ -299,7 +299,7 @@ class PlanningBlock implements Block {
         startsOpen: true,
       ),
       // One plan is opened from the machine's Plans, which stand for every project, so they name none.
-      for (final view in const [PlanningView.board, PlanningView.openWork, PlanningView.plans]) ...[
+      for (final view in const [PlanningView.board, PlanningView.plans]) ...[
         if (view == PlanningView.plans)
           BlockEntry(
             id: view.name,
@@ -322,10 +322,7 @@ class PlanningBlock implements Block {
               PlanningPlace(project: shown ? project : null, source: shown ? place.source : null, view: view),
             ),
             label: _viewName(view),
-            icon: switch (view) {
-              PlanningView.openWork => Icons.checklist_outlined,
-              _ => Icons.view_column_outlined,
-            },
+            icon: Icons.view_column_outlined,
             count: count,
             countWords: words,
           ),
@@ -372,7 +369,6 @@ class PlanningBlock implements Block {
 
   static String _viewName(PlanningView view) => switch (view) {
     PlanningView.board => 'Board',
-    PlanningView.openWork => 'Open work',
     PlanningView.plan => 'Plan',
     PlanningView.plans => 'Plans',
   };

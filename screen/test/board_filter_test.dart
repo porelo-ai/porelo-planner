@@ -8,29 +8,6 @@ import 'package:porelo_planning/src/planning.dart';
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
 
-/// A story's or the board's figures; [states] by name, the rest as the planner counts them.
-Map<String, dynamic> _open({
-  Map<String, int> states = const {},
-  int blocked = 0,
-  int left = 0,
-  int review = 0,
-  Object? minutes,
-  int unestimated = 0,
-}) => {
-  'states': [
-    for (final name in _workflow.map((state) => state['name'] as String)) {'name': name, 'issues': states[name] ?? 0},
-  ],
-  'blocked': blocked,
-  'sizes': [
-    if (left > 0) {'name': 'S', 'issues': left},
-  ],
-  'unsized': 0,
-  'left': left,
-  'minutes': minutes,
-  'unestimated': unestimated,
-  'review': review,
-};
-
 /// A workflow whose review state is named by its work rule alone, so nothing may know it by the name Review.
 const _workflow = [
   {'name': 'Backlog', 'kind': 'WAITING'},
@@ -39,19 +16,27 @@ const _workflow = [
   {'name': 'Finished', 'kind': 'CLOSED'},
 ];
 
-Map<String, dynamic> _story(String id, String state, Map<String, dynamic>? open) => {
+Map<String, dynamic> _issue(String id, String state, {List<String> blockedBy = const []}) => {
+  'id': id,
+  'repository': 'repo',
+  'title': 'An issue',
+  'state': state,
+  'blockedBy': blockedBy,
+};
+
+Map<String, dynamic> _story(String id, String state, List<Map<String, dynamic>> issues, {bool whole = true}) => {
   'id': id,
   'title': 'Story $id',
   'state': state,
   'priority': 'High',
-  'issues': [
-    {'id': '$id-1', 'repository': 'repo', 'title': 'An issue', 'state': state, 'blockedBy': <String>[]},
+  'issues': issues,
+  'warnings': [
+    if (!whole) {'kind': 'AlsoNeedsNotOnBoard', 'text': 'A line names no issue the board shows.'},
   ],
-  'open': ?open,
 };
 
-/// Stories with a blocked backlog issue, with review only, with an issue being built, with no figures, and with an
-/// issue whose minutes nobody knows.
+/// Stories with a blocked backlog issue, with review only, with an issue being built, with an issue the board does not
+/// hold, and with one free in the backlog.
 Map<String, dynamic> _board() => {
   'revision': 'r1',
   'states': _workflow,
@@ -76,13 +61,14 @@ Map<String, dynamic> _board() => {
   'faults': <Object>[],
   'repositories': ['repo'],
   'stories': [
-    _story('SB', 'Backlog', _open(blocked: 1, left: 1, minutes: 30)),
-    _story('SR', 'Approval', _open(states: {'Approval': 2}, review: 2)),
-    _story('SI', 'Implementing', _open(states: {'Implementing': 1}, left: 1, minutes: 90)),
-    _story('SN', 'Backlog', null),
-    _story('SU', 'Backlog', _open(states: {'Backlog': 1}, left: 1)),
+    _story('SB', 'Backlog', [
+      _issue('SB-1', 'Backlog', blockedBy: ['SI-1']),
+    ]),
+    _story('SR', 'Approval', [_issue('SR-1', 'Approval'), _issue('SR-2', 'Approval')]),
+    _story('SI', 'Implementing', [_issue('SI-1', 'Implementing')]),
+    _story('SN', 'Backlog', [_issue('SN-1', 'Backlog')], whole: false),
+    _story('SU', 'Backlog', [_issue('SU-1', 'Backlog')]),
   ],
-  'open': _open(states: {'Implementing': 1, 'Approval': 2}, blocked: 1, left: 3, review: 2, minutes: 120),
 };
 
 late PlanningBoards _boards;
@@ -136,15 +122,15 @@ void main() {
     snapshot.states,
     planningReviewStates(snapshot),
     storyReview: planningStoryReviewState(snapshot),
+    issues: snapshot.stories.expand((story) => story.issues),
   );
   final stories = {for (final story in snapshot.stories) story.id: story};
 
-  // Harm: a story whose only open work is blocked missing from Blocked, or counted under Backlog, so the person
+  // Harm: a story whose only issue is blocked missing from Blocked, or counted under Backlog, so the person
   // misses blocked work or looks for it in the wrong place.
   test('a blocked backlog issue counts under Blocked and not under its state', () {
     expect(filter.matches(stories['SB']!, PlanningFilter.blocked), isTrue, reason: 'its issue is blocked');
     expect(filter.matches(stories['SB']!, PlanningFilter.backlog), isFalse, reason: 'it counts as blocked only');
-    expect(filter.matches(stories['SB']!, PlanningFilter.openWork), isTrue, reason: 'it is still left to build');
   });
 
   // Harm: Needs your review keeping the wrong stories on a workflow whose review state is not named Review.
@@ -154,32 +140,30 @@ void main() {
     expect(filter.review, {'Approval'}, reason: 'the state the rule\'s work ends in');
     expect(filter.storyReview, 'Approval', reason: 'the story waits there for review');
     expect(filter.matches(stories['SR']!, PlanningFilter.review), isTrue, reason: 'the story stands in Approval');
-    final unread = PlanStory.from(_story('SY', 'Approval', null));
+    final unread = PlanStory.from(_story('SY', 'Approval', [], whole: false));
     expect(filter.keeps(unread, PlanningFilter.review), isTrue, reason: 'its state alone says it waits for review');
-    expect(filter.counts([unread])[PlanningFilter.review]?.stories, 1, reason: 'counted without its figures');
+    expect(filter.counts([unread])[PlanningFilter.review]?.stories, 1, reason: 'counted without its issues');
     expect(filter.counts([unread])[PlanningFilter.review]?.partial, isFalse, reason: 'the count is exact');
     final ruleless = PlanningBoardFilter(snapshot.states, const {});
     expect(ruleless.usable(PlanningFilter.review), isFalse, reason: 'a workflow without work has no review state');
-    final building = PlanStory.from(_story('SX', 'Implementing', _open(states: {'Approval': 2}, review: 2)));
+    final building = PlanStory.from(_story('SX', 'Implementing', [_issue('SX-1', 'Approval')]));
     expect(
       filter.matches(building, PlanningFilter.review),
       isFalse,
       reason: 'issues in review under a story still being built are no story to review',
     );
-    expect(filter.matches(stories['SR']!, PlanningFilter.openWork), isFalse, reason: 'review is not left to build');
     expect(filter.matches(stories['SI']!, PlanningFilter.review), isFalse, reason: 'nothing waits for review');
     expect(filter.matches(stories['SI']!, PlanningFilter.implementing), isTrue, reason: 'its issue is being built');
   });
 
-  // Harm: a story whose figures are unknown counted as having none, or hidden from Open work, so its work is lost.
-  test('a story without figures is in no count, marks the counts partial and stays under Open work alone', () {
+  // Harm: a story whose issues are not all known counted as having none, so its work is lost unseen.
+  test('a story whose issues are not all known is in no count over issues and marks the counts partial', () {
     final unknown = stories['SN']!;
-    expect(filter.matches(unknown, PlanningFilter.openWork), isNull, reason: 'its figures are unknown');
-    expect(filter.keeps(unknown, PlanningFilter.openWork), isTrue, reason: 'Open work never hides it');
-    expect(filter.keeps(unknown, PlanningFilter.review), isFalse, reason: 'it is in no other filter');
+    expect(filter.matches(unknown, PlanningFilter.backlog), isNull, reason: 'an issue of it may be missing');
+    expect(filter.keeps(unknown, PlanningFilter.backlog), isFalse, reason: 'what is not known matches nothing');
     final counts = filter.counts(snapshot.stories);
-    expect(counts[PlanningFilter.openWork]?.stories, 3, reason: 'SB, SI and SU, not the unknown one');
-    expect(counts[PlanningFilter.openWork]?.partial, isTrue, reason: 'one story could not be told');
+    expect(counts[PlanningFilter.backlog]?.stories, 1, reason: 'SU, neither the blocked nor the unknown one');
+    expect(counts[PlanningFilter.backlog]?.partial, isTrue, reason: 'one story could not be told');
     expect(counts[PlanningFilter.blocked]?.stories, 1, reason: 'SB alone');
   });
 
@@ -190,10 +174,8 @@ void main() {
     expect(filter.filters, isNot(contains(PlanningFilter.estimated)), reason: 'the row shows only usable filters');
   });
 
-  // Harm: an unknown figure shown as 0, which reads as nothing left or nothing waiting.
-  test('minutes not known read unknown, never as no time', () {
-    expect(planningMinutes(null), isNot(contains('0')), reason: 'unknown');
-    expect(planningMinutes(0), contains('0'), reason: 'known to be none');
+  // Harm: a state the workflow names itself read as one it is not.
+  test('a state the screen cannot place is of no known kind', () {
     expect(
       planningStateKind(PlanState.from({'name': 'Waiting on legal', 'kind': 'WAITING'}), const {}),
       PlanningStateKind.other,
@@ -213,7 +195,7 @@ void main() {
     expect(
       _text(tester, 'planning-segment-count review'),
       startsWith('1'),
-      reason: 'one story, not the two issues in review, at least since SN is not known',
+      reason: 'one story, not the two issues in review, and the state alone tells it',
     );
 
     await tester.tap(find.byKey(const Key('planning-segment blocked')));
@@ -233,17 +215,17 @@ void main() {
 
   // Harm: a story opened from a filtered board returning to the bare board, losing what the person chose.
   testWidgets('a story opened from a filtered board keeps the filter for the way back', (tester) async {
-    final (_, host) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.openWork));
+    final (_, host) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.implementing));
 
     await tester.tap(find.byKey(const Key('planning-story SI')));
     await tester.pumpAndSettle();
     expect(host.place.story, 'SI', reason: 'the story is open');
-    expect(host.place.filter, PlanningFilter.openWork, reason: 'the filter stays on the story place');
+    expect(host.place.filter, PlanningFilter.implementing, reason: 'the filter stays on the story place');
 
     await tester.tap(find.byKey(const Key('planning-crumb 0')));
     await tester.pumpAndSettle();
     expect(host.place.story, isNull, reason: 'back on the board');
-    expect(host.place.filter, PlanningFilter.openWork, reason: 'the board it came from, filtered');
+    expect(host.place.filter, PlanningFilter.implementing, reason: 'the board it came from, filtered');
   });
 
   // Harm: a filter the screen cannot use kept by the window, so the board stays empty and the window's place lies.
@@ -255,31 +237,18 @@ void main() {
     expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'every story is shown');
   });
 
-  // Harm: the last figures shown as current once the board stopped answering, so a count reads as what is open now.
-  testWidgets('a stale board tells no figure as known and filters no story by them', (tester) async {
+  // Harm: the last counts shown as current once the board stopped answering, so a count reads as what is open now.
+  testWidgets('a stale board tells no count as known and hides no story by it', (tester) async {
     final (source, _) = await _show(tester, place: const PlanningPlace(filter: PlanningFilter.review));
     expect(_text(tester, 'planning-segment-count review'), contains('1'), reason: 'SR stands in review');
-    expect(_text(tester, 'planning-card-left SR'), isNotEmpty, reason: 'a card tells its figures');
 
     source.fail(StateError('gone'));
     await tester.pumpAndSettle();
 
-    for (final key in ['planning-segment-count review', 'planning-summary left', 'planning-segment-count blocked']) {
+    for (final key in ['planning-segment-count review', 'planning-segment-count blocked']) {
       expect(_text(tester, key), isNot(matches(RegExp(r'\d'))), reason: '$key is not known now');
     }
-    expect(_text(tester, 'planning-summary time'), isNot(matches(RegExp(r'\d'))), reason: 'time left not known');
-    expect(find.byKey(const Key('planning-card-left SR')), findsNothing, reason: 'the card tells no figure');
-    expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'no story is hidden by old figures');
-  });
-
-  // Harm: a card or the summary reading 0 or no time for a story or board whose minutes nobody knows.
-  testWidgets('unknown minutes and a story without figures read unknown on the board', (tester) async {
-    await _show(tester);
-    expect(find.byKey(const Key('planning-card-left SN')), findsNothing, reason: 'SN has no figures');
-    expect(_text(tester, 'planning-card-open SN'), isNot(matches(RegExp(r'\d'))), reason: 'nothing told as known');
-    expect(_text(tester, 'planning-card-time SR'), isEmpty, reason: 'nothing left to build, so no time');
-    expect(_text(tester, 'planning-card-left SB'), startsWith('1'), reason: 'one issue left');
-    expect(_text(tester, 'planning-card-time SU'), isNot(matches(RegExp(r'\d'))), reason: 'its minutes are unknown');
+    expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'no story is hidden by old counts');
   });
 
   // Harm: a story whose issue waits in a state no work rule measures counted as being built, or a working state the
@@ -297,18 +266,29 @@ void main() {
     );
   });
 
-  // Harm: a count once known turns into "?" while a move is out, and the summary goes blank on every move.
-  testWidgets('a move under way keeps the figures known before it', (tester) async {
+  // Harm: a count once known turns into "?" while a move is out, so it goes blank on every move.
+  testWidgets('a move under way keeps the counts known before it', (tester) async {
     final (source, _) = await _show(tester);
-    expect(_text(tester, 'planning-summary left'), contains('3'), reason: 'the figures as read');
+    expect(_text(tester, 'planning-segment-count blocked'), '1+', reason: 'SB, and SN is not known');
 
     source.moveHeld = Completer<void>();
     unawaited(_boards.selected!.moveIssue('SU-1', 'Approval'));
     await tester.pump();
     await tester.pump();
 
-    expect(_text(tester, 'planning-summary left'), contains('3'), reason: 'the figures known before the move');
+    expect(_text(tester, 'planning-segment-count blocked'), '1+', reason: 'the count known before the move');
     source.moveHeld!.complete();
     await tester.pumpAndSettle();
+  });
+
+  // Harm: the board keeps a story under Blocked after its blocker, which stands in another story, was built.
+  testWidgets('a story leaves Blocked once its blocker in another story is in review', (tester) async {
+    await _show(tester, place: const PlanningPlace(filter: PlanningFilter.blocked));
+    expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'SI-1 is being built');
+
+    await tester.runAsync(() => _boards.selected!.moveIssue('SI-1', 'Approval'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('planning-card SB')), findsNothing, reason: 'SI-1 holds nothing back any more');
   });
 }

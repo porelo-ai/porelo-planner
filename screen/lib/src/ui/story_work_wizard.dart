@@ -7,6 +7,7 @@ import '../hooks.dart';
 import '../models.dart';
 import '../plan_keys.dart';
 import '../planning_board.dart';
+import '../story_issue_counts.dart';
 import '../story_work.dart';
 import '../story_work_order.dart';
 import 'planning_detail_widgets.dart' show planningKindText, planningRoleText;
@@ -559,7 +560,7 @@ class _StoryWorkSteps {
         enabled: _enabled,
         decoration: InputDecoration(
           labelText: 'Latest end',
-          helperText: work.story.open?.minutes == null
+          helperText: storyMinutesLeft(work.story) == null
               ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
               : 'Year-month-day hour:minute, local time. Proposed: now plus the minutes left.',
           helperMaxLines: 3,

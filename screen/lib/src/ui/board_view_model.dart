@@ -54,7 +54,7 @@ class BoardViewModel {
   /// The board shown.
   PlanningBoard get board => settings.board;
 
-  /// The open-work filter.
+  /// The story filter.
   late final BoardFilterState filter;
 
   /// The scrolls.
@@ -107,7 +107,7 @@ class BoardViewModel {
     rebuild(() => searchOpen = false);
   }
 
-  /// Clears the search and keeps its field open, as Escape does in Open work's filter.
+  /// Clears the search and keeps its field open, as Escape does in the other lists' filters.
   void clearSearch() {
     search.clear();
     scrolls.searchFor('');

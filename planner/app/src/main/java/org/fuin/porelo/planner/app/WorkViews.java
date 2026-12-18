@@ -12,14 +12,13 @@ import java.util.stream.Stream;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.IssueDetail;
 import org.fuin.porelo.planner.app.answers.IssueReply;
-import org.fuin.porelo.planner.app.answers.OpenCount;
 import org.fuin.porelo.planner.app.answers.Phase;
 import org.fuin.porelo.planner.app.answers.RuleBreach;
 import org.fuin.porelo.planner.app.answers.State;
 import org.fuin.porelo.planner.app.answers.StoryDetail;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.Tracker;
-import org.fuin.porelo.planner.core.OpenWork;
+import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRules;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -177,14 +176,14 @@ final class WorkViews {
                 pendingSaves,
                 plan,
                 placed,
-                new OpenWork.Counter(board),
+                MinutesLeft.of(board),
                 Installation.Fact.ready());
     }
 
     /**
-     * Maps a whole board with the open work its counter counts.
+     * Maps a whole board with the minutes left of its issues.
      *
-     * @param counter the board's counter, which the caller may read on after
+     * @param minutes the minutes left of the board's issues, by id
      */
     static org.fuin.porelo.planner.app.answers.Board boardOf(
             final TaskHelds.Counts held,
@@ -196,7 +195,7 @@ final class WorkViews {
             final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
             final @Nullable String plan,
             final List<org.fuin.porelo.planner.core.plan.Placement> placed,
-            final OpenWork.Counter counter,
+            final Map<String, Double> minutes,
             final Installation.Fact installation) {
         final Map<String, String> least = StoryRules.leastPriorities(board);
         return board(
@@ -212,14 +211,13 @@ final class WorkViews {
                                                 board,
                                                 story,
                                                 snapshot,
-                                                counter,
+                                                minutes,
                                                 least.get(story.id())))
                         .toList(),
                 board.unlisted().stream().map(WorkViews::unlistedIssue).toList(),
-                open(counter.board()),
                 StoryRules.of(board).stream().map(WorkViews::ruleBreach).toList(),
                 pendingSaves,
-                noStory(board, snapshot, counter.minutes(), issue -> true),
+                noStory(board, snapshot, minutes, issue -> true),
                 plan);
     }
 
@@ -233,7 +231,6 @@ final class WorkViews {
             final boolean reasons,
             final List<org.fuin.porelo.planner.app.answers.Story> stories,
             final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted,
-            final org.fuin.porelo.planner.app.answers.OpenWork open,
             final List<RuleBreach> rules,
             final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
             final List<org.fuin.porelo.planner.app.answers.Issue> noStory,
@@ -253,7 +250,6 @@ final class WorkViews {
                 reasons,
                 stories,
                 unlisted,
-                open,
                 rules,
                 pendingSaves,
                 noStory,
@@ -273,7 +269,7 @@ final class WorkViews {
             final TaskHelds.Counts counts, final WorkRun work, final List<String> ids) {
         return work.view(
                 (board, snapshot) -> {
-                    final OpenWork.Counter counter = new OpenWork.Counter(board);
+                    final Map<String, Double> minutes = MinutesLeft.of(board);
                     final Map<String, String> least = StoryRules.leastPriorities(board);
                     final List<ChangedItem> items = new ArrayList<>();
                     final BoardIndex index = BoardIndex.of(board);
@@ -305,7 +301,7 @@ final class WorkViews {
                                                     board,
                                                     stories.getFirst(),
                                                     snapshot,
-                                                    counter,
+                                                    minutes,
                                                     least.get(id)),
                                             null));
                         } else {
@@ -346,7 +342,6 @@ final class WorkViews {
             final String checked,
             final String format) {
         final Story story = found(board, checked);
-        final OpenWork.Counter counter = new OpenWork.Counter(board);
         return new StoryReply(
                 board.revision().value(),
                 new StoryDetail(
@@ -360,7 +355,7 @@ final class WorkViews {
                         story.size(),
                         story.labels(),
                         story.link(),
-                        issues(board, story, snapshot, counter.minutes()),
+                        issues(board, story, snapshot, MinutesLeft.of(board)),
                         WorkAnswers.grouped(
                                 WorkAnswers.grouped(
                                         WorkAnswers.work(
@@ -369,7 +364,6 @@ final class WorkViews {
                                         placed),
                                 snapshot.runs().get(story.id()),
                                 placed),
-                        storyOpen(counter.story(story)),
                         WorkAnswers.warnings(
                                 story.warnings(),
                                 StoryRules.leastPriorities(board).get(story.id())),
@@ -479,30 +473,10 @@ final class WorkViews {
                 rule.models());
     }
 
-    static org.fuin.porelo.planner.app.answers.Story story(
-            final TaskHelds.Counts held,
-            final List<org.fuin.porelo.planner.core.plan.Placement> placed,
-            final Board board,
-            final Story story,
-            final Snapshot snapshot,
-            final OpenWork.Counter counter,
-            final @Nullable String leastPriority) {
-        return story(
-                held,
-                placed,
-                board,
-                story,
-                snapshot,
-                counter.minutes(),
-                counter.story(story),
-                leastPriority);
-    }
-
     /**
-     * Answers a story with its open work and its issues' minutes counted by the caller.
+     * Answers a story with its issues' minutes left told by the caller.
      *
      * @param minutes the minutes left of the story's issues at least, by id
-     * @param open the story's open work, or null where it cannot be counted
      */
     static org.fuin.porelo.planner.app.answers.Story story(
             final TaskHelds.Counts held,
@@ -511,7 +485,6 @@ final class WorkViews {
             final Story story,
             final Snapshot snapshot,
             final Map<String, Double> minutes,
-            final @Nullable OpenWork open,
             final @Nullable String leastPriority) {
         return new org.fuin.porelo.planner.app.answers.Story(
                 story.version().value(),
@@ -526,34 +499,12 @@ final class WorkViews {
                 story.link(),
                 issues(board, story, snapshot, minutes),
                 WorkAnswers.work(board, snapshot.runs().get(story.id()), held),
-                storyOpen(open),
                 WorkAnswers.warnings(story.warnings(), leastPriority));
     }
 
     static @Nullable String closedAt(final Story story) {
         final java.time.Instant at = story.closedAt();
         return at == null ? null : at.toString();
-    }
-
-    static org.fuin.porelo.planner.app.answers.@Nullable OpenWork storyOpen(
-            final @Nullable OpenWork open) {
-        return open == null ? null : open(open);
-    }
-
-    static org.fuin.porelo.planner.app.answers.OpenWork open(final OpenWork open) {
-        return new org.fuin.porelo.planner.app.answers.OpenWork(
-                open.states().stream().map(WorkViews::count).toList(),
-                open.blocked(),
-                open.sizes().stream().map(WorkViews::count).toList(),
-                open.unsized(),
-                open.left(),
-                WorkAnswers.decimal(open.minutes()),
-                open.unestimated(),
-                open.review());
-    }
-
-    static OpenCount count(final OpenWork.Count count) {
-        return new OpenCount(count.name(), count.issues());
     }
 
     static List<org.fuin.porelo.planner.app.answers.Issue> issues(

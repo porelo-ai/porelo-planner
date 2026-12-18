@@ -190,18 +190,6 @@ void main() {
     await closed(tester);
   });
 
-  // Harm: the open work page carries no word of which planner it is from.
-  testWidgets('the header stands over the open work page', (tester) async {
-    answers.rows = [
-      {'name': 'demo', 'state': 'open', 'needsYou': 2},
-    ];
-    await opened(tester, view: 'openWork');
-    await until(tester, () => find.byKey(const Key('planning-header')).evaluate().isNotEmpty, 'the header');
-
-    expect(find.byKey(const Key('planning-machine')), findsOneWidget, reason: 'named over the open work');
-    await closed(tester);
-  });
-
   // Harm: a project Porelo adds or a count that changes shows only when a board of the window moves.
   testWidgets('the list follows the planner without a board moving, and a failed read is tried again', (tester) async {
     answers.rows = [

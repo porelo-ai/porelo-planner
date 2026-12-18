@@ -104,7 +104,6 @@ final class BoardChanges {
                 && Objects.equals(before.faults(), board.faults())
                 && Objects.equals(before.reasons(), board.reasons())
                 && Objects.equals(before.unlisted(), board.unlisted())
-                && Objects.equals(before.open(), board.open())
                 && Objects.equals(before.rules(), board.rules())
                 && Objects.equals(before.pendingSaves(), board.pendingSaves())
                 && Objects.equals(before.plan(), board.plan())
@@ -169,7 +168,6 @@ final class BoardChanges {
                 changed(before.repositories(), board.repositories()),
                 changed(before.repositoryWarnings(), board.repositoryWarnings()),
                 changed(before.unlisted(), board.unlisted()),
-                changed(before.open(), board.open()),
                 changed(before.rules(), board.rules()),
                 changed(before.pendingSaves(), board.pendingSaves()),
                 changed(before.tracker(), board.tracker()),

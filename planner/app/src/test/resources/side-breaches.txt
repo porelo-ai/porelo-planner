@@ -163,6 +163,8 @@ tracker core.FreedBlockers -> planner core.WorkProposal
 tracker core.FreedBlockers -> planner core.WorkRules
 tracker core.FreedBlockers -> planner store.Role
 tracker core.FreedBlockers -> planner store.WorkRule
+tracker core.MinutesLeft -> planner store.Work
+tracker core.MinutesLeft -> planner store.WorkRule
 tracker core.MovePreview -> planner store.Work
 tracker core.MoveSaves -> planner core.Draft
 tracker core.MoveSaves -> planner core.NextStep
@@ -179,9 +181,6 @@ tracker core.MoveSaves -> planner core.work.StoppedRun
 tracker core.MoveSaves -> planner core.work.StoppedTask
 tracker core.Moves -> planner store.Work
 tracker core.Moves -> planner store.WorkRule
-tracker core.OpenWork -> planner core.WorkProposal
-tracker core.OpenWork -> planner store.Work
-tracker core.OpenWork -> planner store.WorkRule
 tracker core.Rules -> planner core.WorkProposal
 tracker core.StoryState -> planner store.Work
 tracker core.StoryState -> planner store.WorkRule

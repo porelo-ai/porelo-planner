@@ -123,46 +123,6 @@ final class Fakes {
                 id, "Story " + id, "Implementing", "High", null, List.of(issues), "", null, true);
     }
 
-    /** Many issues in many repositories, each in the states in turn, for timing. */
-    static Board manyRepositories(final int issues, final int repositories) {
-        final String[] states = {"Backlog", "Implementing", "Review", "Finished"};
-        final List<String> names = new ArrayList<>();
-        for (int r = 0; r < repositories; r++) {
-            names.add("repo" + r);
-        }
-        final List<Issue> list = new ArrayList<>();
-        for (int i = 1; i <= issues; i++) {
-            final String repository = names.get(i % repositories);
-            list.add(
-                    new Issue(
-                            repository + "#" + i,
-                            repository,
-                            "Issue " + i,
-                            states[i % states.length],
-                            "S",
-                            List.of(),
-                            null,
-                            null,
-                            "",
-                            Worker.AGENT,
-                            Risk.ORDINARY,
-                            null,
-                            null,
-                            "High",
-                            List.of(),
-                            List.of()));
-        }
-        return new Board(
-                new Revision("many"),
-                WORKFLOW,
-                List.of(),
-                list,
-                new Work(Map.of("Implementing", RULE), List.of()),
-                ProjectRepository.named(names),
-                List.of(),
-                null);
-    }
-
     static Board board() {
         return new Board(
                 new Revision("r1"),

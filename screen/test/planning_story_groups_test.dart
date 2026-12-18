@@ -28,29 +28,12 @@ Map<String, dynamic> _issue(
   'needsYou': false,
   'readingStopped': false,
   'findings': <Map<String, dynamic>>[],
+  'minutesLeft': state == 'Review' ? null : 30,
 };
 
-final _count = {
-  'states': [
-    {'name': 'Backlog', 'issues': 0},
-    {'name': 'Implementing', 'issues': 0},
-    {'name': 'Review', 'issues': 1},
-    {'name': 'Finished', 'issues': 0},
-  ],
-  'blocked': 1,
-  'sizes': [
-    {'name': 'S', 'issues': 1},
-  ],
-  'unsized': 0,
-  'left': 1,
-  'minutes': 30,
-  'unestimated': 0,
-  'review': 1,
-};
-
-/// Story ST1 with one issue blocked by an issue of story ST2 and one in review; [open] is ST1's count, if any.
+/// Story ST1 with one issue blocked by an issue of story ST2 and one in review, warned of [warning] if any.
 Map<String, dynamic> _board({
-  Map<String, dynamic>? open,
+  String? warning,
   Object waitsOn = const <Map<String, dynamic>>[],
   Object blockedBy = const <String>[],
   Object blockerWaitsOn = const <Map<String, dynamic>>[],
@@ -86,7 +69,9 @@ Map<String, dynamic> _board({
         _issue('PL1', 'Backlog', blockedBy: ['PL9'], waitsOn: blockerWaitsOn),
         _issue('PL2', 'Review', blockedBy: blockedBy, waitsOn: waitsOn),
       ],
-      'open': ?open,
+      'warnings': [
+        if (warning != null) {'kind': warning, 'text': 'A warning.'},
+      ],
     },
     {
       'id': 'ST2',
@@ -151,36 +136,39 @@ String? _figure(WidgetTester tester, String key) => tester.widget<Text>(find.byK
 const _figures = ['planning-story-left', 'planning-story-minutes', 'planning-story-sizes'];
 
 void main() {
-  // Harm: a story the planner could not count reads as having nothing left, and a count known before a save turns
-  // unknown while the save runs, though it stands until the planner's read after the save replaces it.
-  testWidgets('the head reads unknown without a count, and a count once known stays while a move is saved', (
+  // Harm: a story whose issues the board holds only in part reads as having nothing left, and the figures turn
+  // unknown while a save runs.
+  testWidgets('the head reads unknown for a story held in part, and its figures stay while a move is saved', (
     tester,
   ) async {
-    final (_, unknown) = await _open(tester, _board());
+    final (_, unknown) = await _open(tester, _board(warning: 'AlsoNeedsNotOnBoard'));
     await _show(tester, unknown);
     expect(
       [for (final key in _figures) _figure(tester, key)],
       everyElement(storyFigureUnknown),
-      reason: 'no count was sent',
+      reason: 'an issue it names is not on the board',
     );
 
-    final (source, board) = await _open(tester, _board(open: _count));
+    final (source, board) = await _open(tester, _board());
     await _show(tester, board);
-    expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the planner\'s count');
+    expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the blocked one of the two');
+    expect(_figure(tester, 'planning-story-minutes'), '≈ 30 min', reason: 'the minutes left of the blocked one');
+    expect(_figure(tester, 'planning-story-sizes'), '1 S', reason: 'the one in review is not left');
+    expect(find.byTooltip('1 blocked, 1 in review'), findsOneWidget, reason: 'the bar holds both issues');
 
     source.moveHeld = Completer<void>();
     unawaited(board.moveIssue('PL2', 'Backlog'));
     await settle(tester);
     expect(board.sendsMoves, isTrue, reason: 'the move is being sent');
-    expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the count known before the save stays');
+    expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the figures known before the save stay');
     source.moveHeld!.complete();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await settle(tester);
   });
 
-  // Harm: an issue waiting on another story's open work is offered as ready to start, or its row no longer opens it.
+  // Harm: an issue waiting on another story's open issue is offered as ready to start, or its row no longer opens it.
   testWidgets('an issue blocked from another story stands under Blocked, and its row still opens it', (tester) async {
-    final (_, board) = await _open(tester, _board(open: _count));
+    final (_, board) = await _open(tester, _board());
     final opened = <String>[];
     await _show(tester, board, onIssue: opened.add);
 
@@ -193,11 +181,11 @@ void main() {
     expect(opened, ['PL1'], reason: 'the row opens its issue');
   });
 
-  // Harm: a board that stopped answering shows its last count as what is open now.
+  // Harm: a board that stopped answering shows its last figures as what is open now.
   testWidgets('the head reads unknown while the board is not live', (tester) async {
-    final (source, board) = await _open(tester, _board(open: _count));
+    final (source, board) = await _open(tester, _board());
     await _show(tester, board);
-    expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the count while live');
+    expect(_figure(tester, 'planning-story-left'), '1 of 2', reason: 'the figures while live');
 
     source.fail(StateError('gone'));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -212,7 +200,6 @@ void main() {
     final (_, board) = await _open(
       tester,
       _board(
-        open: _count,
         waitsOn: [
           {'reference': 'other/web#1', 'done': false, 'link': 'https://example.org/other/web/1'},
           {'reference': 'other/file#2', 'done': false, 'link': 'file:///etc/passwd'},
@@ -258,7 +245,7 @@ void main() {
 
   // Harm: a malformed blocker or wait list reads as nothing to wait on, so the person takes a held issue as free.
   testWidgets('a row says when its blockers or waits were not reported', (tester) async {
-    final (_, board) = await _open(tester, _board(open: _count, waitsOn: 'none', blockedBy: 'PL9'));
+    final (_, board) = await _open(tester, _board(waitsOn: 'none', blockedBy: 'PL9'));
     await _show(tester, board);
 
     expect(find.byKey(const Key('planning-waits-unreported PL2')), findsOneWidget);
@@ -273,7 +260,6 @@ void main() {
     final (_, board) = await _open(
       tester,
       _board(
-        open: _count,
         blockerWaitsOn: [
           {'reference': 'PL9', 'done': false, 'link': null},
           {'reference': 'example/repo#9', 'done': false, 'link': 'https://example.org/issues/PL9'},

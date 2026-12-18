@@ -50,20 +50,6 @@ Map<String, dynamic> _board() => {
       'state': 'Backlog',
       'priority': 'High',
       'link': 'https://example.org/stories/ST1',
-      'open': {
-        'states': [
-          {'name': 'Backlog', 'issues': 1},
-        ],
-        'blocked': 0,
-        'sizes': [
-          {'name': 'S', 'issues': 1},
-        ],
-        'unsized': 0,
-        'left': 1,
-        'minutes': 50,
-        'unestimated': 0,
-        'review': 0,
-      },
       'issues': [
         {
           'id': 'AA1',
@@ -79,6 +65,23 @@ Map<String, dynamic> _board() => {
           'needsYou': false,
           'readingStopped': false,
           'findings': <Map<String, dynamic>>[],
+          'minutesLeft': 30,
+        },
+        {
+          'id': 'AA2',
+          'repository': 'repo',
+          'title': 'A part of AA1',
+          'state': 'Backlog',
+          'size': 'S',
+          'blockedBy': <String>[],
+          'parent': 'AA1',
+          'link': 'https://example.org/issues/AA2',
+          'worker': 'AGENT',
+          'atWork': false,
+          'needsYou': false,
+          'readingStopped': false,
+          'findings': <Map<String, dynamic>>[],
+          'minutesLeft': 20,
         },
       ],
     },
@@ -276,7 +279,11 @@ void main() {
     );
     addTearDown(work.dispose);
     await tester.runAsync(work.load);
-    expect(work.untilText, '2030-01-15 10:00', reason: 'now plus the 50 minutes left, to the quarter hour');
+    expect(
+      work.untilText,
+      '2030-01-15 10:00',
+      reason: 'now plus the 30 and 20 minutes left of the issue and its sub-issue, to the quarter hour',
+    );
     expect(work.canStart, isTrue, reason: 'the proposed end is a good one');
     work.setReserve('2');
     work.setUntil('2030-01-15 09:00');

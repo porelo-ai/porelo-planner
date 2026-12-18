@@ -32,14 +32,13 @@ SHOW COLUMNS FROM issues
 | View | One row per |
 |---|---|
 | `issues` | issue, with its story, since when it stands in its state, minutes left, first open blocker, whether it stands behind its story and whether a task works it |
-| `stories` | story, with its issues and minutes left |
+| `stories` | story, with its issues |
 | `blockers` | wait of an issue, on the board or outside it |
 | `breaches` | breach of a story rule, with the issues that stand behind their story |
 | `runs` | run of work the caller sees |
 | `runIssues` | issue a visible run follows, with its reading rounds and kept place |
 | `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `durations` | repository and size, and the project per size: samples, median and 80th percentile of the minutes finished issues took, and their source |
-| `openWork` | repository and state of the issues left to build, with their minutes |
 | `plan` | the project's newest running plan, else its newest ended one: its id, state, revision, end and token bound, as `getPlan` answers it |
 | `placements` | placement of an issue of the plan, `<story>:<issue>` as `groupId`, with its agent's lane, sub-lane, repository, kind, position and reason, in order |
 | `planEvents` | event the plan's log keeps, with its maker and reason; a task's offer only on a run you own |

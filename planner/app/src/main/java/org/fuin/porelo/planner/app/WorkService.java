@@ -21,7 +21,7 @@ import org.fuin.porelo.planner.app.answers.TaskEventReply;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
-import org.fuin.porelo.planner.core.OpenWork;
+import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
@@ -355,8 +355,7 @@ public class WorkService {
             java.util.function.Function<
                             org.fuin.porelo.planner.store.Story,
                             org.fuin.porelo.planner.app.answers.Story>
-                    mapped,
-            org.fuin.porelo.planner.app.answers.OpenWork open) {}
+                    mapped) {}
 
     /** The unassigned issues and their board for HTTP pagination. */
     public record Issues(Board board, List<org.fuin.porelo.planner.app.answers.Issue> issues) {}
@@ -406,7 +405,7 @@ public class WorkService {
         return projects.work(project)
                 .view(
                         (board, snapshot) -> {
-                            final OpenWork.Counter counter = new OpenWork.Counter(board);
+                            final Map<String, Double> minutes = MinutesLeft.of(board);
                             final Map<String, String> least = StoryRules.leastPriorities(board);
                             final TaskHelds.Counts held = helds.in(project);
                             // Only the stories a page takes are mapped, never the whole list.
@@ -422,9 +421,8 @@ public class WorkService {
                                                     board,
                                                     story,
                                                     snapshot,
-                                                    counter,
-                                                    least.get(story.id())),
-                                    WorkViews.open(counter.board()));
+                                                    minutes,
+                                                    least.get(story.id())));
                         });
     }
 
@@ -454,7 +452,7 @@ public class WorkService {
                                                 board,
                                                 WorkViews.found(board, story),
                                                 snapshot,
-                                                OpenWork.minutesLeft(board)),
+                                                MinutesLeft.of(board)),
                                         null));
     }
 
@@ -468,7 +466,7 @@ public class WorkService {
                                         WorkViews.noStory(
                                                 board,
                                                 snapshot,
-                                                OpenWork.minutesLeft(board),
+                                                MinutesLeft.of(board),
                                                 filters::matches)));
     }
 

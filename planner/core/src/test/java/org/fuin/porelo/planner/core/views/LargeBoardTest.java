@@ -19,9 +19,8 @@ class LargeBoardTest {
                             + " ORDER BY id",
                     "SELECT id, storyState FROM issues WHERE storyState = 'Implementing' AND priority = 'High'",
                     "SELECT issue, blocker, blockerState FROM blockers WHERE open = TRUE ORDER BY issue",
-                    "SELECT repository, state, issues, minutes FROM openWork",
                     "SELECT id FROM issues WHERE behindStory = TRUE",
-                    "SELECT id, title, state, minutesLeft FROM stories ORDER BY id");
+                    "SELECT id, title, state, issueCount FROM stories ORDER BY id");
 
     // Harm: a view that rescans the board for each issue turns a question about a large project
     // into
@@ -74,36 +73,10 @@ class LargeBoardTest {
                         task -> null,
                         List::of);
         final long start = System.nanoTime();
-        final Answer answer = Query.answer("SELECT id, minutesLeft FROM stories", catalog);
+        final Answer answer = Query.answer("SELECT id, issueCount FROM stories", catalog);
         final long millis = (System.nanoTime() - start) / 1_000_000;
 
         assertThat(answer.total()).isEqualTo(3300);
         assertThat(millis).as("stories took " + millis + " ms").isLessThan(1500);
-    }
-
-    // Harm: counting each (repository, state) pair by a scan of every issue is a product of three
-    // sizes; one pass over the issues is a sum.
-    @Test
-    void theOpenWorkViewOfManyRepositoriesIsBuiltInOnePass() {
-        final Catalog catalog =
-                ModelViews.of(
-                        Fakes.manyRepositories(20000, 2000),
-                        new Snapshot(
-                                1,
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of()),
-                        new Caller("me", true),
-                        run -> "me",
-                        task -> null,
-                        List::of);
-        final long start = System.nanoTime();
-        final Answer answer = Query.answer("SELECT repository, issues FROM openWork", catalog);
-        final long millis = (System.nanoTime() - start) / 1_000_000;
-
-        assertThat(answer.total()).isGreaterThan(500);
-        assertThat(millis).as("openWork took " + millis + " ms").isLessThan(400);
     }
 }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../planning_board.dart';
 import '../run_attention.dart';
+import '../story_issue_counts.dart';
 import '../planning_detail.dart';
 import 'plan_keys_notice.dart' show PlanCertifyMore;
 import 'planning_detail_widgets.dart';
@@ -429,11 +430,9 @@ class PlanningIssueView extends StatelessWidget {
                   PlanCertifyMore(
                     board: detail.board,
                     run: run,
-                    minutes: detail.board.stories
-                        .where((story) => story.id == detail.storyId)
-                        .firstOrNull
-                        ?.open
-                        ?.minutes,
+                    minutes: storyMinutesLeft(
+                      detail.board.stories.where((story) => story.id == detail.storyId).firstOrNull,
+                    ),
                   ),
             ],
           ],

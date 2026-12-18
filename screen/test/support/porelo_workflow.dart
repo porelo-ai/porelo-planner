@@ -41,22 +41,6 @@ final poreloWork = [
   _rule('Reworking', ['Reading', 'Review'], 'Review', then: 'Reading'),
 ];
 
-/// A story's figures as the planner counts them, [states] by name.
-Map<String, dynamic> poreloOpen({Map<String, int> states = const {}, int left = 0, int review = 0}) => {
-  'states': [
-    for (final state in poreloStates) {'name': state['name'], 'issues': states[state['name']] ?? 0},
-  ],
-  'blocked': 0,
-  'sizes': [
-    if (left > 0) {'name': 'S', 'issues': left},
-  ],
-  'unsized': 0,
-  'left': left,
-  'minutes': null,
-  'unestimated': left,
-  'review': review,
-};
-
 /// A board of [stories] under Porelo's own workflow.
 Map<String, dynamic> poreloBoard(List<Map<String, dynamic>> stories) => {
   'revision': 'r1',

@@ -4,12 +4,10 @@ import '../models.dart';
 import '../planning_board.dart';
 import 'board_toolbar.dart';
 import 'board_view_model.dart';
-import 'open_work_figures.dart';
 import 'slow_progress.dart';
 import 'style.dart';
 
-/// The board's open work as the planner counted it, over every story and issue, in one plain line with the notes'
-/// marker and a Reload's read at its end; unknown while stale.
+/// How many stories the board shows, in one plain line with the notes' marker and a Reload's read at its end.
 class BoardSummary extends StatelessWidget {
   /// Takes the page's shared model and what this area shows.
   const BoardSummary({required this.model, super.key});
@@ -20,33 +18,21 @@ class BoardSummary extends StatelessWidget {
   /// The board shown.
   PlanningBoard get board => model.board;
 
-  /// The board's open work as the planner counted it, over every story and issue, in one plain line with the notes'
-  /// marker and a Reload's read at its end; unknown while stale.
   @override
   Widget build(BuildContext context) {
     final shown = [
       for (final story in model.filter.listed())
         if (model.filter.byWorkflow.keeps(story, model.filter.applied)) story,
     ].length;
-    final open = model.filter.known ? board.snapshot?.open : null;
-    String figure(int? count) => count == null ? '?' : '$count';
-    final time = open != null && open.left == 0
-        ? 'nothing left'
-        : open == null || open.minutes == null
-        ? 'time left unknown'
-        : open.unestimated > 0
-        ? 'at least ${planningMinutes(open.minutes)} left by velocity, '
-              '${open.unestimated} ${open.unestimated == 1 ? 'issue' : 'issues'} without an estimate'
-        : 'about ${planningMinutes(open.minutes)} left by velocity';
-    Widget part(String key, String number, String words) => Text.rich(
-      key: Key('planning-summary $key'),
+    final stories = Text.rich(
+      key: const Key('planning-summary stories'),
       TextSpan(
         children: [
           TextSpan(
-            text: number,
+            text: '$shown',
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
-          TextSpan(text: ' $words'),
+          TextSpan(text: shown == 1 ? ' story shown' : ' stories shown'),
         ],
       ),
     );
@@ -56,12 +42,7 @@ class BoardSummary extends StatelessWidget {
       runSpacing: Space.tight,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (model.settings.pageButton == null)
-          part('stories', '$shown', shown == 1 ? 'story shown' : 'stories shown')
-        else
-          BoardInfo(model: model, child: part('stories', '$shown', shown == 1 ? 'story shown' : 'stories shown')),
-        part('left', figure(open?.left), 'issues still to build'),
-        Text(time, key: const Key('planning-summary time')),
+        if (model.settings.pageButton == null) stories else BoardInfo(model: model, child: stories),
         if (board.rules.isNotEmpty) NotesMarker(model: model),
         ReloadProgress(model: model),
       ],

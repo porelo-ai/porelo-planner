@@ -20,7 +20,7 @@ public final class ModelViews {
      * @param owners says which person owns a run
      * @param held counts the items held for a task
      * @param records reads Porelo's records of the project's tasks
-     * @return the catalog of twelve views, the plan's answered empty
+     * @return the catalog of eleven views, the plan's answered empty
      */
     public static Catalog of(
             final Board board,
@@ -44,7 +44,7 @@ public final class ModelViews {
      * @param held counts the items held for a task
      * @param records reads Porelo's records of the project's tasks
      * @param plan reads the project's plan, only when a view of it is read
-     * @return the catalog of twelve views
+     * @return the catalog of eleven views
      */
     public static Catalog of(
             final Board board,
@@ -65,7 +65,6 @@ public final class ModelViews {
                                 RunRows.view(lookup, held),
                                 RunIssueRows.view(lookup),
                                 DurationRows.view(lookup, records),
-                                OpenWorkRows.view(lookup),
                                 OfferRows.view(lookup)));
         views.addAll(PlanRows.views(lookup, plan));
         return Catalog.of(views);

@@ -204,9 +204,6 @@ class AgentReadsEndpointTest {
                         ids.add(item.path("id").asString());
                 }
                 if (read.equals("stories")) {
-                    assertThat(answer.path("open"))
-                            .as("every page keeps whole-board counts")
-                            .isEqualTo(json("/projects/alpha/stories?limit=1").path("open"));
                     for (final JsonNode story : answer.path("stories")) {
                         assertThat(story.path("issues").size())
                                 .as("the whole story travels together")
@@ -438,28 +435,6 @@ class AgentReadsEndpointTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stories[0].id").value("ST2"))
                 .andExpect(jsonPath("$.stories.length()").value(2));
-    }
-
-    /** Guards the response bound when whole-board metadata cannot be paged. */
-    @Test
-    void oversizedWholeBoardCountsAreRefusedEvenWhenNoStoryMatches() throws Exception {
-        // Harm: a caller's filter cannot bound the mandatory whole-board metadata.
-        final List<String> states = new ArrayList<>(List.of("Backlog"));
-        for (int n = 1; n <= 3000; n++) states.add("State" + n);
-        current =
-                new Board(
-                        new Revision("metadata"),
-                        new Workflow(states, List.of(), List.of()),
-                        List.of(),
-                        List.of(),
-                        board().work());
-        mvc.perform(get("/projects/alpha/stories").param("state", "Review"))
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.title").value("PageTooLarge"));
-        mvc.perform(get("/projects/alpha/outline"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.stories").isEmpty())
-                .andExpect(jsonPath("$.next").value(org.hamcrest.Matchers.nullValue()));
     }
 
     /** A field's value, a missing one read as null. */

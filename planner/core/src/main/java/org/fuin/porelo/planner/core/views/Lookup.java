@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.planner.core.OpenWork;
+import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -93,7 +93,7 @@ final class Lookup {
     /** The minutes left of each issue that has any. */
     Map<String, Double> minutesLeft() {
         if (minutesLeft == null) {
-            minutesLeft = OpenWork.minutesLeft(board);
+            minutesLeft = MinutesLeft.of(board);
         }
         return minutesLeft;
     }

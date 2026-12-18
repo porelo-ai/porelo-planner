@@ -4,7 +4,6 @@ import static org.fuin.porelo.planner.core.views.Rows.column;
 import static org.fuin.porelo.planner.core.views.Rows.reference;
 
 import java.util.List;
-import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Type;
 import org.fuin.porelo.planner.core.query.View;
@@ -26,11 +25,6 @@ final class StoryRows {
                     column("issueCount", Type.INTEGER, false, "How many issues it names."),
                     column("issuesWhole", Type.BOOLEAN, false, "Whether its issues are all known."),
                     column("closedAt", Type.TIME, true, "When the story closed."),
-                    column(
-                            "minutesLeft",
-                            Type.DECIMAL,
-                            true,
-                            "The minutes left over its open issues."),
                     column("labels", Type.LIST, false, "The story's labels."),
                     column("warnings", Type.LIST, false, "The kinds of the story's warnings."));
 
@@ -41,10 +35,8 @@ final class StoryRows {
     }
 
     private static List<@Nullable Object[]> rows(final Lookup lookup) {
-        final OpenWork.Counter counter = new OpenWork.Counter(lookup.board);
         final List<@Nullable Object[]> rows = Rows.list();
         for (final Story story : lookup.board.stories()) {
-            final OpenWork open = counter.story(story);
             rows.add(
                     Rows.row(
                             story.id(),
@@ -56,7 +48,6 @@ final class StoryRows {
                             (long) story.issues().size(),
                             story.issuesWhole(),
                             story.closedAt(),
-                            open == null ? null : open.minutes(),
                             List.copyOf(story.labels()),
                             story.warnings().stream().map(Warning::kind).toList()));
         }

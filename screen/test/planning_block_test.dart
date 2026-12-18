@@ -87,8 +87,8 @@ class _WaitingDiscussion extends MockPlanningSource {
   }
 }
 
-/// A board that says what is open, with as many stories waiting for review as [review].
-Map<String, dynamic> _figures({required int review, required int left}) => {
+/// A board with as many stories waiting for review as [review].
+Map<String, dynamic> _figures({required int review}) => {
   'revision': 'r1',
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
@@ -119,20 +119,6 @@ Map<String, dynamic> _figures({required int review, required int left}) => {
     for (var n = 0; n < review; n++)
       {'id': 'R$n', 'title': 'A story', 'state': 'Review', 'priority': 'High', 'issues': <Object>[]},
   ],
-  'open': {
-    'states': [
-      {'name': 'Backlog', 'issues': left},
-    ],
-    'blocked': 0,
-    'sizes': [
-      {'name': 'S', 'issues': left},
-    ],
-    'unsized': 0,
-    'left': left,
-    'minutes': null,
-    'unestimated': 0,
-    'review': review,
-  },
 };
 
 BlockMachine _machine(
@@ -214,14 +200,14 @@ void main() {
 
   // Harm: an unknown figure shown as "nothing needs you".
   testWidgets('the rows of this computer carry no count where no planner lists its projects', (tester) async {
-    final answering = FakePlanningSource(_figures(review: 2, left: 3));
+    final answering = FakePlanningSource(_figures(review: 2));
     final block = _block(host, FakePlanningClient([provider('local', answering)]));
     addTearDown(block.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
     final rows = block.entries('here').value;
-    expect(rows.map((entry) => entry.id), ['planning', 'board', 'openWork', 'plans'], reason: 'the four rows');
+    expect(rows.map((entry) => entry.id), ['planning', 'board', 'plans'], reason: 'the three rows');
     expect(rows.map((entry) => (entry.count, entry.countWords)), everyElement((null, null)), reason: 'never 0');
     expect(planningPlaceOf(rows.first.place).filter, PlanningFilter.review, reason: 'the row opens the reviews');
     final board = rows.singleWhere((entry) => entry.id == 'board');
@@ -250,7 +236,7 @@ void main() {
   test('a place is read back as it was written', () {
     for (final place in const [
       PlanningPlace(),
-      PlanningPlace(project: 'a&b=c d', source: 'mü?', story: 'r#1', issue: 'r#2', view: PlanningView.openWork),
+      PlanningPlace(project: 'a&b=c d', source: 'mü?', story: 'r#1', issue: 'r#2', view: PlanningView.plans),
       PlanningPlace(project: 'p', filter: PlanningFilter.review),
     ]) {
       expect(planningPlaceOf(planningPlaceWritten(place)), place);
@@ -343,12 +329,12 @@ void main() {
   // Harm: a saved place, or the count of reviews, shows another project's board than the one it names.
   testWidgets('a place shows the project it names, and a project chosen on the board stands', (tester) async {
     final client = FakePlanningClient([
-      provider('one', FakePlanningSource(_figures(review: 0, left: 1), label: 'one'), project: 'first'),
+      provider('one', FakePlanningSource(_figures(review: 0), label: 'one'), project: 'first'),
       PlanningProvider(
         name: 'two',
         connected: true,
         projects: ['second'],
-        source: FakePlanningSource(_figures(review: 1, left: 1), label: 'two'),
+        source: FakePlanningSource(_figures(review: 1), label: 'two'),
         projectEntries: [PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: 1)],
       ),
     ]);
@@ -375,8 +361,8 @@ void main() {
     tester,
   ) async {
     final client = FakePlanningClient([
-      provider('one', FakePlanningSource(_figures(review: 1, left: 1), label: 'one'), project: 'first'),
-      provider('two', FakePlanningSource(_figures(review: 1, left: 1), label: 'two'), project: 'second'),
+      provider('one', FakePlanningSource(_figures(review: 1), label: 'one'), project: 'first'),
+      provider('two', FakePlanningSource(_figures(review: 1), label: 'two'), project: 'second'),
     ]);
     final block = _block(host, client);
     addTearDown(block.dispose);
@@ -394,7 +380,7 @@ void main() {
 
   // Harm: a shortcut or the finder runs a move on another provider's board than the one it was chosen for.
   testWidgets('two providers of one project give commands of their own', (tester) async {
-    final board = _figures(review: 0, left: 1);
+    final board = _figures(review: 0);
     (board['stories'] as List).add({
       'id': 'ST1',
       'title': 'A story',
@@ -630,7 +616,7 @@ void main() {
   test('a task is opened on the machine that carries the project, and not where the window does not list it', () async {
     final planned = PlannedWindow();
     addTearDown(planned.dispose);
-    final reporting = FakePlanningSource(_figures(review: 0, left: 1));
+    final reporting = FakePlanningSource(_figures(review: 0));
     final block = _block(planned, FakePlanningClient([provider('planner', reporting)]));
     addTearDown(block.dispose);
     final board = block.boards.sources.single;
@@ -826,19 +812,13 @@ void main() {
   testWidgets('the Planning row opens the reviews where stories wait and the plain board where none waits', (
     tester,
   ) async {
-    final block = _block(
-      host,
-      FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 1, left: 1)))]),
-    );
+    final block = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 1)))]));
     addTearDown(block.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(planningPlaceOf(block.entries('here').value.first.place).filter, PlanningFilter.review);
 
-    final none = _block(
-      host,
-      FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 0, left: 1)))]),
-    );
+    final none = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 0)))]));
     addTearDown(none.dispose);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

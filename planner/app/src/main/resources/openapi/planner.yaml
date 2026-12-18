@@ -530,8 +530,7 @@ paths:
       description: >-
         Answers a page of the project's stories with all their issues, without descriptions. State and priority
         select the story's own fields; repository selects a story when any of its issues is of that repository.
-        Values within a filter are alternatives; different filters must all match. The open counts cover the whole
-        board on every page. Follow next until null, keeping the same filters. Each page is read from the board
+        Values within a filter are alternatives; different filters must all match. Follow next until null, keeping the same filters. Each page is read from the board
         current then: a cursor stays valid when the board's revision moved between pages, so a story that moved
         meanwhile may be skipped or answered twice. The window takes its board from the changes stream and pages
         nothing here. The revision identifies store content; live work status may change between pages. Pages contain at most 60,000 JSON characters including their
@@ -3665,7 +3664,7 @@ components:
     PageTooLarge:
       description: >-
         Mandatory page metadata alone exceeds 60,000 JSON characters (PageTooLarge); for full story lists, use
-        getOutline, which omits the whole-board open counts. No incomplete or oversized metadata is returned.
+        getOutline, which answers no details of an issue. No incomplete or oversized metadata is returned.
       content:
         application/problem+json:
           schema:
@@ -5224,7 +5223,7 @@ components:
         repositories, the stories and the issues in no story.
       type: object
       required:
-        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, open, tracker, pendingSaves, noStory, confirmedAt]
+        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, tracker, pendingSaves, noStory, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -5310,10 +5309,6 @@ components:
             as empty.
           items:
             $ref: '#/components/schemas/UnlistedIssue'
-        open:
-          description: What is still open of the whole board, as the story list answers it.
-          allOf:
-            - $ref: '#/components/schemas/OpenWork'
         rules:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array
@@ -5452,10 +5447,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UnlistedIssue'
-        open:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          allOf:
-            - $ref: '#/components/schemas/OpenWork'
         rules:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array
@@ -6825,7 +6816,7 @@ components:
     StoryList:
       description: Stories at one revision.
       type: object
-      required: [revision, stories, open, next]
+      required: [revision, stories, next]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -6833,81 +6824,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Story'
-        open:
-          description: >-
-            What is still open of the whole board: every issue it holds, in a story or not, whatever stories the
-            filter answers.
-          allOf:
-            - $ref: '#/components/schemas/OpenWork'
         next:
           description: The next page cursor, or null when the selection is complete.
           type: [string, 'null']
 
-    OpenWork:
-      description: >-
-        What is still open of a story or a board. An issue is left to build while it stands neither in a closed state
-        nor in the review state: of the states a work rule's work ends in that are neither working nor closed, the one
-        latest in the workflow, where the last work ends. An earlier work's end, such as an analysis's, is left to
-        build. An issue left to build is blocked while an issue it waits on stands on the board neither in a closed
-        state nor in the review state; it then counts as blocked, not under its state.
-      type: object
-      required: [states, blocked, sizes, unsized, left, minutes, unestimated, review]
-      properties:
-        states:
-          type: array
-          description: >-
-            Each state of the workflow, in workflow order, with the number of its issues that are not blocked; zero
-            included. An issue in a state the workflow lacks is counted in no state, but in every other figure.
-          items:
-            $ref: '#/components/schemas/OpenCount'
-        blocked:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: The issues left to build that an open issue blocks.
-        sizes:
-          type: array
-          description: Each size of the issues left to build, XS to XL, only the sizes that occur.
-          items:
-            $ref: '#/components/schemas/OpenCount'
-        unsized:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: The issues left to build without a size.
-        left:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: The issues left to build, the blocked ones included.
-        minutes:
-          type: [number, 'null']
-          minimum: 0
-          description: >-
-            The sum of `minutesLeft` over the issues left to build that have it, or null when none has; the issues
-            without it are counted in `unestimated`. Summed before rounding, so it may differ from the sum of the
-            rounded `minutesLeft` by a fraction.
-        unestimated:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: The issues left to build without `minutesLeft`.
-        review:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: The issues in the review state, which wait for the person.
-    OpenCount:
-      description: A state's or a size's name with its number of issues.
-      type: object
-      required: [name, issues]
-      properties:
-        name:
-          type: string
-        issues:
-          type: integer
-          minimum: 0
-          maximum: 2147483647
     StoryReply:
       description: One story at one revision.
       type: object
@@ -6937,7 +6857,7 @@ components:
         One story as the board shows it. Two stories share an id only when each carries the warning IdTwice; neither
         is then worked, moved or edited, and a read of the story by that id answers NoSuchStory.
       type: object
-      required: [id, title, state, closedAt, priority, leastPriority, size, link, issues, work, open, warnings, version, labels]
+      required: [id, title, state, closedAt, priority, leastPriority, size, link, issues, work, warnings, version, labels]
       properties:
         version:
           $ref: '#/components/schemas/Version'
@@ -6980,7 +6900,7 @@ components:
           type: array
           description: >-
             The issues the story names, in its order, then the sub-issues below them at any depth that it does not name
-            itself, each once with its parent: a move of the story carries them and its open work counts them.
+            itself, each once with its parent: a move of the story carries them.
           items:
             $ref: '#/components/schemas/Issue'
         work:
@@ -6988,14 +6908,6 @@ components:
             - $ref: '#/components/schemas/PlanWork'
             - type: 'null'
           description: The current recorded run, null without a record.
-        open:
-          oneOf:
-            - $ref: '#/components/schemas/OpenWork'
-            - type: 'null'
-          description: >-
-            What is still open of the story's issues and their sub-issues, each counted once. Null when the board does
-            not hold every issue the story's head names, or holds one of its ids twice, so nothing is told as if it
-            did.
         warnings:
           type: array
           description: >-

@@ -1740,50 +1740,6 @@ void main() {
     expect(revisions, ['r1', 'r2', 'r3'], reason: 'the first board, then each new revision once');
   });
 
-  // Harm: the window's Needs you count unknown, or wrong, though the planner answered it.
-  test(
-    'the stream\'s board carries the board\'s open work as the planner answers it, with no read beside it',
-    () async {
-      final (planner, source) = await _started();
-      final streams = _Streams(planner, first: false);
-      final boards = <PlanningSnapshot>[];
-      final watching = source.watchStories('demo').listen(boards.add);
-      addTearDown(watching.cancel);
-      await _until(() => streams.opened.isNotEmpty, 'the stream');
-
-      streams.opened.last.add(
-        _event(
-          'r1',
-          more: {
-            'open': {
-              'states': [
-                {'name': 'Backlog', 'issues': 1},
-              ],
-              'blocked': 0,
-              'sizes': <Object>[],
-              'unsized': 1,
-              'left': 1,
-              'minutes': null,
-              'unestimated': 1,
-              'review': 4,
-            },
-          },
-        ),
-      );
-      await _until(() => boards.isNotEmpty, 'the first board');
-
-      expect(boards.single.open?.review, 4, reason: 'the board\'s review count');
-      expect(boards.single.open?.left, 1, reason: 'the issues left to build');
-      expect(
-        planner.targets.where(
-          (target) => target.startsWith('GET /projects/demo/stories') || target.startsWith('GET /projects/demo/issues'),
-        ),
-        isEmpty,
-        reason: 'the figures come from the stream\'s frame alone',
-      );
-    },
-  );
-
   // Harm: a board told locked after the vault opened, or told open while it is still locked.
   test('a change sets the vault locked or open, and one without the key keeps it', () async {
     final (planner, source) = await _started();

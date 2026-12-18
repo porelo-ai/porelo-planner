@@ -202,7 +202,7 @@ class AgentReadsTest {
     /** Guards oversized mandatory metadata, including an empty selection. */
     @Test
     void unavoidableMetadataCannotBypassThePageBoundEvenForAnEmptySelection() {
-        // Harm: an unmatched filter returns oversized whole-board counts with no item to page.
+        // Harm: an unmatched filter returns an oversized page with no item to page.
         for (final List<String> items : List.of(List.<String>of(), List.of("one"))) {
             assertThatThrownBy(
                             () -> AgentReads.page("r1", "stories", items, 1, null, page -> 60001))

@@ -17,21 +17,6 @@ const _workflow = [
   {'name': 'Finished', 'kind': 'CLOSED'},
 ];
 
-Map<String, dynamic> _open({Map<String, int> states = const {}, int blocked = 0, int left = 0, int review = 0}) => {
-  'states': [
-    for (final name in _workflow.map((state) => state['name'] as String)) {'name': name, 'issues': states[name] ?? 0},
-  ],
-  'blocked': blocked,
-  'sizes': [
-    if (left > 0) {'name': 'S', 'issues': left},
-  ],
-  'unsized': 0,
-  'left': left,
-  'minutes': 60,
-  'unestimated': 0,
-  'review': review,
-};
-
 Map<String, dynamic> _story(String id, String state, String priority) => {
   'id': id,
   'title': 'Story $id',
@@ -40,7 +25,6 @@ Map<String, dynamic> _story(String id, String state, String priority) => {
   'issues': [
     {'id': '$id-1', 'repository': 'repo', 'title': 'An issue of $id', 'state': state, 'blockedBy': <String>[]},
   ],
-  'open': _open(states: {state: 1}, left: 1),
 };
 
 /// A board that offers its figures and filters, with one planning note.
@@ -67,7 +51,6 @@ Map<String, dynamic> _board({int notes = 1}) => {
   'faults': <Object>[],
   'repositories': ['repo'],
   'stories': [_story('SA', 'Backlog', 'Low'), _story('SB', 'Implementing', 'High'), _story('SC', 'Review', 'High')],
-  'open': _open(states: {'Backlog': 1, 'Implementing': 1, 'Review': 1}, left: 2, review: 1),
   'rules': [
     for (var at = 0; at < notes; at++)
       {'item': 'SA', 'rule': 'StoryPriorityBelowIssue', 'words': 'SA has a lower priority than its open issue SA-$at.'},
@@ -194,7 +177,6 @@ void main() {
       reason: 'no box around the figures',
     );
     final line = _middle(tester, find.byKey(const Key('planning-summary stories')));
-    expect(_middle(tester, find.byKey(const Key('planning-summary time'))), closeTo(line, 4), reason: 'one line');
     expect(find.text('SA has a lower priority than its open issue SA-0.'), findsNothing, reason: 'the note waits');
     final marker = find.byKey(const Key('planning-rules'));
     expect(

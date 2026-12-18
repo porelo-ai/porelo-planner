@@ -190,7 +190,6 @@ final class SerializationCheck {
                 filled.repositories(),
                 filled.repositoryWarnings(),
                 filled.unlisted(),
-                filled.open(),
                 filled.rules(),
                 filled.pendingSaves(),
                 filled.tracker(),

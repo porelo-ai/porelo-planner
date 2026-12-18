@@ -39,7 +39,7 @@ Map<String, String> _groupOf(List<StoryIssueGroup> groups) => {
 };
 
 void main() {
-  // Harm: an issue shown ready to start while it waits on open work in another story or in no story, or one held as
+  // Harm: an issue shown ready to start while it waits on an open issue in another story or in no story, or one held as
   // blocked by work that is finished or that the board does not hold.
   test('an open blocker anywhere on the board blocks, a closed or absent one gives the issue its own state', () {
     final groups = groupStoryIssues(
@@ -110,7 +110,7 @@ void main() {
     );
   });
 
-  // Harm: a story whose open work is not known reads as having nothing left, or one with nothing left as unknown.
+  // Harm: a story whose issues are not all known reads as having nothing left, or one with nothing left as unknown.
   test('the head figures stay unknown without a count, and a count of nothing left stays 0', () {
     final unknown = StoryHeadFigures(null, _states, _work);
     expect(
@@ -120,20 +120,11 @@ void main() {
     );
 
     final done = StoryHeadFigures(
-      PlanOpenWork.read({
-        'states': [
-          {'name': 'Backlog', 'issues': 0},
-          {'name': 'Review', 'issues': 1},
-          {'name': 'Finished', 'issues': 2},
-        ],
-        'blocked': 0,
-        'sizes': <Object>[],
-        'unsized': 0,
-        'left': 0,
-        'minutes': null,
-        'unestimated': 0,
-        'review': 1,
-      }),
+      StoryIssueCounter(
+        _states,
+        storyReviewStates(_states, _work),
+        const [],
+      ).count([_issue('A1', 'Review'), _issue('A2', 'Finished'), _issue('A3', 'Finished')]),
       _states,
       _work,
     );
@@ -158,10 +149,33 @@ void main() {
     );
     expect(_groupOf(groups), {'A1': 'waiting Analyzed', 'A2': 'waiting Estimated', 'A3': 'review Review'});
     final figures = StoryHeadFigures(
-      PlanOpenWork.read(poreloOpen(states: {'Analyzed': 1, 'Estimated': 1, 'Review': 1}, left: 2, review: 1)),
+      StoryIssueCounter(
+        states,
+        storyReviewStates(states, work),
+        const [],
+      ).count([_issue('A1', 'Analyzed'), _issue('A2', 'Estimated'), _issue('A3', 'Review')]),
       states,
       work,
     );
     expect(figures.bar, {StoryGroupKind.waiting: 2, StoryGroupKind.review: 1}, reason: 'the head counts as the page');
+  });
+
+  // Harm: an issue listed twice adds its minutes twice, so a run's end is proposed too late, or a wait outside the
+  // workflow's states loses an issue from what is left.
+  test('each issue counts once, and one in a state the workflow lacks is left but in no state', () {
+    final counts = StoryIssueCounter(_states, const {'Review'}, const []).count([
+      for (final state in ['Backlog', 'Backlog', 'Parked'])
+        PlanIssue.from({
+          'id': state,
+          'state': state,
+          'size': state == 'Parked' ? '' : 'M',
+          'blockedBy': <String>[],
+          'minutesLeft': state == 'Parked' ? null : 40,
+        }),
+    ]);
+    expect((counts.left, counts.states['Backlog'], counts.states['Parked']), (2, 1, null));
+    expect((counts.minutes, counts.unestimated), (40, 1), reason: 'the issue without minutes is told apart');
+    expect(counts.sizes, {'M': 1});
+    expect(counts.unsized, 1);
   });
 }

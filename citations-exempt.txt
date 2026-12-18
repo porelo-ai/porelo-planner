@@ -60,6 +60,7 @@ planner/app/src/test/java/org/fuin/porelo/planner/app/PoreloTaskRecordsTest.java
 screen/lib/src/fake/mock_planning.dart
 screen/test/plans_page_test.dart
 screen/test/mock_served_test.dart
+screen/test/story_issue_counts_test.dart
 screen/test/served/mock/board-event.json
 screen/test/served/mock/issue-B541.json
 screen/test/served/mock/move-B542.json

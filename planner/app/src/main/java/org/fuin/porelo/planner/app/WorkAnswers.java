@@ -34,8 +34,8 @@ import org.fuin.porelo.planner.app.answers.TaskEnded;
 import org.fuin.porelo.planner.app.answers.TaskRole;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.IssuePlace;
+import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.NextStep;
-import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.StageOrder;
 import org.fuin.porelo.planner.core.StartParameters;
@@ -751,7 +751,7 @@ public final class WorkAnswers {
 
     static org.fuin.porelo.planner.app.answers.Issue issue(
             final Board board, final Issue issue, final Snapshot snapshot) {
-        return issue(board, issue, snapshot, OpenWork.minutesLeft(board));
+        return issue(board, issue, snapshot, MinutesLeft.of(board));
     }
 
     /**
@@ -760,7 +760,7 @@ public final class WorkAnswers {
      * @param board the board
      * @param issue the issue
      * @param snapshot the runs
-     * @param minutes each issue's minutes left, as {@link OpenWork#minutesLeft(Board)} answers
+     * @param minutes each issue's minutes left, as {@link MinutesLeft#of(Board)} answers
      * @return the issue's answer
      */
     static org.fuin.porelo.planner.app.answers.Issue issue(

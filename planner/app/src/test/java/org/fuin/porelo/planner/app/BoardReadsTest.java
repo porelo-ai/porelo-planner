@@ -247,36 +247,22 @@ class BoardReadsTest {
     }
 
     @Test
-    void theStoriesAndTheBoardSayWhatIsStillOpenAndWhatWaitsForReview() throws Exception {
-        // Harm: a wrong Needs you count, or a story shown done with work left.
+    void anIssueOfAStoryNamesItsMinutesLeftAndNoAnswerCountsOpenWork() throws Exception {
+        // Harm: a list without an issue's minutes proposes a run's end too early; counts of open
+        // work would make the answer's bytes change with every issue.
         given();
         mvc.perform(get("/projects/alpha/stories"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.stories[1].open.left").value(1))
-                .andExpect(jsonPath("$.stories[1].open.review").value(1))
-                .andExpect(jsonPath("$.stories[1].open.blocked").value(0))
-                .andExpect(jsonPath("$.stories[1].open.states[0].name").value("Backlog"))
-                .andExpect(jsonPath("$.stories[1].open.states[0].issues").value(1))
-                .andExpect(jsonPath("$.stories[1].open.states[2].name").value("Review"))
-                .andExpect(jsonPath("$.stories[1].open.states[2].issues").value(1))
-                .andExpect(jsonPath("$.stories[1].open.sizes[0].name").value("S"))
-                .andExpect(jsonPath("$.stories[1].open.minutes").isEmpty())
-                .andExpect(jsonPath("$.stories[1].open.unestimated").value(1))
-                .andExpect(jsonPath("$.stories[1].issues[0].minutesLeft").isEmpty())
                 .andExpect(
                         jsonPath(
                                 "$.stories[1].issues[0]",
                                 org.hamcrest.Matchers.hasKey("minutesLeft")))
-                // ST1 names AB01 alone; its sub-issue AB01.1 waits for review and counts in it.
-                .andExpect(jsonPath("$.stories[0].open.left").value(1))
-                .andExpect(jsonPath("$.stories[0].open.review").value(1))
-                // The board's figures count every issue once, whatever stories name it.
-                .andExpect(jsonPath("$.open.left").value(1))
-                .andExpect(jsonPath("$.open.review").value(1));
-        mvc.perform(get("/projects/alpha/stories").param("state", "Review"))
+                .andExpect(jsonPath("$.stories[1].issues[0].minutesLeft").isEmpty())
+                .andExpect(jsonPath("$.stories[1].open").doesNotExist())
+                .andExpect(jsonPath("$.open").doesNotExist());
+        mvc.perform(get("/projects/alpha/stories/ST1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.stories.length()").value(1))
-                .andExpect(jsonPath("$.open.review").value(1));
+                .andExpect(jsonPath("$.story.open").doesNotExist());
     }
 
     @Test
@@ -690,8 +676,7 @@ class BoardReadsTest {
                 .andExpect(jsonPath("$.stories[2].issues[0].repository").value("porelo-store"))
                 .andExpect(jsonPath("$.stories[2].issues[1].repository").value("porelo-other"))
                 .andExpect(jsonPath("$.stories[2].issues[1].warnings[0].kind").value("IdTwice"))
-                .andExpect(jsonPath("$.stories[2].closedAt").isEmpty())
-                .andExpect(jsonPath("$.stories[2].open").isEmpty());
+                .andExpect(jsonPath("$.stories[2].closedAt").isEmpty());
         final JsonNode none = issuesInNoStory();
         assertThat(none.path("issues").valueStream().map(i -> i.path("id").asString()).toList())
                 .as("an issue outside the workflow follows those in its states")

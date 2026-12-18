@@ -180,6 +180,7 @@ core.IdeaDiscussion planner
 core.IdeaReports planner
 core.IssuePlace planner
 core.LaidBoard tracker
+core.MinutesLeft tracker
 core.MoveIssues tracker
 core.MovePreview tracker
 core.MoveSaves tracker
@@ -189,7 +190,6 @@ core.NewIdeas tracker
 core.NewIssues tracker
 core.NextStep planner
 core.NoStoryRuns planner
-core.OpenWork tracker
 core.Operation tracker
 core.PlaceRead planner
 core.PlaceReviews planner
@@ -255,7 +255,6 @@ core.views.IssueRows tracker
 core.views.Lookup tracker
 core.views.ModelViews planner
 core.views.OfferRows planner
-core.views.OpenWorkRows tracker
 core.views.Owners tracker
 core.views.PlanReads planner
 core.views.PlanRows planner

@@ -2,7 +2,7 @@
 
 The board shows a project's stories in columns, from the first idea to done.
 
-[![The board: the project's stories in columns by stage, each card with its priority, open issues and time left](images/planner-board.png){ width="400" }](images/planner-board.png)
+[![The board: the project's stories in columns by stage, each card with its priority and issues](images/planner-board.png){ width="400" }](images/planner-board.png)
 
 *The board: stories by stage. Select the picture to see it in full size.*
 
@@ -12,23 +12,21 @@ Open the board in the Porelo window. Each column is one stage:
 
 - **Ideas, Analysis, Estimation, Backlog, Build and Done**, from left to right.
 - **Each column holds the states of its stage**, such as Implementing, Reading and Reworking under Build.
-- **Each card is one story.** It shows the story's name and priority, how many of its issues are still open and of
-  which sizes, and how many are done.
+- **Each card is one story.** It shows the story's name and priority, how many issues it has and how many of them are
+  done.
 
-Small counters on a card say what its issues are waiting for. The time on a card is the time left, as the pace of
-past work (its velocity) suggests.
+## You want to know how much work is left in a story
 
-## You want to know how much work is left
+Open a story. The line under its title says:
 
-Look at the line above the columns. It says:
-
-- how many stories the board shows;
-- how many issues are still to build, and how much time that is by velocity;
+- how many of its issues are still to build, and of which sizes;
+- how much time that is, as the pace of past work (its velocity) suggests;
 - how many issues have no estimate yet, so the time is at least that much.
 
 ## You want to see only some stories
 
-- **The filters** narrow the board to some stories or to one priority.
+- **The filters** narrow the board to some stories, such as those with a blocked issue or those waiting for your
+  review, or to one priority. The line above the columns says how many stories are shown.
 - **The search** narrows it by words.
 
 ## You want to move a story or an issue

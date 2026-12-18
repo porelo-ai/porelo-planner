@@ -8,6 +8,7 @@ import 'hooks.dart';
 import 'models.dart';
 import 'plan_keys.dart';
 import 'planning_board.dart';
+import 'story_issue_counts.dart';
 import 'story_work_order.dart';
 import 'task_runs.dart';
 
@@ -509,7 +510,7 @@ class StoryWork extends ChangeNotifier {
       }
       // The person's own end stands over a proposal asked again; else it is the story's minutes from now.
       if (!_untilTyped) {
-        if (keys?.proposedEnd(story.open?.minutes) case final end?) untilText = planEndWords(end);
+        if (keys?.proposedEnd(storyMinutesLeft(story)) case final end?) untilText = planEndWords(end);
       }
       // Shown only once the agents are preselected, so no agent the window may pass over stands as the choice.
       proposal = answer;

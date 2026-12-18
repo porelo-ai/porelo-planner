@@ -10,13 +10,14 @@ import '../models.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
 import '../story_groups.dart';
+import '../story_issue_counts.dart';
 import '../story_work.dart';
 import 'actions.dart';
-import 'open_work_figures.dart';
 import 'plan_keys_notice.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_menu.dart';
+import 'planning_state_kind.dart';
 import 'planning_text.dart';
 import 'planning_move_warning.dart';
 import 'story_work_attention.dart';
@@ -112,10 +113,11 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
         ? const <PlanIssue>[]
         : _list.shown(issues, [for (final state in detail.board.states) state.name]);
     final board = detail.board;
+    // Every issue of the page too, so a blocker a search hides or the board's list lacks still blocks.
+    final held = [...?issues, ...board.stories.expand((story) => story.issues), ...board.noStory];
     final groups = groupStoryIssues(
       issues: shown,
-      // Every issue of the page too, so a blocker a search hides or the board's list lacks still blocks.
-      board: [...?issues, ...board.stories.expand((story) => story.issues), ...board.noStory],
+      board: held,
       states: board.states,
       work: board.snapshot?.work ?? const [],
       storyWork: story?.work,
@@ -187,7 +189,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
                     ),
                   ],
                 ),
-                _head(context, story),
+                _head(context, story, reported ? issues : null, held),
               ],
             ),
           ),
@@ -239,7 +241,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
               Text('Mode: ${planningWorkMode(story.work!.mode)}'),
               if (story.work!.since.isNotEmpty) Text('Since ${story.work!.since}'),
               if (story.work!.run case final run?)
-                PlanKeysNotice(board: detail.board, run: run, minutes: story.open?.minutes),
+                PlanKeysNotice(board: detail.board, run: run, minutes: storyMinutesLeft(story)),
               for (final task in story.work!.tasks)
                 PlanningTaskLink(
                   name: task.task,
@@ -257,13 +259,16 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
   /// The groups whose fold the person turned from its default on this page.
   final Set<String> _turned = {};
 
-  /// What is still open of the story, from the planner's count alone, read unknown where the board's figures are:
-  /// a count known before a save stays until the planner's read after it replaces it.
-  Widget _head(BuildContext context, PlanStory story) {
+  /// What is still to build of the story, counted from its [issues] as the page lists them with their blockers among
+  /// [held]; unknown while the board is not live or where the board does not hold all its issues.
+  Widget _head(BuildContext context, PlanStory story, List<PlanIssue>? issues, List<PlanIssue> held) {
     final board = detail.board;
-    // A read under way still shows the previous count beside groups of a newer board.
-    final known = planningFiguresKnown(board) && !detail.loading;
-    final figures = StoryHeadFigures(known ? story.open : null, board.states, board.snapshot?.work ?? const []);
+    final known = planningFiguresKnown(board) && !detail.loading && issues != null && story.issuesWhole;
+    final figures = StoryHeadFigures(
+      known ? StoryIssueCounter(board.states, planningReviewStates(board.snapshot), held).count(issues) : null,
+      board.states,
+      board.snapshot?.work ?? const [],
+    );
     final theme = Theme.of(context);
     final minutes = switch ((figures.left, figures.minutes)) {
       (null, _) => storyFigureUnknown,

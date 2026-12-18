@@ -4,7 +4,7 @@ import '../hooks.dart';
 import '../planning_board.dart';
 import 'board_filter_state.dart';
 import 'board_view_model.dart';
-import 'open_work_figures.dart';
+import 'planning_state_kind.dart';
 import 'style.dart';
 
 /// The story filter as one dropdown button naming the picked filter and its count; its menu lists every filter with its
@@ -26,7 +26,7 @@ class StoriesMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final picked = entries.firstWhere((entry) => entry.filter == model.filter.chosen, orElse: () => entries.first);
     Widget icon(FilterEntry entry) => entry.kind == null
-        ? Icon(entry.filter == null ? Icons.view_list_outlined : Icons.schedule, size: PlanningStyle.rowIcon)
+        ? const Icon(Icons.view_list_outlined, size: PlanningStyle.rowIcon)
         : PlanningStateIcon(entry.kind!, size: PlanningStyle.rowIcon);
     const figures = TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]);
     return MenuAnchor(
@@ -159,16 +159,16 @@ class FilterSegment extends StatelessWidget {
 }
 
 List<Widget> filterNotes(BoardViewModel model) {
-  final unknown = model.filter.listed().where((story) => story.open == null).length;
+  final unknown = model.filter.byWorkflow.unknown(model.filter.listed());
   return [
     if (model.filter.known && unknown > 0)
       Text(
-        'The open work of $unknown ${unknown == 1 ? 'story is' : 'stories are'} not known.',
+        'The issues of $unknown ${unknown == 1 ? 'story' : 'stories'} are not all known.',
         key: const Key('planning-filter-partial'),
       ),
     if (!model.filter.known && model.settings.filter != null)
       const Text(
-        'The open work is not known now, so every story is shown until the planner says it again.',
+        'Where the issues stand is not known now, so every story is shown until the planner says it again.',
         key: Key('planning-filter-stale'),
       ),
   ];

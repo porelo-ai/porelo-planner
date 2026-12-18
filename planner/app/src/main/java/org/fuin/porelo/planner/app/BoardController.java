@@ -666,7 +666,6 @@ public class BoardController {
                         new StoryList(
                                 read.board().revision().value(),
                                 page.items().stream().map(read.mapped()).toList(),
-                                read.open(),
                                 page.next()));
     }
 

@@ -137,23 +137,6 @@ class PlanningStateIcon extends StatelessWidget {
   );
 }
 
-/// The sizes of what is left to build, in the order the planner gives them, such as "2 S · 1 M · 3 unsized";
-/// empty when nothing is left.
-String planningSizes(PlanOpenWork open) => [
-  for (final entry in open.sizes.entries)
-    if (entry.value > 0) '${entry.value} ${entry.key}',
-  if (open.unsized > 0) '${open.unsized} unsized',
-].join(' · ');
-
-/// Minutes as hours and minutes, such as "3 h 05" or "40 min"; null reads as unknown, never as no time.
-String planningMinutes(double? minutes) {
-  if (minutes == null) return 'unknown';
-  final whole = minutes.ceil();
-  if (whole < 60) return '$whole min';
-  return '${whole ~/ 60} h ${(whole % 60).toString().padLeft(2, '0')}';
-}
-
-/// Whether [board]'s open-work figures are shown: while its watch is live or a Reload opens it anew. A save keeps
-/// the figures known before it until the planner's read after it replaces them, so a count once known never turns
-/// unknown.
+/// Whether the counts of [board]'s stories and issues are shown: while its watch is live or a Reload opens it anew, so
+/// the last board of a planner that stopped answering is never told as what stands now.
 bool planningFiguresKnown(PlanningBoard board) => board.live || board.reopening;

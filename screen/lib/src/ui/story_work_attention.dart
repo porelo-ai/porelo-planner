@@ -7,6 +7,7 @@ import '../hooks.dart';
 import '../models.dart';
 import '../planning_board.dart';
 import '../run_attention.dart';
+import '../story_issue_counts.dart';
 import '../story_work.dart';
 import 'actions.dart';
 import 'plan_keys_notice.dart' show PlanCertifyMore;
@@ -193,7 +194,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                 Text(planningStartRefusalWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
               if (row.reason == 'NO_CERTIFIED_KEY' && !widget.resolved)
                 if (row.board.workOf(row.story)?.run case final run?)
-                  PlanCertifyMore(board: row.board, run: run, minutes: row.story.open?.minutes),
+                  PlanCertifyMore(board: row.board, run: run, minutes: storyMinutesLeft(row.story)),
               if (widget.onPutAway case final putAway? when !widget.resolved)
                 if (row.putAwayOn(widget.machine) case final kept?)
                   Tooltip(

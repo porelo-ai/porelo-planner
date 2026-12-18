@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import org.fuin.porelo.planner.app.answers.RuleBreach;
-import org.fuin.porelo.planner.core.OpenWork;
+import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
@@ -36,17 +36,15 @@ import org.slf4j.LoggerFactory;
  * holding the same items, from their fronts and from their ends: a store lays a change into lists
  * that keep every other item as it was, so the items between are the change, and a store that reads
  * its board anew still holds equal items there. Only those items are mapped again, with what
- * depends on them: the stories that hold a changed issue or a parent above it, the issues waiting
- * on a changed issue, the issues whose story changed and everything under them. The board's open
- * counts follow by taking the changed issues' counts out and putting them in again. A run that
- * started, changed or ended maps its story again, the issues it names and those its story holds.
+ * depends on them: the stories that hold a changed issue or a parent above it, the issues whose
+ * story changed and everything under them. A run that started, changed or ended maps its story
+ * again, the issues it names and those its story holds.
  *
  * <p>The answer is mapped whole for the first board, and whenever what lies beside the items
  * changed or a change cannot be laid exactly: another workflow, work, tracker, repositories or
  * reasons; an id on two items; a finished issue the minutes' medians are read from; a story that
- * comes to know all its issues or no longer does, which changes every issue's rule; minutes whose
- * sum would not stay exact; and a fault while laying, which is told once at debug. A laid answer
- * equals the whole answer of its board.
+ * comes to know all its issues or no longer does, which changes every issue's rule; and a fault
+ * while laying, which is told once at debug. A laid answer equals the whole answer of its board.
  *
  * <p>Not thread-safe: one stream maps its frames in turn.
  */
@@ -161,7 +159,7 @@ final class FrameAnswers {
     private static Laid whole(final Board board, final Inputs inputs) {
         // Held by the board's lists, so the store's next board, laid from them, lays its index too.
         BoardIndex.of(board);
-        final OpenWork.Counter counter = new OpenWork.Counter(board);
+        final MinutesLeft estimates = new MinutesLeft(board);
         final org.fuin.porelo.planner.app.answers.Board answer =
                 WorkViews.boardOf(
                         inputs.held(),
@@ -173,7 +171,7 @@ final class FrameAnswers {
                         inputs.pendingSaves(),
                         inputs.plan(),
                         inputs.placed(),
-                        counter,
+                        estimates.all(board),
                         inputs.installation());
         int notWhole = 0;
         for (final Story story : board.stories()) {
@@ -181,7 +179,6 @@ final class FrameAnswers {
                 notWhole++;
             }
         }
-        final OpenWork.Tally tally = counter.tally();
         final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted = answer.unlisted();
         final List<RuleBreach> rules = answer.rules();
         return new Laid(
@@ -194,10 +191,17 @@ final class FrameAnswers {
                 null,
                 unlisted == null ? List.of() : unlisted,
                 rules == null ? List.of() : rules,
-                counter.estimates(),
-                tally,
+                estimates,
                 notWhole,
-                !counter.anyTwice() && tally.exact());
+                !anyTwice(board));
+    }
+
+    /** Whether an id names two issues or two stories of the board. */
+    private static boolean anyTwice(final Board board) {
+        final Set<String> stories = new HashSet<>();
+        final Set<String> issues = new HashSet<>();
+        return !board.stories().stream().allMatch(story -> stories.add(story.id()))
+                || !board.issues().stream().allMatch(issue -> issues.add(issue.id()));
     }
 
     /** What an answer is mapped with beside its board. */
@@ -264,8 +268,7 @@ final class FrameAnswers {
             @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Issue> noStoryLaid,
             List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted,
             List<RuleBreach> rules,
-            OpenWork.Estimates estimates,
-            OpenWork.Tally tally,
+            MinutesLeft estimates,
             int notWhole,
             boolean layable) {
 
@@ -305,10 +308,6 @@ final class FrameAnswers {
 
         private final BoardIndex is;
 
-        private final OpenWork.Indexed openBefore;
-
-        private final OpenWork.Indexed openNow;
-
         private final StoryRules.Indexed rulesBefore;
 
         private final StoryRules.Indexed rulesNow;
@@ -320,8 +319,6 @@ final class FrameAnswers {
             this.inputs = inputs;
             this.was = BoardIndex.of(before);
             this.is = BoardIndex.of(now);
-            this.openBefore = new OpenWork.Indexed(before, was, last.estimates());
-            this.openNow = new OpenWork.Indexed(now, is, last.estimates());
             this.rulesBefore = new StoryRules.Indexed(before, was);
             this.rulesNow = new StoryRules.Indexed(now, is);
         }
@@ -451,25 +448,9 @@ final class FrameAnswers {
                     }
                 }
             }
-            // An issue's open counts read whether its blockers hold it back.
-            final Set<String> counted = new LinkedHashSet<>(changedIssues);
-            for (final String id : changedIssues) {
-                was.blocking(id).forEach(waiting -> counted.add(waiting.id()));
-                is.blocking(id).forEach(waiting -> counted.add(waiting.id()));
-            }
-            final OpenWork.Tally tally = last.tally().copy();
-            for (final String id : counted) {
-                was.issues(id).forEach(issue -> openBefore.tally(tally, issue, -1));
-                is.issues(id).forEach(issue -> openNow.tally(tally, issue, 1));
-            }
-            if (!tally.exact()) {
-                return null;
-            }
-            final Set<String> touching = new LinkedHashSet<>(counted);
-            touching.addAll(answered);
             final Set<String> storiesAgain = new LinkedHashSet<>(changedStories);
-            storiesAgain.addAll(StoryRules.holding(before, touching));
-            storiesAgain.addAll(StoryRules.holding(now, touching));
+            storiesAgain.addAll(StoryRules.holding(before, answered));
+            storiesAgain.addAll(StoryRules.holding(now, answered));
             storiesAgain.addAll(runStories);
 
             final Rows<org.fuin.porelo.planner.app.answers.Story> stories =
@@ -502,7 +483,6 @@ final class FrameAnswers {
                             inputs.reasons(),
                             stories.answer(),
                             unlisted,
-                            WorkViews.open(tally.open()),
                             rules,
                             inputs.pendingSaves(),
                             noStory.answer(),
@@ -518,7 +498,6 @@ final class FrameAnswers {
                     unlisted,
                     rules,
                     last.estimates(),
-                    tally,
                     notWhole,
                     true);
         }
@@ -645,7 +624,7 @@ final class FrameAnswers {
             // The story shows its issues' sub-issues too, each with its own minutes.
             shown.addAll(WorkViews.below(is, story));
             for (final String id : shown) {
-                final Double own = openNow.minutes(id);
+                final Double own = last.estimates().left(is, id);
                 if (own != null) {
                     minutes.put(id, own);
                 }
@@ -657,13 +636,12 @@ final class FrameAnswers {
                     story,
                     inputs.snapshot(),
                     minutes,
-                    openNow.story(story),
                     rulesNow.leastPriority(story).orElse(null));
         }
 
         /** An issue's answer on the board now, as the issues in no story show it. */
         private org.fuin.porelo.planner.app.answers.Issue issue(final Issue issue) {
-            final Double own = openNow.minutes(issue.id());
+            final Double own = last.estimates().left(is, issue.id());
             return WorkAnswers.issue(
                     now,
                     issue,

@@ -7,13 +7,11 @@ import '../items_directory.dart';
 import '../plan/plan_view.dart';
 import '../plan/plans_page.dart';
 import '../planning_board.dart';
-import '../planning_limits.dart';
 import '../planning_machines.dart';
 import 'actions.dart';
 import 'board_settings.dart';
 import 'planning_detail_view.dart';
 import 'planner_header.dart';
-import 'planning_open_work.dart';
 import 'planning_view.dart';
 import 'style.dart';
 
@@ -79,7 +77,6 @@ class PlanningScreen extends StatelessWidget {
     this.wizards,
     this.pageButton,
     this.pageNote,
-    this.limits,
     this.chooseDirectory,
     this.plansSortKept,
     this.keepPlansSort,
@@ -95,9 +92,6 @@ class PlanningScreen extends StatelessWidget {
   /// The window's folder dialog, through which a local project's planning directory is chosen; without one the
   /// screen takes a typed path.
   final PlanningChooseDirectory? chooseDirectory;
-
-  /// The factors the screen's own limits follow, the shown board's when null.
-  final PlanningLimits? limits;
 
   /// The window's own words for the page, such as a first visit's explanation, shown under the board's head row and
   /// under a story's or an issue's breadcrumb; none when null.
@@ -279,24 +273,6 @@ class PlanningScreen extends StatelessWidget {
                     onStory: (story) => open(board, story),
                     onIssue: (story, issue) => open(board, story, issue),
                   ),
-                ),
-                PlanningView.openWork => PlanningOpenWorkView(
-                  key: ObjectKey(board),
-                  limits: limits ?? board.limits,
-                  pageButton: place.story == null ? pageButton : null,
-                  pageNote: place.story == null ? pageNote : null,
-                  board: board,
-                  host: host,
-                  providerProblems: boards.problemsFor(board),
-                  onNeedsYou: host.openNeedsYou,
-                  press: press,
-                  agents: agents,
-                  wizards: wizards,
-                  unavailableMachines: boards.unavailableMachinesOf(board),
-                  machines: boards.machinesOf(board),
-                  chooseDirectory: chooseDirectory,
-                  onStory: (story) => open(board, story),
-                  onIssue: (story, issue) => open(board, story, issue),
                 ),
                 PlanningView.plan => PlanningPlanView(
                   key: ObjectKey(board),

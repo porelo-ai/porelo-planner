@@ -604,7 +604,7 @@ class NativeStartIT {
                             .isNotEqualTo(first.path("confirmedAt").asString());
                 }
                 assertThat(members)
-                        .as("only the changed story and counts beside the patch envelope")
+                        .as("only the changed story beside the patch envelope")
                         .containsExactlyInAnyOrder(
                                 "frame",
                                 "after",
@@ -613,8 +613,7 @@ class NativeStartIT {
                                 "stories",
                                 "removedStories",
                                 "noStory",
-                                "removedIssues",
-                                "open");
+                                "removedIssues");
                 stream.body().close();
             } finally {
                 stop(planner);

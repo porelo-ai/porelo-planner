@@ -55,6 +55,9 @@ class PlanWarning {
   /// The kind of an id that names another item too, whose own page no read by that id finds.
   static const idTwice = 'IdTwice';
 
+  /// The kind of an item read only as far as one page of the tracker carries.
+  static const pastOnePage = 'PastOnePage';
+
   /// The kind of a text without the sections the planner reads, which the person repairs where the item is kept.
   static const bodyNotSectioned = 'BodyNotSectioned';
 
@@ -93,6 +96,13 @@ class PlanWarning {
 
   /// Whether one of [warnings] says the item's id names another item too.
   static bool namesTwice(List<PlanWarning> warnings) => warnings.any((warning) => warning.kind == idTwice);
+
+  /// The kinds that say an item is shown without some of the issues it names.
+  static const _leaveOutIssues = {'IssueOutsideProject', 'AlsoNeedsNotOnBoard', pastOnePage, 'BodyTooLong'};
+
+  /// Whether one of [warnings] says its story is shown without some of the issues it names.
+  static bool leavingOutIssues(List<PlanWarning> warnings) =>
+      warnings.any((warning) => _leaveOutIssues.contains(warning.kind));
 
   /// The warnings of an item, none when the planner named none, as an older one does.
   static List<PlanWarning> read(Object? value) => [
@@ -738,9 +748,7 @@ class PlanStory {
       work = source.work,
       workReported = source.workReported,
       warnings = source.warnings,
-      labels = source.labels,
-      // The figures known before the move stay shown until the planner's read after the save replaces them.
-      open = source.open;
+      labels = source.labels;
 
   /// Reads fields leniently and preserves unknown priorities.
   PlanStory.from(Map<String, dynamic> map)
@@ -760,8 +768,7 @@ class PlanStory {
       work = map['work'] is Map<String, dynamic> ? PlanWork.from(map['work'] as Map<String, dynamic>) : null,
       workReported = map.containsKey('work'),
       warnings = PlanWarning.read(map['warnings']),
-      labels = _planStrings(map['labels']),
-      open = PlanOpenWork.read(map['open']);
+      labels = _planStrings(map['labels']);
 
   /// Its identifier.
   final String id;
@@ -800,14 +807,24 @@ class PlanStory {
   /// Whether the daemon actually sent an issue list.
   final bool issuesReported;
 
+  /// Whether [issues] holds every issue the story names: reported, none left out as a warning of the story tells or
+  /// read in part only, and none under an id that names another issue too.
+  bool get issuesWhole {
+    if (!issuesReported || PlanWarning.leavingOutIssues(warnings)) return false;
+    final ids = {for (final issue in issues) issue.id};
+    return !issues.any(
+      // A sub-issue below another of them is no issue the story names itself.
+      (issue) =>
+          !ids.contains(issue.parent) &&
+          issue.warnings.any((each) => each.kind == PlanWarning.idTwice || each.kind == PlanWarning.pastOnePage),
+    );
+  }
+
   /// Its web link.
   final String link;
 
   /// Whether the watch supplied work status, including an explicitly absent work record.
   final bool workReported;
-
-  /// What is still open of its issues, as the planner counted it; null when it did not say or a move made it stale.
-  final PlanOpenWork? open;
 
   /// What the store could not read in it, which its card shows; none when the planner named none.
   final List<PlanWarning> warnings;
@@ -1513,8 +1530,6 @@ class PlanningSnapshot {
       statesReported = source.statesReported,
       phasesReported = source.phasesReported,
       storiesReported = source.storiesReported,
-      // The figures known before the save stay shown until the planner's read after it replaces them.
-      open = source.open,
       stories = [for (final story in source.stories) PlanStory.withMoves(story, moves, destinations[story.id])],
       noStory = [for (final issue in source.noStory) PlanIssue.withState(issue, moves[issue.id] ?? issue.state)],
       noStoryReported = source.noStoryReported;
@@ -1554,8 +1569,7 @@ class PlanningSnapshot {
       phasesReported = _planMapsReported(map['phases']),
       storiesReported = _planMapsReported(map['stories']),
       noStory = _planList(map['noStory'], PlanIssue.from),
-      noStoryReported = _planMapsReported(map['noStory']),
-      open = PlanOpenWork.read(map['open']);
+      noStoryReported = _planMapsReported(map['noStory']);
 
   /// Combines the separate workflow and story reads without deriving any states.
   PlanningSnapshot.fromParts(PlanningSnapshot workflow, PlanningSnapshot board)
@@ -1599,8 +1613,7 @@ class PlanningSnapshot {
           : workflow.noStoryReported && workflow.revision == board.revision
           ? workflow.noStory
           : const [],
-      noStoryReported = board.noStoryReported || workflow.noStoryReported && workflow.revision == board.revision,
-      open = board.open;
+      noStoryReported = board.noStoryReported || workflow.noStoryReported && workflow.revision == board.revision;
 
   /// [source] with the breaches a whole board named at its revision, since the breaches follow from the board alone.
   PlanningSnapshot.ruledBy(PlanningSnapshot source, PlanningSnapshot whole)
@@ -1630,8 +1643,7 @@ class PlanningSnapshot {
       phasesReported = source.phasesReported,
       storiesReported = source.storiesReported,
       noStory = source.noStory,
-      noStoryReported = source.noStoryReported,
-      open = source.open;
+      noStoryReported = source.noStoryReported;
 
   /// [source] with the lock and the unlisted issues of [prior] where [source] reports none of them,
   /// since a read of the lists leaves what the last whole board named standing.
@@ -1662,8 +1674,7 @@ class PlanningSnapshot {
       phasesReported = source.phasesReported,
       storiesReported = source.storiesReported,
       noStory = source.noStory,
-      noStoryReported = source.noStoryReported,
-      open = source.open;
+      noStoryReported = source.noStoryReported;
 
   /// [source] with [issues] as its issues in no story, read beside it at its revision.
   PlanningSnapshot.withNoStory(PlanningSnapshot source, this.noStory)
@@ -1692,8 +1703,7 @@ class PlanningSnapshot {
       statesReported = source.statesReported,
       phasesReported = source.phasesReported,
       storiesReported = source.storiesReported,
-      noStoryReported = true,
-      open = source.open;
+      noStoryReported = true;
 
   /// The work reported by the daemon.
   final List<PlanWorkRule> work;
@@ -1783,9 +1793,6 @@ class PlanningSnapshot {
   /// The daemon's opaque revision.
   final String revision;
 
-  /// What is still open of the whole board, as the planner counted it; null when it did not say.
-  final PlanOpenWork? open;
-
   /// The versions this board shows of [ids], by id: each story, issue of a story, issue made outside the project and
   /// issue in no story it holds with a version; an id it does not show is left out, so the planner names it as
   /// missing.
@@ -1812,83 +1819,7 @@ class PlanningSnapshot {
   }
 }
 
-/// What is still open of a story or a board, as the planner counts it: its issues per state, those an open issue
-/// blocks, the sizes and minutes of what is left to build, and what waits for the person's review.
-class PlanOpenWork {
-  PlanOpenWork._(
-    this.states,
-    this.blocked,
-    this.sizes,
-    this.unsized,
-    this.left,
-    this.minutes,
-    this.unestimated,
-    this.review,
-  );
-
-  /// Reads the figures, or null when [value] is none the planner sends, so no count is ever shown as 0 unknowingly.
-  static PlanOpenWork? read(Object? value) {
-    if (value is! Map<String, dynamic>) return null;
-    final blocked = _planCount(value['blocked']);
-    final unsized = _planCount(value['unsized']);
-    final left = _planCount(value['left']);
-    final unestimated = _planCount(value['unestimated']);
-    final review = _planCount(value['review']);
-    final states = _planCounts(value['states']);
-    final sizes = _planCounts(value['sizes']);
-    if (blocked == null ||
-        unsized == null ||
-        left == null ||
-        unestimated == null ||
-        review == null ||
-        states == null ||
-        sizes == null) {
-      return null;
-    }
-    return PlanOpenWork._(states, blocked, sizes, unsized, left, _planMinutes(value['minutes']), unestimated, review);
-  }
-
-  /// Each state of the workflow, in order, with its issues that are not blocked.
-  final Map<String, int> states;
-
-  /// The issues left to build that an open issue blocks.
-  final int blocked;
-
-  /// Each size of the issues left to build, smallest first, only those that occur.
-  final Map<String, int> sizes;
-
-  /// The issues left to build without a size.
-  final int unsized;
-
-  /// The issues left to build, the blocked ones included.
-  final int left;
-
-  /// The minutes left over the issues left to build that have them; null when none has.
-  final double? minutes;
-
-  /// The issues left to build without minutes.
-  final int unestimated;
-
-  /// The issues waiting for the person's review.
-  final int review;
-}
-
-int? _planCount(Object? value) => value is int && value >= 0 ? value : null;
-
 double? _planMinutes(Object? value) => value is num && value.isFinite && value >= 0 ? value.toDouble() : null;
-
-Map<String, int>? _planCounts(Object? value) {
-  if (value is! List) return null;
-  final counts = <String, int>{};
-  for (final entry in value) {
-    if (entry is! Map<String, dynamic>) return null;
-    final name = entry['name'];
-    final issues = _planCount(entry['issues']);
-    if (name is! String || issues == null || counts.containsKey(name)) return null;
-    counts[name] = issues;
-  }
-  return counts;
-}
 
 /// One destination in an atomic planning save.
 sealed class PlanningMove {

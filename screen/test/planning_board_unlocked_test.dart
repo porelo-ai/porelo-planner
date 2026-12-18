@@ -10,7 +10,7 @@ import 'support/fake_time.dart';
 
 /// A source whose watches and saves the test holds and answers one by one.
 class _Source extends FakePlanningSource {
-  _Source([Map<String, dynamic>? board]) : super(board ?? _counted());
+  _Source([Map<String, dynamic>? board]) : super(board ?? smallBoard());
 
   final watches = <StreamController<PlanningSnapshot>>[];
   Completer<void>? saveHeld;
@@ -174,21 +174,12 @@ Map<String, dynamic> _changedElsewhere(Map<String, dynamic> board, String id) {
   };
 }
 
-/// The small board with its open-work figures, so the counts are known.
-Map<String, dynamic> _counted() => {
-  ...smallBoard(),
-  'open': _open(2),
-  'stories': [
-    for (final story in (smallBoard()['stories'] as List).cast<Map<String, dynamic>>()) {...story, 'open': _open(1)},
-  ],
-};
-
-/// The counted board with an issue in no story and one outside the workflow.
+/// The small board with an issue in no story and one outside the workflow.
 Map<String, dynamic> _wide() {
-  final counted = _counted();
-  final stories = (counted['stories'] as List).cast<Map<String, dynamic>>();
+  final board = smallBoard();
+  final stories = (board['stories'] as List).cast<Map<String, dynamic>>();
   return {
-    ...counted,
+    ...board,
     'stories': [stories.first, stories.last],
     'issues': [
       {
@@ -202,19 +193,6 @@ Map<String, dynamic> _wide() {
     ],
   };
 }
-
-Map<String, dynamic> _open(int left) => {
-  'states': [
-    {'name': 'Backlog', 'issues': left},
-  ],
-  'blocked': 0,
-  'sizes': <Object>[],
-  'unsized': left,
-  'left': left,
-  'minutes': null,
-  'unestimated': left,
-  'review': 0,
-};
 
 /// One save the planner holds for the person.
 List<Map<String, dynamic>> _held() => [
@@ -249,7 +227,7 @@ Future<void> _turns() async {
 
 void _answered(PlanningBoard board) {
   expect(board.live, isTrue, reason: 'the watch answered');
-  expect(board.snapshot?.open, isNotNull, reason: 'the board came with its figures');
+  expect(board.snapshot?.complete, isTrue, reason: 'the board came whole');
 }
 
 Future<(_Source, PlanningBoard)> _liveBoard({Map<String, dynamic>? data, Duration? readWait}) async {
@@ -302,7 +280,7 @@ Future<void> _reloadHeld(_Source source, PlanningBoard board) async {
   expect(board.reopening, isTrue, reason: 'the Reload runs');
 }
 
-bool _figuresShown(PlanningBoard board) => planningFiguresKnown(board) && board.snapshot?.open != null;
+bool _figuresShown(PlanningBoard board) => planningFiguresKnown(board) && board.snapshot?.complete == true;
 
 /// Where story [id] stands, as the board shows it: a move sent shows on its card at once.
 String? _stateOf(PlanningBoard board, String id) =>
@@ -654,7 +632,7 @@ void main() {
   // Harm: a reload puts a board read beside the watch in place of the stream's, which carries no held saves, the lock
   // or the unlisted issues, and wipes the ones the last whole board named.
   test('a reload keeps the stream\'s board and the held saves it named, and reads none beside it', () async {
-    final (source, board) = await _liveBoard(data: {..._counted(), 'heldSaves': _held()});
+    final (source, board) = await _liveBoard(data: {...smallBoard(), 'heldSaves': _held()});
     expect(board.heldSaves.map((held) => held.id), ['held-1']);
     await board.reload();
     await _turns();
@@ -669,7 +647,7 @@ void main() {
     () => fakeAsync((async) {
       final (source, board) = _liveFake(
         async,
-        data: {..._counted(), 'heldSaves': _held()},
+        data: {...smallBoard(), 'heldSaves': _held()},
         readWait: const Duration(milliseconds: 40),
       );
       source.shows = false;
@@ -722,20 +700,20 @@ void main() {
     // Harm: a Reload shows a fault the planner mended, or misses a workflow changed at the store.
     test('shows the workflow of the board the stream brings, so a mended fault and a changed workflow show', () async {
       final faulty = {
-        ..._counted(),
+        ...smallBoard(),
         'faults': ['GitHub asked to wait.'],
       };
       final (source, board) = await _liveBoard(data: faulty);
       expect(board.problem, contains('GitHub asked to wait.'));
       source.board = {
-        ..._counted(),
+        ...smallBoard(),
         'faults': <Object>[],
         'states': [
-          ...(_counted()['states'] as List),
+          ...(smallBoard()['states'] as List),
           {'name': 'Parked', 'kind': 'WAITING'},
         ],
         'phases': [
-          ...(_counted()['phases'] as List),
+          ...(smallBoard()['phases'] as List),
           {
             'name': 'Aside',
             'states': ['Parked'],

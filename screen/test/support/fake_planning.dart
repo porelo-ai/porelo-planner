@@ -101,7 +101,6 @@ class FakePlanningSource implements PlanningSource {
     'revision': board['revision'],
     'repositories': ?board['repositories'],
     'repositoryWarnings': ?board['repositoryWarnings'],
-    'open': ?board['open'],
     // The fake writes each save before it answers, so its queue never holds one.
     'pendingSaves': const <Object>[],
   });

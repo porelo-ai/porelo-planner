@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'story_issue_counts.dart';
 
 /// What a group of a story's issues holds, in the order the page shows the groups.
 enum StoryGroupKind {
@@ -140,26 +141,26 @@ List<StoryIssueGroup> groupStoryIssues({
   return [for (final kind in StoryGroupKind.values) ...groups.where((group) => group.kind == kind)];
 }
 
-/// The figures of a story's head, all from the planner's count, each null when it is not known.
+/// The figures of a story's head, all from the count of its issues, each null when it is not known.
 class StoryHeadFigures {
-  /// Reads [open], which is null when the planner did not count the story or a move made its count stale.
-  StoryHeadFigures(PlanOpenWork? open, List<PlanState> states, List<PlanWorkRule> work)
-    : left = open?.left,
-      total = open?.states.values.fold<int>(open.blocked, (sum, count) => sum + count),
-      minutes = open?.minutes,
-      unestimated = open?.unestimated,
-      sizes = open == null
+  /// Reads [counts], which is null when the story's issues are not all known or the board is not live.
+  StoryHeadFigures(StoryIssueCounts? counts, List<PlanState> states, List<PlanWorkRule> work)
+    : left = counts?.left,
+      total = counts?.states.values.fold<int>(counts.blocked, (sum, count) => sum + count),
+      minutes = counts?.minutes,
+      unestimated = counts?.unestimated,
+      sizes = counts == null
           ? null
           : [
-              for (final entry in open.sizes.entries) '${entry.value} ${entry.key}',
-              if (open.unsized > 0) '${open.unsized} unsized',
+              for (final entry in counts.sizes.entries) '${entry.value} ${entry.key}',
+              if (counts.unsized > 0) '${counts.unsized} unsized',
             ],
-      bar = open == null ? null : _bar(open, states, work);
+      bar = counts == null ? null : _bar(counts, states, work);
 
   /// The issues left to build, the blocked ones included.
   final int? left;
 
-  /// The issues the planner counted in a workflow state or as blocked; one in a state the workflow lacks is not in it.
+  /// The issues counted in a workflow state or as blocked; one in a state the workflow lacks is not in it.
   final int? total;
 
   /// The minutes left over the issues that have any; null also when none has.
@@ -168,13 +169,13 @@ class StoryHeadFigures {
   /// The issues left to build without minutes.
   final int? unestimated;
 
-  /// Each open size with its count, smallest first, the unsized last; empty when nothing is left.
+  /// Each size of them with its count, smallest first, the unsized last; empty when nothing is left.
   final List<String>? sizes;
 
   /// The story's issues by kind of group, in group order, only kinds that occur.
   final Map<StoryGroupKind, int>? bar;
 
-  static Map<StoryGroupKind, int> _bar(PlanOpenWork open, List<PlanState> states, List<PlanWorkRule> work) {
+  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<PlanState> states, List<PlanWorkRule> work) {
     final review = storyReviewStates(states, work);
     final kinds = {for (final state in states) state.name: state.kind};
     final counts = <StoryGroupKind, int>{};
@@ -182,8 +183,8 @@ class StoryHeadFigures {
       if (count > 0) counts[kind] = (counts[kind] ?? 0) + count;
     }
 
-    add(StoryGroupKind.blocked, open.blocked);
-    for (final MapEntry(key: name, value: count) in open.states.entries) {
+    add(StoryGroupKind.blocked, issues.blocked);
+    for (final MapEntry(key: name, value: count) in issues.states.entries) {
       add(
         review.contains(name)
             ? StoryGroupKind.review

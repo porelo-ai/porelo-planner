@@ -13,58 +13,6 @@
     "link" : "https://example.org/stories/ST294",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "dde996310e935dcabdcab795d13b084d98bc32a3dda02994f15f47ef250b9c2f",
@@ -211,61 +159,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 5
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 1
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 6
-      } ],
-      "unsized" : 0,
-      "left" : 6,
-      "minutes" : null,
-      "unestimated" : 6,
-      "review" : 0
-    },
     "warnings" : [ {
       "kind" : "IssueBehindStory",
       "text" : "Its issues FC03, FC09, FC10, FC11 and FC13 stand before its state Backlog.",
@@ -286,58 +179,6 @@
     "link" : "https://example.org/stories/ST21",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "e306d5ef0d00fa1fe68084db1cee0c1cffe68023e240c6735116ca67c0f15a40",
@@ -352,58 +193,6 @@
     "link" : "https://example.org/stories/ST11",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "e1d9b514f7748fd0c492304c29340b598fd6d193248c69cfbaa7e3a4e111cb7b",
@@ -418,58 +207,6 @@
     "link" : "https://example.org/stories/ST13",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "e64494edb51e6ca48da648f02b5babea89bab95ba9bcbb1c0f932e7b8b7587ca",
@@ -484,58 +221,6 @@
     "link" : "https://example.org/stories/ST28",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "eccad49bdd93980a574da19fed2c69bd3b529e0369aac00d711643c80c30aa0e",
@@ -550,58 +235,6 @@
     "link" : "https://example.org/stories/ST87",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "7bc96bc34da8f5004481241eda5033770926219761ff28fe0307e810ce984a78",
@@ -616,58 +249,6 @@
     "link" : "https://example.org/stories/ST182",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "e5ae78a097857898e4e870939be82a291e581e67a137a5b3114367b1a7eb92ba",
@@ -682,58 +263,6 @@
     "link" : "https://example.org/stories/ST114",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "d333c8c3703dd5a30e71bc5480172ecab132bc7a53ab3f3b6c77f69f10b0998b",
@@ -748,58 +277,6 @@
     "link" : "https://example.org/stories/ST111",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "3881381ac0a582a09145aefbea80d02957972b47a0d32bad634719a9814c4115",
@@ -814,58 +291,6 @@
     "link" : "https://example.org/stories/ST144",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "eebd1e282b00e675cafdf565e52e2f0bbf3ea142397f962a3689a63567d5afe9",
@@ -902,61 +327,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 1
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 1,
-      "minutes" : null,
-      "unestimated" : 1,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "f8fec52bad43eaf703430f7baef1ca73bdfd9652e2f03c6eed19e5d2a0c5f2be",
@@ -971,58 +341,6 @@
     "link" : "https://example.org/stories/ST39",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "29529e76e9ab7e6b42d8767a8c95bc5f29afe63fb5a36a5222ef8dc8b6f57406",
@@ -1037,58 +355,6 @@
     "link" : "https://example.org/stories/ST35",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "49fec4104a4fec51bfdba9df424c4d7b9ae55e90ebdf110451457ca1c7f2f02c",
@@ -1125,61 +391,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 1
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 1,
-      "minutes" : null,
-      "unestimated" : 1,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "2567bbe20ac509980845a5baed24d9a9101e68891fc36cde12dd75681dd7a009",
@@ -1194,58 +405,6 @@
     "link" : "https://example.org/stories/ST106",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "5c06b55fea8284bdeb9132aeddc4f4ea5375f1ca84626f85da4bf573cccf8119",
@@ -1260,58 +419,6 @@
     "link" : "https://example.org/stories/ST198",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "d62bf863af41cf1c689ee11482359786b63223ff9af15cf881d4cbdeaa9613b8",
@@ -1678,67 +785,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 14
-      }, {
-        "name" : "Implementing",
-        "issues" : 1
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 1,
-      "sizes" : [ {
-        "name" : "S",
-        "issues" : 1
-      }, {
-        "name" : "M",
-        "issues" : 14
-      }, {
-        "name" : "L",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 16,
-      "minutes" : null,
-      "unestimated" : 16,
-      "review" : 0
-    },
     "warnings" : [ {
       "kind" : "IssueBehindStory",
       "text" : "Its issues B542, B543, B544, B545, B546, B547, B548, B549, B550, B551, B552, HO156, HO157 and B540.1 stand before its state Implementing.",
@@ -1935,70 +981,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 5
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 3,
-      "sizes" : [ {
-        "name" : "XS",
-        "issues" : 1
-      }, {
-        "name" : "S",
-        "issues" : 4
-      }, {
-        "name" : "M",
-        "issues" : 2
-      }, {
-        "name" : "L",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 8,
-      "minutes" : null,
-      "unestimated" : 8,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "71548c985ad17166b43d562079a203e6846f4521a9dfe5098bb81e840c7b9829",
@@ -2013,58 +995,6 @@
     "link" : "https://example.org/stories/ST293",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "4add71c0aa5b163c6a165b5fe2056b76d302bd6dd1a156f2a29df53a71bbec2b",
@@ -2189,61 +1119,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 2
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 1
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 2
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 2
-      } ],
-      "unsized" : 0,
-      "left" : 2,
-      "minutes" : null,
-      "unestimated" : 2,
-      "review" : 1
-    },
     "warnings" : [ ]
   }, {
     "version" : "0719f74e1719a53cede10baa76e8a6480dbe6166b4582228bc12a3e316b2994b",
@@ -2258,58 +1133,6 @@
     "link" : "https://example.org/stories/ST6",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "1439549871cd646c87481fcb59a3a474a13c023c9e2db2946f5e1b96270633be",
@@ -2346,61 +1169,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 1
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 1,
-      "minutes" : null,
-      "unestimated" : 1,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "d150be8e32240d52e560be01783ea27532b591f8b12db967557e1a256f6b82b4",
@@ -2569,61 +1337,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 4
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 2
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 1
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 4
-      } ],
-      "unsized" : 0,
-      "left" : 4,
-      "minutes" : null,
-      "unestimated" : 4,
-      "review" : 2
-    },
     "warnings" : [ ]
   }, {
     "version" : "a89e06cd21d96028c5b7aba223c87f41cf9810d51868606be294fcd634ce46a9",
@@ -2770,61 +1483,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 3
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 3
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 3
-      } ],
-      "unsized" : 0,
-      "left" : 3,
-      "minutes" : null,
-      "unestimated" : 3,
-      "review" : 3
-    },
     "warnings" : [ ]
   }, {
     "version" : "86fcd443488d17fe5541afd5e1eab1e9581c0fca82b04350c8ff21ae10e0fefc",
@@ -2861,61 +1519,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 1
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ {
-        "name" : "M",
-        "issues" : 1
-      } ],
-      "unsized" : 0,
-      "left" : 1,
-      "minutes" : null,
-      "unestimated" : 1,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "6544b828d0d9ffafb7464a434236007934a23b657009804da736c905da6e5637",
@@ -2930,58 +1533,6 @@
     "link" : "https://example.org/stories/ST127",
     "issues" : [ ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 0
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 0
-    },
     "warnings" : [ ]
   }, {
     "version" : "0b10a0d172e041e71367e70189682fd01707e921c081ca669bcd54302b048725",
@@ -3150,58 +1701,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 4
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 3
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 4
-    },
     "warnings" : [ ]
   }, {
     "version" : "b896e53ae2aec4e9637469621bb1cf8e102a2713568af322bb00249a484ad175",
@@ -3238,58 +1737,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 1
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 1
-    },
     "warnings" : [ ]
   }, {
     "version" : "e380b60cdf3ad991e604a66e332c61789c5844546cdf2dc084a93b3815d08538",
@@ -3326,58 +1773,6 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 1
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 1
-    },
     "warnings" : [ ]
   }, {
     "version" : "d42f7b97ed466c1d42a04c3d73f835caa67d75d1e81f3f8060d785274aad5442",
@@ -3458,123 +1853,151 @@
       "warnings" : [ ]
     } ],
     "work" : null,
-    "open" : {
-      "states" : [ {
-        "name" : "New",
-        "issues" : 0
-      }, {
-        "name" : "Accepted",
-        "issues" : 0
-      }, {
-        "name" : "In analysis",
-        "issues" : 0
-      }, {
-        "name" : "Analyzed",
-        "issues" : 0
-      }, {
-        "name" : "Under estimation",
-        "issues" : 0
-      }, {
-        "name" : "Estimated",
-        "issues" : 0
-      }, {
-        "name" : "Backlog",
-        "issues" : 0
-      }, {
-        "name" : "Implementing",
-        "issues" : 0
-      }, {
-        "name" : "Reading",
-        "issues" : 0
-      }, {
-        "name" : "Review",
-        "issues" : 3
-      }, {
-        "name" : "Reworking",
-        "issues" : 0
-      }, {
-        "name" : "Finishing",
-        "issues" : 0
-      }, {
-        "name" : "Finished",
-        "issues" : 0
-      }, {
-        "name" : "Rejected",
-        "issues" : 0
-      } ],
-      "blocked" : 0,
-      "sizes" : [ ],
-      "unsized" : 0,
-      "left" : 0,
-      "minutes" : null,
-      "unestimated" : 0,
-      "review" : 3
-    },
+    "warnings" : [ ]
+  }, {
+    "version" : "b4ab7e482dc584395dbcbed7ce066eb7f3aee78422aeeff99b35759b442dec33",
+    "id" : "ST295",
+    "title" : "Hand the sluice's last checks to a person",
+    "state" : "Backlog",
+    "closedAt" : null,
+    "priority" : "Low",
+    "leastPriority" : "Low",
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST295",
+    "issues" : [ {
+      "version" : "1bca852037b98c80196f13583001be619be9caa04497641afda23dd1d90b73f3",
+      "id" : "SL37",
+      "repository" : "porelo-message-sluice",
+      "title" : "Planning work",
+      "state" : "Review",
+      "stateSince" : "2026-10-19T04:00:00Z",
+      "size" : "S",
+      "priority" : "Low",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/SL37",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    }, {
+      "version" : "3db11229fe7d8ce0cdb920ad08acf9a6238ca2fe0247928dca961d0e52010c0f",
+      "id" : "SL38",
+      "repository" : "porelo-message-sluice",
+      "title" : "Planning work",
+      "state" : "Backlog",
+      "stateSince" : "2026-10-19T11:00:00Z",
+      "size" : "S",
+      "priority" : "Low",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/SL38",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    } ],
+    "work" : null,
+    "warnings" : [ ]
+  }, {
+    "version" : "899c3a4f8c3f68afb2d19b3bfb689bb7e4cf58c16d556d795881439f76fe73ee",
+    "id" : "ST264",
+    "title" : "A host prepared with no project or person",
+    "state" : "Finished",
+    "closedAt" : null,
+    "priority" : "Highest",
+    "leastPriority" : null,
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST264",
+    "issues" : [ ],
+    "work" : null,
+    "warnings" : [ ]
+  }, {
+    "version" : "c5de5ccc3152dd6b307050da3e48f6acf60dbd49b5faf5d60a21deb50d57c6d8",
+    "id" : "ST268",
+    "title" : "Each person’s one key and card, kept in the registry",
+    "state" : "Finished",
+    "closedAt" : null,
+    "priority" : "Highest",
+    "leastPriority" : null,
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST268",
+    "issues" : [ ],
+    "work" : null,
+    "warnings" : [ ]
+  }, {
+    "version" : "99a7131f410cd0919cd3a97cef1c077b450d5404b9c2ae6a2d17b704e26d9745",
+    "id" : "ST243",
+    "title" : "Both adapters pass one contract suite",
+    "state" : "Finished",
+    "closedAt" : null,
+    "priority" : "Highest",
+    "leastPriority" : null,
+    "size" : null,
+    "labels" : [ ],
+    "link" : "https://example.org/stories/ST243",
+    "issues" : [ {
+      "version" : "2a0a745443a846089a59806a0cf83daf07ff815dd96d1fdb30205d6d2d3ac317",
+      "id" : "PJ62",
+      "repository" : "porelo-project",
+      "title" : "Planning work",
+      "state" : "Finished",
+      "stateSince" : "2026-10-20T22:00:00Z",
+      "size" : "M",
+      "priority" : "Highest",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/PJ62",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    }, {
+      "version" : "9bf24a6a8d885b039f9c69b5af744205ade457e46740a7e39ea410d481345631",
+      "id" : "GH18",
+      "repository" : "porelo-adapters",
+      "title" : "Planning work",
+      "state" : "Finished",
+      "stateSince" : "2026-10-21T05:00:00Z",
+      "size" : "M",
+      "priority" : "Highest",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/GH18",
+      "worker" : "AGENT",
+      "atWork" : false,
+      "needsYou" : false,
+      "readingStopped" : false,
+      "noRunHere" : false,
+      "attention" : "NONE",
+      "warnings" : [ ]
+    } ],
+    "work" : null,
     "warnings" : [ ]
   } ],
-  "open" : {
-    "states" : [ {
-      "name" : "New",
-      "issues" : 0
-    }, {
-      "name" : "Accepted",
-      "issues" : 0
-    }, {
-      "name" : "In analysis",
-      "issues" : 0
-    }, {
-      "name" : "Analyzed",
-      "issues" : 1
-    }, {
-      "name" : "Under estimation",
-      "issues" : 5
-    }, {
-      "name" : "Estimated",
-      "issues" : 1
-    }, {
-      "name" : "Backlog",
-      "issues" : 45
-    }, {
-      "name" : "Implementing",
-      "issues" : 10
-    }, {
-      "name" : "Reading",
-      "issues" : 0
-    }, {
-      "name" : "Review",
-      "issues" : 16
-    }, {
-      "name" : "Reworking",
-      "issues" : 0
-    }, {
-      "name" : "Finishing",
-      "issues" : 0
-    }, {
-      "name" : "Finished",
-      "issues" : 10
-    }, {
-      "name" : "Rejected",
-      "issues" : 1
-    } ],
-    "blocked" : 4,
-    "sizes" : [ {
-      "name" : "XS",
-      "issues" : 1
-    }, {
-      "name" : "S",
-      "issues" : 28
-    }, {
-      "name" : "M",
-      "issues" : 35
-    }, {
-      "name" : "L",
-      "issues" : 2
-    } ],
-    "unsized" : 1,
-    "left" : 67,
-    "minutes" : null,
-    "unestimated" : 67,
-    "review" : 16
-  },
-  "next" : "AQAGbW9ja0AxAEBmMDRlNGJlMDRmYzhmMWFkZDE1NTVkNjM5OGM2NDVkNmQ5YWU1MTI1ODgzMDY0NWU2ZmFlMjJlZGFmNWNkMzM4AAAAHw"
+  "next" : "AQAGbW9ja0AxAEBmMDRlNGJlMDRmYzhmMWFkZDE1NTVkNjM5OGM2NDVkNmQ5YWU1MTI1ODgzMDY0NWU2ZmFlMjJlZGFmNWNkMzM4AAAAIw"
 }

@@ -5,12 +5,12 @@ import '../models.dart';
 import '../planning_board.dart';
 import 'board_filter.dart';
 import 'board_marks.dart';
-import 'open_work_figures.dart';
+import 'planning_state_kind.dart';
 
 /// One story filter as the dropdown and the segment show it: null for All.
 typedef FilterEntry = ({PlanningFilter? filter, String label, String number, String hint, PlanningStateKind? kind});
 
-/// The open-work filter of the board page: what the workflow offers, which filter is applied, and which cards it
+/// The story filter of the board page: what the workflow offers, which filter is applied, and which cards it
 /// keeps, read anew with each build of the board.
 class BoardFilterState {
   /// Takes the board whose cards the filter keeps or hides.
@@ -19,20 +19,22 @@ class BoardFilterState {
   /// The board filtered.
   final PlanningBoard board;
 
-  /// The workflow's filters, read anew with each build of the board.
+  /// The workflow's filters over the snapshot last read.
   PlanningBoardFilter byWorkflow = PlanningBoardFilter(const [], const {});
 
   /// The filter the board can use of the one the place asks for, or null.
   PlanningFilter? chosen;
 
-  /// Whether the board's figures say what is open now.
+  PlanningSnapshot? _read;
+
+  /// Whether the board says where its issues stand now.
   bool known = false;
 
-  /// Whether the planner counts open work at all: it sent figures, or a move made the figures it sent stale until the
-  /// next read; a planner that counts none gets no filter row, summary or card figures.
+  /// Whether the planner sent a whole board, so there is something to filter and sum up.
   bool offered = false;
 
-  /// The filter applied to the cards: none while the figures are stale, so no story is kept or hidden by them.
+  /// The filter applied to the cards: none while the board is not live, so no story is hidden by where its issues
+  /// stood.
   PlanningFilter? get applied => known ? chosen : null;
 
   /// The filter last reported back as unusable, so it is reported once.
@@ -72,10 +74,10 @@ class BoardFilterState {
   }
 
   /// Whether the card of issues in no story stands in the state [name]: under a filter only in the states it keeps,
-  /// since those issues have no story whose figures could match.
+  /// since those issues have no story that could match.
   bool noStoryShown(String name) => applied == null || byWorkflow.states(applied!).contains(name);
 
-  /// Every story the board shows under its priority filter and search, before the open-work filter.
+  /// Every story the board shows under its priority filter and search, before the story filter.
   List<PlanStory> listed() {
     final placed = {for (final phase in board.phases) ...phase.states};
     final names = <String>{};
@@ -88,19 +90,20 @@ class BoardFilterState {
 
   /// Takes the place's filter for this board; one the workflow cannot use falls back to none, reported to the host.
   void read({required PlanningFilter? asked, required PlanningHost host, required bool Function() mounted}) {
-    byWorkflow = PlanningBoardFilter(
-      board.states,
-      planningReviewStates(board.snapshot),
-      storyReview: planningStoryReviewState(board.snapshot),
-    );
     final snapshot = board.snapshot;
-    offered =
-        snapshot != null &&
-        (snapshot.open != null ||
-            snapshot.stories.any((story) => story.open != null) ||
-            // Once the planner sent figures, the row stays, also where a board read later names none.
-            offered);
-    known = offered && planningFiguresKnown(board) && snapshot?.open != null;
+    if (!identical(snapshot, _read)) {
+      _read = snapshot;
+      byWorkflow = PlanningBoardFilter(
+        board.states,
+        planningReviewStates(snapshot),
+        storyReview: planningStoryReviewState(snapshot),
+        issues: [for (final story in board.stories) ...story.issues, ...board.noStory],
+      );
+      // A story may match anew while it stands as it was, since its blockers stand in other stories.
+      filtered.clear();
+    }
+    offered = snapshot?.complete == true;
+    known = offered && planningFiguresKnown(board);
     if (asked == null || board.snapshot?.statesReported != true || byWorkflow.usable(asked)) {
       chosen = asked;
       fellBack = null;
@@ -114,7 +117,7 @@ class BoardFilterState {
     });
   }
 
-  /// The story filters, each with the stories it keeps; while the figures are stale no count is told.
+  /// The story filters, each with the stories it keeps; while the board is not live no count is told.
   List<FilterEntry> entries() {
     final stories = listed();
     final counts = byWorkflow.counts(stories);
@@ -126,7 +129,6 @@ class BoardFilterState {
     String hint(PlanningFilter filter, PlanningFilterCount? count) {
       final states = byWorkflow.states(filter);
       final what = switch (filter) {
-        PlanningFilter.openWork => 'issues left to build',
         PlanningFilter.blocked => 'issues an open issue blocks',
         PlanningFilter.review => '',
         _ => 'issues in ${states.map(planningLine).join(', ')}',
@@ -134,7 +136,7 @@ class BoardFilterState {
       final stories = !known || count == null
           ? 'not known now'
           : '${count.stories} ${count.stories == 1 ? 'story' : 'stories'}'
-                '${count.partial ? ', and ${count.unknown} whose open work is not known' : ''}';
+                '${count.partial ? ', and ${count.unknown} whose issues are not all known' : ''}';
       if (filter == PlanningFilter.review) {
         return 'Stories in ${planningLine(byWorkflow.storyReview ?? 'review')}, waiting for your review: $stories';
       }
@@ -142,7 +144,7 @@ class BoardFilterState {
     }
 
     PlanningStateKind? kind(PlanningFilter? filter) => switch (filter) {
-      null || PlanningFilter.openWork => null,
+      null => null,
       PlanningFilter.blocked => PlanningStateKind.blocked,
       PlanningFilter.review => PlanningStateKind.review,
       PlanningFilter.implementing => PlanningStateKind.implementing,
@@ -158,7 +160,6 @@ class BoardFilterState {
         (
           filter: filter,
           label: switch (filter) {
-            PlanningFilter.openWork => 'Open work',
             PlanningFilter.review => 'Needs your review',
             PlanningFilter.blocked => 'Blocked',
             PlanningFilter.implementing => 'Implementing',

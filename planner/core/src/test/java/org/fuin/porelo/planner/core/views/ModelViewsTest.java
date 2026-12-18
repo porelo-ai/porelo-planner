@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.IssuePlace;
+import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.NextStep;
-import org.fuin.porelo.planner.core.OpenWork;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
@@ -73,7 +73,6 @@ class ModelViewsTest {
                         "runs",
                         "runIssues",
                         "durations",
-                        "openWork",
                         "offers",
                         "plan",
                         "placements",
@@ -90,13 +89,11 @@ class ModelViewsTest {
                         "issues.openBlocker",
                         "issues.behindStory",
                         "issues.atWork",
-                        "stories.minutesLeft",
                         "blockers.open",
                         "breaches.rule",
                         "runs.held",
                         "runIssues.placeWaits",
-                        "durations.p80",
-                        "openWork.unestimated");
+                        "durations.p80");
     }
 
     // A story named only through a parent must still show on the child, as the story rules reach
@@ -113,7 +110,7 @@ class ModelViewsTest {
     @Test
     void minutesLeftAndTheFirstOpenBlockerAreTheModelsOwn() {
         final Board board = Fakes.board();
-        final var left = OpenWork.minutesLeft(board);
+        final var left = MinutesLeft.of(board);
 
         for (final var row : rows("SELECT id, minutesLeft, openBlocker FROM issues")) {
             final String id = (String) row.get(0);
@@ -150,11 +147,9 @@ class ModelViewsTest {
     }
 
     @Test
-    void storiesAndOpenWorkCountWhatIsLeft() {
+    void aStoryCountsTheIssuesItNames() {
         assertThat(rows("SELECT id, issueCount, issuesWhole FROM stories"))
                 .containsExactly(List.of("own#100", 3L, true));
-        assertThat(rows("SELECT repository, state, issues, unestimated FROM openWork"))
-                .contains(List.of("own", "Implementing", 1L, 0L));
     }
 
     // An issue a started task works must show as at work, so an agent does not start it twice.
@@ -541,7 +536,6 @@ class ModelViewsTest {
                         "stories.issueCount:INTEGER:required",
                         "stories.issuesWhole:BOOLEAN:required",
                         "stories.closedAt:TIME:null",
-                        "stories.minutesLeft:DECIMAL:null",
                         "stories.labels:LIST:required",
                         "stories.warnings:LIST:required",
                         "blockers.issue:STRING:required",
@@ -599,11 +593,6 @@ class ModelViewsTest {
                         "durations.median:DECIMAL:null",
                         "durations.p80:DECIMAL:null",
                         "durations.source:STRING:required",
-                        "openWork.repository:STRING:required",
-                        "openWork.state:STRING:required",
-                        "openWork.issues:INTEGER:required",
-                        "openWork.minutes:DECIMAL:required",
-                        "openWork.unestimated:INTEGER:required",
                         "offers.run:STRING:required",
                         "offers.story:STRING:required",
                         "offers.offer:STRING:null",

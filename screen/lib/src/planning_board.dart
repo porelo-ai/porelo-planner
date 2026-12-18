@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 
 import 'client.dart';
 import 'issue_filter.dart';
-import 'open_work_filter.dart';
 import 'models.dart';
 import 'plan_keys.dart';
 import 'planning_limits.dart';
@@ -18,7 +17,7 @@ import 'seconds.dart';
 import 'task_runs.dart';
 import 'story_work.dart';
 import 'story_work_order.dart';
-import 'ui/open_work_figures.dart';
+import 'ui/planning_state_kind.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
 
 part 'board_commands.dart';
@@ -91,9 +90,6 @@ class PlanningPreferences {
 
   /// The search and sort of [story]'s issue list on its page, kept across leaving the page.
   PlanningIssueFilter issueList(String story) => _issueLists.putIfAbsent(story, PlanningIssueFilter.new);
-
-  /// The filter and sort of Open work, kept across leaving it.
-  final PlanningOpenWorkFilter openWork = PlanningOpenWorkFilter();
 }
 
 /// A card's move of this window not yet seen ended - previewed, asked about, being sent, in the planner's queue or
@@ -1469,25 +1465,19 @@ class PlanningBoards extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The stories waiting for review on the selected board; null while its figures are unknown or stale.
+  /// The stories waiting for review on the selected board; null while it is not read or not live.
   ValueListenable<int?> get review => _review;
 
-  /// The issues left to build on the selected board, counted as [review] is.
-  ValueListenable<int?> get open => _open;
-
   final ValueNotifier<int?> _review = ValueNotifier(null);
-  final ValueNotifier<int?> _open = ValueNotifier(null);
 
   void _count() {
     final board = _following;
-    final figures = board != null && (board.live || board.reopening) ? board.snapshot?.open : null;
     final waiting = planningStoryReviewState(board?.snapshot);
-    _review.value = figures == null
+    _review.value = board == null || !planningFiguresKnown(board) || board.snapshot?.complete != true
         ? null
         : waiting == null
         ? 0
-        : board!.stories.where((story) => story.state == waiting).length;
-    _open.value = figures?.left;
+        : board.stories.where((story) => story.state == waiting).length;
   }
 
   /// Boards whose save waits for the planner's answer, including providers no longer selected: a save other than a
@@ -1694,7 +1684,6 @@ class PlanningBoards extends ChangeNotifier {
     }
     _boards.clear();
     _review.dispose();
-    _open.dispose();
     plans
       ..removeListener(_plansChanged)
       ..dispose();

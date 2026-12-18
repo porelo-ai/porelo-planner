@@ -21,7 +21,7 @@ class SerializationCheckTest {
     private static final Map<Class<?>, Integer> AGENT_ANSWERS =
             Map.ofEntries(
                     Map.entry(org.fuin.porelo.planner.app.answers.Outline.class, 4),
-                    Map.entry(org.fuin.porelo.planner.app.answers.StoryList.class, 4),
+                    Map.entry(org.fuin.porelo.planner.app.answers.StoryList.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.FinishedStory.class, 4),
                     Map.entry(org.fuin.porelo.planner.app.answers.IssueList.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.OutlineStory.class, 5),
@@ -52,8 +52,8 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
                     Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 49),
-                    Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 20),
-                    Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 27),
+                    Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 19),
+                    Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 26),
                     Map.entry(org.fuin.porelo.planner.app.answers.Plan.class, 10),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanList.class, 1),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanListed.class, 5),

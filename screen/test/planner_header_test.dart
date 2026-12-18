@@ -442,12 +442,14 @@ void main() {
     expect(find.text('Laptop'), findsOneWidget, reason: 'the machine is named');
   });
 
-  // Harm: the open-work page and the story pages carry no word on which machine's planner they are from.
-  testWidgets('the header stands over the open work page too', (tester) async {
+  // Harm: a story's page carries no word on which machine's planner it is from.
+  testWidgets('the header stands over a story\'s page too', (tester) async {
     final host = await _show(tester, [_open('checkout', 1)]);
-    host.go(const PlanningPlace(project: 'checkout', view: PlanningView.openWork));
+    expect(find.byKey(const Key('planning-summary stories')), findsOneWidget, reason: 'the board is shown first');
+    host.go(const PlanningPlace(project: 'checkout', source: 'local', story: 'S1'));
     await settle(tester);
 
-    expect(find.byKey(const Key('planning-header')), findsOneWidget, reason: 'over the open work');
+    expect(find.byKey(const Key('planning-summary stories')), findsNothing, reason: 'the board is left');
+    expect(find.byKey(const Key('planning-header')), findsOneWidget, reason: 'over the story');
   });
 }

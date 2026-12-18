@@ -209,13 +209,10 @@ class EventsStreamTest {
         assertThat(delta.at("/stories/0/issues/0/state").asString())
                 .as("the moved issue")
                 .isEqualTo("Review");
-        assertThat(delta.path("open"))
-                .as("the changed counts")
-                .isEqualTo(JSON.valueToTree(after.open()));
         final Set<String> members = new java.util.TreeSet<>();
         delta.properties().forEach(field -> members.add(field.getKey()));
         assertThat(members)
-                .as("only the changed story and counts beside the patch envelope")
+                .as("only the changed story beside the patch envelope")
                 .containsExactlyInAnyOrder(
                         "frame",
                         "after",
@@ -224,8 +221,7 @@ class EventsStreamTest {
                         "stories",
                         "removedStories",
                         "noStory",
-                        "removedIssues",
-                        "open");
+                        "removedIssues");
         assertThat(delta.has("states")).as("unchanged workflow omitted").isFalse();
         assertThat(delta.has("storyOrder")).as("unchanged story order omitted").isFalse();
         assertThat(apply(events.data(0), delta))
@@ -829,7 +825,6 @@ class EventsStreamTest {
             cleared.set(field, JSON.createArrayNode());
         }
         cleared.put("reasons", false);
-        ((ObjectNode) cleared.get("open")).put("unsized", 123);
         ((ObjectNode) cleared.get("tracker")).put("kind", "local");
         final Board before = JSON.treeToValue(full, Board.class);
         final Board after = JSON.treeToValue(cleared, Board.class);

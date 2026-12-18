@@ -34,7 +34,13 @@ Map<String, dynamic> _board() => {
       'states': ['Backlog', 'Implementing', 'Review', 'Finished'],
     },
   ],
-  'work': <dynamic>[],
+  'work': [
+    {
+      'state': 'Implementing',
+      'from': ['Backlog'],
+      'done': 'Review',
+    },
+  ],
   'faults': <dynamic>[],
   'stories': [
     {
@@ -44,23 +50,6 @@ Map<String, dynamic> _board() => {
       'priority': 'High',
       'link': 'https://example.org/stories/ST1',
       'issues': [_issue('PL1', 'Review'), _issue('PL2', 'Backlog'), _issue('PL3', 'Finished')],
-      'open': {
-        'states': [
-          {'name': 'Backlog', 'issues': 1},
-          {'name': 'Implementing', 'issues': 0},
-          {'name': 'Review', 'issues': 1},
-          {'name': 'Finished', 'issues': 1},
-        ],
-        'blocked': 0,
-        'sizes': [
-          {'name': 'S', 'issues': 1},
-        ],
-        'unsized': 0,
-        'left': 1,
-        'minutes': 30,
-        'unestimated': 0,
-        'review': 1,
-      },
     },
   ],
   'revision': 'r1',
