@@ -39,14 +39,14 @@ class _Source extends MockPlanningSource {
   }
 }
 
-typedef _Press = ({PlanningSource source, String project, String story, PlanningTaskOrder task});
+typedef _Press = ({PlannerSource source, String project, String story, PlanningTaskOrder task});
 
 /// What the window's discussion form answers, and what it was asked for.
 class _Form {
   PlanningDiscussionChoice? answer = (agent: 'claude', model: null);
   final shown = <String>[];
 
-  Future<PlanningDiscussionChoice?> choose(PlanningSource source, String project) async {
+  Future<PlanningDiscussionChoice?> choose(PlannerSource source, String project) async {
     shown.add(project);
     return answer;
   }
@@ -60,7 +60,7 @@ Future<(_Source, _Form, List<_Press>)> _showBoard(WidgetTester tester, {bool wit
   final source = _Source();
   final client = MockPlanningClient.of(source);
   // A window that gave the boards hooks of its own has them without a chooseDiscussion; the screen's still counts.
-  final boards = withHooks ? PlanningBoards(client, agents: FakeAgents()) : PlanningBoards(client);
+  final boards = withHooks ? MachineBoards(client, agents: FakeAgents()) : MachineBoards(client);
   final form = _Form();
   final presses = <_Press>[];
   addTearDown(() async {
@@ -198,7 +198,7 @@ void main() {
         machine: 'm',
         waitsOn: PlanningStartWait.noCertifiedKey,
       ));
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
     final presses = <String>[];
 
@@ -217,7 +217,7 @@ void main() {
     addTearDown(tester.view.reset);
     final source = _Source()..start = _waiting;
     final client = MockPlanningClient.of(source);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -282,7 +282,7 @@ void main() {
   // Harm: a caller asking twice while the first is pending starts two tasks for one idea.
   test('a board asks for one discussion at a time', () async {
     final source = _Source()..gate = Completer<void>();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
     final first = board.discussIdea('An idea');
     final second = board.discussIdea('An idea');
@@ -296,12 +296,12 @@ void main() {
     final source = _Source()
       ..gate = Completer<void>()
       ..start = _waiting;
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
     final presses = <String>[];
     final pending = board.discussIdea('An idea', press: (source, project, story, task) async => presses.add(project));
     await pumpEventQueue();
-    await board.changeProject(source, 'other');
+    await board.changeProject(source, 'other', planner: source);
     expect(board.discussing, isFalse, reason: 'the other project may discuss an idea of its own');
     source.gate!.complete();
     await pending;

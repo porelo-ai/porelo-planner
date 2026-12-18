@@ -11,7 +11,7 @@ void main() {
   // different heights and its first item touching the bar above.
   testWidgets('the story header lines up with the cards below it', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = smallBoard();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -21,7 +21,7 @@ void main() {
       ..physicalSize = const Size(1280, 2000)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final detail = PlanningDetail(board, 'S1', null);
+    final detail = ItemDetail(board, 'S1', null);
     addTearDown(detail.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -29,7 +29,7 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: detail,
-              builder: (_, _) => PlanningStoryView(
+              builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
                 onTask: (_) {},

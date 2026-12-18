@@ -87,7 +87,7 @@ void main() {
 
     await a.reach();
     await b.reach();
-    await a.providers.single.source.planningWorkflow('demo');
+    await a.providers.single.tracker.planningWorkflow('demo');
 
     expect(connected, ['a-id', 'b-id'], reason: 'each planner connects to its own machine, once');
     expect(a.notReached, isNull, reason: 'the refusal of the build box is not said of the laptop');

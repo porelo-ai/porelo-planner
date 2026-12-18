@@ -57,7 +57,7 @@ Map<String, dynamic> _board({int notes = 1}) => {
   ],
 };
 
-Future<PlanningBoards> _show(
+Future<MachineBoards> _show(
   WidgetTester tester, {
   Size size = const Size(1600, 1000),
   int notes = 1,
@@ -68,7 +68,7 @@ Future<PlanningBoards> _show(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final source = MockPlanningSource()..boards['demo'] = _board(notes: notes);
-  final boards = PlanningBoards(FakePlanningClient([provider('local', source)]));
+  final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
   addTearDown(() async {
     boards.dispose();
     await source.end();
@@ -221,13 +221,14 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final source = MockPlanningSource()..boards['demo'] = _board();
-    final boards = PlanningBoards(
+    final boards = MachineBoards(
       FakePlanningClient([
         PlanningProvider(
           name: 'local',
           connected: true,
           projects: ['demo', 'a-project-with-a-long-name'],
-          source: source,
+          tracker: source,
+          planner: source,
         ),
       ]),
     );

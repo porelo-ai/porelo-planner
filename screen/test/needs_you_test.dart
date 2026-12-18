@@ -11,6 +11,9 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
+
+import 'support/http_sources.dart';
+
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/block/kept_preferences.dart';
 import 'package:porelo_planning/src/block/seen_marks.dart';
@@ -139,12 +142,12 @@ class _TwoStories extends _Planning {
 
 class _HeldWatch extends _Planning {
   _HeldWatch(super.snapshot);
-  final waiting = StreamController<PlanningSnapshot>.broadcast();
-  PlanningSnapshot? _sent;
+  final waiting = StreamController<BoardSnapshot>.broadcast();
+  BoardSnapshot? _sent;
 
   // A watch that opens later is told the board sent last, so reopening retains the same board.
   @override
-  Stream<PlanningSnapshot> watchStories(String project) async* {
+  Stream<BoardSnapshot> watchStories(String project) async* {
     if (_sent case final sent?) yield sent;
     yield* waiting.stream;
   }
@@ -152,7 +155,7 @@ class _HeldWatch extends _Planning {
   /// Sends [snapshot] as the board the planner now holds, so its other reads answer the same revision.
   void send(Map<String, dynamic> snapshot) {
     boards['demo'] = snapshot;
-    waiting.add(_sent = PlanningSnapshot.from(snapshot));
+    waiting.add(_sent = BoardSnapshot.from(snapshot));
   }
 }
 
@@ -172,18 +175,26 @@ StoryWorkStatus _endedAt(String at, {String outcome = 'BLOCKED'}) => StoryWorkSt
 
 /// The block in a window with the machine `builder`, whose planning is [planning].
 class _Environment {
-  _Environment(this.planning, {this.provider = 'builder', this.source}) {
+  _Environment(this.planning, {this.provider = 'builder', this.tracker, this.planner}) {
     window.machines.value = [machineOf('builder')];
     open();
   }
 
   final String provider;
   _Planning planning;
-  final PlanningSource? source;
+  final TrackerSource? tracker;
+  final PlannerSource? planner;
   final window = PlannedWindow();
   late final client = MockPlanningClient(
     () => [
-      if (provided) PlanningProvider(name: provider, connected: true, projects: projects, source: source ?? planning),
+      if (provided)
+        PlanningProvider(
+          name: provider,
+          connected: true,
+          projects: projects,
+          tracker: tracker ?? planning,
+          planner: planner ?? planning,
+        ),
     ],
     currentProvider: () => provider,
   );
@@ -261,7 +272,7 @@ void main() {
   testWidgets('a saves event reads held saves into Needs you without paging the board', (tester) async {
     HttpOverrides.global = null;
     late OwnPlanner planner;
-    late HttpPlanningSource source;
+    late HttpSources source;
     late _Environment env;
     await tester.runAsync(() async {
       planner = await OwnPlanner.start((method, path, _) {
@@ -284,8 +295,8 @@ void main() {
         return (404, '{}');
       });
       planner.streamed.add('/projects/demo/events');
-      source = HttpPlanningSource(planner.open);
-      env = _Environment(_Planning(_snapshot('first')), source: source);
+      source = HttpSources(planner.open);
+      env = _Environment(_Planning(_snapshot('first')), tracker: source.tracker, planner: source.planner);
       for (var n = 0; n < 100 && env.rows.isEmpty; n++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -692,12 +703,12 @@ void main() {
     addTearDown(env.close);
     await _turn();
     env.block.boards.sources.single
-      ..filter(PlanningPriority.high)
+      ..filter(PriorityLimit.high)
       ..foldPhase('Build')
       ..preferences.search = 'text';
     await env.restart();
     final again = env.block.boards.sources.single.preferences;
-    expect(again.priority, PlanningPriority.high);
+    expect(again.priority, PriorityLimit.high);
     expect(again.foldedPhases, contains('Build'));
     expect(again.search, isEmpty);
   });

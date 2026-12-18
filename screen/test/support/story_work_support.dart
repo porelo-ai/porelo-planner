@@ -22,10 +22,10 @@ class FakeAgents implements PlanningAgents {
   Map<String, String> failures = {};
 
   /// The sources asked, in order.
-  final List<PlanningSource> asked = [];
+  final List<PlannerSource> asked = [];
 
   @override
-  Future<BlockAgents> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlannerSource source) async {
     asked.add(source);
     return BlockAgents(agents, failures);
   }
@@ -33,10 +33,10 @@ class FakeAgents implements PlanningAgents {
 
 /// A start form whose start is the stand-in's own and whose agents are [agents], two by default.
 StoryWork planningStoryWork(
-  PlanningBoard board,
-  PlanStory story,
+  ProjectBoard board,
+  BoardStory story,
   String to, {
-  Map<PlanningBoard, String>? machines,
+  Map<ProjectBoard, String>? machines,
   List<String> unavailableMachines = const [],
   PlanningAgents? agents,
   PlanningPress? press,
@@ -103,15 +103,15 @@ class NoTasks implements PlanningTaskChanges {
   const NoTasks();
 
   @override
-  String? unavailable(PlanningBoard board, String task) => null;
+  String? unavailable(ProjectBoard board, String task) => null;
 
   @override
-  void open(PlanningBoard board, String task) {}
+  void open(ProjectBoard board, String task) {}
 }
 
 /// The planning screen over [boards], starting on the stand-in and choosing from [agents].
 PlanningScreen planningView({
-  required PlanningBoards boards,
+  required MachineBoards boards,
   PlanningHost? host,
   PlanningAgents? agents,
   Widget? pageButton,

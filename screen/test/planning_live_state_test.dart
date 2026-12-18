@@ -16,8 +16,8 @@ class _Source extends FakePlanningSource implements PlanningReconnect {
   _Source() : super(smallBoard());
 
   final changes = _Changes();
-  final watches = <String, StreamController<PlanningSnapshot>>{};
-  final opened = <StreamController<PlanningSnapshot>>[];
+  final watches = <String, StreamController<BoardSnapshot>>{};
+  final opened = <StreamController<BoardSnapshot>>[];
   final reconnecting = <String>{};
   final issueReads = <(String, String)>[];
   List<String> subIssues = ['I1.1', 'I1.2'];
@@ -49,17 +49,17 @@ class _Source extends FakePlanningSource implements PlanningReconnect {
   void removeListener(VoidCallback listener) => changes.removeListener(listener);
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>();
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>();
     watches[project] = watch;
     opened.add(watch);
     return watch.stream;
   }
 
   @override
-  Future<PlanIssueDetail> getIssue(String project, String issue) async {
+  Future<IssueDetail> getIssue(String project, String issue) async {
     issueReads.add((project, issue));
-    return PlanIssueDetail.from({
+    return IssueDetail.from({
       'revision': 'r1',
       'issue': {
         'id': issue,
@@ -85,7 +85,7 @@ class _Source extends FakePlanningSource implements PlanningReconnect {
   }
 }
 
-Future<(PlanningBoards, TestHost)> _show(
+Future<(MachineBoards, TestHost)> _show(
   WidgetTester tester,
   _Source source, {
   bool answer = true,
@@ -97,7 +97,7 @@ Future<(PlanningBoards, TestHost)> _show(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   final host = TestHost();
   addTearDown(() async {
     boards.dispose();
@@ -201,17 +201,17 @@ void main() {
 
   // Harm: an ended watch's delayed workflow answer makes stale planning authorize actions again.
   test('a workflow read finishing after stream completion cannot restore live state', () async {
-    final workflow = Completer<PlanningSnapshot>();
+    final workflow = Completer<BoardSnapshot>();
     final source = _DelayedWorkflow(workflow.future);
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await source.close();
     });
-    source.watches['demo']!.add(PlanningSnapshot.from({'stories': smallBoard()['stories'], 'revision': 'r1'}));
+    source.watches['demo']!.add(BoardSnapshot.from({'stories': smallBoard()['stories'], 'revision': 'r1'}));
     await pumpEventQueue();
     await source.watches['demo']!.close();
-    workflow.complete(PlanningSnapshot.from(smallBoard()));
+    workflow.complete(BoardSnapshot.from(smallBoard()));
     await pumpEventQueue();
     expect(board.snapshot, isNotNull);
     expect(board.live, isFalse);
@@ -221,9 +221,9 @@ void main() {
   test('reconnect listeners follow source replacement and are released', () async {
     final first = _Source();
     final next = _Source();
-    final board = PlanningBoard(first, 'first');
+    final board = ProjectBoard(first, 'first', planner: first);
     expect(first.changes.listening, isTrue);
-    await board.changeProject(next, 'second');
+    await board.changeProject(next, 'second', planner: next);
     expect(first.changes.listening, isFalse);
     expect(first.watches['first']!.hasListener, isFalse);
     expect(next.changes.listening, isTrue);
@@ -242,7 +242,7 @@ void main() {
   // Harm: a move or a Start offered on a board that is not the one shown.
   test('a reload during a reconnect waits for the stream\'s next board and offers no move until it is shown', () async {
     final source = _Source();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     source.send('demo');
     await pumpEventQueue();
     expect(board.live, isTrue, reason: 'the first board makes the watch live');
@@ -270,24 +270,24 @@ void main() {
   // Harm: a board held stale, its moves and Starts refused, with nothing wrong on its own watch.
   test('a board follows its own watch while another watch of the project reconnects', () async {
     final source = _OwnWatches();
-    final first = PlanningBoard(source, 'demo');
-    final second = PlanningBoard(source, 'demo');
+    final first = ProjectBoard(source, 'demo', planner: source);
+    final second = ProjectBoard(source, 'demo', planner: source);
     for (final watch in source.opened) {
-      watch.$1.add(PlanningSnapshot.from(source.board));
+      watch.$1.add(BoardSnapshot.from(source.board));
     }
     await pumpEventQueue();
     expect([first.live, second.live], [isTrue, isTrue], reason: 'both watches brought a board');
 
     source.reconnect(0, true);
     expect(first.catchingUp, isTrue, reason: 'the first board\'s own watch reconnects');
-    source.opened[1].$1.add(PlanningSnapshot.from(smallBoard(revision: 'r2')));
+    source.opened[1].$1.add(BoardSnapshot.from(smallBoard(revision: 'r2')));
     await pumpEventQueue();
     expect(second.catchingUp, isFalse, reason: 'the second board\'s own watch did not reconnect');
     expect(second.live, isTrue, reason: 'the second board stays live on its own board');
     expect(first.live, isFalse, reason: 'the first board waits for its own watch\'s board');
 
     source.reconnect(0, false);
-    source.opened[0].$1.add(PlanningSnapshot.from(smallBoard(revision: 'r2')));
+    source.opened[0].$1.add(BoardSnapshot.from(smallBoard(revision: 'r2')));
     await pumpEventQueue();
     expect(first.live, isTrue, reason: 'the first board turns live on its own watch\'s board');
     first.dispose();
@@ -298,7 +298,7 @@ void main() {
   // Harm: a stream connection and its reconnect loop left running for a board nobody shows any more.
   test('a board closed on its first notification leaves its source with no open watch', () async {
     final source = _Source();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     source.reconnect('demo', true);
     final reported = <FlutterErrorDetails>[];
     final onError = FlutterError.onError;
@@ -317,13 +317,13 @@ void main() {
   // Harm: a watch nobody cancels keeps its connection after the board moved on to another project.
   test('a board rebound on its first notification keeps only the newer watch', () async {
     final source = _Source();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     source.reconnect('demo', true);
     var rebound = false;
     board.addListener(() {
       if (rebound) return;
       rebound = true;
-      unawaited(board.changeProject(source, 'other'));
+      unawaited(board.changeProject(source, 'other', planner: source));
     });
     await board.retry();
     await pumpEventQueue();
@@ -481,7 +481,7 @@ class _OwnWatches extends FakePlanningSource implements PlanningReconnect {
   _OwnWatches() : super(smallBoard());
 
   final changes = _Changes();
-  final opened = <(StreamController<PlanningSnapshot>, ValueNotifier<bool>)>[];
+  final opened = <(StreamController<BoardSnapshot>, ValueNotifier<bool>)>[];
 
   void reconnect(int watch, bool value) {
     opened[watch].$2.value = value;
@@ -498,8 +498,8 @@ class _OwnWatches extends FakePlanningSource implements PlanningReconnect {
   void removeListener(VoidCallback listener) => changes.removeListener(listener);
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = (StreamController<PlanningSnapshot>(), ValueNotifier(false));
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = (StreamController<BoardSnapshot>(), ValueNotifier(false));
     opened.add(watch);
     return PlanningWatch(watch.$1.stream, watch.$2);
   }
@@ -516,8 +516,8 @@ class _OwnWatches extends FakePlanningSource implements PlanningReconnect {
 
 class _DelayedWorkflow extends _Source {
   _DelayedWorkflow(this.workflow);
-  final Future<PlanningSnapshot> workflow;
+  final Future<BoardSnapshot> workflow;
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) => workflow;
+  Future<BoardSnapshot> planningWorkflow(String project) => workflow;
 }

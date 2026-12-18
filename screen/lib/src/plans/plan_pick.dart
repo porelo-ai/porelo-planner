@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../shared/models.dart';
+import '../board/board_models.dart';
 import 'plan_draft.dart';
 
 /// An issue of the board that can join a plan.
@@ -62,8 +62,8 @@ class PlanCandidateStory {
 
 /// The stories of [board] with their issues and the issues of no story, each issue the plan [held] does not hold yet;
 /// a story or the group without such an issue is left out, the group `No story` last.
-List<PlanCandidateStory> planCandidates(PlanningSnapshot? board, Set<String> held) {
-  PlanCandidateIssue candidate(PlanIssue issue) => PlanCandidateIssue(
+List<PlanCandidateStory> planCandidates(BoardSnapshot? board, Set<String> held) {
+  PlanCandidateIssue candidate(BoardIssue issue) => PlanCandidateIssue(
     id: issue.id,
     title: issue.title,
     repository: issue.repository,
@@ -72,11 +72,11 @@ List<PlanCandidateStory> planCandidates(PlanningSnapshot? board, Set<String> hel
     link: Uri.tryParse(issue.link),
   );
   final noStory = [
-    for (final issue in board?.noStory ?? const <PlanIssue>[])
+    for (final issue in board?.noStory ?? const <BoardIssue>[])
       if (!held.contains(issue.id)) candidate(issue),
   ];
   return [
-    for (final story in board?.stories ?? const <PlanStory>[])
+    for (final story in board?.stories ?? const <BoardStory>[])
       if ([
             for (final issue in story.issues)
               if (!held.contains(issue.id)) candidate(issue),

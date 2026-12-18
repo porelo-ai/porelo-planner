@@ -1,6 +1,6 @@
-import '../shared/models.dart';
+import 'run_models.dart';
 import 'plan_keys.dart';
-import '../shared/client.dart';
+import 'planner_source.dart';
 
 /// What the screen keeps of one source's story run: whether a stop cut it, and where its plan's keys are certified.
 ///
@@ -11,10 +11,10 @@ class PlanningRun {
   static final _runs = Expando<Map<(String, String), PlanningRun>>();
 
   /// Returns the same state to forms, reads and stops for this origin.
-  static PlanningRun on(PlanningSource source, String project, String story) =>
+  static PlanningRun on(PlannerSource source, String project, String story) =>
       (_runs[source] ??= {}).putIfAbsent((project, story), () => PlanningRun._(source, project, story));
 
-  final PlanningSource source;
+  final PlannerSource source;
   final String project, story;
 
   /// Moves on with each stop, so an answer asked for before it is known to be older.
@@ -27,7 +27,7 @@ class PlanningRun {
   void cancel() => epoch++;
 
   /// Takes a read of the run: its plan's keys are told of its run, and a recorded stop moves the epoch on.
-  void observe(PlanWork? work) {
+  void observe(StoryRun? work) {
     keys?.workSeen(source, project, story, work?.run);
     if (work?.issues.any((issue) => issue.reason == 'STOPPED') == true) cancel();
   }

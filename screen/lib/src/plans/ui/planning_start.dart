@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../../board/board_models.dart';
 import '../../board/planning_board.dart';
 import '../story_work.dart';
 import 'story_work_wizard.dart';
@@ -12,13 +12,13 @@ import 'story_work_wizard.dart';
 /// closing the dialog before a task starts leaves everything where it stood.
 Future<void> openPlanningStart(
   BuildContext context,
-  PlanningBoard board,
-  PlanStory story,
-  PlanState target, {
+  ProjectBoard board,
+  BoardStory story,
+  BoardState target, {
   required PlanningPress? press,
   required PlanningAgents agents,
   required PlanningWizards? wizards,
-  required Map<PlanningBoard, String> machines,
+  required Map<ProjectBoard, String> machines,
   required List<String> unavailableMachines,
   List<String>? issues,
 }) async {

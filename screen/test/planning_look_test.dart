@@ -12,14 +12,14 @@ class _Source extends FakePlanningSource {
   _Source() : super(smallBoard());
 
   final load = ValueNotifier<PlanningLoad?>(null);
-  final watches = <StreamController<PlanningSnapshot>>[];
+  final watches = <StreamController<BoardSnapshot>>[];
   Completer<void>? refreshHeld;
 
   void send() => watches.last.add(versioned(board));
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>(sync: true);
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>(sync: true);
     watches.add(watch);
     return PlanningWatch(watch.stream, ValueNotifier(false), loading: load, tellsReads: true);
   }
@@ -40,9 +40,9 @@ Future<void> _turns() async {
   }
 }
 
-Future<(_Source, PlanningBoard)> _liveBoard() async {
+Future<(_Source, ProjectBoard)> _liveBoard() async {
   final source = _Source();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   addTearDown(board.dispose);
   source.send();
   await _turns();
@@ -147,7 +147,7 @@ void main() {
     addTearDown(tester.view.reset);
     final source = _Source();
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     final host = TestHost();
     addTearDown(() async {
       boards.dispose();

@@ -4,6 +4,7 @@ import '../shared/client.dart';
 import '../shared/hooks.dart';
 import 'planning_board.dart';
 import '../shared/ui/style.dart';
+import 'tracker_source.dart';
 
 /// The offer, beside a board's `NoForgeAccess`, to have the window put the person's token for the forge into the
 /// vault of the machine whose planner refused; shown only when the window can, by `PlanningForgeAccess`.
@@ -12,7 +13,7 @@ class ForgeAccessOffer extends StatefulWidget {
   const ForgeAccessOffer({required this.board, required this.host, required this.provider, super.key});
 
   /// The board whose refusal is offered for.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The window; it offers only when it is a [PlanningForgeAccess].
   final PlanningHost host;
@@ -58,7 +59,7 @@ class _ForgeAccessOfferState extends State<ForgeAccessOffer> {
   String? _failed;
 
   /// The source and project the call or its failure is for; another one shown drops both.
-  (PlanningSource, String)? _for;
+  (TrackerSource, String)? _for;
 
   /// Counts the calls, so an answer to one left behind changes nothing.
   int _call = 0;
@@ -87,8 +88,8 @@ class _ForgeAccessOfferState extends State<ForgeAccessOffer> {
     super.dispose();
   }
 
-  static bool _shows(PlanningBoard board, (PlanningSource, String)? on) =>
-      on != null && identical(on.$1, board.backend) && on.$2 == board.project;
+  static bool _shows(ProjectBoard board, (TrackerSource, String)? on) =>
+      on != null && identical(on.$1, board.tracker) && on.$2 == board.project;
 
   void _forget() {
     _call++;
@@ -104,7 +105,7 @@ class _ForgeAccessOfferState extends State<ForgeAccessOffer> {
 
   Future<void> _handOn(PlanningForgeAccess access, String address) async {
     final board = widget.board;
-    final on = (board.backend, board.project);
+    final on = (board.tracker, board.project);
     final call = ++_call;
     setState(() {
       _calling = true;

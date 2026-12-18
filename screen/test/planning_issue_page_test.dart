@@ -75,9 +75,9 @@ Future<List<(String?, String)>> _page(
 }) async {
   final opened = <(String?, String)>[];
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-  final detail = PlanningDetail(board, story, issue);
+  final detail = ItemDetail(board, story, issue);
   addTearDown(() async {
     detail.dispose();
     board.dispose();
@@ -89,7 +89,7 @@ Future<List<(String?, String)>> _page(
         body: SingleChildScrollView(
           child: ListenableBuilder(
             listenable: detail,
-            builder: (_, _) => PlanningIssueView(
+            builder: (_, _) => BoardIssueView(
               detail: detail,
               onStory: (_) {},
               onIssue: (id) => opened.add((null, id)),
@@ -531,7 +531,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: Column(
-            children: [PlanningTaskLink(name: 'build\u202e\x1b', onOpen: () {}, unavailable: 'gone\u202e')],
+            children: [BoardTaskLink(name: 'build\u202e\x1b', onOpen: () {}, unavailable: 'gone\u202e')],
           ),
         ),
       ),

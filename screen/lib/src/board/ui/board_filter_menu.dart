@@ -18,7 +18,7 @@ class StoriesMenu extends StatelessWidget {
   final List<FilterEntry> entries;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The story filter as one dropdown button naming the picked filter and its count; its menu lists every filter with
   /// its icon, name and count, the picked one marked.
@@ -27,7 +27,7 @@ class StoriesMenu extends StatelessWidget {
     final picked = entries.firstWhere((entry) => entry.filter == model.filter.chosen, orElse: () => entries.first);
     Widget icon(FilterEntry entry) => entry.kind == null
         ? const Icon(Icons.view_list_outlined, size: PlanningStyle.rowIcon)
-        : PlanningStateIcon(entry.kind!, size: PlanningStyle.rowIcon);
+        : StateGroupIcon(entry.kind!, size: PlanningStyle.rowIcon);
     const figures = TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]);
     return MenuAnchor(
       menuChildren: [
@@ -101,7 +101,7 @@ class FilterSegment extends StatelessWidget {
   final List<FilterEntry> entries;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The narrow segment beside the dropdown: one icon-and-count button for each filter that asks for the person, a
   /// press filtering to it and a second press going back to All.
@@ -140,7 +140,7 @@ class FilterSegment extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       spacing: Space.tight,
                       children: [
-                        PlanningStateIcon(entry.kind!, size: PlanningStyle.rowIcon),
+                        StateGroupIcon(entry.kind!, size: PlanningStyle.rowIcon),
                         Text(
                           entry.number,
                           key: Key('planning-segment-count ${entry.filter!.name}'),

@@ -12,9 +12,9 @@ class _HeldSource extends FakePlanningSource {
   Completer<void> gate = Completer<void>();
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -28,7 +28,7 @@ void main() {
   // Harm: leaving the planning place while a move's save is still out loses it without asking first.
   test('a move whose save is out holds a leave until it is answered', () async {
     final source = _HeldSource(smallBoard());
-    final boards = PlanningBoards(FakePlanningClient([provider('local', source)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
     addTearDown(boards.dispose);
     await pumpEventQueue();
     final board = boards.selected!;
@@ -52,7 +52,7 @@ void main() {
     final local = FakePlanningSource(smallBoard(), label: 'local');
     final other = _HeldSource(smallBoard(), label: 'other');
     final client = FakePlanningClient([provider('local', local), provider('other', other, project: 'second')]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(boards.dispose);
     await pumpEventQueue();
     boards.select('second');

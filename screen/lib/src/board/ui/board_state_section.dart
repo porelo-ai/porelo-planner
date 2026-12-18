@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
@@ -17,11 +17,11 @@ class StateSection extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final PlanState state;
+  final BoardState state;
   final bool phaseFolded;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// A state as slivers: its heading, then its cards built as they come into view, on the state's own color.
   @override
@@ -120,7 +120,7 @@ class StateSection extends StatelessWidget {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: Space.tight),
-                    child: PlanningNoStoryCard(
+                    child: BoardNoStoryCard(
                       phaseFolded: phaseFolded,
                       board: board,
                       state: state.name,

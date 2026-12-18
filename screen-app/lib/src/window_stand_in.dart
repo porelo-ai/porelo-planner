@@ -57,7 +57,6 @@ class WindowStandIn extends ChangeNotifier {
   WindowStandIn({DateTime Function()? clock, MockPlanningSource? fake})
     : log = HookLog(clock: clock),
       fake = fake ?? MockPlanningSource('fake') {
-    _source = this.fake;
     this.fake.onTaskStarted = (project, story, offer, task, container) {
       log.add('planner started', {'project': project, 'story': story, 'offer': offer, 'task': task});
       started.add(StartedTask(project, story, offer, task, container));
@@ -71,19 +70,27 @@ class WindowStandIn extends ChangeNotifier {
   /// The in-package fake, which needs no process.
   final MockPlanningSource fake;
 
-  late PlanningSource _source;
+  /// The way to a planner started with `--mock`, or null while the in-package fake serves.
+  PlannerConnection? get connection => _served?.connection;
+  ({PlannerConnection connection, HttpTrackerSource tracker, HttpPlannerSource planner})? _served;
 
-  /// The source every provider serves from: the fake or a planner started with `--mock`.
-  PlanningSource get source => _source;
+  /// Where every provider's board is.
+  TrackerSource get tracker => _served?.tracker ?? fake;
 
-  /// Whether the source is the in-package fake, the only one whose board events can be fired by hand.
-  bool get onFake => identical(_source, fake);
+  /// Where every provider's runs and plans are.
+  PlannerSource get planner => _served?.planner ?? fake;
 
-  set source(PlanningSource value) {
-    // A planner's source holds an HTTP client of its own, closed with it.
-    final old = _source;
-    if (!identical(old, value) && old is HttpPlanningSource) old.close();
-    _source = value;
+  /// Whether the in-package fake serves, the only one whose board events can be fired by hand.
+  bool get onFake => _served == null;
+
+  /// Serves every provider over [connection], or from the fake for null; a connection let go is closed.
+  set connection(PlannerConnection? connection) {
+    final old = _served?.connection;
+    if (identical(old, connection)) return;
+    _served = connection == null
+        ? null
+        : (connection: connection, tracker: HttpTrackerSource(connection), planner: HttpPlannerSource(connection));
+    old?.close();
     started.clear();
     notifyListeners();
   }
@@ -136,14 +143,20 @@ class WindowStandIn extends ChangeNotifier {
   /// Tells the forms that a setting changed.
   void changed() => notifyListeners();
 
-  /// The providers as the screen's client lists them, each serving from [source].
+  /// The providers as the screen's client lists them, each serving from [tracker] and [planner].
   List<PlanningProvider> get planningProviders => [
     for (final entry in _providers)
-      PlanningProvider(name: entry.name, connected: entry.connected, projects: entry.projects, source: _source),
+      PlanningProvider(
+        name: entry.name,
+        connected: entry.connected,
+        projects: entry.projects,
+        tracker: tracker,
+        planner: planner,
+      ),
   ];
 
   /// The window's press of a start that waits for the person's key: logs it and answers as [pressAnswer] says.
-  Future<void> press(PlanningSource source, String project, String story, PlanningTaskOrder task) async {
+  Future<void> press(PlannerSource source, String project, String story, PlanningTaskOrder task) async {
     log.add('press', {'source': source.label, 'project': project, 'story': story, ...orderFields(task)});
     switch (pressAnswer) {
       case PressAnswer.refused:
@@ -156,7 +169,7 @@ class WindowStandIn extends ChangeNotifier {
   }
 
   /// The window's discussion form: logs it and answers the first agent with the rules' model, or turns it away.
-  Future<PlanningDiscussionChoice?> chooseDiscussion(PlanningSource source, String project) async {
+  Future<PlanningDiscussionChoice?> chooseDiscussion(PlannerSource source, String project) async {
     log.add('chooseDiscussion', {'source': source.label, 'project': project, 'turnedAway': discussionTurnedAway});
     if (discussionTurnedAway || agents.isEmpty) return null;
     return (agent: agents.first, model: null);
@@ -267,10 +280,10 @@ class RecordingTasks implements PlanningTaskChanges {
 
   // Asked on every frame that shows a task, so it is answered from the form and not logged.
   @override
-  String? unavailable(PlanningBoard board, String task) => window.openUnavailable;
+  String? unavailable(ProjectBoard board, String task) => window.openUnavailable;
 
   @override
-  void open(PlanningBoard board, String task) => window.log.add('taskChanges.open', {'task': task});
+  void open(ProjectBoard board, String task) => window.log.add('taskChanges.open', {'task': task});
 }
 
 /// The agents a start may choose, as the form lists them; each ask is logged.
@@ -282,7 +295,7 @@ class RecordingAgents implements PlanningAgents {
   final WindowStandIn window;
 
   @override
-  Future<BlockAgents> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlannerSource source) async {
     window.log.add('agents.on', {'source': source.label});
     return BlockAgents([for (final agent in window.agents) BlockAgent(agent, choice: Text(agent))]);
   }

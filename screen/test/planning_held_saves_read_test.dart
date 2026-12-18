@@ -30,18 +30,18 @@ class _Planner extends MockPlanningSource {
   bool readSaveFails = false;
 
   @override
-  Future<PlanSaveState> readSave(String project, String save) async {
+  Future<SaveState> readSave(String project, String save) async {
     final state = await super.readSave(project, save);
     if (readSaveFails) throw const PlanningRefusal('RecordUnavailable', {}, 'the work record cannot be read');
     return state;
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) =>
+  Stream<BoardSnapshot> watchStories(String project) =>
       PlanningWatch(super.watchStories(project), reconnecting, savesChanged: savesTold);
 
   @override
-  Future<List<PlanHeldSave>> listHeldSaves(String project) async {
+  Future<List<HeldSave>> listHeldSaves(String project) async {
     listReads++;
     if (listHeld case final held?) await held.future;
     if (listFailing) throw const PlanningRefusal('RecordUnavailable', {}, 'the work record cannot be read');
@@ -80,11 +80,11 @@ Map<String, dynamic> _board() => {
 
 /// The planner of [_board] with S1's move held for the person, its held list read by the board: the planner, the
 /// boards, the board and the held save's id.
-Future<(_Planner, PlanningBoards, PlanningBoard, String)> _heldMove() async {
+Future<(_Planner, MachineBoards, ProjectBoard, String)> _heldMove() async {
   final planner = _Planner()
     ..boards['demo'] = _board()
     ..queueMoves = true;
-  final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+  final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
   addTearDown(() async {
     boards.dispose();
     await planner.end();
@@ -102,8 +102,8 @@ Future<(_Planner, PlanningBoards, PlanningBoard, String)> _heldMove() async {
 }
 
 /// The held saves of [board] on a window.
-Widget _heldView(PlanningBoard board) => MaterialApp(
-  home: Scaffold(body: PlanningHeldSavesView(board: board)),
+Widget _heldView(ProjectBoard board) => MaterialApp(
+  home: Scaffold(body: BoardHeldSavesView(board: board)),
 );
 
 void main() {
@@ -113,7 +113,7 @@ void main() {
     tester,
   ) async {
     late _Planner planner;
-    late PlanningBoard board;
+    late ProjectBoard board;
     late String save;
     await tester.runAsync(() async {
       (planner, _, board, save) = await _heldMove();
@@ -154,7 +154,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     late _Planner planner;
-    late PlanningBoard board;
+    late ProjectBoard board;
     late String save;
     await tester.runAsync(() async {
       (planner, _, board, save) = await _heldMove();
@@ -176,7 +176,7 @@ void main() {
   for (final (what, note) in [('no note', null), ('an empty note', '  ')]) {
     testWidgets('a held save the planner settled itself with $what shows nothing', (tester) async {
       late _Planner planner;
-      late PlanningBoard board;
+      late ProjectBoard board;
       late String save;
       await tester.runAsync(() async {
         (planner, _, board, save) = await _heldMove();
@@ -203,11 +203,11 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     late _Planner planner;
-    late PlanningBoards boards;
-    late PlanningBoard board;
+    late MachineBoards boards;
+    late ProjectBoard board;
     await tester.runAsync(() async {
       planner = _Planner()..boards['demo'] = _board();
-      boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+      boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
       await pumpEventQueue();
       board = boards.selected!;
       planner.listFailing = true;
@@ -291,7 +291,7 @@ void main() {
     final planner = _Planner()
       ..boards['demo'] = _board()
       ..queueMoves = true;
-    final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
       boards.dispose();
       await planner.end();
@@ -326,7 +326,7 @@ void main() {
         ...mockPlanningBoard(),
         'heldSaves': [_held('save-9')],
       };
-    final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
       boards.dispose();
       await planner.end();
@@ -363,7 +363,7 @@ void main() {
         'heldSaves': [_held('save-1'), _held('save-2')],
       }
       ..listHeld = Completer<void>();
-    final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
       boards.dispose();
       await planner.end();
@@ -381,7 +381,7 @@ void main() {
     await pumpEventQueue();
     expect(board.heldSavesReported, isTrue);
     final items =
-        board.stories.fold<int>(0, (sum, story) => sum + PlanningBoards.attentionIssues(board, story).length) +
+        board.stories.fold<int>(0, (sum, story) => sum + MachineBoards.attentionIssues(board, story).length) +
         board.noStory.where((issue) => issue.needsYou == true || issue.readingStopped == true).length;
     expect(boards.needsCount(board), items + 2, reason: 'the items of its Needs-you rows and the two held saves');
   });

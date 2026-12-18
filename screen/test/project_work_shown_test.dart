@@ -22,7 +22,7 @@ class _Planner extends MockPlanningSource {
   int workReads = 0;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) =>
+  Stream<BoardSnapshot> watchStories(String project) =>
       PlanningWatch(super.watchStories(project), reconnecting, savesChanged: savesTold);
 
   @override
@@ -86,9 +86,9 @@ Map<String, dynamic> _workChanged(Map<String, dynamic> board) {
   };
 }
 
-Future<(_Planner, PlanningBoards, PlanningBoard)> _opened() async {
+Future<(_Planner, MachineBoards, ProjectBoard)> _opened() async {
   final planner = _Planner();
-  final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+  final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
   addTearDown(() async {
     boards.dispose();
     await planner.end();
@@ -163,7 +163,7 @@ void main() {
   // Harm: the held line reads the running work beside the boards' own read, so each frame costs a second read.
   testWidgets('a held line given the work reads nothing itself', (tester) async {
     final planner = _Planner();
-    final board = PlanningBoard(planner, 'demo');
+    final board = ProjectBoard(planner, 'demo', planner: planner);
     addTearDown(board.dispose);
     final work = ValueNotifier<ProjectWorkState>(const ProjectWorkUnknown('Not read in this test.'));
     addTearDown(work.dispose);

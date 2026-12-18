@@ -7,9 +7,9 @@ import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 /// A source the board reads nothing from.
-class _Source extends Fake implements PlanningSource {
+class _Source extends Fake implements TrackerSource, PlannerSource {
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => StreamController<PlanningSnapshot>().stream;
+  Stream<BoardSnapshot> watchStories(String project) => StreamController<BoardSnapshot>().stream;
 }
 
 /// A window that opens a machine's page.
@@ -58,7 +58,7 @@ const _host = {
 const _open = Key('plan-held-open-machine');
 
 Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost host, ProjectWorkRead read) async {
-  final board = PlanningBoard(_Source(), 'demo');
+  final board = ProjectBoard(_Source(), 'demo');
   addTearDown(board.dispose);
   final work = ValueNotifier<ProjectWorkState>(ProjectWorkKnown(read));
   addTearDown(work.dispose);

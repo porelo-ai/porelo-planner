@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/client.dart';
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../plans/run_models.dart';
 import '../planning_board.dart';
 import '../../plans/story_work_order.dart';
 import 'actions.dart';
@@ -16,6 +16,7 @@ import 'new_issue_dialog.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_idea_dialog.dart';
 import '../../plans/ui/planning_start.dart';
+import '../tracker_source.dart';
 
 /// A card being dragged: its story and the board's revision when the drag began.
 typedef CardDrag = ({String story, String revision});
@@ -52,7 +53,7 @@ class BoardViewModel {
   final void Function(VoidCallback change) rebuild;
 
   /// The board shown.
-  PlanningBoard get board => settings.board;
+  ProjectBoard get board => settings.board;
 
   /// The story filter.
   late final BoardFilterState filter;
@@ -126,7 +127,7 @@ class BoardViewModel {
     });
   }
 
-  String? workWords(PlanStory story) {
+  String? workWords(BoardStory story) {
     final work = board.workOf(story);
     final working = board.state(story.state)?.kind == 'WORKING';
     // The tasks that build the story's work; one that reads it is told by its reading.
@@ -151,18 +152,18 @@ class BoardViewModel {
   }
 
   /// Whether the story waits on the person for any reason, a stopped reading included; what a fold leaves showing.
-  bool needsYou(PlanStory story) =>
+  bool needsYou(BoardStory story) =>
       !board.attentionSeen(story) && (raised(story) || story.issues.any((issue) => issue.readingStopped == true));
 
   /// Whether an issue of the story was raised outside a stopped reading, such as by a task that failed.
-  bool raised(PlanStory story) {
+  bool raised(BoardStory story) {
     if (board.attentionSeen(story)) return false;
     final stopped = {
       for (final issue in story.issues)
         if (issue.readingStopped == true) issue.id,
     };
     return story.issues.any((issue) => issue.needsYou == true && !stopped.contains(issue.id)) ||
-        (board.workOf(story)?.issues ?? const <PlanWorkIssue>[]).any(
+        (board.workOf(story)?.issues ?? const <RunIssue>[]).any(
           (issue) =>
               (planReasonNeedsAttention(issue.reason) || issue.needsYou == true) &&
               issue.readingStopped != true &&
@@ -170,7 +171,7 @@ class BoardViewModel {
         );
   }
 
-  Future<void> start(PlanStory story, {PlanState? target}) async {
+  Future<void> start(BoardStory story, {BoardState? target}) async {
     target ??=
         board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
         board.states.where((state) => state.kind == 'WORKING').firstOrNull;
@@ -189,7 +190,7 @@ class BoardViewModel {
   }
 
   Future<void> discuss() async {
-    final idea = await showDialog<String>(context: context(), builder: (_) => const PlanningIdeaDialog());
+    final idea = await showDialog<String>(context: context(), builder: (_) => const BoardIdeaDialog());
     if (!mounted() || idea == null) return;
     rebuild(() => discussionWaits = null);
     final started = await board.discussIdea(
@@ -219,9 +220,9 @@ class BoardViewModel {
     if (mounted() && id != null) rebuild(() => added = 'Added $id in state New.');
   }
 
-  Future<void> stop(PlanStory story) async {
+  Future<void> stop(BoardStory story) async {
     final source = board;
-    final backend = source.backend;
+    final planner = source.planner;
     final project = source.project;
     final revision = source.snapshot?.revision;
     final run = source.workOf(story)?.run;
@@ -241,20 +242,20 @@ class BoardViewModel {
       ),
     );
     if (!mounted() || confirmed != true || revision == null) return;
-    await source.stopWork(story.id, run: run, revision: revision, source: backend, sourceProject: project);
+    await source.stopWork(story.id, run: run, revision: revision, source: planner, sourceProject: project);
   }
 
-  List<PlanningAction> actions(PlanStory story) => [
-    PlanningAction(
+  List<BoardAction> actions(BoardStory story) => [
+    BoardAction(
       id: 'planning-start ${story.id}',
       label: 'Start work…',
       unavailable: startUnavailable(story),
       run: () => unawaited(start(story)),
       wayOn: board.startHold(story)?.attention == null
           ? null
-          : PlanningWayOn(label: 'Open the run that needs attention', run: () => settings.onStory(story.id)),
+          : BoardWayOn(label: 'Open the run that needs attention', run: () => settings.onStory(story.id)),
     ),
-    PlanningAction(
+    BoardAction(
       id: 'planning-stop ${story.id}',
       label: 'Stop work',
       unavailable: stopUnavailable(story),
@@ -264,23 +265,23 @@ class BoardViewModel {
     for (final priority in planningPriorities) setPriorityAction(board, story, priority),
   ];
 
-  String? startUnavailable(PlanStory story) =>
+  String? startUnavailable(BoardStory story) =>
       board.startUnavailable(story) ??
       (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null);
 
-  String? stopUnavailable(PlanStory story) => board.stopUnavailable(story);
+  String? stopUnavailable(BoardStory story) => board.stopUnavailable(story);
 
   /// Whether [story]'s card leads to its page: not without an id, nor for an id that names another story too, whose
   /// page no read by that id finds.
-  bool opens(PlanStory story) => story.id.isNotEmpty && !PlanWarning.namesTwice(story.warnings);
+  bool opens(BoardStory story) => story.id.isNotEmpty && !BoardWarning.namesTwice(story.warnings);
 
   /// Each story's place among the board's stories, by identity, for an id the board names more than once; made once
   /// per board read.
-  (List<PlanStory>, Map<PlanStory, int>)? copies;
+  (List<BoardStory>, Map<BoardStory, int>)? copies;
 
   /// The key of [story]'s card: by its id, and for an id the board names more than once by its place among the
   /// board's stories too, so no two cards share a key and the search brings the copy it found into view.
-  String cardKey(PlanStory story) {
+  String cardKey(BoardStory story) {
     final stories = board.stories;
     var held = copies;
     if (held == null || !identical(held.$1, stories)) {
@@ -288,7 +289,7 @@ class BoardViewModel {
       for (final each in stories) {
         counts[each.id] = (counts[each.id] ?? 0) + 1;
       }
-      final places = Map<PlanStory, int>.identity();
+      final places = Map<BoardStory, int>.identity();
       for (final (index, each) in stories.indexed) {
         if (counts[each.id]! > 1) places[each] = index;
       }
@@ -299,7 +300,7 @@ class BoardViewModel {
   }
 
   /// The ids of [story]'s issues the current search finds.
-  List<String> foundIn(PlanStory story) {
+  List<String> foundIn(BoardStory story) {
     final found = board.foundIssues;
     return found.isEmpty
         ? const []
@@ -311,7 +312,7 @@ class BoardViewModel {
 
   /// Whether [state] takes [drag]'s story, through its working heading or its box; the Reopen box passes the state a
   /// closed story is reopened into.
-  bool accepts(PlanState state, CardDrag drag) =>
+  bool accepts(BoardState state, CardDrag drag) =>
       // A move made while another card's save is out is queued behind it.
       !board.waitsOnItsSave(drag.story) &&
       board.takesMoves &&
@@ -332,7 +333,7 @@ class BoardViewModel {
     unawaited(board.reopen(drag.story, revision: drag.revision));
   }
 
-  void dropped(PlanState state, CardDrag drag) {
+  void dropped(BoardState state, CardDrag drag) {
     hovered.value = null;
     final story = board.stories.where((story) => story.id == drag.story).firstOrNull;
     if (story == null || board.displayedState(story) == state.name) return;

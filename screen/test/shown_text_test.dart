@@ -64,13 +64,13 @@ class _WorkUnread extends FakePlanningSource {
 }
 
 /// The board view over [source], at a size that shows every card.
-Future<PlanningBoards> _showBoard(WidgetTester tester, FakePlanningSource source) async {
+Future<MachineBoards> _showBoard(WidgetTester tester, FakePlanningSource source) async {
   tester.view
     ..physicalSize = const Size(1600, 1200)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -129,7 +129,7 @@ void main() {
     addTearDown(tester.view.reset);
     final source = FakePlanningSource(_hostile(smallBoard()) as Map<String, dynamic>);
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -158,7 +158,7 @@ void main() {
     addTearDown(tester.view.reset);
     final board = smallBoard()..['stories'] = [(smallBoard()['stories'] as List).first];
     final source = _Source(_hostile(board) as Map<String, dynamic>);
-    final planning = PlanningBoard(source, 'demo');
+    final planning = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(pumpEventQueue);
     final work = planningStoryWork(planning, planning.stories.single, 'Building$_bad');
     addTearDown(() async {
@@ -232,13 +232,13 @@ void main() {
         ],
       };
     final source = _Source(_hostile(board) as Map<String, dynamic>);
-    final planning = PlanningBoard(source, 'demo');
+    final planning = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(pumpEventQueue);
     addTearDown(() async {
       planning.dispose();
       await source.end();
     });
-    final rows = PlanningBoards.storyAttention(planning, planning.stories.first);
+    final rows = MachineBoards.storyAttention(planning, planning.stories.first);
     expect(rows, hasLength(2), reason: 'the run\'s end and the failed issue need the person');
     await tester.pumpWidget(
       MaterialApp(
@@ -298,7 +298,7 @@ void main() {
   testWidgets('the Start dialog shows the agents that could not be read without control characters', (tester) async {
     final board = smallBoard()..['stories'] = [(smallBoard()['stories'] as List).first];
     final source = _Source(_hostile(board) as Map<String, dynamic>);
-    final planning = PlanningBoard(source, 'demo');
+    final planning = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(pumpEventQueue);
     final agents = FakeAgents()..failures = {'agent$_bad': 'The manifest cannot be read.$_bad'};
     final work = planningStoryWork(planning, planning.stories.single, 'Building$_bad', agents: agents);

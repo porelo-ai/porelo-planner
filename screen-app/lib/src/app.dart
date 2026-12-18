@@ -6,9 +6,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 import 'mock_address.dart';
 import 'plan_page.dart';
@@ -37,7 +37,7 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
     currentProvider: () => window.currentProvider,
     chosenProject: () => window.chosenProject,
   );
-  late final PlanningBoards boards = PlanningBoards(
+  late final MachineBoards boards = MachineBoards(
     client,
     press: window.press,
     chooseDiscussion: window.chooseDiscussion,
@@ -204,12 +204,12 @@ class _WindowFormState extends State<_WindowForm> {
         '${await mockDirectory(directory.text)}/$plannerSocket',
         type: InternetAddressType.unix,
       );
-      final source = HttpPlanningSource(() => Socket.connect(socket, 0), label: 'mock planner');
+      final connection = PlannerConnection(() => Socket.connect(socket, 0), label: 'mock planner');
       if (!mounted) {
-        source.close();
+        connection.close();
         return;
       }
-      window.source = source;
+      window.connection = connection;
       setState(() => sourceProblem = null);
     } catch (error) {
       if (mounted) setState(() => sourceProblem = '$error');
@@ -231,7 +231,7 @@ class _WindowFormState extends State<_WindowForm> {
           ],
           selected: {window.onFake},
           onSelectionChanged: (choice) {
-            if (choice.single) window.source = window.fake;
+            if (choice.single) window.connection = null;
             setState(() {});
           },
         ),
@@ -239,14 +239,12 @@ class _WindowFormState extends State<_WindowForm> {
         TextButton(key: const Key('app-mock-connect'), onPressed: _connect, child: const Text('Connect')),
         TextButton(
           key: const Key('app-plan-open'),
-          onPressed: switch (window.source) {
-            final PlanningPlan _ => () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => PlanPage(source: window.source, project: _blank(chosen.text) ?? 'any'),
-              ),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  PlanPage(tracker: window.tracker, planner: window.planner, project: _blank(chosen.text) ?? 'any'),
             ),
-            _ => null,
-          },
+          ),
           child: const Text('Plan'),
         ),
         if (sourceProblem case final problem?) Text(problem, key: const Key('app-source-problem')),

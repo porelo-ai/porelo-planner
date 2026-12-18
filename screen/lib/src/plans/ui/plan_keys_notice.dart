@@ -14,7 +14,7 @@ class PlanKeysNotice extends StatelessWidget {
   const PlanKeysNotice({required this.board, required this.run, required this.minutes, super.key});
 
   /// The board whose project the run belongs to.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The planner's id of the run.
   final String run;
@@ -29,7 +29,7 @@ class PlanKeysNotice extends StatelessWidget {
     return ListenableBuilder(
       listenable: keys,
       builder: (context, _) {
-        final (source, project) = (board.backend, board.project);
+        final (source, project) = (board.planner, board.project);
         final read = keys.keysOf(source, project, run);
         final plan = keys.planOf(source, project, run);
         final waiting = keys.waiting(source, project, run);
@@ -81,10 +81,10 @@ class PlanKeysNotice extends StatelessWidget {
 
 /// Certifies more keys for [run] as the person asks: until the end the plan was released with while it lies ahead,
 /// else until an end the person writes.
-Future<void> planCertifyMore(BuildContext context, PlanningBoard board, String run, double? minutes) async {
+Future<void> planCertifyMore(BuildContext context, ProjectBoard board, String run, double? minutes) async {
   final keys = board.keys;
   if (keys == null) return;
-  final (source, project) = (board.backend, board.project);
+  final (source, project) = (board.planner, board.project);
   // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
   var end = keys.endOf(source, project, run);
   end ??= await _askEnd(context, keys, minutes);
@@ -99,7 +99,7 @@ class PlanCertifyMore extends StatelessWidget {
   const PlanCertifyMore({required this.board, required this.run, required this.minutes, super.key});
 
   /// The board whose project the run belongs to.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The planner's id of the run.
   final String run;
@@ -117,7 +117,7 @@ class PlanCertifyMore extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: TextButton(
           key: const Key('plan-certify-more'),
-          onPressed: keys.planOf(board.backend, board.project, run)?.certifying == true
+          onPressed: keys.planOf(board.planner, board.project, run)?.certifying == true
               ? null
               : () => planCertifyMore(context, board, run, minutes),
           child: const Text('Certify more'),

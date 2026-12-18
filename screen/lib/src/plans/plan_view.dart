@@ -18,7 +18,7 @@ import 'package:flutter/material.dart';
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
-import '../shared/models.dart';
+import '../board/board_models.dart';
 import '../board/planning_board.dart';
 import '../board/planning_detail.dart';
 import '../board/ui/planning_issue_view.dart';
@@ -31,6 +31,7 @@ import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
+import 'planner_source.dart';
 
 /// The plan of [board]'s project, read through its source.
 class PlanningPlanView extends StatefulWidget {
@@ -45,7 +46,7 @@ class PlanningPlanView extends StatefulWidget {
     this.onPlansChanged,
   });
 
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The plan the place names, by its id; a draft is shown as a draft, and after it, as any other plan, running or
   /// ended, read and drawn by that id. None names the project's plan: its newest running one, else its newest.
@@ -100,7 +101,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   String? _boardSeen;
 
   /// The installation the board named when last seen; another one is shown at once and the plan read anew.
-  PlanInstallation? _installationSeen;
+  MachineInstallation? _installationSeen;
 
   /// Whether the planner answered a plan route while the board still says the homeserver is missing: the board names
   /// the installation only with its next change, so the person's own read is the newer word.
@@ -126,15 +127,15 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   late String? _planShown = widget.plan;
 
   // The opened bar's story and issue, shown in the panel over the chart's right side.
-  PlanningDetail? _detail;
+  ItemDetail? _detail;
   String? _story;
   String? _issue;
   double _panelWidth = 560;
   bool _panelWhole = false;
 
-  PlanningPlan? get _source => switch (widget.board.backend) {
-    final PlanningPlan plan => plan,
-    _ => null,
+  PlannerSource? get _source => switch (widget.board.planner) {
+    NoPlanner() => null,
+    final plan => plan,
   };
 
   @override
@@ -218,7 +219,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
 
   /// Reads the plan's events whole and the durations, each on its own; an answer to a read a later one overtook is
   /// dropped.
-  Future<void> _readExtras(PlanningPlan source, String plan) async {
+  Future<void> _readExtras(PlannerSource source, String plan) async {
     // The planner refuses the plan's events without the homeserver, so none is asked.
     if (_boardSaysMissing) return;
     final project = widget.board.project;
@@ -354,7 +355,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
       _change((source) => source.setPlanInputs(widget.board.project, plan.id, inputs, plan.revision));
 
   /// Sends a change through [send] and reads the plan anew, after a refusal too, which is passed on to be shown.
-  Future<void> _change(Future<void> Function(PlanningPlan source) send) async {
+  Future<void> _change(Future<void> Function(PlannerSource source) send) async {
     final source = _source;
     if (source == null) return;
     try {
@@ -428,7 +429,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     setState(() {
       _story = story;
       _issue = issue;
-      _detail = PlanningDetail(widget.board, story, issue);
+      _detail = ItemDetail(widget.board, story, issue);
     });
   }
 
@@ -445,13 +446,13 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
 
   /// The issue [issue] is a sub-issue of, as the board holds it.
   String? _parentOf(String issue) {
-    for (final story in widget.board.snapshot?.stories ?? const <PlanStory>[]) {
+    for (final story in widget.board.snapshot?.stories ?? const <BoardStory>[]) {
       for (final each in story.issues) {
         if (each.id == issue) return each.parent;
       }
     }
     // A sub-issue of an issue of no story stands among the board's issues of no story.
-    for (final each in widget.board.snapshot?.noStory ?? const <PlanIssue>[]) {
+    for (final each in widget.board.snapshot?.noStory ?? const <BoardIssue>[]) {
       if (each.id == issue) return each.parent;
     }
     return null;
@@ -749,14 +750,14 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                     builder: (context, _) => SingleChildScrollView(
                       padding: const EdgeInsets.all(12),
                       child: _issue == null
-                          ? PlanningStoryView(
+                          ? BoardStoryView(
                               detail: detail,
                               onIssue: (issue) => _go(_story!, issue),
                               onTask: (_) {},
                               taskUnavailable: (_) => 'The plan opens no tasks.',
                               openLink: open,
                             )
-                          : PlanningIssueView(
+                          : BoardIssueView(
                               detail: detail,
                               onStory: (story) => _go(story, null),
                               onIssue: (issue) => _go(_story!, issue),

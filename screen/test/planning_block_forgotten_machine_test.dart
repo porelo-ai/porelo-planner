@@ -6,7 +6,6 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_place.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
-import 'package:porelo_planning/src/plans.dart';
 
 BlockMachine _machine(String id, {bool here = false}) => BlockMachine(
   id: id,
@@ -38,7 +37,8 @@ void main() {
             name: machine.name,
             connected: true,
             projects: const ['demo'],
-            source: machine.id == 'laptop' ? laptop : build,
+            tracker: machine.id == 'laptop' ? laptop : build,
+            planner: machine.id == 'laptop' ? laptop : build,
           ),
       ],
       changes: host.machines,

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../shared/client.dart';
 import 'plan_read.dart';
+import 'planner_source.dart';
 
 /// Reads every plan of the machine through the source [sourceOf] names, and tells its listeners each answer.
 class PlanningPlans extends ChangeNotifier {
@@ -13,7 +14,7 @@ class PlanningPlans extends ChangeNotifier {
   PlanningPlans(this.sourceOf, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   /// The machine's source of plans, or null while none is reached.
-  final PlanningPlan? Function() sourceOf;
+  final PlannerSource? Function() sourceOf;
 
   final DateTime Function() _clock;
 

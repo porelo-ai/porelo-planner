@@ -9,9 +9,9 @@ import 'package:porelo_planning/src/board/ui/board_filter_state.dart';
 import 'support/story_work_support.dart';
 
 /// A live board that answers [data].
-Future<PlanningBoard> _board(Map<String, dynamic> data) async {
+Future<ProjectBoard> _board(Map<String, dynamic> data) async {
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo');
   addTearDown(() async {
     board.dispose();
     await source.end();
@@ -22,7 +22,7 @@ Future<PlanningBoard> _board(Map<String, dynamic> data) async {
 }
 
 /// The stories [filter] keeps on [board], in the board's order.
-List<String> _kept(PlanningBoard board, PlanningFilter filter) {
+List<String> _kept(ProjectBoard board, PlanningFilter filter) {
   final state = BoardFilterState(board)..read(asked: filter, host: TestHost(), mounted: () => false);
   return [
     for (final story in board.stories)

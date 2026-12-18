@@ -48,7 +48,7 @@ Map<String, dynamic> _board(List<Map<String, dynamic>> stories) => {
   'revision': 'r${stories.length}',
 };
 
-Future<(MockPlanningSource, PlanningBoards)> _show(
+Future<(MockPlanningSource, MachineBoards)> _show(
   WidgetTester tester,
   List<Map<String, dynamic>> stories, {
   Map<String, dynamic>? board,
@@ -60,11 +60,11 @@ Future<(MockPlanningSource, PlanningBoards)> _show(
   final backend = MockPlanningSource()..boards['demo'] = board ?? _board(stories);
   final client = MockPlanningClient(
     () => [
-      PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: backend),
+      PlanningProvider(name: 'local', connected: true, projects: ['demo'], tracker: backend, planner: backend),
     ],
     currentProvider: () => 'local',
   );
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();

@@ -8,16 +8,16 @@ import 'package:porelo_planning/src/board.dart';
 import 'support/story_work_support.dart';
 
 class _SilentPlanning extends MockPlanningSource {
-  final waiting = StreamController<PlanningSnapshot>();
+  final waiting = StreamController<BoardSnapshot>();
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => waiting.stream;
+  Stream<BoardSnapshot> watchStories(String project) => waiting.stream;
 }
 
 /// A planning whose watch tells its first read through [load], as the planner's event stream does.
 class _ReadingPlanning extends _SilentPlanning {
   final load = ValueNotifier<PlanningLoad?>(null);
   @override
-  Stream<PlanningSnapshot> watchStories(String project) =>
+  Stream<BoardSnapshot> watchStories(String project) =>
       PlanningWatch(waiting.stream, ValueNotifier(false), loading: load);
 }
 
@@ -33,7 +33,7 @@ class _HeldReload extends MockPlanningSource {
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => PlanningWatch(
+  Stream<BoardSnapshot> watchStories(String project) => PlanningWatch(
     super.watchStories(project),
     ValueNotifier(false),
     loading: load,
@@ -51,7 +51,7 @@ class _RefusedReload extends MockPlanningSource {
   Future<String> refreshProject(String project) async => throw refusal;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) =>
+  Stream<BoardSnapshot> watchStories(String project) =>
       PlanningWatch(super.watchStories(project), ValueNotifier(false), loading: load, tellsReads: true);
 }
 
@@ -59,14 +59,14 @@ class _RefusedReload extends MockPlanningSource {
 /// planner's stays held behind its first whole read.
 class _ReadingFirst extends MockPlanningSource {
   final load = ValueNotifier<PlanningLoad?>(null);
-  final watches = <StreamController<PlanningSnapshot>>[];
+  final watches = <StreamController<BoardSnapshot>>[];
 
   /// The whole board of [project] as the planner's stream sends it.
-  Future<PlanningSnapshot> whole(String project) async => PlanningSnapshot.from(planningSummary(board(project)));
+  Future<BoardSnapshot> whole(String project) async => BoardSnapshot.from(planningSummary(board(project)));
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>();
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>();
     watches.add(watch);
     return PlanningWatch(watch.stream, ValueNotifier(false), loading: load, tellsReads: true);
   }
@@ -80,7 +80,7 @@ class _LateReload extends MockPlanningSource {
   Future<String?> refreshProject(String project) => answer.future;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) =>
+  Stream<BoardSnapshot> watchStories(String project) =>
       PlanningWatch(super.watchStories(project), ValueNotifier(false), loading: load, tellsReads: true);
 }
 
@@ -95,7 +95,7 @@ void main() {
   testWidgets('only a new read replaces a kept read refusal and its forge access offer', (tester) async {
     final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     final host = _ForgeWindow();
     addTearDown(() async {
       boards.dispose();
@@ -155,7 +155,7 @@ void main() {
   // Harm: progress hides an action that was refused, so the person believes their change was saved.
   test('a new read preserves an action refusal', () async {
     final backend = _ReadingFirst();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     addTearDown(() async {
       board.dispose();
       for (final watch in backend.watches) {
@@ -182,9 +182,9 @@ void main() {
     addTearDown(tester.view.reset);
     final backend = MockPlanningSource();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     final host = TestHost();
-    final pending = Completer<PlanStoryDetail>();
+    final pending = Completer<StoryDetail>();
     final saved = Completer<void>();
     addTearDown(() async {
       if (!saved.isCompleted) saved.complete();
@@ -208,7 +208,7 @@ void main() {
     host.go(PlanningPlace(project: board.project, source: boards.sourceOf(board), story: row.id));
     await settle(tester);
 
-    final page = find.byType(PlanningStoryView);
+    final page = find.byType(BoardStoryView);
     expect(
       find.descendant(of: page, matching: find.text(row.title)),
       findsOneWidget,
@@ -245,7 +245,7 @@ void main() {
     );
 
     pending.complete(
-      PlanStoryDetail.from({
+      StoryDetail.from({
         'story': {...mockPlanningStory(backend.boards['demo']!, row.id)!, 'title': 'Latest standalone title'},
       }),
     );
@@ -269,7 +269,7 @@ void main() {
   testWidgets('a planning page waiting for its first answer has no endless animation', (tester) async {
     final backend = _SilentPlanning();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -294,7 +294,7 @@ void main() {
   testWidgets('a first read the planner tells is a bar with its share done and one plain sentence', (tester) async {
     final backend = _ReadingPlanning();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -340,7 +340,7 @@ void main() {
   testWidgets('a Reload shows the read over the board, and its button comes back when the read ends', (tester) async {
     final backend = _HeldReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -393,7 +393,7 @@ void main() {
   testWidgets('a Reload whose read the watch never tells ends its bar after a while', (tester) async {
     final backend = _HeldReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -411,7 +411,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byKey(const Key('planning-load-bar')), findsOneWidget);
 
-    await tester.pump(PlanningBoard.fetchTold);
+    await tester.pump(ProjectBoard.fetchTold);
     await settle(tester);
 
     expect(find.byKey(const Key('planning-load-bar')), findsNothing);
@@ -422,7 +422,7 @@ void main() {
   testWidgets('a read that failed over a shown board is said above it, and the board stays', (tester) async {
     final backend = _HeldReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -454,7 +454,7 @@ void main() {
     testWidgets('a $name Reload is taken back at the read\'s next progress', (tester) async {
       final backend = _RefusedReload(PlanningRefusal(name, const {}, 'the planner did not answer within 30 s'));
       final client = MockPlanningClient.of(backend, projects: ['checkout']);
-      final boards = PlanningBoards(client);
+      final boards = MachineBoards(client);
       addTearDown(() async {
         boards.dispose();
         client.dispose();
@@ -484,7 +484,7 @@ void main() {
   testWidgets('a Reload refused for another cause stays through the read\'s progress', (tester) async {
     final backend = _RefusedReload(const PlanningRefusal('NoSuchProject', {}, 'No project checkout.'));
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -512,7 +512,7 @@ void main() {
   testWidgets('a Reload before the first board opens the watch anew and shows the board it brings', (tester) async {
     final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -548,7 +548,7 @@ void main() {
   ) async {
     final backend = _ReadingFirst();
     final client = MockPlanningClient.of(backend, projects: ['demo']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -583,7 +583,7 @@ void main() {
   ) async {
     final backend = _LateReload();
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -620,7 +620,7 @@ void main() {
   // Harm: a retry shows the old read's failure beside the new read's progress, as if the new read failed too.
   test('a retry clears the shown failure of a refusal that progress does not disprove', () async {
     final backend = _ReadingFirst();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     addTearDown(() async {
       board.dispose();
       for (final watch in backend.watches) {
@@ -646,7 +646,7 @@ void main() {
   // Harm: a read that began after the refusal was kept, told with the same start as the refused read, stays refused.
   test('a read that began no earlier than the refusal replaces it, at the refused read\'s start too', () async {
     final backend = _ReadingFirst();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     addTearDown(() async {
       board.dispose();
       for (final watch in backend.watches) {

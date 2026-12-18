@@ -23,7 +23,7 @@ PlanKeys _keys(KeyCertifier certifier, {String? machine = 'laptop'}) =>
 Duration _silence() => const Duration(seconds: 5);
 
 /// A release the planner took for ST1, whose next read names run [run] with [wanted] keys wanted.
-void _taken(PlanKeys keys, {PlanningSource? source, String run = 'r2', int? wanted = 3, int reserve = 1}) {
+void _taken(PlanKeys keys, {PlannerSource? source, String run = 'r2', int? wanted = 3, int reserve = 1}) {
   final on = source ?? _src;
   keys.released(source: on, project: 'demo', story: 'ST1', until: _end, reserve: reserve, replaces: null);
   keys.workSeen(on, 'demo', 'ST1', run);
@@ -91,9 +91,9 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester) async {
+Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester) async {
   final source = MockPlanningSource()..boards['demo'] = _board();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -531,7 +531,7 @@ void main() {
       tester,
     ) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       addTearDown(() async {
         board.dispose();
@@ -540,7 +540,7 @@ void main() {
       final certifier = FakeKeyCertifier();
       final keys = board.keys = _keys(certifier);
       keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 0));
-      final row = PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      final row = MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -565,14 +565,14 @@ void main() {
     // Prevents a result that waits for forge access from offering a key nobody needs.
     testWidgets('a result that waits for the forge is said in one sentence with no Certify more', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       addTearDown(() async {
         board.dispose();
         await tester.runAsync(source.end);
       });
       board.keys = _keys(FakeKeyCertifier());
-      final row = PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      final row = MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -594,10 +594,10 @@ void main() {
     // Prevents the issue's own page from showing the person nothing of why its work stands.
     testWidgets('the issue page says no key is left and shows Certify more for its plan', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       board.keys = _keys(FakeKeyCertifier());
-      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
         board.dispose();
@@ -609,7 +609,7 @@ void main() {
             body: SingleChildScrollView(
               child: ListenableBuilder(
                 listenable: detail,
-                builder: (_, _) => PlanningIssueView(
+                builder: (_, _) => BoardIssueView(
                   detail: detail,
                   onStory: (_) {},
                   onIssue: (_) {},
@@ -635,10 +635,10 @@ void main() {
 
     testWidgets('the issue page says a result that waits for the forge, with no Certify more', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       board.keys = _keys(FakeKeyCertifier());
-      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
         board.dispose();
@@ -650,7 +650,7 @@ void main() {
             body: SingleChildScrollView(
               child: ListenableBuilder(
                 listenable: detail,
-                builder: (_, _) => PlanningIssueView(
+                builder: (_, _) => BoardIssueView(
                   detail: detail,
                   onStory: (_) {},
                   onIssue: (_) {},
@@ -681,10 +681,10 @@ void main() {
       tester,
     ) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       board.keys = _keys(FakeKeyCertifier());
-      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
         board.dispose();
@@ -696,7 +696,7 @@ void main() {
             body: SingleChildScrollView(
               child: ListenableBuilder(
                 listenable: detail,
-                builder: (_, _) => PlanningIssueView(
+                builder: (_, _) => BoardIssueView(
                   detail: detail,
                   onStory: (_) {},
                   onIssue: (_) {},
@@ -729,16 +729,16 @@ void main() {
       tester,
     ) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      final detail = PlanningDetail(board, 'ST1', 'AA1');
+      final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
         board.dispose();
         await tester.runAsync(source.end);
       });
       expect(board.keys, isNull, reason: 'this window certifies no keys');
-      final row = PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      final row = MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -748,7 +748,7 @@ void main() {
                   StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
                   ListenableBuilder(
                     listenable: detail,
-                    builder: (_, _) => PlanningIssueView(
+                    builder: (_, _) => BoardIssueView(
                       detail: detail,
                       onStory: (_) {},
                       onIssue: (_) {},

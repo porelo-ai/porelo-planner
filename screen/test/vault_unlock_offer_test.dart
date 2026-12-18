@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 /// A source whose every watch the test holds and feeds.
-class _Source extends Fake implements PlanningSource {
-  final watches = <StreamController<PlanningSnapshot>>[];
+class _Source extends Fake implements TrackerSource, PlannerSource {
+  final watches = <StreamController<BoardSnapshot>>[];
   int refreshes = 0;
 
   @override
@@ -16,14 +17,14 @@ class _Source extends Fake implements PlanningSource {
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>(sync: true);
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>(sync: true);
     watches.add(watch);
     return watch.stream;
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async => _board(locked: false);
+  Future<BoardSnapshot> planningWorkflow(String project) async => _board(locked: false);
 }
 
 /// A window that opens the vault when the test answers.
@@ -43,7 +44,7 @@ class _Window extends Fake implements PlanningHost, PlanningVaultUnlock {
 /// A window that cannot open a vault.
 class _PlainWindow extends Fake implements PlanningHost {}
 
-PlanningSnapshot _board({required bool locked}) => PlanningSnapshot.from({
+BoardSnapshot _board({required bool locked}) => BoardSnapshot.from({
   'revision': 'r1',
   'states': [
     {'name': 'Ready', 'kind': 'WAITING'},
@@ -64,15 +65,15 @@ PlanningSnapshot _board({required bool locked}) => PlanningSnapshot.from({
 
 const _offer = Key('vault-unlock-offer');
 
-(_Source, PlanningBoard) _watched({required bool locked}) {
+(_Source, ProjectBoard) _watched({required bool locked}) {
   final source = _Source();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   addTearDown(board.dispose);
   source.watches.single.add(_board(locked: locked));
   return (source, board);
 }
 
-Future<void> _show(WidgetTester tester, PlanningBoard board, PlanningHost host) => tester.pumpWidget(
+Future<void> _show(WidgetTester tester, ProjectBoard board, PlanningHost host) => tester.pumpWidget(
   MaterialApp(
     home: Scaffold(
       body: VaultUnlockOffer(board: board, host: host, provider: 'workstation'),
@@ -133,7 +134,7 @@ void main() {
   // Harm: a refused save while the vault is locked told as a broken store, with nothing to do.
   testWidgets('a VaultLocked refusal is offered the unlock too', (tester) async {
     final source = _Source();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
     source.watches.single.addError(
       const PlanningRefusal('VaultLocked', {'project': 'demo', 'retryAfter': 30}, 'The Porelo-Vault is locked'),

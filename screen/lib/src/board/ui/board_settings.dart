@@ -36,7 +36,7 @@ class BoardSettings {
   final ValueListenable<ProjectWorkState>? work;
 
   /// The window's folder dialog, or null for the screen's typed path.
-  final PlanningChooseDirectory? chooseDirectory;
+  final BoardChooseDirectory? chooseDirectory;
 
   /// The window's own button for the page, or null.
   final Widget? pageButton;
@@ -45,7 +45,7 @@ class BoardSettings {
   final Widget? pageNote;
 
   /// The board shown.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// Where the screen stands, and what the window opens for it.
   final PlanningHost host;
@@ -84,7 +84,7 @@ class BoardSettings {
   final PlanningWizards? wizards;
 
   /// The machine each board's work runs on.
-  final Map<PlanningBoard, String> machines;
+  final Map<ProjectBoard, String> machines;
 
   /// The machines that cannot be used now.
   final List<String> unavailableMachines;

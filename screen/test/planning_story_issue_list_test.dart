@@ -56,12 +56,12 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1280}) async {
+Future<void> _show(WidgetTester tester, ProjectBoard board, {double width = 1280}) async {
   tester.view
     ..physicalSize = Size(width, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final detail = PlanningDetail(board, 'ST1', null);
+  final detail = ItemDetail(board, 'ST1', null);
   addTearDown(detail.dispose);
   await tester.pumpWidget(
     MaterialApp(
@@ -69,7 +69,7 @@ Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 128
         body: SingleChildScrollView(
           child: ListenableBuilder(
             listenable: detail,
-            builder: (_, _) => PlanningStoryView(
+            builder: (_, _) => BoardStoryView(
               detail: detail,
               onIssue: (_) {},
               onTask: (_) {},
@@ -155,7 +155,7 @@ void main() {
   // issue is saved unseen.
   testWidgets('a search that matches no issue says so, and what is still to build still counts all', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = _board();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -243,9 +243,9 @@ void main() {
   });
 }
 
-Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester) async {
+Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester) async {
   final source = MockPlanningSource()..boards['demo'] = _board();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -254,9 +254,9 @@ Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester) async {
   return (source, board);
 }
 
-Future<PlanningDetail> _showDetail(WidgetTester tester, PlanningBoard board) async {
+Future<ItemDetail> _showDetail(WidgetTester tester, ProjectBoard board) async {
   await _show(tester, board);
-  return tester.state<State<PlanningStoryView>>(find.byType(PlanningStoryView)).widget.detail;
+  return tester.state<State<BoardStoryView>>(find.byType(BoardStoryView)).widget.detail;
 }
 
 Future<void> _search(WidgetTester tester, String text) async {

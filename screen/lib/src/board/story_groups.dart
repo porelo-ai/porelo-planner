@@ -1,4 +1,5 @@
-import '../shared/models.dart';
+import 'board_models.dart';
+import '../plans/run_models.dart';
 import 'story_issue_counts.dart';
 
 /// What a group of a story's issues holds, in the order the page shows the groups.
@@ -28,10 +29,10 @@ class StoryIssueRow {
   const StoryIssueRow(this.issue, {this.blockers = const [], this.runAgent});
 
   /// The issue as the page lists it.
-  final PlanIssue issue;
+  final BoardIssue issue;
 
   /// The open issues on the board it waits on; empty unless it is blocked.
-  final List<PlanIssue> blockers;
+  final List<BoardIssue> blockers;
 
   /// The agent of the story's run task that works it now, or null when no task of a run works it.
   final String? runAgent;
@@ -72,15 +73,15 @@ const _groupKinds = {
 /// An issue left to build is blocked while an issue it waits on stands in [board] and is not closed; [board] holds
 /// every issue the board knows, other stories' and those in no story too, and a blocker it lacks blocks nothing.
 List<StoryIssueGroup> groupStoryIssues({
-  required List<PlanIssue> issues,
-  required List<PlanIssue> board,
-  required List<PlanState> states,
-  PlanWork? storyWork,
+  required List<BoardIssue> issues,
+  required List<BoardIssue> board,
+  required List<BoardState> states,
+  StoryRun? storyWork,
 }) {
   final kinds = {for (final state in states) state.name: state.kind};
   final known = {for (final issue in issues) issue.id: issue, for (final issue in board) issue.id: issue};
   // A state the workflow lacks is no closed state, so its issue still blocks, as the planner counts it.
-  bool open(PlanIssue issue) => kinds[issue.state] != 'CLOSED';
+  bool open(BoardIssue issue) => kinds[issue.state] != 'CLOSED';
   final blockedRows = <StoryIssueRow>[];
   final otherRows = <StoryIssueRow>[];
   final byState = <String, List<StoryIssueRow>>{};
@@ -118,7 +119,7 @@ List<StoryIssueGroup> groupStoryIssues({
 /// The figures of a story's head, all from the count of its issues, each null when it is not known.
 class StoryHeadFigures {
   /// Reads [counts], which is null when the story's issues are not all known or the board is not live.
-  StoryHeadFigures(StoryIssueCounts? counts, List<PlanState> states)
+  StoryHeadFigures(StoryIssueCounts? counts, List<BoardState> states)
     : left = counts?.left,
       total = counts?.states.values.fold<int>(counts.blocked, (sum, count) => sum + count),
       minutes = counts?.minutes,
@@ -149,7 +150,7 @@ class StoryHeadFigures {
   /// The story's issues by kind of group, in group order, only kinds that occur.
   final Map<StoryGroupKind, int>? bar;
 
-  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<PlanState> states) {
+  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<BoardState> states) {
     final kinds = {for (final state in states) state.name: state.kind};
     final counts = <StoryGroupKind, int>{};
     void add(StoryGroupKind kind, int count) {

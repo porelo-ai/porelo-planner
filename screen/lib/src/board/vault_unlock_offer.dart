@@ -12,7 +12,7 @@ class VaultUnlockOffer extends StatefulWidget {
   const VaultUnlockOffer({required this.board, required this.host, required this.provider, super.key});
 
   /// The board whose planner said its vault is locked.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The window; it offers only when it is a [PlanningVaultUnlock].
   final PlanningHost host;
@@ -21,8 +21,7 @@ class VaultUnlockOffer extends StatefulWidget {
   final String provider;
 
   /// Whether [board]'s planner says its vault is locked: by the board it answered, or by refusing a call.
-  static bool locked(PlanningBoard board) =>
-      board.snapshot?.vaultLocked == true || board.refusal?.name == 'VaultLocked';
+  static bool locked(ProjectBoard board) => board.snapshot?.vaultLocked == true || board.refusal?.name == 'VaultLocked';
 
   @override
   State<VaultUnlockOffer> createState() => _VaultUnlockOfferState();

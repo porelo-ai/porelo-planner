@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import 'actions.dart';
 import 'board_drag.dart';
@@ -13,7 +13,7 @@ import 'planning_issue_row.dart';
 import '../../shared/ui/style.dart';
 
 /// [story]'s card as last built, built anew only when something it shows changed.
-Widget boardCard(BuildContext context, BoardViewModel model, PlanStory story) {
+Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
   final board = model.board;
   final inputs = <Object?>[
     board,
@@ -53,10 +53,10 @@ class StoryCard extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final PlanStory story;
+  final BoardStory story;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   Widget _reading() {
     final reading = story.issues.where((issue) => issue.state == 'Reading' || issue.state == 'Reworking');
@@ -176,7 +176,7 @@ class StoryCard extends StatelessWidget {
                         child: markFound(
                           context,
                           found.contains(issue.id) ? issue.id : null,
-                          PlanningIssueRow(
+                          BoardIssueRow(
                             issue: issue,
                             refusal: board.refusalOf('issue ${issue.id}'),
                             onOpen: () => model.settings.onIssue(story.id, issue.id),
@@ -212,10 +212,10 @@ class _StoryHeader extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final PlanStory story;
+  final BoardStory story;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The card's header line: the story's id and marks, standing as they do without labels, and its labels on one line
   /// in the room they leave, none when that is too little for a chip; so labels never add a line to the header.
@@ -273,13 +273,13 @@ class StoryMenu extends StatelessWidget {
   final BoardViewModel model;
 
   /// The story the menu works on.
-  final PlanStory story;
+  final BoardStory story;
 
   /// Whether the button takes only its icon's room, as in a folded column.
   final bool dense;
 
   @override
-  Widget build(BuildContext context) => PlanningActionMenu(
+  Widget build(BuildContext context) => BoardActionMenu(
     key: Key('planning-menu ${story.id}'),
     dense: dense,
     tooltip: 'Work on ${planningLine(story.id)}',
@@ -290,7 +290,7 @@ class StoryMenu extends StatelessWidget {
 
 /// The key of [story]'s issue row at [index]: by its id, and for an id the list holds twice by its repository and
 /// place too, so no two rows share a key.
-String issueKey(PlanStory story, int index) {
+String issueKey(BoardStory story, int index) {
   final issue = story.issues[index];
   return story.issues.where((other) => other.id == issue.id).length > 1
       ? 'planning-issue ${story.id} ${issue.id} ${issue.repository} $index'

@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'actions.dart';
 import '../../shared/ui/planning_menu.dart';
@@ -12,16 +13,16 @@ import '../../shared/ui/style.dart';
 /// of its choices, and for a text without sections the link to where the item is kept, since the planner never
 /// rewrites a person's text. Null when none of [warnings] offers anything the window knows.
 Widget? planningCorrectionOffer({
-  required PlanningBoard board,
+  required ProjectBoard board,
   required String id,
   required bool story,
   required String state,
-  required List<PlanWarning> warnings,
+  required List<BoardWarning> warnings,
   required String link,
   required Future<void> Function(Uri) openLink,
 }) {
   if (id.isEmpty || warnings.isEmpty) return null;
-  final menu = switch (PlanningBoard.offeredCorrection(warnings, story: story)) {
+  final menu = switch (ProjectBoard.offeredCorrection(warnings, story: story)) {
     (final warning, final correction) => _CorrectionMenu(
       board: board,
       id: id,
@@ -39,13 +40,13 @@ Widget? planningCorrectionOffer({
 
 /// The link to where the item is kept, for a text without sections; null for none.
 Widget? _repair(
-  PlanningBoard board,
+  ProjectBoard board,
   String id,
-  List<PlanWarning> warnings,
+  List<BoardWarning> warnings,
   String link,
   Future<void> Function(Uri) openLink,
 ) {
-  if (!warnings.any((warning) => warning.kind == PlanWarning.bodyNotSectioned)) return null;
+  if (!warnings.any((warning) => warning.kind == BoardWarning.bodyNotSectioned)) return null;
   final open = planningWebAction(
     'Repair its text where it is kept',
     link,
@@ -73,12 +74,12 @@ class _CorrectionMenu extends StatelessWidget {
     required this.correction,
   });
 
-  final PlanningBoard board;
+  final ProjectBoard board;
   final String id;
   final bool story;
   final String state;
-  final PlanWarning warning;
-  final PlanCorrection correction;
+  final BoardWarning warning;
+  final OfferedCorrection correction;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +106,7 @@ class _CorrectionMenu extends StatelessWidget {
       onPressed: () => _choose(choice, revision, generation),
       child: Text(planningShown(words, multiline: false)),
     );
-    if (correction.kind != PlanCorrection.move) {
+    if (correction.kind != OfferedCorrection.move) {
       return [for (final choice in correction.choices) entry(choice, 'Priority $choice')];
     }
     final groups = <String, List<Widget>>{for (final label in _kinds.values) label: [], _otherKind: []};
@@ -139,21 +140,21 @@ class _CorrectionMenu extends StatelessWidget {
 /// What the last whole board found wrong in the project's repositories themselves, in the planning header, each with
 /// the correction its store offers; nothing when there is none. One warning is shown whole; several take one line until
 /// the person opens them, so they never push the board out of sight.
-class PlanningRepositoryWarnings extends StatefulWidget {
+class BoardRepositoryWarnings extends StatefulWidget {
   /// Shows [board]'s repository warnings.
-  const PlanningRepositoryWarnings({required this.board, super.key});
+  const BoardRepositoryWarnings({required this.board, super.key});
 
   /// The board whose repositories are warned about.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   @override
-  State<PlanningRepositoryWarnings> createState() => _PlanningRepositoryWarningsState();
+  State<BoardRepositoryWarnings> createState() => _BoardRepositoryWarningsState();
 }
 
-class _PlanningRepositoryWarningsState extends State<PlanningRepositoryWarnings> {
+class _BoardRepositoryWarningsState extends State<BoardRepositoryWarnings> {
   bool _open = false;
 
-  PlanningBoard get board => widget.board;
+  ProjectBoard get board => widget.board;
 
   @override
   Widget build(BuildContext context) {
@@ -186,7 +187,7 @@ class _PlanningRepositoryWarningsState extends State<PlanningRepositoryWarnings>
     );
   }
 
-  Widget _list(List<PlanRepositoryWarning> warnings, ThemeData theme) {
+  Widget _list(List<RepositoryWarning> warnings, ThemeData theme) {
     return Column(
       key: const Key('planning-repository-warnings'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,8 +216,8 @@ class _PlanningRepositoryWarningsState extends State<PlanningRepositoryWarnings>
 
   /// The button that previews the warning's Labels correction and, while it cannot be taken, the reason in words;
   /// none when its store offers no correction the window knows.
-  List<Widget> _offer(PlanRepositoryWarning warning) {
-    if (warning.correction?.kind != PlanCorrection.labels) return const [];
+  List<Widget> _offer(RepositoryWarning warning) {
+    if (warning.correction?.kind != OfferedCorrection.labels) return const [];
     final unavailable = board.correctionUnavailable;
     final generation = board.generation;
     return [

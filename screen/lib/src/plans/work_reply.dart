@@ -1,4 +1,4 @@
-import '../shared/models.dart';
+import 'run_models.dart';
 import 'story_work_order.dart';
 
 final _taskLabel = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$');
@@ -9,7 +9,7 @@ bool validTaskLabel(String value) => _taskLabel.hasMatch(value);
 Never _bad(String field) => throw FormatException('The work answer has an invalid $field.');
 
 /// Checks the fields the screen uses before treating a run as authority to act.
-PlanWork readWork(Object? value) {
+StoryRun readWork(Object? value) {
   if (value is! Map<String, dynamic> || value['atWork'] is! bool) _bad('work');
   if (!value.containsKey('coordinator') ||
       value['coordinator'] != null && value['coordinator'] is! String ||
@@ -66,11 +66,11 @@ PlanWork readWork(Object? value) {
       if (issue[field] is! bool) _bad(field);
     }
   }
-  return PlanWork.from(value);
+  return StoryRun.from(value);
 }
 
 /// Reads every offer before any one is handed to Start.
-List<PlanningTaskOrder> readFollowUps(Map<String, dynamic> map, PlanWork work) {
+List<PlanningTaskOrder> readFollowUps(Map<String, dynamic> map, StoryRun work) {
   final value = map['tasks'];
   if (map['revision'] is! String ||
       (map['revision'] as String).trim().isEmpty ||

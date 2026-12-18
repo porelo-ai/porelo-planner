@@ -9,7 +9,7 @@ class _Planner extends MockPlanningSource {
   int opened = 0;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     opened++;
     return super.watchStories(project);
   }
@@ -20,7 +20,7 @@ void main() {
   // stream, in place of opening the shown project's stream and taking its first board.
   test('a board read without a live stream opens the stream anew and takes its first board, paging nothing', () async {
     final planner = _Planner()..boards['demo'] = mockPlanningBoard();
-    final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
       boards.dispose();
       await planner.end();
@@ -47,7 +47,7 @@ void main() {
   // stands in for the stream's own board.
   test('a stale refusal opens the stream anew and shows its first board', () async {
     final planner = _Planner()..boards['demo'] = mockPlanningBoard();
-    final boards = PlanningBoards(FakePlanningClient([provider('local', planner)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', planner)]));
     addTearDown(() async {
       boards.dispose();
       await planner.end();

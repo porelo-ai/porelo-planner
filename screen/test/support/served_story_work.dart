@@ -1,5 +1,4 @@
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 /// A proposal with the author's main task and a helper that builds the sub-issue, served by the planner.

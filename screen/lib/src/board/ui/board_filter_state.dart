@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import 'board_filter.dart';
 import 'board_marks.dart';
 import 'planning_state_kind.dart';
 
 /// One story filter as the dropdown and the segment show it: null for All.
-typedef FilterEntry = ({PlanningFilter? filter, String label, String number, String hint, PlanningStateKind? kind});
+typedef FilterEntry = ({PlanningFilter? filter, String label, String number, String hint, StateGroup? kind});
 
 /// The story filter of the board page: what the workflow offers, which filter is applied, and which cards it
 /// keeps, read anew with each build of the board.
@@ -17,15 +17,15 @@ class BoardFilterState {
   BoardFilterState(this.board);
 
   /// The board filtered.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The workflow's filters over the snapshot last read.
-  PlanningBoardFilter byWorkflow = PlanningBoardFilter(const [], const {});
+  WorkflowFilter byWorkflow = WorkflowFilter(const [], const {});
 
   /// The filter the board can use of the one the place asks for, or null.
   PlanningFilter? chosen;
 
-  PlanningSnapshot? _read;
+  BoardSnapshot? _read;
 
   /// Whether the board says where its issues stand now.
   bool known = false;
@@ -41,10 +41,10 @@ class BoardFilterState {
   PlanningFilter? fellBack;
 
   /// Each state's cards under the applied filter, with the cards and filter they were taken from.
-  final Map<String, (List<PlanStory>, PlanningFilter?, List<PlanStory>)> filtered = {};
+  final Map<String, (List<BoardStory>, PlanningFilter?, List<BoardStory>)> filtered = {};
 
   /// The cards of the state [name] the applied filter keeps.
-  List<PlanStory> shown(String name) {
+  List<BoardStory> shown(String name) {
     final cards = board.cards(name);
     final filter = applied;
     if (filter == null) return cards;
@@ -60,8 +60,8 @@ class BoardFilterState {
 
   /// The columns at the board's end, one for each state no phase shows that a story the applied filter keeps, or an
   /// issue in no story, stands in: by the state's value, and no state last; each with its stories.
-  List<({String state, List<PlanStory> stories})> unplacedColumns() {
-    final stories = <String, List<PlanStory>>{};
+  List<({String state, List<BoardStory> stories})> unplacedColumns() {
+    final stories = <String, List<BoardStory>>{};
     for (final story in board.unplaced) {
       if (byWorkflow.keeps(story, applied)) (stories[board.displayedState(story)] ??= []).add(story);
     }
@@ -78,7 +78,7 @@ class BoardFilterState {
   bool noStoryShown(String name) => applied == null || byWorkflow.states(applied!).contains(name);
 
   /// Every story the board shows under its priority filter and search, before the story filter.
-  List<PlanStory> listed() {
+  List<BoardStory> listed() {
     final placed = {for (final phase in board.phases) ...phase.states};
     final names = <String>{};
     return [
@@ -93,7 +93,7 @@ class BoardFilterState {
     final snapshot = board.snapshot;
     if (!identical(snapshot, _read)) {
       _read = snapshot;
-      byWorkflow = PlanningBoardFilter(
+      byWorkflow = WorkflowFilter(
         board.states,
         planningReviewStates(snapshot),
         storyReview: planningStoryReviewState(snapshot),
@@ -121,12 +121,12 @@ class BoardFilterState {
   List<FilterEntry> entries() {
     final stories = listed();
     final counts = byWorkflow.counts(stories);
-    String count(PlanningFilterCount? count) => !known || count == null
+    String count(FilterCount? count) => !known || count == null
         ? '?'
         : count.partial
         ? '${count.stories}+'
         : '${count.stories}';
-    String hint(PlanningFilter filter, PlanningFilterCount? count) {
+    String hint(PlanningFilter filter, FilterCount? count) {
       final states = byWorkflow.states(filter);
       final what = switch (filter) {
         PlanningFilter.blocked => 'issues an open issue blocks',
@@ -143,15 +143,15 @@ class BoardFilterState {
       return 'Stories with $what: $stories';
     }
 
-    PlanningStateKind? kind(PlanningFilter? filter) => switch (filter) {
+    StateGroup? kind(PlanningFilter? filter) => switch (filter) {
       null => null,
-      PlanningFilter.blocked => PlanningStateKind.blocked,
-      PlanningFilter.review => PlanningStateKind.review,
-      PlanningFilter.implementing => PlanningStateKind.implementing,
-      PlanningFilter.analysis => PlanningStateKind.analysis,
-      PlanningFilter.backlog => PlanningStateKind.backlog,
-      PlanningFilter.estimated => PlanningStateKind.estimated,
-      PlanningFilter.idea => PlanningStateKind.idea,
+      PlanningFilter.blocked => StateGroup.blocked,
+      PlanningFilter.review => StateGroup.review,
+      PlanningFilter.implementing => StateGroup.implementing,
+      PlanningFilter.analysis => StateGroup.analysis,
+      PlanningFilter.backlog => StateGroup.backlog,
+      PlanningFilter.estimated => StateGroup.estimated,
+      PlanningFilter.idea => StateGroup.idea,
     };
 
     return [

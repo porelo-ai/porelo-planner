@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../shared/client.dart';
-import '../shared/models.dart';
+import 'board_models.dart';
 import 'planning_board.dart';
 import '../shared/ui/style.dart';
+import 'tracker_source.dart';
 
 /// The window's folder dialog, opened at [initial] where it is given; answers the directory chosen, or null or an
 /// empty text when the person put the dialog away.
-typedef PlanningChooseDirectory = Future<String?> Function(String? initial);
+typedef BoardChooseDirectory = Future<String?> Function(String? initial);
 
 /// The name of the planner's refusal of a local project's directory.
 const itemsDirectoryRefused = 'ItemsDirectoryRefused';
@@ -24,10 +25,10 @@ class ItemsDirectoryHeader extends StatefulWidget {
   const ItemsDirectoryHeader({required this.board, this.choose, super.key});
 
   /// The board whose project's directory is shown.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The window's folder dialog, or null to take a typed path.
-  final PlanningChooseDirectory? choose;
+  final BoardChooseDirectory? choose;
 
   /// The directory [refusal] names and the planner's words, where it is the refusal of a directory; the directory is
   /// null where the planner named none that [planningDirectory] takes. The words are the planner's phrase, the one a
@@ -58,7 +59,7 @@ class _ItemsDirectoryHeaderState extends State<ItemsDirectoryHeader> {
   String? _failed;
 
   /// The source and project the call or its answer is for; another one shown drops both.
-  (PlanningSource, String)? _for;
+  (TrackerSource, String)? _for;
 
   /// Counts the calls, so an answer to one left behind changes nothing.
   int _call = 0;
@@ -88,8 +89,8 @@ class _ItemsDirectoryHeaderState extends State<ItemsDirectoryHeader> {
     super.dispose();
   }
 
-  static bool _shows(PlanningBoard board, (PlanningSource, String)? on) =>
-      on != null && identical(on.$1, board.backend) && on.$2 == board.project;
+  static bool _shows(ProjectBoard board, (TrackerSource, String)? on) =>
+      on != null && identical(on.$1, board.tracker) && on.$2 == board.project;
 
   void _forget() {
     _call++;
@@ -115,7 +116,7 @@ class _ItemsDirectoryHeaderState extends State<ItemsDirectoryHeader> {
       return;
     }
     final board = widget.board;
-    final on = (board.backend, board.project);
+    final on = (board.tracker, board.project);
     final String? chosen;
     try {
       chosen = await choose(initial);
@@ -131,7 +132,7 @@ class _ItemsDirectoryHeaderState extends State<ItemsDirectoryHeader> {
   /// planner's words, never trimmed into another.
   Future<void> _keep(String? directory) async {
     final board = widget.board;
-    final on = (board.backend, board.project);
+    final on = (board.tracker, board.project);
     final call = ++_call;
     if (directory != null) {
       if (planningDirectoryFault(directory) case final fault?) {
@@ -149,7 +150,7 @@ class _ItemsDirectoryHeaderState extends State<ItemsDirectoryHeader> {
       _for = on;
     });
     try {
-      await board.backend.setItemsDirectory(board.project, directory, const {});
+      await board.tracker.setItemsDirectory(board.project, directory, const {});
       if (!mounted || call != _call) return;
       setState(() {
         _refused = null;

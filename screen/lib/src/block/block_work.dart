@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../board/planning_board.dart';
+import '../plans/planner_source.dart';
 
 /// Opens the tasks the planner started through the window: on the machine whose planner carries the board's project.
 ///
@@ -16,13 +16,13 @@ class BlockWork implements PlanningTaskChanges {
   final BlockHost window;
 
   /// The machine whose planner provides a source, for the project.
-  final BlockMachine? Function(PlanningSource source, String? project) machineOf;
+  final BlockMachine? Function(PlannerSource source, String? project) machineOf;
 
-  BlockMachine? _machineOf(PlanningBoard board) => machineOf(board.backend, board.project);
+  BlockMachine? _machineOf(ProjectBoard board) => machineOf(board.planner, board.project);
 
   /// The row of the task in container [container] in [board]'s project, on the machine whose planner carries the project;
   /// a task's own name is shared by a later task of the same name, so only the container tells the run asked for.
-  BlockTaskRow? _row(PlanningBoard board, String container) {
+  BlockTaskRow? _row(ProjectBoard board, String container) {
     final machine = _machineOf(board);
     if (machine == null || board.disposed) return null;
     return window
@@ -33,7 +33,7 @@ class BlockWork implements PlanningTaskChanges {
   }
 
   @override
-  String? unavailable(PlanningBoard board, String container) {
+  String? unavailable(ProjectBoard board, String container) {
     final machine = _machineOf(board);
     if (machine == null || board.disposed) return 'This window no longer knows the machine for $container.';
     final row = _row(board, container);
@@ -41,7 +41,7 @@ class BlockWork implements PlanningTaskChanges {
   }
 
   @override
-  void open(PlanningBoard board, String container) {
+  void open(ProjectBoard board, String container) {
     if (_row(board, container) case final row?) window.openTask(row.task);
   }
 

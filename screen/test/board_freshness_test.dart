@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/shared/models.dart';
+import 'package:porelo_planning/src/board/board_models.dart';
 import 'package:porelo_planning/src/board/ui/board_freshness.dart';
 
 /// The board's freshness line: a look that failed keeps the board and says so beside it, and a board the source has
@@ -8,7 +8,7 @@ import 'package:porelo_planning/src/board/ui/board_freshness.dart';
 void main() {
   final now = DateTime.utc(2026, 12, 9, 14, 30);
 
-  PlanBoardFreshness freshness(Map<String, dynamic> board) => PlanBoardFreshness.from(board);
+  BoardFreshness freshness(Map<String, dynamic> board) => BoardFreshness.from(board);
 
   test('a board confirmed and looked at without failure shows no line', () {
     expect(planningFreshnessWords(freshness({'confirmedAt': '2026-12-09T14:29:00Z'}), now), isNull);
@@ -57,25 +57,25 @@ void main() {
   });
 
   test('a whole board without the keys keeps the freshness the planner said before', () {
-    final said = PlanningSnapshot.from({
+    final said = BoardSnapshot.from({
       'confirmedAt': '2026-12-09T14:02:00Z',
       'lookFailure': {'kind': 'Unreachable', 'message': 'down'},
     });
-    final silent = PlanningSnapshot.from({'revision': 'r2'});
+    final silent = BoardSnapshot.from({'revision': 'r2'});
 
-    final kept = PlanningSnapshot.keeping(silent, said);
+    final kept = BoardSnapshot.keeping(silent, said);
 
     expect(kept.freshness.failure?.kind, 'Unreachable', reason: 'a list read does not clear a failed look');
   });
 
   test('a whole board that says it is confirmed with no failure clears a failure said before', () {
-    final failed = PlanningSnapshot.from({
+    final failed = BoardSnapshot.from({
       'confirmedAt': '2026-12-09T14:02:00Z',
       'lookFailure': {'kind': 'Unreachable', 'message': 'down'},
     });
-    final answered = PlanningSnapshot.from({'confirmedAt': '2026-12-09T14:29:00Z'});
+    final answered = BoardSnapshot.from({'confirmedAt': '2026-12-09T14:29:00Z'});
 
-    final kept = PlanningSnapshot.keeping(answered, failed);
+    final kept = BoardSnapshot.keeping(answered, failed);
 
     expect(kept.freshness.failure, isNull, reason: 'a look that answered ends the failure line');
     expect(planningFreshnessWords(kept.freshness, now), isNull);

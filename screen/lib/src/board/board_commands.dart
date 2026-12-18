@@ -1,7 +1,7 @@
 part of 'planning_board.dart';
 
 /// What the person asks of the board: moves, corrections, choices, creating and reloading; each is saved through the board.
-extension BoardCommands on PlanningBoard {
+extension BoardCommands on ProjectBoard {
   /// Why a new issue cannot be added now, or null when it can.
   String? get newIssueUnavailable =>
       unavailableActions['CreateIssue'] ??
@@ -32,7 +32,7 @@ extension BoardCommands on PlanningBoard {
       _changed();
       return null;
     }
-    final source = backend;
+    final source = tracker;
     final name = project;
     actionBusy = true;
     _beginAction();
@@ -67,9 +67,9 @@ extension BoardCommands on PlanningBoard {
     required String id,
     required String? seen,
     required String revision,
-    required PlanningSource source,
+    required TrackerSource source,
     required String name,
-    required ({String? value})? Function(PlanningSnapshot) valueOn,
+    required ({String? value})? Function(BoardSnapshot) valueOn,
     required Future<void> Function(Map<String, String>) save,
   }) async {
     try {
@@ -79,7 +79,7 @@ extension BoardCommands on PlanningBoard {
       if (!planningRefused(error, 'ItemChanged')) rethrow;
       if (!_sameBoard(source, name)) return false;
       if (snapshot?.revision == revision) {
-        final (PlanningSnapshot, int) reply;
+        final (BoardSnapshot, int) reply;
         try {
           // A stale refusal takes the first board of the stream opened anew; the refusal stands until it comes.
           reply = await _read(fresh: true);
@@ -121,7 +121,7 @@ extension BoardCommands on PlanningBoard {
           ? 'waiting for the planner'
           : story.isEmpty || !snapshot!.stories.any((reported) => reported.id == story)
           ? 'the story is not on the board'
-          : PlanningBoard.heldBy(
+          : ProjectBoard.heldBy(
               snapshot!.stories.firstWhere((reported) => reported.id == story).warnings,
               change: true,
             ));
@@ -145,7 +145,7 @@ extension BoardCommands on PlanningBoard {
       return false;
     }
     _beginAction();
-    final source = backend;
+    final source = tracker;
     final name = project;
     final revision = snapshot!.revision;
     final seen = snapshot!.stories.firstWhere((each) => each.id == story).priority;
@@ -217,7 +217,7 @@ extension BoardCommands on PlanningBoard {
       _changed();
       return false;
     }
-    final source = backend;
+    final source = tracker;
     final name = project;
     _readingAnew.add(id);
     _changed();
@@ -239,7 +239,7 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Why [issue]'s priority cannot be set to [choice] now, or null when it can: as a story's, and its own priority.
-  String? issuePriorityUnavailable(PlanIssue issue, String choice) =>
+  String? issuePriorityUnavailable(BoardIssue issue, String choice) =>
       unavailableActions['SetIssueFields'] ??
       (_disposed || !live
           ? 'the planning board is not live'
@@ -249,7 +249,7 @@ extension BoardCommands on PlanningBoard {
           ? 'waiting for the planner'
           : seenOf([issue.id]).isEmpty
           ? 'the issue is not on the board'
-          : PlanningBoard.heldBy(issue.warnings, change: true) ??
+          : ProjectBoard.heldBy(issue.warnings, change: true) ??
                 ((_issuePriorities[issue.id]?.priority ?? issue.priority) == choice
                     ? 'it is the issue\'s priority'
                     : null));
@@ -257,14 +257,14 @@ extension BoardCommands on PlanningBoard {
   /// Sets [issue]'s priority, one of [planningPriorities], against the version the board shows; a priority above its
   /// story's raises the story in the same save, as the planner answers. Answers whether the planner took it; a
   /// refusal's words stand in [actionProblem].
-  Future<bool> setIssuePriority(PlanIssue issue, String priority) async {
+  Future<bool> setIssuePriority(BoardIssue issue, String priority) async {
     if (issuePriorityUnavailable(issue, priority) case final reason?) {
       actionProblem = 'No priority: $reason.';
       _changed();
       return false;
     }
     _beginAction();
-    final source = backend;
+    final source = tracker;
     final name = project;
     final revision = snapshot!.revision;
     final pending = _PendingPriority(priority, revision);
@@ -341,7 +341,7 @@ extension BoardCommands on PlanningBoard {
   /// Drops the held save [save], writing nothing, and reads the held list after the answer.
   Future<bool> dropSave(String save) => _heldSaveCall(save, 'dropped', (source, name) => source.dropSave(name, save));
 
-  Future<bool> _heldSaveCall(String save, String done, Future<void> Function(PlanningSource, String) call) async {
+  Future<bool> _heldSaveCall(String save, String done, Future<void> Function(TrackerSource, String) call) async {
     if (heldSaveUnavailable(save) case final reason?) {
       actionProblem = 'The save was not $done: $reason.';
       heldSavesProblem = actionProblem;
@@ -349,7 +349,7 @@ extension BoardCommands on PlanningBoard {
       return false;
     }
     _beginAction();
-    final source = backend;
+    final source = tracker;
     final name = project;
     actionBusy = true;
     _changed();
@@ -372,7 +372,7 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Drops each pending priority the board carries, or whose save was answered and a newer board has come since.
-  void _reconcilePriorities(PlanningSnapshot reply) {
+  void _reconcilePriorities(BoardSnapshot reply) {
     if (!reply.complete || reply.revision.isEmpty) return;
     _priorities.removeWhere((story, pending) {
       final reported = reply.stories.where((candidate) => candidate.id == story).firstOrNull;
@@ -403,12 +403,12 @@ extension BoardCommands on PlanningBoard {
           ? 'waiting for the planner'
           : switch (_labelled(snapshot!, item, story: story)) {
               null => story ? 'the story is not on the board' : 'the issue is not on the board',
-              final found => PlanningBoard.heldBy(found.warnings, change: true),
+              final found => ProjectBoard.heldBy(found.warnings, change: true),
             });
 
   /// The labels and warnings of [item] on [board], a story's when [story] holds; null when the board does not show it.
-  ({List<String> labels, List<PlanWarning> warnings})? _labelled(
-    PlanningSnapshot board,
+  ({List<String> labels, List<BoardWarning> warnings})? _labelled(
+    BoardSnapshot board,
     String item, {
     required bool story,
   }) {
@@ -442,7 +442,7 @@ extension BoardCommands on PlanningBoard {
       return actionProblem;
     }
     _beginAction();
-    final source = backend;
+    final source = tracker;
     final name = project;
     final revision = snapshot!.revision;
     final chosen = [
@@ -482,7 +482,7 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Why who works [issue] cannot be changed now, or null when it can.
-  String? workerUnavailable(PlanIssue issue) =>
+  String? workerUnavailable(BoardIssue issue) =>
       unavailableActions['SetWorker'] ??
       (issue.parent != null
           ? 'a sub-issue is worked as its parent ${issue.parent} is'
@@ -503,7 +503,7 @@ extension BoardCommands on PlanningBoard {
           : null);
 
   /// Whether [issue] or one of its sub-issues has a move being saved, which a worker change would make the save refuse.
-  bool _moving(PlanIssue issue) {
+  bool _moving(BoardIssue issue) {
     final moving = pendingIssues.keys.toSet();
     return moving.contains(issue.id) ||
         [
@@ -514,14 +514,14 @@ extension BoardCommands on PlanningBoard {
 
   /// Sets who works [issue] against the revision the board shows; answers the planner's words for a refusal, which
   /// also stand in [actionProblem], or null once it is saved.
-  Future<String?> setWorker(PlanIssue issue, IssueWorker worker) async {
+  Future<String?> setWorker(BoardIssue issue, IssueWorker worker) async {
     if (workerUnavailable(issue) case final reason?) {
       actionProblem = 'No worker change: $reason.';
       _changed();
       return actionProblem;
     }
     _beginAction();
-    final source = backend;
+    final source = tracker;
     final name = project;
     final revision = snapshot!.revision;
     actionBusy = true;
@@ -568,7 +568,7 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Replaces the source, canceling its silent watch before accepting another project's replies.
-  Future<void> changeProject(PlanningSource next, String name) async {
+  Future<void> changeProject(TrackerSource next, String name, {PlannerSource? planner}) async {
     if (_disposed) return;
     // A move still asked about was never confirmed, so it goes with the project it was shown for, said.
     for (final asked in [?question, ..._laterQuestions]) {
@@ -578,10 +578,10 @@ extension BoardCommands on PlanningBoard {
     question = null;
     _laterQuestions.clear();
     if (saving) {
-      _queuedProject = (next, name);
+      _queuedProject = (next, name, planner);
       return;
     }
-    final sameProject = identical(backend, next) && project == name;
+    final sameProject = identical(tracker, next) && project == name;
     // Story ids repeat across projects, so a fold made in one must not fold a card of another.
     if (project != name) {
       preferences.expandedNoStoryStates.clear();
@@ -610,7 +610,9 @@ extension BoardCommands on PlanningBoard {
     _watching = null;
     if (watching != null) await watching.cancel();
     if (_disposed || generation != _generation) return;
-    backend = next;
+    // The runs of one tracker's planner are never asked for under another's.
+    if (planner != null || !identical(tracker, next)) this.planner = planner ?? NoPlanner();
+    tracker = next;
     project = name;
     if (!sameProject) {
       snapshot = null;
@@ -648,14 +650,14 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Restarts this project's watch after a failure, retaining its last snapshot and view choices.
-  Future<void> retry() => changeProject(backend, project);
+  Future<void> retry() => changeProject(tracker, project, planner: planner);
 
   /// Reads the board again from the planner's store, without a fetch, once a save under way has ended: the project's
   /// store was opened anew on another directory, whose board stands in for the one shown. A watch that ended, as on a
   /// directory refused, is opened anew; a live one too, keeping the board shown until the first board of the stream
   /// opened anew comes. Nothing is read once another board is shown.
   Future<void> readAgain() async {
-    final source = backend;
+    final source = tracker;
     final name = project;
     while (saving && !_disposed && _sameBoard(source, name)) {
       await _nextChange();
@@ -683,7 +685,7 @@ extension BoardCommands on PlanningBoard {
     if (_disposed || !_following || saving || fetching) return;
     _beginAction();
     if (live) return reload(fetch: true);
-    final source = backend;
+    final source = tracker;
     final name = project;
     String? refused;
     Object? refusedError;
@@ -753,7 +755,7 @@ extension BoardCommands on PlanningBoard {
   ///
   /// [shown] is the state the person saw when choosing, or [reported]'s; [revision] is the board's when the choice was
   /// offered.
-  Future<void> moveIssue(String id, String to, {PlanIssue? reported, String? shown, String? revision}) async {
+  Future<void> moveIssue(String id, String to, {BoardIssue? reported, String? shown, String? revision}) async {
     if (_disposed) return;
     _dropCorrection();
     if (_oneAtATime(id, queues: true)) return;
@@ -777,19 +779,19 @@ extension BoardCommands on PlanningBoard {
     // A move into the state an issue shows is dropped as no change, but for one its tracker disagrees with: that move
     // closes or reopens it there.
     final moving = _pending['issue $id'];
-    if (to == (moving?.to ?? issue.state) && !(moving == null && PlanWarning.repairable(issue.warnings))) return;
+    if (to == (moving?.to ?? issue.state) && !(moving == null && BoardWarning.repairable(issue.warnings))) return;
     if (!issueMayEnter(issue, target)) {
       return refuseMove(
         id,
-        PlanWarning.holdingChange(issue.warnings)
-            ? PlanningBoard.heldBy(issue.warnings, change: true)!
+        BoardWarning.holdingChange(issue.warnings)
+            ? ProjectBoard.heldBy(issue.warnings, change: true)!
             : 'it may not enter $to from ${issue.state}.',
       );
     }
     await _moveNow(
       'issue $id',
-      PlanningIssueMove(id, to),
-      PendingPlanningMove(issue.state, to, isIssue: true, version: issue.version),
+      IssueMove(id, to),
+      PendingMove(issue.state, to, isIssue: true, version: issue.version),
       revision: revision,
     );
   }
@@ -815,15 +817,15 @@ extension BoardCommands on PlanningBoard {
     if (found.length != 1) return refuseMove(id, 'it is not on the board once.');
     final issue = found.single;
     if (shown != null && shown != issue.state) return refuseMove(id, 'it now stands in ${issue.state}; choose again.');
-    final offered = PlanningBoard.offeredCorrection(issue.warnings, story: false);
+    final offered = ProjectBoard.offeredCorrection(issue.warnings, story: false);
     if (offered == null || offered.$1.kind != warning || !offered.$2.choices.contains(to)) {
       return refuseMove(id, 'the board no longer offers that correction; choose again.');
     }
     if (state(to) == null) return refuseMove(id, 'the workflow has no state $to.');
     await _moveNow(
       'issue $id',
-      PlanningIssueMove(id, to),
-      PendingPlanningMove(issue.state, to, isIssue: true, corrects: offered.$1),
+      IssueMove(id, to),
+      PendingMove(issue.state, to, isIssue: true, corrects: offered.$1),
       revision: revision,
     );
   }
@@ -842,11 +844,11 @@ extension BoardCommands on PlanningBoard {
     }
     final found = stories.where((story) => story.id == id).toList();
     if (found.length != 1) return _correctionRefused(id, 'it is not on the board once');
-    final offered = PlanningBoard.offeredCorrection(found.single.warnings, story: true);
+    final offered = ProjectBoard.offeredCorrection(found.single.warnings, story: true);
     if (offered == null || offered.$1.kind != warning || !offered.$2.choices.contains(choice)) {
       return _correctionRefused(id, 'the board no longer offers that correction; choose again');
     }
-    await _askCorrection(PlanningCorrection(story: id, warning: warning, choice: choice), offered.$1);
+    await _askCorrection(ItemCorrection(story: id, warning: warning, choice: choice), offered.$1);
   }
 
   /// Sets repository [repository]'s warning of kind [warning] right, as its Labels correction offers on the board
@@ -859,23 +861,23 @@ extension BoardCommands on PlanningBoard {
     }
     final found = repositoryWarnings.where((each) => each.repository == repository && each.kind == warning).toList();
     final offered = found.length == 1 ? found.single.correction : null;
-    if (offered == null || offered.kind != PlanCorrection.labels) {
+    if (offered == null || offered.kind != OfferedCorrection.labels) {
       return _correctionRefused(repository, 'the board no longer offers that correction; choose again');
     }
     await _askCorrection(
-      PlanningCorrection(repository: repository, warning: warning),
-      PlanWarning(warning, found.single.words, correction: offered),
+      ItemCorrection(repository: repository, warning: warning),
+      BoardWarning(warning, found.single.words, correction: offered),
     );
   }
 
   /// Asks the planner to preview [correction], which sets [warning] right, and keeps the preview in
   /// [correctionQuestion] for the person's confirm; nothing is saved.
-  Future<void> _askCorrection(PlanningCorrection correction, PlanWarning warning) async {
+  Future<void> _askCorrection(ItemCorrection correction, BoardWarning warning) async {
     final id = correction.id;
     _beginAction();
     actionBusy = true;
     _changed();
-    final source = backend;
+    final source = tracker;
     final name = project;
     final asked = snapshot!.revision;
     try {
@@ -896,7 +898,7 @@ extension BoardCommands on PlanningBoard {
           'changed': changed.isEmpty ? [id] : changed,
         });
       }
-      correctionQuestion = PlanningCorrectionQuestion(correction, preview, warning);
+      correctionQuestion = CorrectionQuestion(correction, preview, warning);
     } catch (error) {
       if (_sameBoard(source, name)) await _correctionFailed(source, name, id, error);
     } finally {
@@ -913,7 +915,7 @@ extension BoardCommands on PlanningBoard {
     _beginAction();
     actionBusy = true;
     _changed();
-    final source = backend;
+    final source = tracker;
     final name = project;
     final id = asked.correction.id;
     final write = _beginWrite(source, name);
@@ -963,7 +965,7 @@ extension BoardCommands on PlanningBoard {
 
   /// Says why a correction of [id] was refused, in the screen's words, and takes the first board of the stream opened
   /// anew, since the warning it set right may have changed or gone.
-  Future<void> _correctionFailed(PlanningSource source, String name, String id, Object error) async {
+  Future<void> _correctionFailed(TrackerSource source, String name, String id, Object error) async {
     _keepRefusal(error, action: true);
     final words = planningShown('$id was not set right: ${planningFailureWords(error)}');
     if (planningUnsupported(error)) unavailableActions['SaveCorrection'] = planningFailureWords(error);
@@ -1004,7 +1006,7 @@ extension BoardCommands on PlanningBoard {
       _changed();
       return;
     }
-    final source = backend;
+    final source = tracker;
     final name = project;
     final issues = [for (final each in target.issues) each.id, issue];
     // The story and the issue hung in are the items the list changes.
@@ -1063,7 +1065,7 @@ extension BoardCommands on PlanningBoard {
       _changed();
       return;
     }
-    final source = backend;
+    final source = tracker;
     final name = project;
     final seen = seenOf([issue]);
     final story = unlisted.firstWhere((each) => each.id == issue).story;
@@ -1130,7 +1132,7 @@ extension BoardCommands on PlanningBoard {
     return true;
   }
 
-  String? _reportedState(PlanningSnapshot reply, String key, PendingPlanningMove move) => move.isIssue
+  String? _reportedState(BoardSnapshot reply, String key, PendingMove move) => move.isIssue
       ? [
           ...reply.stories.expand((story) => story.issues),
           ...reply.noStory,
@@ -1151,7 +1153,7 @@ extension BoardCommands on PlanningBoard {
   /// Sends [key]'s move at once, whatever moves of this window are out: previewed, then saved, or first asked about
   /// when the preview warns. A card moved again while its last move is out goes from where that move takes it; one
   /// whose last move was not sent yet replaces it.
-  Future<void> _moveNow(String key, PlanningMove move, PendingPlanningMove shown, {String? revision}) async {
+  Future<void> _moveNow(String key, BoardMove move, PendingMove shown, {String? revision}) async {
     _beginAction();
     _moveTurns++;
     _cardRefusals.remove(key);
@@ -1165,13 +1167,7 @@ extension BoardCommands on PlanningBoard {
       _changed();
       return;
     }
-    final next = PendingPlanningMove(
-      from,
-      shown.to,
-      isIssue: shown.isIssue,
-      corrects: shown.corrects,
-      version: shown.version,
-    );
+    final next = PendingMove(from, shown.to, isIssue: shown.isIssue, corrects: shown.corrects, version: shown.version);
     _pending[key] = next;
     // The gesture's revision: a board that changed during it is refused instead of being read anew.
     return _startMove(key, move, revision ?? snapshot!.revision);
@@ -1197,7 +1193,7 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Asks [asked] now, or in its turn behind the question that stands.
-  void _ask(PlanningMoveQuestion asked) {
+  void _ask(MoveQuestion asked) {
     if (question == null) {
       question = asked;
     } else {
@@ -1206,11 +1202,11 @@ extension BoardCommands on PlanningBoard {
   }
 
   /// Previews and saves [move] of [key]'s pending card, made on the board at [revision].
-  Future<void> _startMove(String key, PlanningMove move, String revision) async {
+  Future<void> _startMove(String key, BoardMove move, String revision) async {
     moveProblem = null;
     moveNotice = null;
     moveRefusal = null;
-    final source = backend;
+    final source = tracker;
     final name = project;
     _changed();
     await _preview(key, move, revision, source, name);
@@ -1220,15 +1216,15 @@ extension BoardCommands on PlanningBoard {
   /// the card's next move replaced meanwhile goes no further.
   Future<void> _preview(
     String key,
-    PlanningMove move,
+    BoardMove move,
     String revision,
-    PlanningSource source,
+    TrackerSource source,
     String name, {
     bool again = false,
   }) async {
     final mine = _pending[key];
     final corrects = mine?.corrects;
-    final PlanningMovePreview preview;
+    final MovePreview preview;
     try {
       // The gesture began on another board than the one shown: what the person chose on may have changed meanwhile.
       if (revision != snapshot?.revision) {
@@ -1306,26 +1302,25 @@ extension BoardCommands on PlanningBoard {
       await _save(key, move, shown, revision, source, name);
       return;
     }
-    _ask(PlanningMoveQuestion(key, move, shown, revision, again: again, asksReason: asksReason, corrects: corrects));
+    _ask(MoveQuestion(key, move, shown, revision, again: again, asksReason: asksReason, corrects: corrects));
     _changed();
   }
 
   /// Whether a move closes its item on a store that keeps the person's reason, so it is asked about first.
-  bool _asksReason(PlanningMove move) => snapshot?.reasons == true && state(move.to)?.kind == 'CLOSED';
+  bool _asksReason(BoardMove move) => snapshot?.reasons == true && state(move.to)?.kind == 'CLOSED';
 
   /// A start this window handed to Porelo that the planner does not report yet, a story's own or a follow-up task's,
   /// which no digest covers.
-  List<PlanningMoveWarning> _localWarnings(PlanningMove move, PlanningMovePreview preview) {
+  List<MoveWarning> _localWarnings(BoardMove move, MovePreview preview) {
     final story = switch (move) {
-      PlanningStoryMove(:final story) => story,
-      PlanningIssueMove(:final issue) =>
-        stories.where((each) => each.issues.any((item) => item.id == issue)).firstOrNull?.id,
+      StoryMove(:final story) => story,
+      IssueMove(:final issue) => stories.where((each) => each.issues.any((item) => item.id == issue)).firstOrNull?.id,
     };
-    if (story == null || !_startsOn(backend).containsKey((project, story))) return const [];
-    if (preview.warnings.any((warning) => warning.kind == PlanningMoveWarning.runningWork && warning.item == story)) {
+    if (story == null || !_startsOn(planner).containsKey((project, story))) return const [];
+    if (preview.warnings.any((warning) => warning.kind == MoveWarning.runningWork && warning.item == story)) {
       return const [];
     }
-    return [PlanningMoveWarning(PlanningMoveWarning.runningWork, story, local: true)];
+    return [MoveWarning(MoveWarning.runningWork, story, local: true)];
   }
 
   /// Saves the move asked about, confirmed: the planner stops the running work it named with the save, after the
@@ -1341,7 +1336,7 @@ extension BoardCommands on PlanningBoard {
     _nextQuestion();
     _changed();
     for (final warning in asked.warnings) {
-      if (warning.kind == PlanningMoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
+      if (warning.kind == MoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
     }
     final move = asked.asksReason ? asked.move.withReason(asked.reason.value) : asked.move;
     await _save(
@@ -1349,7 +1344,7 @@ extension BoardCommands on PlanningBoard {
       move,
       asked.preview,
       asked.revision,
-      backend,
+      tracker,
       project,
       confirmed: asked.warnings.isNotEmpty || asked.again,
     );
@@ -1393,7 +1388,7 @@ extension BoardCommands on PlanningBoard {
       fetching = true;
       _changed();
       try {
-        await backend.refreshProject(project);
+        await tracker.refreshProject(project);
       } catch (error) {
         if (!_disposed && generation == _generation) {
           moveProblem = planningFailureWords(error);
@@ -1408,7 +1403,7 @@ extension BoardCommands on PlanningBoard {
         // The planner answers at once and reads behind its answer: the bar stands until the watch tells that read, and
         // the watch brings its board; a read beside it would only bring the board held before the read.
         _fetchWait?.cancel();
-        _fetchWait = Timer(PlanningBoard.fetchTold, _endFetch);
+        _fetchWait = Timer(ProjectBoard.fetchTold, _endFetch);
         if (generation == _generation && turns == _moveTurns && !saving && question == null) moveProblem = null;
         _changed();
         return;
@@ -1419,7 +1414,7 @@ extension BoardCommands on PlanningBoard {
       // A change saved meanwhile reads the board at its own end.
       if (_disposed || generation != _generation || saving) return;
       // The read beside the fetch holds no move: a board it brings late is shown only where it is the newest.
-      final source = backend;
+      final source = tracker;
       final name = project;
       _reloading = true;
       try {
@@ -1447,7 +1442,7 @@ extension BoardCommands on PlanningBoard {
     _changed();
     try {
       if (_disposed || generation != _generation) return;
-      final source = backend;
+      final source = tracker;
       final name = project;
       final reply = await _read(fresh: fresh);
       // A stream opened anew moves the generation; its board is still this board's.

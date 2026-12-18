@@ -4,7 +4,7 @@ import 'package:porelo_planning/src/board.dart';
 import 'support/porelo_workflow.dart';
 
 void main() {
-  final snapshot = PlanningSnapshot.from(
+  final snapshot = BoardSnapshot.from(
     poreloBoard([
       {
         'id': 'SA',
@@ -34,8 +34,8 @@ void main() {
     final review = planningReviewStates(snapshot);
     expect(review, {'Review'}, reason: 'building, reading and rework end in Review, the latest end');
     final kinds = {for (final state in snapshot.states) state.name: planningStateKind(state, review)};
-    expect(kinds['Analyzed'], PlanningStateKind.analysis, reason: 'Analyzed shows by its state');
-    expect(kinds['Estimated'], isNot(PlanningStateKind.review), reason: 'nor is an estimate review');
+    expect(kinds['Analyzed'], StateGroup.analysis, reason: 'Analyzed shows by its state');
+    expect(kinds['Estimated'], isNot(StateGroup.review), reason: 'nor is an estimate review');
     expect(planningStoryReviewState(snapshot), 'Review', reason: 'the review count keeps its state');
   });
 
@@ -54,14 +54,14 @@ void main() {
           },
         },
     ];
-    expect(planningStoryReviewState(PlanningSnapshot.from(board)), 'Finishing');
+    expect(planningStoryReviewState(BoardSnapshot.from(board)), 'Finishing');
     board['work'] = <Object>[];
-    expect(planningStoryReviewState(PlanningSnapshot.from(board)), 'Finishing', reason: 'without a rule too');
+    expect(planningStoryReviewState(BoardSnapshot.from(board)), 'Finishing', reason: 'without a rule too');
   });
 
   // Harm: the Review filter keeps a story whose analysis waits for the person's next step.
   test('the board keeps an analyzed story under In analysis and never under Review', () {
-    final filter = PlanningBoardFilter(
+    final filter = WorkflowFilter(
       snapshot.states,
       planningReviewStates(snapshot),
       storyReview: planningStoryReviewState(snapshot),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../shared/models.dart';
+import '../shared/reading.dart';
 import '../shared/ui/style.dart';
 
 /// A planned task's role among the fields of its page.

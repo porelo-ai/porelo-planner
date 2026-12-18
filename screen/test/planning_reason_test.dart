@@ -42,7 +42,7 @@ Map<String, dynamic> _board({bool reasons = true}) => {
   'reasons': reasons,
 };
 
-Future<(MockPlanningSource, PlanningBoard)> _shown(WidgetTester tester, Map<String, dynamic> board) async {
+Future<(MockPlanningSource, ProjectBoard)> _shown(WidgetTester tester, Map<String, dynamic> board) async {
   tester.view
     ..physicalSize = const Size(1600, 1200)
     ..devicePixelRatio = 1;
@@ -50,11 +50,11 @@ Future<(MockPlanningSource, PlanningBoard)> _shown(WidgetTester tester, Map<Stri
   final backend = MockPlanningSource()..boards['demo'] = board;
   final client = MockPlanningClient(
     () => [
-      PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: backend),
+      PlanningProvider(name: 'local', connected: true, projects: ['demo'], tracker: backend, planner: backend),
     ],
     currentProvider: () => 'local',
   );
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -230,9 +230,9 @@ void main() {
 
   // Harm: a new screen against an older planner offering a reason its store drops.
   test('a workflow without the flag keeps no reasons, and a story list read beside it keeps the workflow’s', () {
-    expect(PlanningSnapshot.from(_board()..remove('reasons')).reasons, isFalse);
-    final workflow = PlanningSnapshot.from(_board());
-    final stories = PlanningSnapshot.from({'stories': _board()['stories'], 'revision': 'r2'});
-    expect(PlanningSnapshot.fromParts(workflow, stories).reasons, isTrue);
+    expect(BoardSnapshot.from(_board()..remove('reasons')).reasons, isFalse);
+    final workflow = BoardSnapshot.from(_board());
+    final stories = BoardSnapshot.from({'stories': _board()['stories'], 'revision': 'r2'});
+    expect(BoardSnapshot.fromParts(workflow, stories).reasons, isTrue);
   });
 }

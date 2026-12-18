@@ -10,7 +10,7 @@ import '../plans/plan_keys.dart';
 import '../plans/project_work.dart';
 import '../shared/planning_machines.dart';
 import '../board/planning_board.dart';
-import '../shared/models.dart';
+import '../shared/reading.dart';
 import '../board/ui/actions.dart';
 import '../board/ui/planning_state_kind.dart';
 import 'planning_screen.dart';
@@ -27,6 +27,8 @@ import 'local_planner.dart';
 import 'machine_planner.dart';
 import 'planner_project_list.dart';
 import 'planner_service_page.dart';
+import '../board/planning_client.dart';
+import '../plans/planner_source.dart';
 
 /// The planning screen as one building block of the window: its pages, its rows under each watched machine with that
 /// machine's count of items that ask the person, its place and its commands. It asks the window through [BlockHost]
@@ -151,7 +153,7 @@ class PlanningBlock implements Block {
   late final PlanningPress _press = keys.pressing(runLength: (_) => pressRunLength);
 
   /// The boards, kept while the page is not shown.
-  late final boards = PlanningBoards(
+  late final boards = MachineBoards(
     client,
     watching: false,
     press: _press,
@@ -171,7 +173,7 @@ class PlanningBlock implements Block {
   BlockPlace? _shownPlace;
 
   /// The boards of the machine shown, the only ones that hold a stream.
-  PlanningBoards? _shownBoards;
+  MachineBoards? _shownBoards;
 
   final _byMachine = <String, ValueNotifier<List<BlockEntry>>>{};
   final _none = ValueNotifier<List<BlockEntry>>(const []);
@@ -350,7 +352,7 @@ class PlanningBlock implements Block {
   PlanningPlace _reviewPlace() {
     // Only a board the count was taken from, live or reopening after a save; a stale one may still say reviews that
     // are gone.
-    bool reviewing(PlanningBoard board) {
+    bool reviewing(ProjectBoard board) {
       if (!(board.live || board.reopening) || board.unsupported) return false;
       final waiting = planningStoryReviewState(board.snapshot);
       return waiting != null && board.stories.any((story) => story.state == waiting);
@@ -439,16 +441,16 @@ class PlanningBlock implements Block {
 
   /// The boards of [machine]'s planner where a page was opened for it, else null.
   @visibleForTesting
-  PlanningBoards? boardsOfMachine(String machine) => _others[machine]?.boards;
+  MachineBoards? boardsOfMachine(String machine) => _others[machine]?.boards;
 
   /// Another machine's planner, reached for the boards opened from that machine's rows.
   final _others = <String, _MachineBoards>{};
 
   /// The machine whose planner provides [source]: the machine of the board's own page where another machine's planner
   /// does, else the one this computer's client names for it.
-  BlockMachine? _machineOf(PlanningSource source, String? project) {
+  BlockMachine? _machineOf(PlannerSource source, String? project) {
     for (final other in _others.values) {
-      if (other.planner.providers.any((provider) => identical(provider.source, source))) {
+      if (other.planner.providers.any((provider) => identical(provider.planner, source))) {
         return listedMachine(host, other.machine);
       }
     }
@@ -457,7 +459,7 @@ class PlanningBlock implements Block {
 
   /// The form for a discussion, shown over the page it was asked for on before the planner is asked; without a page or
   /// a machine the person is not asked, so nothing is ordered.
-  Future<PlanningDiscussionChoice?> _chooseDiscussion(PlanningSource source, String project) async {
+  Future<PlanningDiscussionChoice?> _chooseDiscussion(PlannerSource source, String project) async {
     final page = _page;
     final machine = _machineOf(source, project);
     // Said on the board, never a silent turn-away, which only the person's own cancel of the form is.
@@ -547,7 +549,7 @@ class PlanningBlock implements Block {
   }
 
   /// The running work of each project a board shows or a task asks about, by its source, read while the block lives.
-  final _works = <(PlanningSource, String), ProjectWork>{};
+  final _works = <(PlannerSource, String), ProjectWork>{};
 
   /// The listener the block keeps on each work in [_works], removed when the work is let go.
   final _workListeners = <ProjectWork, VoidCallback>{};
@@ -558,11 +560,11 @@ class PlanningBlock implements Block {
 
   /// The running work of [project] of [source], started where the planner plans the project; null where it does not,
   /// since a project it never plans would be asked for again and again.
-  ProjectWork? _workOf(PlanningSource source, String project) {
+  ProjectWork? _workOf(PlannerSource source, String project) {
     if (!_plans(source, project)) return null;
     for (final shown in [boards, for (final other in _others.values) other.boards]) {
       final board = shown.sources
-          .where((board) => identical(board.backend, source) && board.project == project)
+          .where((board) => identical(board.planner, source) && board.project == project)
           .firstOrNull;
       if (board == null) continue;
       final work = shown.workOf(board);
@@ -589,9 +591,9 @@ class PlanningBlock implements Block {
   }
 
   /// Whether a planner reached, this computer's or another machine's, plans [project] of [source].
-  bool _plans(PlanningSource source, String project) => _planners
+  bool _plans(PlannerSource source, String project) => _planners
       .expand((planner) => planner.providers)
-      .any((each) => each.connected && identical(each.source, source) && each.projects.contains(project));
+      .any((each) => each.connected && identical(each.planner, source) && each.projects.contains(project));
 
   /// This computer's planner and those of the other machines reached.
   Iterable<PlanningClient> get _planners => [client, for (final other in _others.values) other.planner];
@@ -602,7 +604,7 @@ class PlanningBlock implements Block {
     _sweepWorks();
     for (final shown in [boards, for (final other in _others.values) other.boards]) {
       for (final board in shown.sources) {
-        _workOf(board.backend, board.project);
+        _workOf(board.planner, board.project);
       }
     }
   }
@@ -632,7 +634,7 @@ class PlanningBlock implements Block {
                     ? providers.where((each) => each.name == LocalPlanner.name).firstOrNull
                     : null) ??
                 _others[machine.id]?.planner.providers.where((each) => each.connected).firstOrNull)
-            ?.source;
+            ?.planner;
     if (source == null) return null;
     _sweepWorks();
     return switch (_workOf(source, task.project)?.value) {
@@ -751,7 +753,7 @@ class _MachineBoards {
       project: () => planning.place.project,
       machineOf: block._machineOf,
     );
-    boards = PlanningBoards(
+    boards = MachineBoards(
       planner,
       watching: false,
       press: block._press,
@@ -792,7 +794,7 @@ class _MachineBoards {
   late final BlockPlanningAgents agents;
 
   /// The boards of its projects.
-  late final PlanningBoards boards;
+  late final MachineBoards boards;
 
   Future<void> _reach() async {
     try {

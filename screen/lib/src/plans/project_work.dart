@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import '../board/planning_board.dart';
 import '../shared/client.dart';
-import '../shared/models.dart';
+import '../board/board_models.dart';
 import 'plan_keys.dart';
+import 'planner_source.dart';
 
 /// One task a project's running work names: started by a run of the planner, found by the key its offer was started
 /// by.
@@ -257,15 +258,9 @@ final class ProjectWorkKnown extends ProjectWorkState {
 
 /// The work part of [board] in one text: its work rules and each story's work, by the story's id in id order, so a
 /// change of anything else, or of the stories' order, leaves it equal.
-String workBasisOf(PlanningSnapshot board) {
+String workBasisOf(BoardSnapshot board) {
   final stories = [for (final story in board.stories) '${story.id}\u0000${story.work?.basis ?? ''}']..sort();
   return [for (final rule in board.work) rule.basis, '', ...stories].join('\n');
-}
-
-/// A source that reads a project's running work offers this beside [PlanningSource].
-abstract interface class PlanningProjectWork {
-  /// The running work of [project] at this read.
-  Future<ProjectWorkRead> readProjectWork(String project);
 }
 
 /// A project's running work, never polled: read once the board it follows, the shown project's, is live and again
@@ -274,14 +269,14 @@ abstract interface class PlanningProjectWork {
 class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkState> {
   /// The running work of [project] of [source], read once [followBoard] or [renew] asks for it.
   ProjectWork(this._source, this.project)
-    : _value = _source is PlanningProjectWork
+    : _value = _source is! NoPlanner
           ? const ProjectWorkUnknown('The running work was not read yet.')
           : const ProjectWorkUnknown('This planner reads no running work.');
 
-  final PlanningSource _source;
+  final PlannerSource _source;
 
   /// The source whose project is followed.
-  PlanningSource get source => _source;
+  PlannerSource get source => _source;
 
   /// The project followed.
   final String project;
@@ -289,8 +284,8 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   ProjectWorkState _value;
 
   bool _disposed = false;
-  PlanningBoard? _board;
-  PlanningSnapshot? _snapshot;
+  ProjectBoard? _board;
+  BoardSnapshot? _snapshot;
 
   /// The work part of the followed board the last read was made for; null before one.
   String? _basis;
@@ -310,7 +305,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   /// board's freshness or of its held saves reads nothing; null lets go of the board and keeps the last read. A board
   /// that is not live for a while is not known meanwhile, and reads again on its return only if its work part changed
   /// or no read answered before.
-  void followBoard(PlanningBoard? board) {
+  void followBoard(ProjectBoard? board) {
     if (identical(_board, board)) return;
     _board?.removeListener(_boardChanged);
     _board = board;
@@ -349,10 +344,10 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
 
   /// Reads once: for a project not shown, when its listed count changed, and for the shown one, when its work changed.
   void renew() {
-    if (!_disposed && _source is PlanningProjectWork) unawaited(_read(_source as PlanningProjectWork));
+    if (!_disposed && _source is! NoPlanner) unawaited(_read(_source));
   }
 
-  Future<void> _read(PlanningProjectWork reader) async {
+  Future<void> _read(PlannerSource reader) async {
     final read = ++_reads;
     ProjectWorkState now;
     try {

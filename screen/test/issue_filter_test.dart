@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
-PlanIssue _issue(String id, {String title = '', String repository = '', String state = '', String size = ''}) =>
-    PlanIssue.from({'id': id, 'title': title, 'repository': repository, 'state': state, 'size': size});
+BoardIssue _issue(String id, {String title = '', String repository = '', String state = '', String size = ''}) =>
+    BoardIssue.from({'id': id, 'title': title, 'repository': repository, 'state': state, 'size': size});
 
 const _states = ['Backlog', 'Implementing', 'Review', 'Finished'];
 
@@ -13,11 +13,11 @@ final _issues = [
   _issue('item-4'),
 ];
 
-List<String> _ids(Iterable<PlanIssue> issues) => [for (final issue in issues) issue.id];
+List<String> _ids(Iterable<BoardIssue> issues) => [for (final issue in issues) issue.id];
 
-List<String> _shown(PlanningIssueFilter filter) => _ids(filter.shown(_issues, _states));
+List<String> _shown(BoardIssueFilter filter) => _ids(filter.shown(_issues, _states));
 
-PlanningIssueFilter _searching(String text) => PlanningIssueFilter()
+BoardIssueFilter _searching(String text) => BoardIssueFilter()
   ..searchOpen = true
   ..search = text;
 
@@ -43,7 +43,7 @@ void main() {
         'item-10',
         'item-33',
       ], reason: 'blanks alone search for nothing');
-      final closed = PlanningIssueFilter()..search = 'nothing like it';
+      final closed = BoardIssueFilter()..search = 'nothing like it';
       expect(_shown(closed), ['item-2', 'item-4', 'item-10', 'item-33'], reason: 'a closed search hides no row');
       final shut = _searching('nothing like it')..closeSearch();
       expect(shut.search, isEmpty, reason: 'closing clears the text');
@@ -53,37 +53,37 @@ void main() {
     test('a search that matches none shows none and leaves the given list as it was', () {
       final given = List.of(_issues);
       expect(_shown(_searching('no such issue')), isEmpty, reason: 'nothing matches');
-      _shown(PlanningIssueFilter()..choose(PlanningIssueSort.title));
+      _shown(BoardIssueFilter()..choose(BoardIssueSort.title));
       expect(_ids(_issues), _ids(given), reason: 'the answer\'s own list is never reordered');
     });
   });
 
   // Harm: the list in a wrong order puts the issue a person looks for out of sight among the others.
   group('the sort', () {
-    PlanningIssueFilter sortedBy(PlanningIssueSort sort) => PlanningIssueFilter()..choose(sort);
+    BoardIssueFilter sortedBy(BoardIssueSort sort) => BoardIssueFilter()..choose(sort);
 
     test('runs up by identifier\'s number at first', () {
-      final filter = PlanningIssueFilter();
-      expect(filter.sort, PlanningIssueSort.identifier, reason: 'the first sort');
+      final filter = BoardIssueFilter();
+      expect(filter.sort, BoardIssueSort.identifier, reason: 'the first sort');
       expect(filter.ascending, isTrue, reason: 'running up');
       expect(_shown(filter), ['item-2', 'item-4', 'item-10', 'item-33'], reason: 'by number, not text');
     });
 
     test('orders by each key, an unreported value after the reported ones', () {
-      expect(_shown(sortedBy(PlanningIssueSort.title)), [
+      expect(_shown(sortedBy(BoardIssueSort.title)), [
         'item-33',
         'item-10',
         'item-2',
         'item-4',
       ], reason: 'ignoring case');
-      expect(_shown(sortedBy(PlanningIssueSort.repository)), [
+      expect(_shown(sortedBy(BoardIssueSort.repository)), [
         'item-33',
         'item-10',
         'item-2',
         'item-4',
       ], reason: 'ignoring case');
-      expect(_shown(sortedBy(PlanningIssueSort.size)), ['item-33', 'item-10', 'item-2', 'item-4'], reason: 'XS to XL');
-      expect(_shown(sortedBy(PlanningIssueSort.state)), [
+      expect(_shown(sortedBy(BoardIssueSort.size)), ['item-33', 'item-10', 'item-2', 'item-4'], reason: 'XS to XL');
+      expect(_shown(sortedBy(BoardIssueSort.state)), [
         'item-2',
         'item-33',
         'item-10',
@@ -92,12 +92,12 @@ void main() {
     });
 
     test('choosing the current sort again flips it, and another sort runs up again', () {
-      final filter = PlanningIssueFilter()..choose(PlanningIssueSort.identifier);
+      final filter = BoardIssueFilter()..choose(BoardIssueSort.identifier);
       expect(filter.ascending, isFalse, reason: 'the current sort chosen again');
       expect(_shown(filter), ['item-33', 'item-10', 'item-4', 'item-2'], reason: 'running down');
-      filter.choose(PlanningIssueSort.size);
-      expect((filter.sort, filter.ascending), (PlanningIssueSort.size, true), reason: 'another sort runs up');
-      filter.choose(PlanningIssueSort.size);
+      filter.choose(BoardIssueSort.size);
+      expect((filter.sort, filter.ascending), (BoardIssueSort.size, true), reason: 'another sort runs up');
+      filter.choose(BoardIssueSort.size);
       expect(_shown(filter), ['item-2', 'item-10', 'item-33', 'item-4'], reason: 'sizes running down');
     });
 
@@ -109,11 +109,11 @@ void main() {
         _issue('item-4', title: 'c', size: 'XL', state: 'Backlog'),
       ];
       for (final (sort, up, down) in [
-        (PlanningIssueSort.title, ['item-3', 'item-1', 'item-4', 'item-2'], ['item-4', 'item-1', 'item-3', 'item-2']),
-        (PlanningIssueSort.size, ['item-1', 'item-4', 'item-3', 'item-2'], ['item-4', 'item-1', 'item-3', 'item-2']),
-        (PlanningIssueSort.state, ['item-4', 'item-1', 'item-3', 'item-2'], ['item-1', 'item-4', 'item-3', 'item-2']),
+        (BoardIssueSort.title, ['item-3', 'item-1', 'item-4', 'item-2'], ['item-4', 'item-1', 'item-3', 'item-2']),
+        (BoardIssueSort.size, ['item-1', 'item-4', 'item-3', 'item-2'], ['item-4', 'item-1', 'item-3', 'item-2']),
+        (BoardIssueSort.state, ['item-4', 'item-1', 'item-3', 'item-2'], ['item-1', 'item-4', 'item-3', 'item-2']),
       ]) {
-        final filter = PlanningIssueFilter()..choose(sort);
+        final filter = BoardIssueFilter()..choose(sort);
         expect(_ids(filter.shown(issues, _states)), up, reason: '$sort running up');
         filter.choose(sort);
         expect(_ids(filter.shown(issues, _states)), down, reason: '$sort running down');
@@ -124,8 +124,8 @@ void main() {
       final equal = [
         for (final id in ['item-9', 'item-1', 'item-5']) _issue(id, size: 'S', state: 'Review'),
       ];
-      for (final sort in [PlanningIssueSort.size, PlanningIssueSort.state]) {
-        final filter = PlanningIssueFilter()..choose(sort);
+      for (final sort in [BoardIssueSort.size, BoardIssueSort.state]) {
+        final filter = BoardIssueFilter()..choose(sort);
         expect(_ids(filter.shown(equal, _states)), ['item-9', 'item-1', 'item-5'], reason: '$sort running up');
         filter.choose(sort);
         expect(_ids(filter.shown(equal, _states)), ['item-9', 'item-1', 'item-5'], reason: '$sort running down');

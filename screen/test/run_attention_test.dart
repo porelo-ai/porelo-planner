@@ -87,10 +87,10 @@ void _desktop(WidgetTester tester) {
 void main() {
   group('the reason a start is held', () {
     late MockPlanningSource backend;
-    late PlanningBoard board;
+    late ProjectBoard board;
     setUp(() async {
       backend = MockPlanningSource()..boards['checkout'] = _board();
-      board = PlanningBoard(backend, 'checkout');
+      board = ProjectBoard(backend, 'checkout', planner: backend);
       await Future<void>.delayed(Duration.zero);
     });
     tearDown(() async {
@@ -123,7 +123,7 @@ void main() {
     // Harm: a task that declared its work blocked or failed, after a run that finished and pushed, is not raised,
     // so its issue is taken as done and nobody opens its why.
     test('a declared blocked or failed end raises its own reason and no other', () {
-      PlanWorkTask task(String role, String? outcome) => PlanWorkTask.from({
+      RunTask task(String role, String? outcome) => RunTask.from({
         'role': mockRole(role),
         'readLanded': <String>[],
         'issues': ['A'],
@@ -144,7 +144,7 @@ void main() {
       expect(planningEndRaised('BLOCKED', task('author', 'DONE')), isFalse, reason: 'a done end raises nothing');
       expect(planningEndRaised('BLOCKED', task('author', null)), isFalse, reason: 'no outcome raises nothing');
       expect(planningTaskEndReasons, contains('BLOCKED'), reason: "a blocked end's result can be opened");
-      final work = PlanWork.from({
+      final work = StoryRun.from({
         'tasks': [
           {
             'role': mockRole('author'),
@@ -214,12 +214,12 @@ void main() {
 
   group('the way on', () {
     late MockPlanningSource backend;
-    late PlanningBoards boards;
+    late MachineBoards boards;
     late MockPlanningClient client;
     setUp(() {
       backend = MockPlanningSource()..boards['checkout'] = _board();
       client = MockPlanningClient.of(backend, projects: ['checkout']);
-      boards = PlanningBoards(client);
+      boards = MachineBoards(client);
     });
     tearDown(() async {
       boards.dispose();
@@ -344,10 +344,10 @@ void main() {
 
   group('one reading decision per board and issue', () {
     late _HeldResolve backend;
-    late PlanningBoard board;
+    late ProjectBoard board;
     setUp(() {
       backend = _HeldResolve()..boards['checkout'] = _board();
-      board = PlanningBoard(backend, 'checkout');
+      board = ProjectBoard(backend, 'checkout', planner: backend);
     });
     tearDown(() async {
       board.dispose();
@@ -359,7 +359,7 @@ void main() {
       return PlanningAttention(
         board,
         story,
-        issue: PlanningBoards.attentionIssues(board, story).firstWhere((issue) => issue.id == 'Stopped'),
+        issue: MachineBoards.attentionIssues(board, story).firstWhere((issue) => issue.id == 'Stopped'),
       );
     }
 

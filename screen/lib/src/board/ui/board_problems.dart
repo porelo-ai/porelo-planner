@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/client.dart';
-import '../../shared/models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'board_view_model.dart';
 import '../../shared/ui/style.dart';
+import '../../shared/planning_load.dart';
 
 /// The planner's read of the board: a bar with the share done, moving without one until it knows how many entries
 /// there are, and one sentence how far it is.
@@ -77,7 +77,7 @@ class ProblemLine extends StatelessWidget {
   final String problem;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   @override
   Widget build(BuildContext context) {

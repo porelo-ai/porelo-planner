@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../shared/models.dart';
+import 'run_models.dart';
 
 /// A reported issue reason in words a person can act on; a reason without words shows its wire name.
 String planningReasonWords(String reason) => switch (reason) {
@@ -26,7 +26,7 @@ const planningStopReasons = {'BLOCKING_FINDINGS', 'ROUND_LIMIT'};
 const planningTaskEndReasons = {'FAILED', 'BLOCKED', 'UNPUSHED', 'INVALID_FINDINGS'};
 
 /// Whether [task]'s end is one that raises [reason], so a row may open that task's result.
-bool planningEndRaised(String reason, PlanWorkTask task) {
+bool planningEndRaised(String reason, RunTask task) {
   final ended = task.ended;
   if (ended == null) return false;
   return switch (reason) {
@@ -41,7 +41,7 @@ bool planningEndRaised(String reason, PlanWorkTask task) {
 
 /// The task whose end raised [reason] for [issue]: the latest ended task of the issue, when its end is one that
 /// raises that reason; null where none can be told, such as an issue in a working state with no run.
-PlanWorkTask? planningRaisingTask(PlanWork? work, String issue, String reason) {
+RunTask? planningRaisingTask(StoryRun? work, String issue, String reason) {
   final latest = work?.tasks.reversed.where((task) => task.issues.contains(issue) && task.ended != null).firstOrNull;
   return latest != null && planningEndRaised(reason, latest) ? latest : null;
 }

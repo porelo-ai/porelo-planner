@@ -20,11 +20,11 @@ final _planningLeaveDialogs = Expando<bool>();
 /// Asks before leaving while a save waits for the planner's answer: a save other than a move, or a move being sent.
 /// A move the planner took into its queue asks nothing: the planner writes it whether the window stays or not, and the
 /// board shows how it ended when it is opened again.
-Future<bool> confirmPlanningLeave(BuildContext context, Iterable<PlanningBoard> boards, {bool quitting = false}) async {
+Future<bool> confirmPlanningLeave(BuildContext context, Iterable<ProjectBoard> boards, {bool quitting = false}) async {
   final watched = boards.toList();
   final navigator = Navigator.of(context);
   if (_planningLeaveDialogs[navigator] == true) return false;
-  bool waits(PlanningBoard board) => board.saving || board.sendsMoves;
+  bool waits(ProjectBoard board) => board.saving || board.sendsMoves;
   if (!watched.any(waits)) return true;
   _planningLeaveDialogs[navigator] = true;
   try {
@@ -91,7 +91,7 @@ class PlanningScreen extends StatelessWidget {
 
   /// The window's folder dialog, through which a local project's planning directory is chosen; without one the
   /// screen takes a typed path.
-  final PlanningChooseDirectory? chooseDirectory;
+  final BoardChooseDirectory? chooseDirectory;
 
   /// The window's own words for the page, such as a first visit's explanation, shown under the board's head row and
   /// under a story's or an issue's breadcrumb; none when null.
@@ -102,7 +102,7 @@ class PlanningScreen extends StatelessWidget {
   final Widget? pageButton;
 
   /// The projects and their planning providers, kept by the window while the screen is not shown.
-  final PlanningBoards boards;
+  final MachineBoards boards;
 
   /// Where the screen stands, and what the window opens for it.
   final PlanningHost host;
@@ -240,7 +240,7 @@ class PlanningScreen extends StatelessWidget {
           ),
         );
       }
-      void open(PlanningBoard owner, String story, [String? issue]) =>
+      void open(ProjectBoard owner, String story, [String? issue]) =>
           openPlanningAction(boards, host, owner, story, issue: issue).run();
       return framed(
         Stack(
@@ -249,7 +249,7 @@ class PlanningScreen extends StatelessWidget {
             Offstage(
               offstage: place.story != null,
               child: switch (place.view) {
-                PlanningView.board => BoardView(
+                PlanningView.board => BoardPage(
                   key: ObjectKey(board),
                   settings: BoardSettings(
                     // Kept mounted under a detail page, the board leaves the window's widgets to that page, built once.
@@ -287,7 +287,7 @@ class PlanningScreen extends StatelessWidget {
               },
             ),
             if (place.story != null && detailBoard != null)
-              PlanningDetailView(
+              BoardDetailView(
                 key: ValueKey((detailBoard, place.story, place.issue)),
                 pageButton: pageButton,
                 pageNote: pageNote,
@@ -323,6 +323,6 @@ class PlanningScreen extends StatelessWidget {
 }
 
 /// Shows [name]'s board once nothing is left unsaved on the one shown, or after the person chose to leave it.
-Future<void> _choose(BuildContext context, PlanningBoards boards, String name, void Function(String) select) async {
+Future<void> _choose(BuildContext context, MachineBoards boards, String name, void Function(String) select) async {
   if (await confirmPlanningLeave(context, [?boards.selected]) && context.mounted) select(name);
 }

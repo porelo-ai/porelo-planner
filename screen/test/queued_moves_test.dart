@@ -31,12 +31,12 @@ Map<String, dynamic> _board() => {
 };
 
 /// The planning board of [source] shown on a wide window, with the boards that serve it.
-Future<PlanningBoards> _show(WidgetTester tester, MockPlanningSource source) async {
+Future<MachineBoards> _show(WidgetTester tester, MockPlanningSource source) async {
   tester.view
     ..physicalSize = const Size(1280, 800)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final boards = PlanningBoards(MockPlanningClient.of(source, name: 'local', projects: ['checkout']));
+  final boards = MachineBoards(MockPlanningClient.of(source, name: 'local', projects: ['checkout']));
   final host = MachineHost(
     machine: machineOf('m1', 'Laptop', host: 'laptop'),
     machines: [machineOf('m1', 'Laptop', host: 'laptop')],
@@ -69,7 +69,7 @@ class _CountedSource extends MockPlanningSource {
   int opened = 0;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     opened++;
     return super.watchStories(project);
   }
@@ -288,7 +288,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: PlanningHeldSavesView(board: again.selected!)),
+        home: Scaffold(body: BoardHeldSavesView(board: again.selected!)),
       ),
     );
     await settle(tester);
@@ -478,11 +478,11 @@ void main() {
   });
 
   group('the mock planner\'s queue', () {
-    Future<(MockPlanningSource, PlanningMovePreview)> queued(String story) async {
+    Future<(MockPlanningSource, MovePreview)> queued(String story) async {
       final source = MockPlanningSource()
         ..boards['demo'] = _board()
         ..queueMoves = true;
-      final moves = [PlanningStoryMove(story, 'Done')];
+      final moves = [StoryMove(story, 'Done')];
       final preview = await source.previewMoves('demo', moves);
       await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
       return (source, preview);
@@ -495,11 +495,11 @@ void main() {
         ..boards['demo'] = _derivedBoard()
         ..queueMoves = true;
       final shown = mockItemVersions(source.boards['demo']!);
-      final moves = [const PlanningStoryMove('S1', 'Done')];
+      final moves = [const StoryMove('S1', 'Done')];
       final preview = await source.previewMoves('demo', moves);
       await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
 
-      final second = await source.previewMoves('demo', [const PlanningStoryMove('S2', 'Done')]);
+      final second = await source.previewMoves('demo', [const StoryMove('S2', 'Done')]);
       expect(second.targets, {'S2': shown['S2']}, reason: 'S2 is previewed at the version the board shows');
       source.endSaveWritten(source.queuedSaves.single);
       final after = mockItemVersions(source.boards['demo']!);
@@ -515,11 +515,11 @@ void main() {
       () async {
         final source = MockPlanningSource()..queueMoves = true;
         final shown = mockItemVersions(source.board('demo'));
-        final first = [const PlanningStoryMove('ST293', 'Rejected')];
+        final first = [const StoryMove('ST293', 'Rejected')];
         final preview = await source.previewMoves('demo', first);
         await source.saveMoves('demo', first, preview.targets, digest: preview.digest);
 
-        final second = await source.previewMoves('demo', [const PlanningStoryMove('ST291', 'Rejected')]);
+        final second = await source.previewMoves('demo', [const StoryMove('ST291', 'Rejected')]);
         expect(second.targets, isNotEmpty);
         for (final target in second.targets.entries) {
           expect(target.value, shown[target.key], reason: '${target.key} is previewed at the version the board shows');
@@ -592,7 +592,7 @@ void main() {
     // Harm: the window's scenarios that never end a save themselves see it stand queued for good.
     test('without queueMoves a save is written at once and answered queued', () async {
       final source = MockPlanningSource()..boards['demo'] = _board();
-      final moves = [const PlanningStoryMove('S2', 'Done')];
+      final moves = [const StoryMove('S2', 'Done')];
       final preview = await source.previewMoves('demo', moves);
       final answer = await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
       expect(answer.save, 'save-1');
@@ -606,7 +606,7 @@ void main() {
 
   // Harm: the window cannot read the planner's answer to a queued save, or a board's pending saves.
   test('the queued answer and the pending saves are read as the planner sends them', () {
-    final answer = PlanningSaveQueued.from({
+    final answer = SaveQueued.from({
       'save': '11111111-1111-4111-8111-111111111111',
       'items': [
         {'id': 'I1', 'state': 'QUEUED'},
@@ -616,7 +616,7 @@ void main() {
     expect(answer.save, '11111111-1111-4111-8111-111111111111');
     expect(answer.items.single.id, 'I1');
     // A save that changes nothing is answered without a save, every item unchanged.
-    final unchanged = PlanningSaveQueued.from({
+    final unchanged = SaveQueued.from({
       'items': [
         {'id': 'I1', 'state': 'UNCHANGED'},
       ],
@@ -624,7 +624,7 @@ void main() {
     });
     expect(unchanged.save, isNull);
     expect(unchanged.items.single.state, 'UNCHANGED');
-    final snapshot = PlanningSnapshot.from({
+    final snapshot = BoardSnapshot.from({
       'revision': 'r1',
       'pendingSaves': [
         {
@@ -639,6 +639,6 @@ void main() {
     expect(snapshot.pendingSavesReported, isTrue);
     expect(snapshot.pendingSaves.single.state, 'SAVING');
     expect(snapshot.pendingSaves.single.changes.single.target, 'I1');
-    expect(PlanningSnapshot.from({'revision': 'r1'}).pendingSavesReported, isFalse);
+    expect(BoardSnapshot.from({'revision': 'r1'}).pendingSavesReported, isFalse);
   });
 }

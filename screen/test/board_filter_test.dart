@@ -71,7 +71,7 @@ Map<String, dynamic> _board() => {
   ],
 };
 
-late PlanningBoards _boards;
+late MachineBoards _boards;
 
 Future<(MockPlanningSource, TestHost)> _show(WidgetTester tester, {PlanningPlace place = const PlanningPlace()}) async {
   tester.view
@@ -81,7 +81,7 @@ Future<(MockPlanningSource, TestHost)> _show(WidgetTester tester, {PlanningPlace
   final source = MockPlanningSource()..boards['demo'] = _board();
   final host = TestHost()..go(place);
   host.history.clear();
-  final boards = PlanningBoards(FakePlanningClient([provider('local', source)]));
+  final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
   _boards = boards;
   addTearDown(() async {
     boards.dispose();
@@ -111,14 +111,14 @@ void main() {
   // Harm: new issues disappear from the Idea filter when New is placed as an unknown state.
   test('the New state belongs to the idea kind', () {
     expect(
-      planningStateKind(PlanState.from({'name': 'New', 'kind': 'WAITING'}), const {}),
-      PlanningStateKind.idea,
+      planningStateKind(BoardState.from({'name': 'New', 'kind': 'WAITING'}), const {}),
+      StateGroup.idea,
       reason: 'the workflow first state belongs in the Idea filter',
     );
   });
 
-  final snapshot = PlanningSnapshot.from(_board());
-  final filter = PlanningBoardFilter(
+  final snapshot = BoardSnapshot.from(_board());
+  final filter = WorkflowFilter(
     snapshot.states,
     planningReviewStates(snapshot),
     storyReview: planningStoryReviewState(snapshot),
@@ -140,13 +140,13 @@ void main() {
     expect(filter.review, {'Approval'}, reason: 'the state the workflow marks for review');
     expect(filter.storyReview, 'Approval', reason: 'the story waits there for review');
     expect(filter.matches(stories['SR']!, PlanningFilter.review), isTrue, reason: 'the story stands in Approval');
-    final unread = PlanStory.from(_story('SY', 'Approval', [], whole: false));
+    final unread = BoardStory.from(_story('SY', 'Approval', [], whole: false));
     expect(filter.keeps(unread, PlanningFilter.review), isTrue, reason: 'its state alone says it waits for review');
     expect(filter.counts([unread])[PlanningFilter.review]?.stories, 1, reason: 'counted without its issues');
     expect(filter.counts([unread])[PlanningFilter.review]?.partial, isFalse, reason: 'the count is exact');
-    final ruleless = PlanningBoardFilter(snapshot.states, const {});
+    final ruleless = WorkflowFilter(snapshot.states, const {});
     expect(ruleless.usable(PlanningFilter.review), isFalse, reason: 'a workflow without work has no review state');
-    final building = PlanStory.from(_story('SX', 'Implementing', [_issue('SX-1', 'Approval')]));
+    final building = BoardStory.from(_story('SX', 'Implementing', [_issue('SX-1', 'Approval')]));
     expect(
       filter.matches(building, PlanningFilter.review),
       isFalse,
@@ -177,8 +177,8 @@ void main() {
   // Harm: a state the workflow names itself read as one it is not.
   test('a state the screen cannot place is of no known kind', () {
     expect(
-      planningStateKind(PlanState.from({'name': 'Waiting on legal', 'kind': 'WAITING'}), const {}),
-      PlanningStateKind.other,
+      planningStateKind(BoardState.from({'name': 'Waiting on legal', 'kind': 'WAITING'}), const {}),
+      StateGroup.other,
       reason: 'a state the screen cannot place gets the neutral mark',
     );
   });
@@ -255,13 +255,13 @@ void main() {
   // screen does not know by name left out of Implementing.
   test('being built follows the working kind alone, never a state\'s name', () {
     expect(
-      planningStateKind(PlanState.from({'name': 'Rework', 'kind': 'WAITING'}), const {}),
-      isNot(PlanningStateKind.implementing),
+      planningStateKind(BoardState.from({'name': 'Rework', 'kind': 'WAITING'}), const {}),
+      isNot(StateGroup.implementing),
       reason: 'a waiting state named Rework',
     );
     expect(
-      planningStateKind(PlanState.from({'name': 'Polishing', 'kind': 'WORKING'}), const {}),
-      PlanningStateKind.implementing,
+      planningStateKind(BoardState.from({'name': 'Polishing', 'kind': 'WORKING'}), const {}),
+      StateGroup.implementing,
       reason: 'a working state of any name',
     );
   });

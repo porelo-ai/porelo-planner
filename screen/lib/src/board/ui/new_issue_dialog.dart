@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'planning_detail_widgets.dart';
 import '../../shared/ui/style.dart';
@@ -16,7 +17,7 @@ class NewIssueDialog extends StatefulWidget {
   const NewIssueDialog({required this.board, super.key});
 
   /// The board whose revision and repositories the issue is added against.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   @override
   State<NewIssueDialog> createState() => _NewIssueDialogState();

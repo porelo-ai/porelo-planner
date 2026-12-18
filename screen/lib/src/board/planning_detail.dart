@@ -2,20 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../shared/models.dart';
+import 'board_models.dart';
 import 'planning_board.dart';
 
 /// Reads one destination from its original board's machine and refreshes on board replacements.
-class PlanningDetail extends ChangeNotifier {
+class ItemDetail extends ChangeNotifier {
   /// Begins the reads and observes only this board.
-  PlanningDetail(this.board, this.storyId, this.issueId) {
+  ItemDetail(this.board, this.storyId, this.issueId) {
     board.addListener(_boardChanged);
     _snapshot = board.snapshot;
     unawaited(reload());
   }
 
   /// The original provider and project.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The story from which this destination was opened.
   final String storyId;
@@ -24,13 +24,13 @@ class PlanningDetail extends ChangeNotifier {
   final String? issueId;
 
   /// The standalone story from the last completed read group.
-  PlanStoryDetail? story;
+  StoryDetail? story;
 
   /// The issue list from that same completed read group.
-  PlanIssueList? issues;
+  IssueList? issues;
 
   /// The standalone issue from that same completed read group.
-  PlanIssueDetail? issue;
+  IssueDetail? issue;
 
   /// The failure to read the story, with the daemon's words intact.
   String? storyProblem;
@@ -51,11 +51,11 @@ class PlanningDetail extends ChangeNotifier {
   bool loading = true;
 
   /// The matching board row while the first standalone story read is pending.
-  PlanStory? get boardStory =>
+  BoardStory? get boardStory =>
       loading && story == null ? board.stories.where((story) => story.id == storyId).firstOrNull : null;
 
   /// The issue move in flight on the board.
-  Map<String, PendingPlanningMove> get pendingMoves => board.pendingIssues;
+  Map<String, PendingMove> get pendingMoves => board.pendingIssues;
 
   /// Why the last move was not made, from the board.
   String? get moveProblem => board.moveProblem;
@@ -67,7 +67,7 @@ class PlanningDetail extends ChangeNotifier {
   bool get saving => board.saving;
 
   /// States that a person may request for [issue], in the configured workflow order.
-  List<PlanState> moveStatesOf(PlanIssue issue) =>
+  List<BoardState> moveStatesOf(BoardIssue issue) =>
       board.states.where((state) => state.name.isNotEmpty && board.issueMayEnter(issue, state)).toList();
 
   /// Why an issue cannot be moved now.
@@ -138,7 +138,7 @@ class PlanningDetail extends ChangeNotifier {
     notifyListeners();
   }
 
-  PlanningSnapshot? _snapshot;
+  BoardSnapshot? _snapshot;
   int _generation = 0;
   bool _disposed = false;
 
@@ -175,15 +175,15 @@ class PlanningDetail extends ChangeNotifier {
     bool current() => !_disposed && !board.disposed && generation == _generation;
     loading = true;
     notifyListeners();
-    PlanStoryDetail? nextStory;
-    PlanIssueList? nextIssues;
-    PlanIssueDetail? nextIssue;
+    StoryDetail? nextStory;
+    IssueList? nextIssues;
+    IssueDetail? nextIssue;
     String? storyError, issuesError, issueError;
 
     Future<void> readStory(String id) async {
       try {
         if (id.isEmpty) throw const FormatException('The planner did not report a story identifier.');
-        final reply = await board.backend.getStory(board.project, id);
+        final reply = await board.tracker.getStory(board.project, id);
         if (reply.story?.id != id) throw const FormatException('The planner did not return the requested story.');
         nextStory = reply;
       } catch (error) {
@@ -194,7 +194,7 @@ class PlanningDetail extends ChangeNotifier {
     if (issueId case final id?) {
       try {
         if (id.isEmpty) throw const FormatException('The planner did not report an issue identifier.');
-        final reply = await board.backend.getIssue(board.project, id);
+        final reply = await board.tracker.getIssue(board.project, id);
         if (reply.issue?.id != id) throw const FormatException('The planner did not return the requested issue.');
         nextIssue = reply;
       } catch (error) {
@@ -208,7 +208,7 @@ class PlanningDetail extends ChangeNotifier {
       await readStory(storyId);
       if (!current()) return;
       try {
-        nextIssues = await board.backend.listStoryIssues(board.project, storyId);
+        nextIssues = await board.tracker.listStoryIssues(board.project, storyId);
       } catch (error) {
         issuesError = 'Issue list: ${planningFailureWords(error)}';
       }

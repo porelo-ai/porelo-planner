@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -28,16 +29,15 @@ class _Host extends ChangeNotifier implements PlanningHost {
 
 class _Tasks implements PlanningTaskChanges {
   @override
-  String? unavailable(PlanningBoard board, String task) => 'not known here';
+  String? unavailable(ProjectBoard board, String task) => 'not known here';
 
   @override
-  void open(PlanningBoard board, String task) {}
+  void open(ProjectBoard board, String task) {}
 }
 
 class _Agents implements PlanningAgents {
   @override
-  Future<BlockAgents> on(PlanningSource source) async =>
-      const BlockAgents([BlockAgent('agent', choice: Text('agent'))]);
+  Future<BlockAgents> on(PlannerSource source) async => const BlockAgents([BlockAgent('agent', choice: Text('agent'))]);
 }
 
 void main() {
@@ -47,7 +47,7 @@ void main() {
       ..physicalSize = const Size(1280, 800)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final boards = PlanningBoards(FakePlanningClient([provider('local', FakePlanningSource(smallBoard()))]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', FakePlanningSource(smallBoard()))]));
     addTearDown(boards.dispose);
     final host = _Host();
     await tester.pumpWidget(

@@ -9,11 +9,11 @@ Future<void> _turn() => Future<void>.delayed(Duration.zero);
 
 void main() {
   late MockPlanningSource backend;
-  late PlanningBoard board;
+  late ProjectBoard board;
   late StoryWork work;
   setUp(() async {
     backend = MockPlanningSource();
-    board = PlanningBoard(backend, 'checkout');
+    board = ProjectBoard(backend, 'checkout', planner: backend);
     await _turn();
     work = planningStoryWork(board, board.stories.firstWhere((story) => story.id == 'ST292'), 'Implementing');
     await work.load();

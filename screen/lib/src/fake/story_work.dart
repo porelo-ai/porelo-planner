@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../shared/models.dart' show planReasonNeedsAttention, planningHelper;
+import '../plans/run_models.dart' show planReasonNeedsAttention, planningHelper;
 import '../plans/story_work_order.dart';
 import 'planning_moves.dart';
 import 'refusal.dart';

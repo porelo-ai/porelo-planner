@@ -8,7 +8,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/shared/hooks.dart';
 import 'package:porelo_planning/src/shared/http/planning_json.dart';
-import 'package:porelo_planning/src/shared/models.dart';
+import 'package:porelo_planning/src/board/board_models.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
@@ -24,11 +24,11 @@ Map<String, dynamic> _plan() =>
 const _missing = {'kind': 'HOMESERVER_MISSING'};
 
 /// A board of the mock's stories whose source serves the mock plan, under [installation] where one is given.
-Future<(MockPlanningSource, PlanningBoard)> _board(WidgetTester tester, {Map<String, dynamic>? installation}) async {
+Future<(MockPlanningSource, ProjectBoard)> _board(WidgetTester tester, {Map<String, dynamic>? installation}) async {
   final source = MockPlanningSource();
   source.boards['demo'] = {...mockPlanningBoard(), 'installation': ?installation};
   source.plans['demo'] = _plan();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -61,7 +61,7 @@ const _notOpened = Key('plans-need-homeserver not-opened');
 /// showing it again. [host] and [provider] are the window and the board's machine.
 Future<void> _show(
   WidgetTester tester,
-  PlanningBoard board, {
+  ProjectBoard board, {
   double width = 1600,
   PlanningHost? host,
   String provider = '',
@@ -399,7 +399,7 @@ void main() {
     final source = MockPlanningSource()..boardGate = Completer<void>();
     source.boards['demo'] = {...mockPlanningBoard(), 'installation': _missing};
     source.plans['demo'] = _plan();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await t.runAsync(source.end);
@@ -419,7 +419,7 @@ void main() {
     final source = MockPlanningSource()
       ..failure = const PlanningRefusal('PlannerUnreachable', {}, 'The planner cannot be reached.');
     source.plans['demo'] = _plan();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await t.runAsync(source.end);
@@ -451,17 +451,17 @@ void main() {
     test('the served workflow and board name the homeserver installed', () {
       for (final name in ['workflow.json', 'board-event.json']) {
         final json = jsonDecode(File('test/served/mock/$name').readAsStringSync()) as Map<String, dynamic>;
-        final snapshot = PlanningSnapshot.from(json);
-        expect(snapshot.installation, const PlanInstallation.ready(), reason: name);
+        final snapshot = BoardSnapshot.from(json);
+        expect(snapshot.installation, const MachineInstallation.ready(), reason: name);
         expect(snapshot.plansNeedHomeserver, isFalse, reason: name);
       }
     });
 
     // Harm: an older planner that names no installation hides every plan.
     test('a board that names no installation or an unknown kind hides no plan', () {
-      expect(PlanningSnapshot.from(const {'revision': 'r1'}).plansNeedHomeserver, isFalse);
+      expect(BoardSnapshot.from(const {'revision': 'r1'}).plansNeedHomeserver, isFalse);
       expect(
-        PlanningSnapshot.from(const {
+        BoardSnapshot.from(const {
           'revision': 'r1',
           'installation': {'kind': 'OTHER'},
         }).plansNeedHomeserver,
@@ -487,22 +487,22 @@ void main() {
         'removedIssues': const <Object?>[],
         'installation': _missing,
       });
-      expect(PlanningSnapshot.from(merged!).installation, const PlanInstallation.homeserverMissing());
+      expect(BoardSnapshot.from(merged!).installation, const MachineInstallation.homeserverMissing());
     });
 
     // Harm: a kind the screen does not know keeps an earlier missing homeserver, so the plan stays hidden; or a read
     // that names none drops the missing one, so the plan is asked for and refused.
     test('a later read with an unknown kind names the homeserver installed, and one without it keeps the earlier', () {
-      final missing = PlanningSnapshot.from(const {'revision': 'r1', 'installation': _missing});
-      final unknown = PlanningSnapshot.from(const {
+      final missing = BoardSnapshot.from(const {'revision': 'r1', 'installation': _missing});
+      final unknown = BoardSnapshot.from(const {
         'revision': 'r2',
         'installation': {'kind': 'OTHER'},
       });
-      final absent = PlanningSnapshot.from(const {'revision': 'r2'});
-      expect(PlanningSnapshot.keeping(unknown, missing).installation, const PlanInstallation.ready());
-      expect(PlanningSnapshot.fromParts(missing, unknown).installation, const PlanInstallation.ready());
-      expect(PlanningSnapshot.keeping(absent, missing).installation, missing.installation);
-      expect(PlanningSnapshot.fromParts(missing, absent).installation, missing.installation);
+      final absent = BoardSnapshot.from(const {'revision': 'r2'});
+      expect(BoardSnapshot.keeping(unknown, missing).installation, const MachineInstallation.ready());
+      expect(BoardSnapshot.fromParts(missing, unknown).installation, const MachineInstallation.ready());
+      expect(BoardSnapshot.keeping(absent, missing).installation, missing.installation);
+      expect(BoardSnapshot.fromParts(missing, absent).installation, missing.installation);
     });
 
     // Harm: a delta that leaves the installation out drops the missing one, so the plan is asked for and refused.
@@ -518,7 +518,7 @@ void main() {
         'noStory': const <Object?>[],
         'removedIssues': const <Object?>[],
       });
-      expect(PlanningSnapshot.from(merged!).installation, const PlanInstallation.homeserverMissing());
+      expect(BoardSnapshot.from(merged!).installation, const MachineInstallation.homeserverMissing());
     });
 
     // Harm: a refusal of another name hides the plans behind the homeserver's notice.

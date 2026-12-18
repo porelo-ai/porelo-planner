@@ -1,11 +1,11 @@
 part of 'planning_board.dart';
 
 /// What the board shows of its board: the lists, the cards of a column, the search and the folds, and what a move may enter.
-extension BoardViewing on PlanningBoard {
+extension BoardViewing on ProjectBoard {
   /// The versions the board shows of [story], each of its issues and their sub-issues, and of [more], by id: what a
   /// decision over the story's work saw.
   Map<String, String> seenOfStory(String story, [Iterable<String> more = const []]) {
-    final issues = snapshot?.stories.where((each) => each.id == story).firstOrNull?.issues ?? const <PlanIssue>[];
+    final issues = snapshot?.stories.where((each) => each.id == story).firstOrNull?.issues ?? const <BoardIssue>[];
     final ids = {for (final issue in issues) issue.id};
     return seenOf({
       story,
@@ -20,7 +20,7 @@ extension BoardViewing on PlanningBoard {
   List<String> get repositories => _repositories;
 
   /// What the last whole board found wrong in the project's repositories themselves; empty before one named it.
-  List<PlanRepositoryWarning> get repositoryWarnings => _repositoryWarnings;
+  List<RepositoryWarning> get repositoryWarnings => _repositoryWarnings;
 
   /// Priorities chosen and not yet carried by the board, by story.
   Map<String, String> get pendingPriorities => {
@@ -33,10 +33,10 @@ extension BoardViewing on PlanningBoard {
   };
 
   /// The saves the planner keeps for the person, as the last held-save read named them; empty when none.
-  List<PlanHeldSave> get heldSaves => _heldSaves;
+  List<HeldSave> get heldSaves => _heldSaves;
 
   /// The displayed destination: the target of this window's move until the board shows it ended.
-  String displayedState(PlanStory story) {
+  String displayedState(BoardStory story) {
     final move = _pending[story.id];
     final destination = move == null ? null : state(move.to);
     return move != null && destination != null && phases.any((phase) => phase.states.contains(move.to))
@@ -61,8 +61,8 @@ extension BoardViewing on PlanningBoard {
   }
 
   /// Whether the Reopen box takes [story]: it is shown closed and no warning holds it.
-  bool reopens(PlanStory story) =>
-      !PlanWarning.holdingChange(story.warnings) && state(displayedState(story))?.kind == 'CLOSED';
+  bool reopens(BoardStory story) =>
+      !BoardWarning.holdingChange(story.warnings) && state(displayedState(story))?.kind == 'CLOSED';
 
   Future<void> _move(String id, String to, {String? revision, bool reopening = false}) async {
     if (_disposed || !takesMoves) return;
@@ -73,7 +73,7 @@ extension BoardViewing on PlanningBoard {
     if (!reopening && !{'WAITING', 'REVIEW', 'CLOSED'}.contains(target.kind)) return;
     if (!reopening && !storyMayEnter(story, target)) {
       // A move the board offers no drop for is not sent; one a warning holds is said.
-      if (PlanningBoard.heldBy(story.warnings, change: true) case final held?) return refuseMove(id, held);
+      if (ProjectBoard.heldBy(story.warnings, change: true) case final held?) return refuseMove(id, held);
       return;
     }
     if (snapshot!.revision.isEmpty) {
@@ -83,11 +83,11 @@ extension BoardViewing on PlanningBoard {
     }
     // Against where the card is shown: a move back while its move is out is its next move.
     if (to == displayedState(story) || _oneAtATime(id, queues: true)) return;
-    await _moveNow(id, PlanningStoryMove(id, to), PendingPlanningMove(story.state, to), revision: revision);
+    await _moveNow(id, StoryMove(id, to), PendingMove(story.state, to), revision: revision);
   }
 
   /// The issue move in flight, by issue id.
-  Map<String, PendingPlanningMove> get pendingIssues => {
+  Map<String, PendingMove> get pendingIssues => {
     for (final entry in pending.entries)
       if (entry.value.isIssue) entry.key.substring('issue '.length): entry.value,
   };
@@ -96,9 +96,9 @@ extension BoardViewing on PlanningBoard {
   /// person works, or for an agent's issue no run of this planner works, which shows work started elsewhere.
   /// An issue a warning holds may only leave a state the workflow does not have, as [storyMayEnter] says; one whose
   /// tracker disagrees with its state may enter the state it shows, which sets it right.
-  bool issueMayEnter(PlanIssue issue, PlanState? target) =>
+  bool issueMayEnter(BoardIssue issue, BoardState? target) =>
       target != null &&
-      (PlanWarning.holdingChange(issue.warnings)
+      (BoardWarning.holdingChange(issue.warnings)
           ? _heldMayEnter(issue.state, issue.warnings, target)
           : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
 
@@ -109,9 +109,9 @@ extension BoardViewing on PlanningBoard {
   /// a waiting one; the Reopen box goes through [reopen], whatever the first state's kind. A story a warning holds may
   /// only leave a state the workflow does not have, into a closed state, which sets it right; the planner refuses it
   /// every other move.
-  bool storyMayEnter(PlanStory story, PlanState? target) {
+  bool storyMayEnter(BoardStory story, BoardState? target) {
     if (target == null) return false;
-    if (PlanWarning.holdingChange(story.warnings)) {
+    if (BoardWarning.holdingChange(story.warnings)) {
       return _heldMayEnter(story.state, story.warnings, target) && target.kind == 'CLOSED';
     }
     // Judged where the card is shown, so a card whose close is still out is offered its reopen.
@@ -126,7 +126,7 @@ extension BoardViewing on PlanningBoard {
   }
 
   /// The state a closed story is reopened into: the workflow's first.
-  PlanState? get reopenTo => states.firstOrNull;
+  BoardState? get reopenTo => states.firstOrNull;
 
   /// Whether [from] stands before [to] in the workflow's order, in any phase.
   bool _before(String from, String to) {
@@ -138,23 +138,23 @@ extension BoardViewing on PlanningBoard {
   /// Whether an item standing in [from] that one of its [warnings] holds may still enter [target]: only into a waiting
   /// or closed state, since a working one would start its work, and only out of a state the workflow does not have
   /// that its one holding warning is about; a second holding warning, such as an id named twice, holds the move too.
-  bool _heldMayEnter(String from, List<PlanWarning> warnings, PlanState target) =>
+  bool _heldMayEnter(String from, List<BoardWarning> warnings, BoardState target) =>
       _leaves(from, warnings) && (target.waits || target.kind == 'CLOSED');
 
   /// Whether an item standing in [from] may move out of it although its [warnings] hold it: its state is none of the
   /// workflow's, and only one warning holds it, the one about that state.
-  bool _leaves(String from, List<PlanWarning> warnings) =>
+  bool _leaves(String from, List<BoardWarning> warnings) =>
       state(from) == null && warnings.where((warning) => warning.holdsChange).length == 1;
 
   /// Whether an item standing in [from] is held where it stands: one of its [warnings] holds it, and no move out of a
   /// state the workflow does not have is open to it, so it takes no drag.
-  bool heldInPlace(String from, List<PlanWarning> warnings) =>
-      PlanWarning.holdingChange(warnings) && !_leaves(from, warnings);
+  bool heldInPlace(String from, List<BoardWarning> warnings) =>
+      BoardWarning.holdingChange(warnings) && !_leaves(from, warnings);
 
   /// Whether a run of this planner works [issue] now: at work on it, or a run of a story holding it or its parent
   /// with a task at work or not ended. A story whose work was not reported counts as one, so no move goes beside a
   /// run the screen cannot see; the planner's refusal is the last word on offers the screen does not show.
-  bool runHolds(PlanIssue issue) =>
+  bool runHolds(BoardIssue issue) =>
       issue.atWork == true ||
       stories.any(
         (story) =>
@@ -162,22 +162,22 @@ extension BoardViewing on PlanningBoard {
             story.issues.any((each) => each.id == issue.id || issue.parent != null && each.id == issue.parent),
       );
 
-  static bool _working(PlanWork? work) =>
+  static bool _working(StoryRun? work) =>
       work != null && (work.atWork != false || work.tasks.any((task) => task.ended == null));
 
   /// Whether every issue of [story] in a working state is one a person works, so no run is missing for it.
-  bool workedByHand(PlanStory story) {
+  bool workedByHand(BoardStory story) {
     final working = story.issues.where((issue) => state(issue.state)?.kind == 'WORKING');
     return working.isNotEmpty && working.every((issue) => issue.byHand);
   }
 
   /// The issues in no story the board shown names, at its revision.
-  List<PlanIssue> get noStory => snapshot?.noStory ?? const [];
+  List<BoardIssue> get noStory => snapshot?.noStory ?? const [];
 
   /// Issues in no story shown in [name], where a move of this window not yet ended takes them, under the board's
   /// search and priority filter; they have no story priority.
-  List<PlanIssue> noStoryIn(String name) {
-    if (preferences.priority.maximum != null && PlanningBoard.rank(null) > preferences.priority.maximum!) {
+  List<BoardIssue> noStoryIn(String name) {
+    if (preferences.priority.maximum != null && ProjectBoard.rank(null) > preferences.priority.maximum!) {
       return const [];
     }
     final query = preferences.search.trim().toLowerCase();
@@ -191,10 +191,10 @@ extension BoardViewing on PlanningBoard {
   }
 
   /// The open issues of the project's repositories that are no items of the project, which the screen only shows.
-  List<PlanUnlistedIssue> get unlisted => snapshot?.unlisted ?? const [];
+  List<UnlistedIssue> get unlisted => snapshot?.unlisted ?? const [];
 
   /// Each breach of the stories' rules the last whole board named; only shown, it holds no move back.
-  List<PlanRuleBreach> get rules => snapshot?.rules ?? const [];
+  List<RuleBreach> get rules => snapshot?.rules ?? const [];
 
   /// The words of each breach of the stories' rules naming [item]; empty when it breaks none.
   List<String> rulesOf(String item) => [
@@ -211,13 +211,13 @@ extension BoardViewing on PlanningBoard {
   bool waitsOnItsSave(String id) => _pending[id]?.unanswered == true;
 
   /// The reported states, without inventing any workflow.
-  List<PlanState> get states => snapshot?.states ?? const [];
+  List<BoardState> get states => snapshot?.states ?? const [];
 
   /// The reported phases.
-  List<PlanPhase> get phases => snapshot?.phases ?? const [];
+  List<BoardPhase> get phases => snapshot?.phases ?? const [];
 
   /// The reported stories, independent of the filters.
-  List<PlanStory> get stories => snapshot?.stories ?? const [];
+  List<BoardStory> get stories => snapshot?.stories ?? const [];
 
   /// Stories with reported active tasks; lost working records keep the count unknown.
   int? get workingCount {
@@ -235,10 +235,10 @@ extension BoardViewing on PlanningBoard {
   }
 
   /// The reported state with this name, if any.
-  PlanState? state(String name) => states.where((state) => state.name == name).firstOrNull;
+  BoardState? state(String name) => states.where((state) => state.name == name).firstOrNull;
 
   /// The states of a phase, working first and otherwise in workflow order.
-  List<PlanState> statesIn(PlanPhase phase) {
+  List<BoardState> statesIn(BoardPhase phase) {
     final listed = states.where((state) => phase.states.contains(state.name)).toList();
     return [...listed.where((state) => state.kind == 'WORKING'), ...listed.where((state) => state.kind != 'WORKING')];
   }
@@ -248,7 +248,7 @@ extension BoardViewing on PlanningBoard {
   /// Each story's words for the search and its number for the order, made once per story read.
   static final _keys = Expando<(String, String, int?)>('story keys');
 
-  static (String, String, int?) _keysOf(PlanStory story) => _keys[story] ??= (
+  static (String, String, int?) _keysOf(BoardStory story) => _keys[story] ??= (
     story.id.toLowerCase(),
     story.title.toLowerCase(),
     int.tryParse(_trailingNumber.firstMatch(story.id)?.group(0) ?? ''),
@@ -257,25 +257,25 @@ extension BoardViewing on PlanningBoard {
   /// Each story's issues with their words for the search, made once per story read.
   static final _issueKeys = Expando<List<(String, String, String)>>('issue keys');
 
-  static List<(String, String, String)> _issueKeysOf(PlanStory story) => _issueKeys[story] ??= [
+  static List<(String, String, String)> _issueKeysOf(BoardStory story) => _issueKeys[story] ??= [
     for (final issue in story.issues) (issue.id, issue.id.toLowerCase(), issue.title.toLowerCase()),
   ];
 
-  static Iterable<String> _issuesFound(PlanStory story, String query) => query.isEmpty
+  static Iterable<String> _issuesFound(BoardStory story, String query) => query.isEmpty
       ? const []
       : _issueKeysOf(story).where((keys) => keys.$2.contains(query) || keys.$3.contains(query)).map((keys) => keys.$1);
 
-  bool _matches(PlanStory story, String query) {
+  bool _matches(BoardStory story, String query) {
     final keys = _keysOf(story);
     return (preferences.priority.maximum == null ||
-            PlanningBoard.rank(story.priority) <= preferences.priority.maximum!) &&
+            ProjectBoard.rank(story.priority) <= preferences.priority.maximum!) &&
         (query.isEmpty || keys.$1.contains(query) || keys.$2.contains(query) || _issuesFound(story, query).isNotEmpty);
   }
 
-  List<PlanStory> _sort(Iterable<PlanStory> stories) {
+  List<BoardStory> _sort(Iterable<BoardStory> stories) {
     final query = preferences.search.trim().toLowerCase();
     return stories.where((story) => _matches(story, query)).toList()..sort((a, b) {
-      final priority = PlanningBoard.rank(a.priority).compareTo(PlanningBoard.rank(b.priority));
+      final priority = ProjectBoard.rank(a.priority).compareTo(ProjectBoard.rank(b.priority));
       if (priority != 0) return priority;
       final left = _keysOf(a).$3, right = _keysOf(b).$3;
       return left != null && right != null && left != right ? left.compareTo(right) : a.id.compareTo(b.id);
@@ -283,7 +283,7 @@ extension BoardViewing on PlanningBoard {
   }
 
   /// The filtered, sorted stories of exactly this reported state.
-  List<PlanStory> cards(String name) {
+  List<BoardStory> cards(String name) {
     final inputs = <Object?>[
       snapshot,
       preferences.search,
@@ -292,17 +292,17 @@ extension BoardViewing on PlanningBoard {
     ];
     final columns = _columns;
     if (columns != null && listEquals(columns.$1, inputs)) return columns.$2[name] ?? const [];
-    final grouped = <String, List<PlanStory>>{};
+    final grouped = <String, List<BoardStory>>{};
     for (final story in stories) {
       (grouped[displayedState(story)] ??= []).add(story);
     }
-    final sorted = {for (final entry in grouped.entries) entry.key: List<PlanStory>.unmodifiable(_sort(entry.value))};
+    final sorted = {for (final entry in grouped.entries) entry.key: List<BoardStory>.unmodifiable(_sort(entry.value))};
     _columns = (inputs, sorted);
     return sorted[name] ?? const [];
   }
 
   /// Stories whose state is missing from the column configuration, kept visible with an explanation.
-  List<PlanStory> get unplaced {
+  List<BoardStory> get unplaced {
     final inputs = <Object?>[
       snapshot,
       preferences.search,
@@ -312,7 +312,7 @@ extension BoardViewing on PlanningBoard {
     final known = _unplaced;
     if (known != null && listEquals(known.$1, inputs)) return known.$2;
     final placed = {for (final phase in phases) ...phase.states};
-    final sorted = List<PlanStory>.unmodifiable(
+    final sorted = List<BoardStory>.unmodifiable(
       _sort(stories.where((story) => state(displayedState(story)) == null || !placed.contains(displayedState(story)))),
     );
     _unplaced = (inputs, sorted);
@@ -333,7 +333,7 @@ extension BoardViewing on PlanningBoard {
   }
 
   /// Updates the priority filter.
-  void filter(PlanningPriority priority) {
+  void filter(PriorityLimit priority) {
     preferences.priority = priority;
     _changed();
   }

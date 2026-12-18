@@ -86,9 +86,9 @@ Map<String, dynamic> _board({
   'repositories': ['repo'],
 };
 
-Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, Map<String, dynamic> data) async {
+Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, Map<String, dynamic> data) async {
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -99,7 +99,7 @@ Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, Map<Strin
 
 Future<void> _show(
   WidgetTester tester,
-  PlanningBoard board, {
+  ProjectBoard board, {
   ValueChanged<String>? onIssue,
   Future<void> Function(Uri)? openLink,
 }) async {
@@ -107,7 +107,7 @@ Future<void> _show(
     ..physicalSize = const Size(1280, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final detail = PlanningDetail(board, 'ST1', null);
+  final detail = ItemDetail(board, 'ST1', null);
   addTearDown(detail.dispose);
   await tester.pumpWidget(
     MaterialApp(
@@ -115,7 +115,7 @@ Future<void> _show(
         body: SingleChildScrollView(
           child: ListenableBuilder(
             listenable: detail,
-            builder: (_, _) => PlanningStoryView(
+            builder: (_, _) => BoardStoryView(
               detail: detail,
               onIssue: onIssue ?? (_) {},
               onTask: (_) {},
@@ -291,7 +291,7 @@ void main() {
         ],
       );
     final host = TestHost();
-    final boards = PlanningBoards(FakePlanningClient([provider('local', source)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
     addTearDown(() async {
       boards.dispose();
       await tester.runAsync(source.end);

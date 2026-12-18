@@ -115,7 +115,7 @@ PlanningStartHooks _hooks({PlanningPress? press}) => PlanningStartHooks(
 
 void main() {
   late MockPlanningSource backend;
-  late PlanningBoard board;
+  late ProjectBoard board;
   final opened = <PlanningAttention>[];
 
   Future<void> open(
@@ -126,7 +126,7 @@ void main() {
     MockPlanningSource? source,
   }) async {
     backend = (source ?? MockPlanningSource())..boards['checkout'] = served ?? _board(reason);
-    board = PlanningBoard(backend, 'checkout')
+    board = ProjectBoard(backend, 'checkout', planner: backend)
       ..startHooks = hooks
       ..taskChanges = changes;
     await Future<void>.delayed(Duration.zero);
@@ -142,7 +142,7 @@ void main() {
       await backend.end();
     });
     final row =
-        shown ?? PlanningBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+        shown ?? MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -466,7 +466,7 @@ void main() {
       provider('local', source, project: 'checkout'),
       provider('remote', MockPlanningSource(), project: 'checkout', connected: false),
     ]);
-    final boards = PlanningBoards(client, press: null, agents: FakeAgents());
+    final boards = MachineBoards(client, press: null, agents: FakeAgents());
     addTearDown(() async {
       boards.dispose();
       await source.end();
@@ -485,7 +485,7 @@ void main() {
   test('a board follows the limits of the source it is made from, read after the boards were made', () async {
     final plain = MockPlanningSource()..boards['checkout'] = _board('STOPPED');
     final client = FakePlanningClient([provider('local', plain, project: 'checkout')]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     final limits = PlanningLimits(services: 1.5);
     final source = _LimitedSource(limits)..boards['checkout'] = _board('STOPPED');
     addTearDown(() async {
@@ -509,7 +509,7 @@ void main() {
     final source = MockPlanningSource()..boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE');
     final client = FakePlanningClient([provider('local', source, project: 'checkout')]);
     const changes = NoTasks();
-    final boards = PlanningBoards(client, press: null, agents: FakeAgents(), taskChanges: changes);
+    final boards = MachineBoards(client, press: null, agents: FakeAgents(), taskChanges: changes);
     addTearDown(() async {
       boards.dispose();
       await source.end();
@@ -529,7 +529,7 @@ void main() {
   // Harm: a board made without the window's task changes cannot stop a run, though the planner stops its tasks itself.
   test('a board with no task changes still offers Stop work for raised work', () async {
     final source = MockPlanningSource()..boards['checkout'] = _board('NEXT_STEP_UNAVAILABLE');
-    final board = PlanningBoard(source, 'checkout');
+    final board = ProjectBoard(source, 'checkout', planner: source);
     addTearDown(() async {
       board.dispose();
       await source.end();

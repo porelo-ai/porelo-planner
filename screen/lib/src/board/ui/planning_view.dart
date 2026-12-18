@@ -23,18 +23,18 @@ import '../../shared/ui/style.dart';
 
 /// The planning board of one project as a page: its toolbar, its figures, what went wrong, and its phases of
 /// stories as columns.
-class BoardView extends StatefulWidget {
+class BoardPage extends StatefulWidget {
   /// Takes what the planning screen gives the board page.
-  const BoardView({required this.settings, super.key});
+  const BoardPage({required this.settings, super.key});
 
   /// What the planning screen gives the page.
   final BoardSettings settings;
 
   @override
-  State<BoardView> createState() => _BoardViewState();
+  State<BoardPage> createState() => _BoardPageState();
 }
 
-class _BoardViewState extends State<BoardView> {
+class _BoardPageState extends State<BoardPage> {
   late final BoardViewModel model = BoardViewModel(
     settings: widget.settings,
     context: () => context,
@@ -43,7 +43,7 @@ class _BoardViewState extends State<BoardView> {
   );
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   @override
   void dispose() {
@@ -72,7 +72,7 @@ class _BoardViewState extends State<BoardView> {
     builder: (context, _) {
       if (board.unsupported) {
         return Center(
-          child: Text('${board.backend.label} does not offer planning.', key: const Key('planning-no-planning')),
+          child: Text('${board.tracker.label} does not offer planning.', key: const Key('planning-no-planning')),
         );
       }
       model.showAsked();
@@ -98,7 +98,7 @@ class _BoardViewState extends State<BoardView> {
                     children: [
                       ?model.settings.pageNote,
                       ItemsDirectoryHeader(board: board, choose: model.settings.chooseDirectory),
-                      PlanningRepositoryWarnings(board: board),
+                      BoardRepositoryWarnings(board: board),
                       BoardToolbar(model: model),
                       if (model.added case final added?) Text(added, key: const Key('planning-new-issue-added')),
                       if (model.discussionWaits case final waits?)
@@ -107,7 +107,7 @@ class _BoardViewState extends State<BoardView> {
                         Text(value, key: Key('planning-start-waits $key')),
                       if (model.filter.offered) ...[BoardSummary(model: model), ...filterNotes(model)],
                       if (!model.filter.offered && board.rules.isNotEmpty) NotesMarker(model: model),
-                      if (model.rulesOpen && board.rules.isNotEmpty) PlanningNotes(model: model),
+                      if (model.rulesOpen && board.rules.isNotEmpty) BoardNotes(model: model),
                       for (final problem in model.settings.providerProblems) FailureLine(problem),
                       if (board.catchingUp)
                         const Text('Catching up with the planner’s changes…', key: Key('planning-catching-up')),
@@ -163,7 +163,7 @@ class _BoardViewState extends State<BoardView> {
                       // Without the figures' line, a Reload's read stands on a line of its own.
                       if (!model.filter.offered && (board.snapshot != null || board.problem != null))
                         ReloadProgress(model: model),
-                      PlanningMoveWarningPanel(key: model.panel, board: board, buttons: false),
+                      BoardMoveWarningPanel(key: model.panel, board: board, buttons: false),
                       if (board.snapshot == null && board.problem == null)
                         switch (board.loading) {
                           final load? => LoadProgress(load: load),
@@ -181,7 +181,7 @@ class _BoardViewState extends State<BoardView> {
                 ),
               ),
             ),
-            PlanningMoveButtons(board: board),
+            BoardMoveButtons(board: board),
             const SizedBox(height: Space.normal),
             Expanded(
               child: board.snapshot == null

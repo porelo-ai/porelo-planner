@@ -9,7 +9,7 @@ import 'support/story_work_support.dart';
 
 /// A board of one story whose planner names [unlisted] as the issues outside the project, shown through [host]; its
 /// source and boards.
-Future<(MockPlanningSource, PlanningBoards)> _showBoard(
+Future<(MockPlanningSource, MachineBoards)> _showBoard(
   WidgetTester tester,
   TestHost host, {
   List<Map<String, Object?>>? unlisted,
@@ -37,10 +37,10 @@ Future<(MockPlanningSource, PlanningBoards)> _showBoard(
     'unlisted': ?unlisted,
   };
   final providers = [
-    PlanningProvider(name: 'local', connected: true, projects: ['checkout'], source: backend),
+    PlanningProvider(name: 'local', connected: true, projects: ['checkout'], tracker: backend, planner: backend),
   ];
   final client = MockPlanningClient(() => providers, currentProvider: () => 'local');
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();

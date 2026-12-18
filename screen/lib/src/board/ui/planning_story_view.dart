@@ -3,10 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../shared/client.dart';
-
 import '../issue_filter.dart';
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
 import '../story_groups.dart';
@@ -22,11 +21,12 @@ import 'planning_text.dart';
 import 'planning_move_warning.dart';
 import '../../plans/ui/story_work_attention.dart';
 import '../../shared/ui/style.dart';
+import '../tracker_source.dart';
 
 /// The machine's standalone story and separately read issue list.
-class PlanningStoryView extends StatefulWidget {
+class BoardStoryView extends StatefulWidget {
   /// Opens issues and tasks on this story's own provider.
-  const PlanningStoryView({
+  const BoardStoryView({
     required this.detail,
     required this.onIssue,
     required this.onTask,
@@ -40,7 +40,7 @@ class PlanningStoryView extends StatefulWidget {
   final void Function(String issue, String to)? onStartIssue;
 
   /// The retained reads.
-  final PlanningDetail detail;
+  final ItemDetail detail;
 
   /// Opens an issue row.
   final ValueChanged<String> onIssue;
@@ -55,26 +55,26 @@ class PlanningStoryView extends StatefulWidget {
   final Future<void> Function(Uri) openLink;
 
   @override
-  State<PlanningStoryView> createState() => _PlanningStoryViewState();
+  State<BoardStoryView> createState() => _BoardStoryViewState();
 }
 
-class _PlanningStoryViewState extends State<PlanningStoryView> {
-  PlanningDetail get detail => widget.detail;
+class _BoardStoryViewState extends State<BoardStoryView> {
+  ItemDetail get detail => widget.detail;
   ValueChanged<String> get onIssue => widget.onIssue;
   ValueChanged<String> get onTask => widget.onTask;
   String? Function(String) get taskUnavailable => widget.taskUnavailable;
   Future<void> Function(Uri) get openLink => widget.openLink;
   void Function(String issue, String to)? get onStartIssue => widget.onStartIssue;
 
-  PlanningPreferences get _preferences => detail.board.preferences;
+  BoardPreferences get _preferences => detail.board.preferences;
 
   /// This story's search and sort, kept by the project's preferences across leaving the page.
-  PlanningIssueFilter get _list => _preferences.issueList(detail.storyId);
+  BoardIssueFilter get _list => _preferences.issueList(detail.storyId);
 
   late final _search = TextEditingController(text: _list.search);
 
   @override
-  void didUpdateWidget(PlanningStoryView old) {
+  void didUpdateWidget(BoardStoryView old) {
     super.didUpdateWidget(old);
     // Another story, board or project's preferences hold another search.
     if (!identical(old.detail, detail)) _search.text = _list.search;
@@ -110,7 +110,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     final reported = detail.issues?.reported ?? boardStory?.issuesReported ?? false;
     final supplied = detail.issues?.supplied ?? boardStory?.issuesReported ?? false;
     final shown = issues == null
-        ? const <PlanIssue>[]
+        ? const <BoardIssue>[]
         : _list.shown(issues, [for (final state in detail.board.states) state.name]);
     final board = detail.board;
     // Every issue of the page too, so a blocker a search hides or the board's list lacks still blocks.
@@ -147,7 +147,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
                       openLink: openLink,
                     ),
                     ?planningLabels(story.id, story.labels),
-                    PlanningLabelsEdit(
+                    BoardLabelsEdit(
                       item: story.id,
                       labels: story.labels,
                       unavailable: detail.labelsSaving
@@ -172,7 +172,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
                   spacing: Space.small,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    PlanningWebLink(link: story.link, label: 'Open story', openLink: openLink),
+                    BoardWebLink(link: story.link, label: 'Open story', openLink: openLink),
                     TextButton.icon(
                       key: Key('planning-story-read-anew ${story.id}'),
                       onPressed: detail.board.readAnewUnavailable(story.id) == null
@@ -193,7 +193,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
           if (detail.moveUnavailable case final reason? when !detail.loading && !detail.saving) Text(reason),
           if (detail.moveProblem case final problem?) Text(problem, key: const Key('planning-move-error')),
           if (detail.moveNotice case final notice?) Text(notice, key: const Key('planning-move-notice')),
-          PlanningMoveWarningPanel(board: detail.board),
+          BoardMoveWarningPanel(board: detail.board),
 
           if (issues == null && !detail.loading && detail.issuesProblem == null) const Text('Issues not reported'),
           if (issues != null) ...[
@@ -237,7 +237,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
               if (story.work!.run case final run?)
                 PlanKeysNotice(board: detail.board, run: run, minutes: storyMinutesLeft(story)),
               for (final task in story.work!.tasks)
-                PlanningTaskLink(
+                BoardTaskLink(
                   name: task.task,
                   onOpen: () => onTask(task.containerId),
                   unavailable: taskUnavailable(task.containerId),
@@ -255,7 +255,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
 
   /// What is still to build of the story, counted from its [issues] as the page lists them with their blockers among
   /// [held]; unknown while the board is not live or where the board does not hold all its issues.
-  Widget _head(BuildContext context, PlanStory story, List<PlanIssue>? issues, List<PlanIssue> held) {
+  Widget _head(BuildContext context, BoardStory story, List<BoardIssue>? issues, List<BoardIssue> held) {
     final board = detail.board;
     final known = planningFiguresKnown(board) && !detail.loading && issues != null && story.issuesWhole;
     final figures = StoryHeadFigures(
@@ -438,7 +438,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     final issue = row.issue;
     final error = Theme.of(context).colorScheme.error;
     // A wait the board also holds as a blocker is shown once, as the blocker.
-    bool onBoard(PlanWait wait) => row.blockers.any(
+    bool onBoard(ItemWait wait) => row.blockers.any(
       (blocker) => blocker.id == wait.reference || (blocker.link.isNotEmpty && blocker.link == wait.link),
     );
     final waits = [
@@ -465,7 +465,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
             child: TextButton(
               key: Key('planning-issue ${issue.id}'),
               // An id that names another issue too opens no page, since no read by that id finds one.
-              onPressed: issue.id.isEmpty || PlanWarning.namesTwice(issue.warnings) ? null : () => onIssue(issue.id),
+              onPressed: issue.id.isEmpty || BoardWarning.namesTwice(issue.warnings) ? null : () => onIssue(issue.id),
               child: Text(planningValue(issue.id)),
             ),
           ),
@@ -541,7 +541,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
   }
 
   /// The description, folded to its heading when the person folded it.
-  Widget _description(BuildContext context, PlanStory story) {
+  Widget _description(BuildContext context, BoardStory story) {
     final folded = _preferences.foldedDescriptions.contains(story.id);
     return planningSection(
       context,
@@ -556,12 +556,12 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
           }),
         ),
       ],
-      [if (!folded) PlanningText(text: story.description, format: story.descriptionFormat, openLink: openLink)],
+      [if (!folded) BoardText(text: story.description, format: story.descriptionFormat, openLink: openLink)],
     );
   }
 
   /// The issue list's head after its title: the count, the search and the sort.
-  List<Widget> _issuesHeading(BuildContext context, List<PlanIssue>? issues) {
+  List<Widget> _issuesHeading(BuildContext context, List<BoardIssue>? issues) {
     if (issues == null || issues.isEmpty) return const [];
     final small = Theme.of(context).textTheme.bodySmall;
     return [
@@ -604,12 +604,12 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
           ),
         ),
       ),
-      PopupMenuButton<PlanningIssueSort>(
+      PopupMenuButton<BoardIssueSort>(
         key: const Key('planning-issue-sort'),
         tooltip: 'Sort issues',
         onSelected: (sort) => setState(() => _list.choose(sort)),
         itemBuilder: (_) => [
-          for (final sort in PlanningIssueSort.values)
+          for (final sort in BoardIssueSort.values)
             PopupMenuItem(value: sort, key: Key('planning-issue-sort-to ${sort.name}'), child: Text(sort.label)),
         ],
         child: Row(
@@ -627,7 +627,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
   Widget _attention(BuildContext context) {
     final board = detail.board;
     final story = board.stories.where((story) => story.id == detail.storyId).firstOrNull;
-    final rows = story == null ? const <PlanningAttention>[] : PlanningBoards.storyAttention(board, story);
+    final rows = story == null ? const <PlanningAttention>[] : MachineBoards.storyAttention(board, story);
     if (rows.isEmpty) return const SizedBox.shrink();
     final causes = {for (final issue in board.runAttention(story!)?.issues ?? const []) issue.issue: issue.causes};
     return planningSection(context, 'Needs attention', [
@@ -639,7 +639,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
                 ? 'The run ended'
                 : '${row.issue!.id}: ${(causes[row.issue!.id] ?? const ['it needs attention']).join(', ')}',
           ),
-          children: [StoryWorkAttentionView(row: row, resolved: false, machine: board.backend.label, openStory: false)],
+          children: [StoryWorkAttentionView(row: row, resolved: false, machine: board.tracker.label, openStory: false)],
         ),
     ]);
   }
@@ -688,7 +688,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
     );
   }
 
-  String? _moveUnavailable(PlanIssue issue) =>
+  String? _moveUnavailable(BoardIssue issue) =>
       detail.moveUnavailable ??
       (detail.board.waitsOnItsSave('issue ${issue.id}')
           ? 'Saving…'
@@ -702,12 +702,12 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
 
   /// The working states an agent's issue may be started toward; a person's issue is moved there by hand instead.
   /// An issue the planner holds starts toward none.
-  List<PlanState> _startStatesOf(PlanIssue issue) =>
-      onStartIssue == null || issue.byHand || PlanWarning.holding(issue.warnings)
+  List<BoardState> _startStatesOf(BoardIssue issue) =>
+      onStartIssue == null || issue.byHand || BoardWarning.holding(issue.warnings)
       ? const []
       : detail.board.states.where((state) => state.kind == 'WORKING' && state.name != issue.state).toList();
 
-  Widget _issueState(BuildContext context, PlanIssue issue) => Column(
+  Widget _issueState(BuildContext context, BoardIssue issue) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -742,7 +742,7 @@ class _PlanningStoryViewState extends State<PlanningStoryView> {
 
   /// The moves and starts [issue] is offered, in a group each, or one group's alone without it. Each entry carries the
   /// state and the board's revision shown when the menu opened; a rebuild while it stands open changes no entry.
-  List<Widget> _issueStateEntries(PlanIssue issue) {
+  List<Widget> _issueStateEntries(BoardIssue issue) {
     final shown = issue.state;
     final revision = detail.board.snapshot?.revision ?? '';
     final moves = <Widget>[

@@ -5,8 +5,8 @@ import 'package:porelo_planning/src/plans.dart';
 
 import 'support/served_story_work.dart';
 
-PlanWorkTask _task([Map<String, dynamic> extra = const {}]) =>
-    PlanWorkTask.from({...servedRunTask(task: 'run-1'), 'held': 0, ...extra});
+RunTask _task([Map<String, dynamic> extra = const {}]) =>
+    RunTask.from({...servedRunTask(task: 'run-1'), 'held': 0, ...extra});
 
 void main() {
   // Harm: a task's role is shown as another one than it was started with, or one the screen cannot read is taken as
@@ -25,7 +25,7 @@ void main() {
       expect(() => _task({'role': role}), throwsFormatException, reason: '$role');
     }
     expect(
-      () => PlanWork.from(servedWork()..['tasks'] = [servedRunTask()..remove('role')]),
+      () => StoryRun.from(servedWork()..['tasks'] = [servedRunTask()..remove('role')]),
       throwsFormatException,
       reason: 'the whole work is refused, not read with a builder in its place',
     );
@@ -210,12 +210,12 @@ void main() {
 
   // Harm: a held count judged or altered by the screen, or one that does not read, breaks the whole run's answer.
   test('the held count is shown as served, 0 included, and as unknown where none was given', () {
-    expect(planningRunFacts(PlanWorkTask.from(servedRunTask())), endsWith('held unknown'));
+    expect(planningRunFacts(RunTask.from(servedRunTask())), endsWith('held unknown'));
     expect(planningRunFacts(_task({'held': 3})), endsWith('held 3'));
     expect(planningRunFacts(_task({'held': 0})), endsWith('held 0'), reason: 'a count read, none held');
     expect(_task({'held': -1}).held, isNull);
     expect(_task({'held': '2'}).held, isNull);
-    expect(PlanWorkTask.from(servedRunTask()).held, isNull, reason: 'a planner that served none');
+    expect(RunTask.from(servedRunTask()).held, isNull, reason: 'a planner that served none');
   });
 
   // Harm: a place the screen refuses fails the whole work answer, or is shown as the task's own gate push, so the

@@ -7,7 +7,7 @@ import 'package:porelo_planning/src/plans.dart';
 
 void main() {
   late MockPlanningSource backend;
-  late PlanningBoard board;
+  late ProjectBoard board;
   late ReadingDecision reading;
   late String issue;
   setUp(() async {
@@ -24,7 +24,7 @@ void main() {
       {'number': 1, 'severity': 'NOTE', 'text': 'A small concern.'},
       {'number': 2, 'severity': 'BLOCKING', 'text': 'A credential would escape.'},
     ];
-    board = PlanningBoard(backend, 'checkout');
+    board = ProjectBoard(backend, 'checkout', planner: backend);
     await Future<void>.delayed(Duration.zero);
     final shown = board.stories.firstWhere((story) => story.id == 'ST291');
     reading = ReadingDecision(PlanningAttention(board, shown, issue: shown.issues.first));

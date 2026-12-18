@@ -11,7 +11,7 @@ import 'package:porelo_planning/src/shared/planning_machines.dart';
 import 'support/machine_host.dart';
 import 'support/story_work_support.dart';
 
-Future<(MockPlanningSource, PlanningBoards)> _showBoard(
+Future<(MockPlanningSource, MachineBoards)> _showBoard(
   WidgetTester tester, {
   bool twoProjects = false,
   MockPlanningSource? otherProvider,
@@ -51,9 +51,15 @@ Future<(MockPlanningSource, PlanningBoards)> _showBoard(
     };
   }
   final client = _Providers([
-    PlanningProvider(name: 'local', connected: true, projects: ['checkout', if (twoProjects) 'other'], source: backend),
+    PlanningProvider(
+      name: 'local',
+      connected: true,
+      projects: ['checkout', if (twoProjects) 'other'],
+      tracker: backend,
+      planner: backend,
+    ),
   ]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   final host = MachineHost(
     machine: machineOf('m1', 'Laptop', host: 'laptop'),
     machines: [machineOf('m1', 'Laptop', host: 'laptop')],
@@ -166,7 +172,7 @@ void _withIssueOf(MockPlanningSource backend, String repository) {
 /// them, two issues each, under the digest the save checks.
 class _ThreeWarnings extends MockPlanningSource {
   @override
-  Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves) async {
+  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
     final preview = previewPlanningMove(board(project), {'moves': moves.map((move) => move.toMap()).toList()});
     Map<String, dynamic> issue(String id) => {'id': id, 'repository': 'other', 'from': 'Ready', 'to': 'Review'};
     Map<String, dynamic> warning(String kind, {List<String> tasks = const []}) => {
@@ -177,12 +183,12 @@ class _ThreeWarnings extends MockPlanningSource {
       'tasks': tasks,
       'issues': [issue('OT1'), issue('OT2')],
     };
-    return PlanningMovePreview.from({
+    return MovePreview.from({
       ...preview,
       'warnings': [
-        warning(PlanningMoveWarning.runningWork, tasks: ['reader-1', 'worker-2']),
-        warning(PlanningMoveWarning.issuesAlong),
-        warning(PlanningMoveWarning.skipsStates),
+        warning(MoveWarning.runningWork, tasks: ['reader-1', 'worker-2']),
+        warning(MoveWarning.issuesAlong),
+        warning(MoveWarning.skipsStates),
       ],
     });
   }
@@ -195,7 +201,7 @@ const double _windowPanes = 300;
 final _lastWarning = find.byKey(const Key('planning-move-warning-issue SKIPS_STATES OT2'));
 
 /// Closes StoryOne in Done as a drop on the board does, since a short board shows its states only after a scroll.
-Future<void> _move(WidgetTester tester, PlanningBoards boards) async {
+Future<void> _move(WidgetTester tester, MachineBoards boards) async {
   unawaited(boards.selected!.move('StoryOne', 'Done'));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await settle(tester);
@@ -1048,7 +1054,9 @@ void main() {
     };
     final client = boards.client as _Providers;
     final localBoard = boards.selected!;
-    client.listed.add(PlanningProvider(name: 'other-provider', connected: true, projects: ['checkout'], source: other));
+    client.listed.add(
+      PlanningProvider(name: 'other-provider', connected: true, projects: ['checkout'], tracker: other, planner: other),
+    );
     client.choose('other-provider');
     await settle(tester);
     final otherBoard = boards.selected!;

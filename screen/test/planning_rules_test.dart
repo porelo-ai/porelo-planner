@@ -55,7 +55,7 @@ Map<String, dynamic> _board({bool rules = true}) => {
     ],
 };
 
-Future<(MockPlanningSource, PlanningBoards)> _shown(WidgetTester tester, Map<String, dynamic> board) async {
+Future<(MockPlanningSource, MachineBoards)> _shown(WidgetTester tester, Map<String, dynamic> board) async {
   tester.view
     ..physicalSize = const Size(1600, 1200)
     ..devicePixelRatio = 1;
@@ -63,11 +63,11 @@ Future<(MockPlanningSource, PlanningBoards)> _shown(WidgetTester tester, Map<Str
   final backend = MockPlanningSource()..boards['demo'] = board;
   final client = MockPlanningClient(
     () => [
-      PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: backend),
+      PlanningProvider(name: 'local', connected: true, projects: ['demo'], tracker: backend, planner: backend),
     ],
     currentProvider: () => 'local',
   );
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -155,9 +155,9 @@ void main() {
 
   // Harm: a new screen against an older planner showing marks from nothing, or failing on a missing list.
   test('a board that names no breaches, or malformed ones, shows none', () {
-    expect(PlanningSnapshot.from(_board(rules: false)).rules, isEmpty, reason: 'an older planner names none');
+    expect(BoardSnapshot.from(_board(rules: false)).rules, isEmpty, reason: 'an older planner names none');
     expect(
-      PlanningSnapshot.from({
+      BoardSnapshot.from({
         ..._board(rules: false),
         'rules': [
           'ST1',

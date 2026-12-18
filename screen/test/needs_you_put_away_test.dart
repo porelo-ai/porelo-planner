@@ -67,7 +67,7 @@ void main() {
       final backend = MockPlanningSource()..boards['checkout'] = _board();
       final client = MockPlanningClient.of(backend, projects: ['checkout']);
       final seen = _Seen();
-      final boards = PlanningBoards(client, seen: seen);
+      final boards = MachineBoards(client, seen: seen);
       addTearDown(() async {
         boards.dispose();
         client.dispose();

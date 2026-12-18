@@ -2,19 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/client.dart';
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import '../../shared/ui/planning_menu.dart';
 import '../../shared/ui/style.dart';
+import '../tracker_source.dart';
 
 /// One planning action: what it is called, what it does, and why it cannot run now.
 ///
 /// The window lists them in its own command menu and palette; the screen runs them from its own buttons.
-class PlanningAction {
+class BoardAction {
   /// Takes everything a menu, a palette and a button need.
-  const PlanningAction({
+  const BoardAction({
     required this.id,
     required this.label,
     required this.run,
@@ -40,7 +41,7 @@ class PlanningAction {
   final bool danger;
 
   /// Where the person goes to settle what holds it, offered only while it cannot run; never runs the action.
-  final PlanningWayOn? wayOn;
+  final BoardWayOn? wayOn;
 
   /// The group a menu lists it in, as one entry that opens the group's actions beside it; null for an entry of its own.
   final String? group;
@@ -50,9 +51,9 @@ class PlanningAction {
 }
 
 /// A step that leads to what holds an unavailable action, such as the run that needs attention.
-class PlanningWayOn {
+class BoardWayOn {
   /// Takes what it is called and what it does.
-  const PlanningWayOn({required this.label, required this.run});
+  const BoardWayOn({required this.label, required this.run});
 
   /// What it is called.
   final String label;
@@ -62,13 +63,13 @@ class PlanningWayOn {
 }
 
 /// Opens a planning destination on the provider that supplied it, keeping the view and filter the screen shows.
-PlanningAction openPlanningAction(
-  PlanningBoards boards,
+BoardAction openPlanningAction(
+  MachineBoards boards,
   PlanningHost host,
-  PlanningBoard board,
+  ProjectBoard board,
   String story, {
   String? issue,
-}) => PlanningAction(
+}) => BoardAction(
   id: 'planning.open/${boards.sourceOf(board)}/${board.project}/$story${issue == null ? '' : '/$issue'}',
   label: issue == null ? 'Open story $story' : 'Open issue $issue',
   unavailable: board.disposed ? 'The planning source is no longer watched.' : null,
@@ -85,16 +86,16 @@ PlanningAction openPlanningAction(
 
 /// Moves an issue at once: previewed, then saved, or asked about first when the preview warns; against the board's
 /// revision when the action was offered.
-PlanningAction movePlanningIssueAction(PlanningBoard board, PlanIssue issue, String to) =>
+BoardAction movePlanningIssueAction(ProjectBoard board, BoardIssue issue, String to) =>
     _movePlanningIssueAction(board, issue, to, board.snapshot?.revision);
 
-PlanningAction _movePlanningIssueAction(
-  PlanningBoard board,
-  PlanIssue issue,
+BoardAction _movePlanningIssueAction(
+  ProjectBoard board,
+  BoardIssue issue,
   String to,
   String? revision, {
   String? source,
-}) => PlanningAction(
+}) => BoardAction(
   id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/${issue.id}/$to',
   label: '${issue.id} to $to',
   unavailable: board.disposed || !board.live
@@ -108,7 +109,7 @@ PlanningAction _movePlanningIssueAction(
 
 /// Sets a story's priority at once, saved as a move is; the story's current priority, and one below its open issues,
 /// is listed but cannot be chosen.
-PlanningAction setPriorityAction(PlanningBoard board, PlanStory story, String priority) => PlanningAction(
+BoardAction setPriorityAction(ProjectBoard board, BoardStory story, String priority) => BoardAction(
   id: 'planning-priority ${story.id} $priority',
   label: 'Priority $priority',
   group: 'Priority',
@@ -120,7 +121,7 @@ PlanningAction setPriorityAction(PlanningBoard board, PlanStory story, String pr
 
 /// Has the planner read a story with its issues, or one issue, anew from the tracker, so a change made there by hand
 /// shows without a read of the whole project.
-PlanningAction readAnewAction(PlanningBoard board, String id) => PlanningAction(
+BoardAction readAnewAction(ProjectBoard board, String id) => BoardAction(
   id: 'planning-read-anew $id',
   label: 'Read anew',
   unavailable: board.readAnewUnavailable(id),
@@ -129,7 +130,7 @@ PlanningAction readAnewAction(PlanningBoard board, String id) => PlanningAction(
 
 /// Sets an issue's priority at once; a priority above its story's raises the story, as the planner answers. The
 /// issue's current priority is listed but cannot be chosen.
-PlanningAction setIssuePriorityAction(PlanningBoard board, PlanIssue issue, String priority) => PlanningAction(
+BoardAction setIssuePriorityAction(ProjectBoard board, BoardIssue issue, String priority) => BoardAction(
   id: 'planning-issue-priority ${issue.id} $priority',
   label: 'Priority $priority',
   group: 'Priority',
@@ -138,14 +139,14 @@ PlanningAction setIssuePriorityAction(PlanningBoard board, PlanIssue issue, Stri
 );
 
 /// What an issue's row offers: Read anew, and its priority.
-List<PlanningAction> issueRowActions(PlanningBoard board, PlanIssue issue) => [
+List<BoardAction> issueRowActions(ProjectBoard board, BoardIssue issue) => [
   readAnewAction(board, issue.id),
   for (final priority in planningPriorities) setIssuePriorityAction(board, issue, priority),
 ];
 
 /// The menu of an issue's row, the same wherever the issue is listed: what [issueRowActions] offers of [board], read
 /// when the menu opens and again when an entry is chosen.
-Widget planningIssueMenu(PlanningBoard board, PlanIssue issue) => PlanningActionMenu(
+Widget planningIssueMenu(ProjectBoard board, BoardIssue issue) => BoardActionMenu(
   key: Key('planning-issue-menu ${issue.id}'),
   dense: true,
   tooltip: 'Change ${planningShown(issue.id, multiline: false)}',
@@ -154,7 +155,7 @@ Widget planningIssueMenu(PlanningBoard board, PlanIssue issue) => PlanningAction
 );
 
 /// Every story, issue and move, so each is reachable without a pointer gesture.
-List<PlanningAction> planningActions(PlanningBoards boards, PlanningHost host) => [
+List<BoardAction> planningActions(MachineBoards boards, PlanningHost host) => [
   for (final board in boards.sources) ...[
     for (final story in board.stories) ...[
       openPlanningAction(boards, host, board, story.id),
@@ -197,14 +198,14 @@ List<PlanningAction> planningActions(PlanningBoards boards, PlanningHost host) =
 const planningUnlistedActions = 200;
 
 /// A reported HTTPS address is the sole web destination offered for an item.
-PlanningAction planningWebAction(
+BoardAction planningWebAction(
   String label,
   String link,
   Future<void> Function(Uri) openLink, {
   void Function(Object)? onError,
 }) {
   final address = Uri.tryParse(link);
-  return PlanningAction(
+  return BoardAction(
     id: 'planning.web/$link',
     label: label,
     unavailable: address == null || address.scheme != 'https' || address.host.isEmpty
@@ -222,15 +223,15 @@ PlanningAction planningWebAction(
 
 /// The actions one story offers, as one menu; what cannot run stays in it, grayed, with its reason. Actions of one
 /// group are one entry, where the group's first action stands, that opens them beside it.
-class PlanningActionMenu extends StatelessWidget {
+class BoardActionMenu extends StatelessWidget {
   /// Takes what to offer and what to say it is for.
-  const PlanningActionMenu({required this.actions, required this.tooltip, this.dense = false, this.current, super.key});
+  const BoardActionMenu({required this.actions, required this.tooltip, this.dense = false, this.current, super.key});
 
   /// What this story can do, runnable or not.
-  final List<PlanningAction> actions;
+  final List<BoardAction> actions;
 
   /// The actions as they stand now, read when the menu opens and again when an entry is chosen.
-  final List<PlanningAction> Function()? current;
+  final List<BoardAction> Function()? current;
 
   static const _wayOn = ' way-on';
 
@@ -290,7 +291,7 @@ class PlanningActionMenu extends StatelessWidget {
     return entries;
   }
 
-  List<Widget> _items(BuildContext context, PlanningAction action) => [
+  List<Widget> _items(BuildContext context, BoardAction action) => [
     MenuItemButton(
       key: ValueKey<String>(action.id),
       onPressed: action.available ? () => _choose(action.id) : null,

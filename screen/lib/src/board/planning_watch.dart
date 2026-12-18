@@ -5,12 +5,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-import '../client.dart';
-import '../models.dart';
-import '../seconds.dart';
-import 'planning_json.dart';
-import 'project_calls.dart';
-import 'planner_http.dart';
+import '../shared/client.dart';
+import 'board_models.dart';
+import '../shared/seconds.dart';
+import '../shared/http/planning_json.dart';
+import '../shared/http/project_calls.dart';
+import '../shared/http/planner_http.dart';
+import 'tracker_source.dart';
+import '../shared/planning_load.dart';
 
 /// The open watches of one planner's projects: it opens each over the planner's event stream and knows which are
 /// recovering from a lost connection.
@@ -62,7 +64,7 @@ class PlannerWatches {
   bool watched(String project) => _byProject[project]?.isNotEmpty ?? false;
 
   /// Opens a watch of [project]: the board at once and again on each new revision, until it is cancelled.
-  Stream<PlanningSnapshot> open(String project) {
+  Stream<BoardSnapshot> open(String project) {
     final watch = PlannerWatch(this, project);
     _byProject.putIfAbsent(project, () => {}).add(watch);
     return PlanningWatch(
@@ -114,12 +116,12 @@ typedef _Connection = ({bool restored, bool renewed, PlanningRefusal lost});
 /// One watch of a project's board over the planner's event stream, opened again after a lost connection.
 class PlannerWatch {
   PlannerWatch(this.watches, this.project) {
-    replies = StreamController<PlanningSnapshot>(onListen: () => unawaited(_run()), onCancel: _cancel);
+    replies = StreamController<BoardSnapshot>(onListen: () => unawaited(_run()), onCancel: _cancel);
   }
 
   final PlannerWatches watches;
   final String project;
-  late final StreamController<PlanningSnapshot> replies;
+  late final StreamController<BoardSnapshot> replies;
 
   static const _idMost = 200;
 
@@ -525,7 +527,7 @@ class PlannerWatch {
         nextFrame = (decoded as Map<String, dynamic>)['frame'] as int;
         decoded = merged;
       }
-      final PlanningSnapshot snapshot;
+      final BoardSnapshot snapshot;
       try {
         snapshot = PlanningJson.board(decoded);
       } on PlanningRefusal {

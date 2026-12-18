@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -8,8 +9,8 @@ const _kept = '/home/person/.local/share/porelo-planner/demo';
 const _chosen = '/home/person/planning';
 
 /// A source whose watches the test feeds and whose directory calls it answers.
-class _Source extends Fake implements PlanningSource {
-  final watches = <StreamController<PlanningSnapshot>>[];
+class _Source extends Fake implements TrackerSource, PlannerSource {
+  final watches = <StreamController<BoardSnapshot>>[];
   final fetches = <String>[];
 
   /// Each stream opened anew after the first, which reads the board from the store again.
@@ -29,8 +30,8 @@ class _Source extends Fake implements PlanningSource {
   Object? refuse;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>(sync: true);
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>(sync: true);
     watches.add(watch);
     if (watches.length > 1) {
       // A stream opened anew brings the whole board as the store holds it now first, as the planner's does.
@@ -48,21 +49,21 @@ class _Source extends Fake implements PlanningSource {
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async => _board(kept);
+  Future<BoardSnapshot> planningWorkflow(String project) async => _board(kept);
 
   @override
-  Future<PlanningTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
+  Future<BoardTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
     calls.add((project, directory, seen));
     await answer?.future;
     if (refuse case final refusal?) throw refusal;
     kept = _local(directory ?? _kept);
-    return PlanningTracker.local(directory ?? _kept, _kept);
+    return BoardTracker.local(directory ?? _kept, _kept);
   }
 }
 
 Map<String, dynamic> _local(String items) => {'kind': 'local', 'items': items, 'default': _kept};
 
-PlanningSnapshot _board(Map<String, dynamic> tracker) => PlanningSnapshot.from({
+BoardSnapshot _board(Map<String, dynamic> tracker) => BoardSnapshot.from({
   'revision': 'r1',
   'tracker': tracker,
   'states': [
@@ -88,15 +89,15 @@ PlanningRefusal _refused(String directory) => PlanningRefusal('ItemsDirectoryRef
 const _choose = Key('items-directory-choose');
 
 /// A board on a fresh source, its watch answered with [tracker]'s board.
-(_Source, PlanningBoard) _shown(Map<String, dynamic> tracker) {
+(_Source, ProjectBoard) _shown(Map<String, dynamic> tracker) {
   final source = _Source();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   addTearDown(board.dispose);
   source.watches.single.add(_board(tracker));
   return (source, board);
 }
 
-Future<void> _show(WidgetTester tester, PlanningBoard board, {PlanningChooseDirectory? choose}) => tester.pumpWidget(
+Future<void> _show(WidgetTester tester, ProjectBoard board, {BoardChooseDirectory? choose}) => tester.pumpWidget(
   MaterialApp(
     home: Scaffold(
       body: ItemsDirectoryHeader(board: board, choose: choose),
@@ -198,7 +199,7 @@ void main() {
     tester,
   ) async {
     final source = _Source();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
     source.watches.single.addError(_refused(_kept));
     final opened = <String?>[];
@@ -227,8 +228,8 @@ void main() {
   testWidgets('a read after the first board that refuses the kept directory is named over the board', (tester) async {
     final source = _Source();
     final readFailed = ValueNotifier<PlanningRefusal?>(null);
-    final watch = StreamController<PlanningSnapshot>(sync: true);
-    final board = PlanningBoard(
+    final watch = StreamController<BoardSnapshot>(sync: true);
+    final board = ProjectBoard(
       _Watched(source, PlanningWatch(watch.stream, ValueNotifier(false), readFailed: readFailed)),
       'demo',
     );
@@ -324,7 +325,7 @@ void main() {
 
     await tester.tap(find.byKey(_choose));
     await tester.pump();
-    await tester.runAsync(() => board.changeProject(source, 'other'));
+    await tester.runAsync(() => board.changeProject(source, 'other', planner: source));
     expect(board.project, 'other', reason: 'another project is shown');
     source.watches.last.add(_board(_local(_kept)));
     await tester.pump();
@@ -354,14 +355,14 @@ void main() {
 }
 
 /// [source] with its one watch given by the test.
-class _Watched extends Fake implements PlanningSource {
+class _Watched extends Fake implements TrackerSource, PlannerSource {
   _Watched(this.source, this.watch);
 
   final _Source source;
   final PlanningWatch watch;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => watch;
+  Stream<BoardSnapshot> watchStories(String project) => watch;
 
   @override
   String get label => 'watched';

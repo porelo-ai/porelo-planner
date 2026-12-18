@@ -1,26 +1,27 @@
 import 'dart:async';
 
+import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 
-class _Backend extends Fake implements PlanningSource {
+class _Backend extends Fake implements TrackerSource, PlannerSource {
   int workflowReads = 0;
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async {
+  Future<BoardSnapshot> planningWorkflow(String project) async {
     workflowReads++;
     return _snapshot('workflow');
   }
 
-  final controllers = <String, StreamController<PlanningSnapshot>>{};
+  final controllers = <String, StreamController<BoardSnapshot>>{};
   final canceled = <String>[];
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => controllers
+  Stream<BoardSnapshot> watchStories(String project) => controllers
       .putIfAbsent(
         project,
-        () => StreamController<PlanningSnapshot>(
+        () => StreamController<BoardSnapshot>(
           sync: true,
           onCancel: () {
             canceled.add(project);
@@ -31,21 +32,21 @@ class _Backend extends Fake implements PlanningSource {
 }
 
 /// A source whose first watch is refused, as for a repository the planner does not take, and later ones answer.
-class _RefusedOnce extends Fake implements PlanningSource {
+class _RefusedOnce extends Fake implements TrackerSource, PlannerSource {
   int watches = 0;
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async => _snapshot('workflow');
+  Future<BoardSnapshot> planningWorkflow(String project) async => _snapshot('workflow');
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => ++watches == 1
+  Stream<BoardSnapshot> watchStories(String project) => ++watches == 1
       ? Stream.error(const PlanningRefusal('NotACloneUrl', {}, 'the repository is not a clone URL'))
       : Stream.value(_snapshot('ST1'));
 }
 
 /// A source whose board loads with a workflow fault.
-class _Faulty extends Fake implements PlanningSource {
+class _Faulty extends Fake implements TrackerSource, PlannerSource {
   int watches = 0;
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async => PlanningSnapshot.from({
+  Future<BoardSnapshot> planningWorkflow(String project) async => BoardSnapshot.from({
     'states': [
       {'name': 'Building', 'kind': 'WORKING'},
     ],
@@ -58,12 +59,12 @@ class _Faulty extends Fake implements PlanningSource {
     'faults': ['a fault'],
   });
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     watches++;
-    final replies = StreamController<PlanningSnapshot>();
+    final replies = StreamController<BoardSnapshot>();
     // A whole board brings its own workflow, and with it its faults.
     replies.add(
-      PlanningSnapshot.from({
+      BoardSnapshot.from({
         'revision': 'r1',
         'states': [
           {'name': 'Building', 'kind': 'WORKING'},
@@ -85,7 +86,7 @@ class _Faulty extends Fake implements PlanningSource {
 }
 
 /// A whole board as the planner streams it: its revision, one state in one phase, and one story in that state.
-PlanningSnapshot _complete(String revision, String state, {String phase = 'Build'}) => PlanningSnapshot.from({
+BoardSnapshot _complete(String revision, String state, {String phase = 'Build'}) => BoardSnapshot.from({
   'revision': revision,
   'states': [
     {'name': state, 'kind': 'WORKING'},
@@ -109,17 +110,17 @@ class _Reread extends _Backend {
   List<String> faults = const [];
 
   /// The streams opened anew, in order.
-  final reopened = <StreamController<PlanningSnapshot>>[];
+  final reopened = <StreamController<BoardSnapshot>>[];
 
   @override
   Future<String?> refreshProject(String project) async => null;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     if (!controllers.containsKey(project)) return super.watchStories(project);
-    final stream = StreamController<PlanningSnapshot>()
+    final stream = StreamController<BoardSnapshot>()
       ..add(
-        PlanningSnapshot.from({
+        BoardSnapshot.from({
           'revision': 'r${reopened.length + 2}',
           'states': [
             {'name': 'Building', 'kind': 'WORKING'},
@@ -140,7 +141,7 @@ class _Reread extends _Backend {
   }
 }
 
-PlanningSnapshot _snapshot(String id) => PlanningSnapshot.from({
+BoardSnapshot _snapshot(String id) => BoardSnapshot.from({
   'states': [
     {'name': 'Building', 'kind': 'WORKING'},
   ],
@@ -157,12 +158,12 @@ PlanningSnapshot _snapshot(String id) => PlanningSnapshot.from({
 });
 
 /// A board with two stories, one holding two issues, as the planner streams it.
-Future<PlanningBoard> _boardWithIssues() async {
+Future<ProjectBoard> _boardWithIssues() async {
   final backend = _Backend();
-  final board = PlanningBoard(backend, 'project');
+  final board = ProjectBoard(backend, 'project', planner: backend);
   addTearDown(board.dispose);
   backend.controllers['project']!.add(
-    PlanningSnapshot.from({
+    BoardSnapshot.from({
       'states': [
         {'name': 'Building', 'kind': 'WORKING'},
       ],
@@ -204,7 +205,7 @@ void main() {
     ),
   ]) {
     test('a synchronous watch failure marks the board unavailable: $failure', () {
-      final board = PlanningBoard(_SynchronousFailure(failure), 'project');
+      final board = ProjectBoard(_SynchronousFailure(failure), 'project');
       addTearDown(board.dispose);
       expect(board.live, isFalse);
       expect(board.unsupported, unsupported);
@@ -218,31 +219,33 @@ void main() {
     final second = MockPlanningSource()..unsupported = true;
     var current = 'local';
     final listed = [
-      PlanningProvider(name: 'local', connected: true, projects: const ['demo'], source: first),
+      PlanningProvider(name: 'local', connected: true, projects: const ['demo'], tracker: first, planner: first),
     ];
     final client = MockPlanningClient(() => listed, currentProvider: () => current);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
       await first.end();
       await second.end();
     });
-    listed.add(PlanningProvider(name: 'other', connected: true, projects: const ['demo'], source: second));
+    listed.add(
+      PlanningProvider(name: 'other', connected: true, projects: const ['demo'], tracker: second, planner: second),
+    );
     client.changed();
     await Future<void>.delayed(Duration.zero);
     expect(boards.projects, isEmpty);
     expect(boards.selected!.unsupported, isTrue);
-    expect(boards.selected!.backend, same(first));
+    expect(boards.selected!.tracker, same(first));
 
     current = 'other';
     client.changed();
     expect(boards.selected!.unsupported, isTrue);
-    expect(boards.selected!.backend, same(second));
+    expect(boards.selected!.tracker, same(second));
 
     current = 'local';
     client.changed();
-    expect(boards.selected!.backend, same(first));
+    expect(boards.selected!.tracker, same(first));
   });
 
   // Harm: the person sees a refusal's name and an empty map instead of what went wrong.
@@ -262,7 +265,7 @@ void main() {
   test('a live board with workflow faults is not loaded again when its provider changes', () async {
     final source = _Faulty();
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() {
       boards.dispose();
       client.dispose();
@@ -281,7 +284,7 @@ void main() {
   test('a board that failed loads again when its provider changes', () async {
     final source = _RefusedOnce();
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() {
       boards.dispose();
       client.dispose();
@@ -300,7 +303,7 @@ void main() {
   // Harm: a workflow changed by a push elsewhere never reaches the board, which keeps the old columns.
   test('a streamed board that is complete is shown with its own workflow, without another read', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     final reads = backend.workflowReads;
     backend.controllers['project']!.add(_complete('r1', 'Building'));
@@ -315,10 +318,10 @@ void main() {
   // Harm: Reload planning shows faults that are gone, or hides new ones, while the stream is down.
   test('a Reload shows the faults of the board its stream brings, and none once they are gone', () async {
     final backend = _Reread();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['project']!.add(
-      PlanningSnapshot.from({
+      BoardSnapshot.from({
         'revision': 'r1',
         'states': [
           {'name': 'Building', 'kind': 'WORKING'},
@@ -356,13 +359,13 @@ void main() {
   // Harm: a workflow broken by a push elsewhere goes unsaid, the board showing the old columns as sound.
   test('a streamed board whose workflow has only faults shows them, without another read', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['project']!.add(_complete('r1', 'Building'));
     await pumpEventQueue();
     final reads = backend.workflowReads;
     backend.controllers['project']!.add(
-      PlanningSnapshot.from({
+      BoardSnapshot.from({
         'revision': 'r2',
         'states': <Object>[],
         'phases': <Object>[],
@@ -380,7 +383,7 @@ void main() {
   // Harm: a silent subscription keeps a project or a disposed window alive indefinitely.
   test('disposing cancels a watch even when it has never answered', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'first');
+    final board = ProjectBoard(backend, 'first', planner: backend);
     var notifications = 0;
     board.addListener(() {
       notifications++;
@@ -397,12 +400,12 @@ void main() {
   // Harm: an old project's answer is shown below another project's name.
   test('changing project cancels the old watch and rejects its late replies', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'first');
+    final board = ProjectBoard(backend, 'first', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['first']!.add(_snapshot('old'));
     await Future<void>.delayed(Duration.zero);
     expect(board.stories.single.id, 'old');
-    await board.changeProject(backend, 'second');
+    await board.changeProject(backend, 'second', planner: backend);
     expect(backend.canceled, ['first']);
     expect(board.snapshot, isNull);
     backend.controllers['first']!.add(_snapshot('late'));
@@ -417,13 +420,13 @@ void main() {
   // Harm: deleted stories or old workflow metadata survive a complete replacement.
   test('story answers replace deletions while the separate workflow remains', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['project']!.add(_snapshot('old'));
     await Future<void>.delayed(Duration.zero);
     expect(board.workingCount, isNull);
     backend.controllers['project']!.add(
-      PlanningSnapshot.from({
+      BoardSnapshot.from({
         'states': <Map<String, dynamic>>[],
         'phases': <Map<String, dynamic>>[],
         'stories': <Map<String, dynamic>>[],
@@ -441,7 +444,7 @@ void main() {
   // Harm: losing a stream is mistaken for an empty or current board.
   test('errors preserve their words and make the last snapshot stale', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['project']!.add(_snapshot('retained'));
     await Future<void>.delayed(Duration.zero);
@@ -456,7 +459,7 @@ void main() {
   // Harm: a daemon refusal is replaced by a raw exception or a malformed parameter instead of its words.
   test('planning refusal words prefer detail and then message without stringifying other values', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     final cases = <(Map<String, dynamic>, String)>[
       ({'detail': 'The detail', 'message': 'The message'}, 'The detail'),
@@ -477,7 +480,7 @@ void main() {
   // Harm: a normally ended stream leaves a frozen board looking current.
   test('a final watch snapshot stays visible but cannot authorize actions', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['project']!.add(_snapshot('last'));
     await Future<void>.delayed(Duration.zero);
@@ -492,13 +495,13 @@ void main() {
   // Harm: absent workflow data becomes a reassuring zero or drops an orphan story.
   test('incomplete and inconsistent replies remain unsaid or visibly unplaced', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
-    backend.controllers['project']!.add(PlanningSnapshot.from({}));
+    backend.controllers['project']!.add(BoardSnapshot.from({}));
     await Future<void>.delayed(Duration.zero);
     expect(board.workingCount, isNull);
     backend.controllers['project']!.add(
-      PlanningSnapshot.from({
+      BoardSnapshot.from({
         'states': <Map<String, dynamic>>[],
         'phases': <Map<String, dynamic>>[],
         'stories': [
@@ -514,7 +517,7 @@ void main() {
   // Harm: a column kept from before a search or filter shows cards the person did not ask for and drags the wrong one.
   test('each column answers the search and the priority as they are now', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
     backend.controllers['project']!.add(_snapshot('ST7'));
     await Future<void>.delayed(Duration.zero);
@@ -523,7 +526,7 @@ void main() {
     expect(board.cards('Building'), isEmpty, reason: 'the search leaves out the story');
     board.search('st7');
     expect(board.cards('Building').map((story) => story.id), ['ST7'], reason: 'the search finds it again');
-    board.filter(PlanningPriority.highest);
+    board.filter(PriorityLimit.highest);
     expect(board.cards('Building'), isEmpty, reason: 'a High story is below Highest');
   });
   // Harm: work the person looks for by an issue's number is hidden, so it is not found on the board.
@@ -561,9 +564,9 @@ void main() {
   // Harm: a failed planning stream cannot be resumed while the machine remains connected.
   test('retry replaces an ended watch without resetting the view choices', () async {
     final backend = _Backend();
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     addTearDown(board.dispose);
-    board.filter(PlanningPriority.high);
+    board.filter(PriorityLimit.high);
     board.search('story');
     backend.controllers['project']!.add(_snapshot('before'));
     await Future<void>.delayed(Duration.zero);
@@ -576,15 +579,15 @@ void main() {
     expect(board.live, isTrue);
     expect(board.problem, isNull);
     expect(board.stories.single.id, 'after');
-    expect(board.preferences.priority, PlanningPriority.high);
+    expect(board.preferences.priority, PriorityLimit.high);
     expect(board.preferences.search, 'story');
   });
   // Harm: a refusal stays invisible while cancellation waits on an unresponsive transport.
   test('a watch error is reported before asynchronous cancellation finishes', () async {
     final canceled = Completer<void>();
-    final source = StreamController<PlanningSnapshot>(onCancel: () => canceled.future);
+    final source = StreamController<BoardSnapshot>(onCancel: () => canceled.future);
     final backend = _SlowCancellation(source);
-    final board = PlanningBoard(backend, 'project');
+    final board = ProjectBoard(backend, 'project', planner: backend);
     source.addError(mockRefusal('WorkNotAllowed', {'detail': 'store unavailable'}));
     await Future<void>.delayed(Duration.zero);
     try {
@@ -598,17 +601,17 @@ void main() {
   });
 }
 
-class _SlowCancellation extends Fake implements PlanningSource {
+class _SlowCancellation extends Fake implements TrackerSource, PlannerSource {
   _SlowCancellation(this.source);
-  final StreamController<PlanningSnapshot> source;
+  final StreamController<BoardSnapshot> source;
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => source.stream;
+  Stream<BoardSnapshot> watchStories(String project) => source.stream;
 }
 
-class _SynchronousFailure extends Fake implements PlanningSource {
+class _SynchronousFailure extends Fake implements TrackerSource, PlannerSource {
   _SynchronousFailure(this.failure);
   final Object failure;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) => throw failure;
+  Stream<BoardSnapshot> watchStories(String project) => throw failure;
 }

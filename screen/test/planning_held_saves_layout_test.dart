@@ -105,9 +105,9 @@ class _Source extends FakePlanningSource {
 
   final resent = <String>[];
   final dropped = <String>[];
-  final _whole = StreamController<PlanningSnapshot>.broadcast();
+  final _whole = StreamController<BoardSnapshot>.broadcast();
 
-  PlanningSnapshot _snapshot() => PlanningSnapshot.from({...board, 'stories': mockVersionedStories(board)});
+  BoardSnapshot _snapshot() => BoardSnapshot.from({...board, 'stories': mockVersionedStories(board)});
 
   void _without(String save) {
     board = {
@@ -121,10 +121,10 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    late final StreamController<PlanningSnapshot> replies;
-    StreamSubscription<PlanningSnapshot>? changes;
-    replies = StreamController<PlanningSnapshot>(
+  Stream<BoardSnapshot> watchStories(String project) {
+    late final StreamController<BoardSnapshot> replies;
+    StreamSubscription<BoardSnapshot>? changes;
+    replies = StreamController<BoardSnapshot>(
       onListen: () {
         replies.add(_snapshot());
         changes = _whole.stream.listen(replies.add);
@@ -165,7 +165,7 @@ Future<({_Source source, List<Uri> opened})> _shown(
   addTearDown(tester.view.reset);
   final source = _Source({...(board ?? _linkedBoard()), 'heldSaves': held ?? _held()});
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -176,7 +176,7 @@ Future<({_Source source, List<Uri> opened})> _shown(
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: PlanningHeldSavesView(board: boards.sources.single, openLink: (link) async => opened.add(link)),
+          child: BoardHeldSavesView(board: boards.sources.single, openLink: (link) async => opened.add(link)),
         ),
       ),
     ),
@@ -481,10 +481,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: PlanningKeptHeldSavesView(
-              saves: [for (final held in _held()) PlanHeldSave.from(held)],
-              project: 'demo',
-            ),
+            child: BoardKeptHeldSavesView(saves: [for (final held in _held()) HeldSave.from(held)], project: 'demo'),
           ),
         ),
       ),

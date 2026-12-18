@@ -2,13 +2,13 @@ part of 'planning_board.dart';
 
 /// The saves of a board: the moves this window sent and the planner's queue, the writes the watch has yet to show,
 /// and the save itself.
-extension SaveTracker on PlanningBoard {
+extension SaveTracker on ProjectBoard {
   /// The moves of this window not yet seen ended, by card: one previewed, asked about or being sent, one the planner
   /// took into its queue until the board shows it written or held, and one whose answer came too late.
-  Map<String, PendingPlanningMove> get pending => Map.unmodifiable(_pending);
+  Map<String, PendingMove> get pending => Map.unmodifiable(_pending);
 
   /// The saves of the planner's queue not yet ended on this board, oldest first, as the last whole board named them.
-  List<PlanningPendingSave> get pendingSaves => snapshot?.pendingSaves ?? const [];
+  List<PendingSave> get pendingSaves => snapshot?.pendingSaves ?? const [];
 
   /// Whether a move of this window is being previewed, asked about or sent, which a leave or another edit waits for;
   /// a move the planner took into its queue holds nothing.
@@ -18,7 +18,7 @@ extension SaveTracker on PlanningBoard {
   bool get sendsMoves => _pending.values.any((move) => move.sending);
 
   /// Begins a write on the board shown; what the watch delivers from now on is recorded for it.
-  _SaveWait _beginWrite(PlanningSource source, String name) {
+  _SaveWait _beginWrite(TrackerSource source, String name) {
     final write = _SaveWait(source, name, snapshot?.revision);
     write.earlier.addAll(_writes.where((each) => each.waiting));
     _writes.add(write);
@@ -161,7 +161,7 @@ extension SaveTracker on PlanningBoard {
   }
 
   /// The state [key]'s card stands in on [reply]: a story's, or an issue's on it or in no story; null where unknown.
-  String? _stateOfKey(PlanningSnapshot reply, String key) => key.startsWith('issue ')
+  String? _stateOfKey(BoardSnapshot reply, String key) => key.startsWith('issue ')
       ? [
           ...reply.stories.expand((story) => story.issues),
           ...reply.noStory,
@@ -188,10 +188,10 @@ extension SaveTracker on PlanningBoard {
     return words;
   }
 
-  void _reconcileMoves(PlanningSnapshot reply) {
+  void _reconcileMoves(BoardSnapshot reply) {
     if (!reply.complete || reply.revision.isEmpty) return;
     // A save answered too late waits on the board: it landed once the board shows it.
-    final landed = <PendingPlanningMove>[];
+    final landed = <PendingMove>[];
     for (final entry in _pending.entries.toList()) {
       if (!entry.value.unanswered) continue;
       final reported = _reportedState(reply, entry.key, entry.value);
@@ -227,7 +227,7 @@ extension SaveTracker on PlanningBoard {
     for (final save in board.pendingSaves) {
       _listedSaves.add(save.id);
     }
-    final written = <PendingPlanningMove>[];
+    final written = <PendingMove>[];
     var open = false;
     for (final entry in _pending.entries.toList()) {
       final move = entry.value;
@@ -285,8 +285,8 @@ extension SaveTracker on PlanningBoard {
   /// Whether a save this window sent is open and the stream does not show its end by itself: no live stream stands,
   /// or the save is neither listed as pending on the board it shows nor shown ended.
   bool get _settleNeedsRead {
-    if (_streamedBoard(backend, project) == null) return true;
-    final listed = {for (final save in snapshot?.pendingSaves ?? const <PlanningPendingSave>[]) save.id};
+    if (_streamedBoard(tracker, project) == null) return true;
+    final listed = {for (final save in snapshot?.pendingSaves ?? const <PendingSave>[]) save.id};
     return _pending.values.any((move) => move.save != null && !listed.contains(move.save));
   }
 
@@ -299,7 +299,7 @@ extension SaveTracker on PlanningBoard {
     final wait = now ? Duration.zero : readWait * (1 << (_settleTries < 4 ? _settleTries : 4));
     _settleDeadline = Timer(wait, () async {
       _settleDeadline = null;
-      final source = backend;
+      final source = tracker;
       final name = project;
       if (_disposed || !_following || !_pending.values.any((move) => move.save != null) || !_settleNeedsRead) return;
       _settleReading = true;
@@ -360,7 +360,7 @@ extension SaveTracker on PlanningBoard {
     _changed();
   }
 
-  static String _savedNotice(Iterable<PendingPlanningMove> moves) =>
+  static String _savedNotice(Iterable<PendingMove> moves) =>
       moves.every((move) => move.isIssue) ? 'Issue changes saved.' : 'Planning changes saved.';
 
   /// Ends the save or read under way.
@@ -377,7 +377,7 @@ extension SaveTracker on PlanningBoard {
     final queued = _queuedProject;
     _queuedProject = null;
     if (queued != null) {
-      unawaited(changeProject(queued.$1, queued.$2));
+      unawaited(changeProject(queued.$1, queued.$2, planner: queued.$3));
       return;
     }
     if (_reopenQueued) unawaited(_reopen());
@@ -388,10 +388,10 @@ extension SaveTracker on PlanningBoard {
   /// refusal at once takes the card back; one for a board changed meanwhile reads the board again and asks anew.
   Future<void> _save(
     String key,
-    PlanningMove move,
-    PlanningMovePreview preview,
+    BoardMove move,
+    MovePreview preview,
     String revision,
-    PlanningSource source,
+    TrackerSource source,
     String name, {
     bool confirmed = false,
   }) async {

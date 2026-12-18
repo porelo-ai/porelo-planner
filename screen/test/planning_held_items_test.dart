@@ -44,7 +44,7 @@ Map<String, dynamic> _story(String id, String state, {List<Object>? issues, List
 
 /// A live board in the states Ready, Building, Review and Finished, with the stories S1 named twice, S2 parked by hand, S3
 /// parked by hand and named twice, S4 without a priority, S5 sound and S7 in Review; S5 holds the issues I1 to I3.
-Future<PlanningBoard> _board({MockPlanningSource? given}) async {
+Future<ProjectBoard> _board({MockPlanningSource? given}) async {
   final source = given ?? MockPlanningSource();
   source.boards['demo'] = {
     'states': [
@@ -89,7 +89,7 @@ Future<PlanningBoard> _board({MockPlanningSource? given}) async {
     ],
     'revision': 'r1',
   };
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   addTearDown(() async {
     board.dispose();
     await source.end();
@@ -99,12 +99,12 @@ Future<PlanningBoard> _board({MockPlanningSource? given}) async {
   return board;
 }
 
-PlanStory _of(PlanningBoard board, String id) => board.stories.firstWhere((story) => story.id == id);
+BoardStory _of(ProjectBoard board, String id) => board.stories.firstWhere((story) => story.id == id);
 
-PlanIssue _issueOf(PlanningBoard board, String id) =>
+BoardIssue _issueOf(ProjectBoard board, String id) =>
     board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == id);
 
-List<String> _into(PlanningBoard board, bool Function(PlanState) enters) => [
+List<String> _into(ProjectBoard board, bool Function(BoardState) enters) => [
   for (final state in board.states)
     if (enters(state)) state.name,
 ];
@@ -185,9 +185,9 @@ void main() {
     final closedUnder = _issueOf(board, 'I4');
     final openUnder = _issueOf(board, 'I5');
 
-    expect(PlanWarning.holding(closedUnder.warnings), isTrue, reason: 'no work starts on it');
-    expect(PlanWarning.holdingChange(closedUnder.warnings), isFalse);
-    expect(PlanWarning.holding(openUnder.warnings), isFalse);
+    expect(BoardWarning.holding(closedUnder.warnings), isTrue, reason: 'no work starts on it');
+    expect(BoardWarning.holdingChange(closedUnder.warnings), isFalse);
+    expect(BoardWarning.holding(openUnder.warnings), isFalse);
     expect(_into(board, (state) => board.issueMayEnter(closedUnder, state)), [
       'Ready',
       'Building',

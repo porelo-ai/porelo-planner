@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import '../shared/models.dart';
+import '../board/held_models.dart';
+import '../plans/run_models.dart';
+import '../shared/reading.dart';
 import '../board/planning_board.dart';
 import '../plans/project_work.dart';
 import '../shared/hooks.dart';
@@ -197,20 +199,20 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
   final String project;
 
   /// The saves held when the row was read.
-  final List<PlanHeldSave> saves;
+  final List<HeldSave> saves;
 
   /// The notes on held saves the planner settled or resent on its own, not closed yet when the row was read.
-  final List<PlanHeldNote> notes;
+  final List<HeldNote> notes;
 
   /// The boards, whose current one resends and drops them.
-  final PlanningBoards boards;
+  final MachineBoards boards;
 
   /// Opens an issue's page.
   final Future<void> Function(Uri) openLink;
 
   /// The board the saves can be resent and dropped through now: live, read whole and holding saves; null while there is
   /// none, so nothing acts on a board that may be disposed.
-  PlanningBoard? get live => boards.sources
+  ProjectBoard? get live => boards.sources
       .where(
         (board) =>
             board.project == project &&
@@ -250,13 +252,13 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
     child: ListenableBuilder(
       listenable: boards,
       builder: (context, _) {
-        if (live case final board?) return PlanningHeldSavesView(board: board, machine: provider, openLink: openLink);
+        if (live case final board?) return BoardHeldSavesView(board: board, machine: provider, openLink: openLink);
         // The screen's own read-only form, so a kept row says what the live one says, without Resend and Drop.
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            PlanningKeptHeldSavesView(saves: saves, project: project, machine: provider),
+            BoardKeptHeldSavesView(saves: saves, project: project, machine: provider),
             Padding(
               padding: const EdgeInsets.all(Space.normal),
               child: Text(
@@ -306,7 +308,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   final BlockHost host;
 
   /// The boards.
-  final PlanningBoards boards;
+  final MachineBoards boards;
 
   /// What the person marked seen.
   final SeenMarks marks;
@@ -430,8 +432,8 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   };
 
   /// The machine [board]'s planning stands for; the one its row named before while none is known, else this computer.
-  String _machineOf(String id, PlanningBoard board) =>
-      planningMachineOf(host.machines.value, boards.client, board.backend, project: board.project)?.id ??
+  String _machineOf(String id, ProjectBoard board) =>
+      planningMachineOf(host.machines.value, boards.client, board.planner, project: board.project)?.id ??
       _rows[id]?.machine ??
       host.machines.value.where((each) => each.isThisComputer).firstOrNull?.id ??
       '';
@@ -464,7 +466,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   Iterable<(String, PlanningAttention)> get _said sync* {
     for (final board in boards.sources) {
       for (final story in board.stories) {
-        for (final row in PlanningBoards.storyAttention(board, story)) {
+        for (final row in MachineBoards.storyAttention(board, story)) {
           yield (boards.machineOf(board), row);
         }
       }

@@ -6,7 +6,7 @@ import 'package:porelo_planning/src/board.dart';
 
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
 
-class _StrictPlanningBoard extends PlanningBoard {
+class _StrictPlanningBoard extends ProjectBoard {
   _StrictPlanningBoard(super.backend, super.project);
 
   @override
@@ -20,12 +20,12 @@ void main() {
   // Harm: the story page stays empty while a busy planner has not answered its detail read.
   test('a story awaiting its first details exposes only its matching board row', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final pending = Completer<PlanStoryDetail>();
+    final pending = Completer<StoryDetail>();
     backend.readStory = (_, _) => pending.future;
-    final detail = PlanningDetail(board, 'ST291', null);
-    final missing = PlanningDetail(board, 'missing', null);
+    final detail = ItemDetail(board, 'ST291', null);
+    final missing = ItemDetail(board, 'missing', null);
     addTearDown(() async {
       detail.dispose();
       missing.dispose();
@@ -40,7 +40,7 @@ void main() {
     expect(missing.boardStory, isNull, reason: 'another story must never be substituted for a missing row');
 
     pending.complete(
-      PlanStoryDetail.from({
+      StoryDetail.from({
         'story': {'id': 'ST291', 'title': 'Latest standalone title'},
       }),
     );
@@ -52,16 +52,16 @@ void main() {
   // Harm: completing a request after leaving the screen notifies a disposed model or continues reading.
   test('late replies after disposal cannot publish or start the dependent read', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final pending = Completer<PlanStoryDetail>();
+    final pending = Completer<StoryDetail>();
     backend.readStory = (_, _) => pending.future;
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     final notifications = <String>[];
     detail.addListener(() => notifications.add('changed'));
     detail.dispose();
     pending.complete(
-      PlanStoryDetail.from({
+      StoryDetail.from({
         'story': {'id': 'ST291', 'title': 'Late'},
       }),
     );
@@ -77,27 +77,27 @@ void main() {
   // Harm: a slow old snapshot overwrites the newer story after the watch changed.
   test('a newer board replacement invalidates an older detail reply', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final pending = <Completer<PlanStoryDetail>>[];
+    final pending = <Completer<StoryDetail>>[];
     backend.readStory = (_, _) {
-      final reply = Completer<PlanStoryDetail>();
+      final reply = Completer<StoryDetail>();
       pending.add(reply);
       return reply.future;
     };
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     backend.push('demo', mockPlanningBoard());
     await _flush();
     expect(pending, hasLength(2));
     pending.last.complete(
-      PlanStoryDetail.from({
+      StoryDetail.from({
         'story': {'id': 'ST291', 'title': 'New'},
       }),
     );
     await _flush();
     expect(detail.story!.story!.title, 'New');
     pending.first.complete(
-      PlanStoryDetail.from({
+      StoryDetail.from({
         'story': {'id': 'ST291', 'title': 'Old'},
       }),
     );
@@ -109,7 +109,7 @@ void main() {
     final afterDispose = <String>[];
     backend.readStory = (_, _) async {
       afterDispose.add('read');
-      return PlanStoryDetail.from({});
+      return StoryDetail.from({});
     };
     backend.push('demo', mockPlanningBoard());
     await _flush();
@@ -121,12 +121,12 @@ void main() {
   // Harm: a reply for another identifier is rendered under the requested breadcrumb.
   test('a mismatched story is refused without publishing it', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    backend.readStory = (_, _) async => PlanStoryDetail.from({
+    backend.readStory = (_, _) async => StoryDetail.from({
       'story': {'id': 'other', 'title': 'Wrong'},
     });
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     await _flush();
     expect(detail.story, isNull);
     expect(detail.problem, contains('did not return the requested story'));
@@ -140,15 +140,15 @@ void main() {
     final backend = MockPlanningSource();
     final board = _StrictPlanningBoard(backend, 'demo');
     await _flush();
-    final pending = Completer<PlanStoryDetail>();
+    final pending = Completer<StoryDetail>();
     backend.readStory = (_, _) => pending.future;
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     final changed = <String>[];
     detail.addListener(() => changed.add('changed'));
     board.dispose();
     expect(detail.dispose, returnsNormally);
     pending.complete(
-      PlanStoryDetail.from({
+      StoryDetail.from({
         'story': {'id': 'ST291'},
       }),
     );
@@ -161,13 +161,13 @@ void main() {
   // Harm: an in-flight issue-list read publishes a new story beside an older list.
   test('a reload publishes its parts together and names a failed issue list', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     await _flush();
     final oldTitle = detail.story!.story!.title;
     final oldIssues = detail.issues;
-    final pending = Completer<PlanIssueList>();
+    final pending = Completer<IssueList>();
     backend.readIssues = (_, _) => pending.future;
     final replacement = mockPlanningBoard();
     mockPlanningStory(replacement, 'ST291')!['title'] = 'Changed after the watch';
@@ -190,10 +190,10 @@ void main() {
   // Harm: a failed parent hides a successfully read issue or invents an owner.
   test('issue content survives a parent failure and an omitted owner is not inferred', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
     backend.partFailures['Story'] = mockRefusal('WorkNotAllowed', {'detail': 'Parent locked'});
-    final detail = PlanningDetail(board, 'ST291', 'B541');
+    final detail = ItemDetail(board, 'ST291', 'B541');
     await _flush();
     expect(detail.issue!.issue!.id, 'B541');
     expect(detail.issue!.issue!.link, 'https://example.org/issues/B541');
@@ -211,9 +211,9 @@ void main() {
   // Harm: a failed issue refresh erases the last issue and its owning story.
   test('a failed issue refresh retains the last published issue group', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final detail = PlanningDetail(board, 'ST291', 'B541');
+    final detail = ItemDetail(board, 'ST291', 'B541');
     await _flush();
     final priorIssue = detail.issue, priorStory = detail.story;
     expect(priorIssue, isNotNull);
@@ -233,9 +233,9 @@ void main() {
   // Harm: a story's page stages a move for an issue of another story, which it does not show.
   test('a story page refuses a move for an issue it does not list', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     await _flush();
     detail.queueMove('B553', 'Review');
     expect(detail.pendingMoves, isEmpty, reason: 'B553 belongs to ST292, not to the page shown');
@@ -249,9 +249,9 @@ void main() {
   // Harm: a move on a story's page edits sibling issues, or shows as saved before the planner confirmed it.
   test('one issue moved on its story\'s page is saved at once and shown moved once confirmed', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     await _flush();
     final held = Completer<void>();
     backend.moveHeld = held;
@@ -275,9 +275,9 @@ void main() {
   // Harm: a move made on a board that changed elsewhere overwrites what changed, unseen.
   test('a move on planning that changed elsewhere is not saved and is said so', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     await _flush();
     backend.boards['demo']!['revision'] = 'elsewhere';
     final held = [
@@ -305,9 +305,9 @@ void main() {
   // Harm: a save finishing after navigation notifies a disposed detail model.
   test('a held save completes without notifying after disposal', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     await _flush();
-    final detail = PlanningDetail(board, 'ST291', null);
+    final detail = ItemDetail(board, 'ST291', null);
     await _flush();
     final held = Completer<void>();
     backend.moveHeld = held;

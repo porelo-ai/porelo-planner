@@ -5,14 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../shared/client.dart';
-import '../shared/http/planner_source.dart';
-import '../shared/models.dart';
+import '../shared/http/planner_connection.dart';
+import '../plans/run_models.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
 import 'planner_build.dart';
 import 'planner_log_level.dart';
 import 'planner_project_list.dart';
 import 'planner_service.dart';
+import '../board/planning_client.dart';
+import '../board/http_tracker_source.dart';
+import '../plans/http_planner_source.dart';
+import '../plans/planner_source.dart';
 
 /// What the planning place says where this computer has no planner service.
 const plannerNotInstalled =
@@ -61,7 +65,7 @@ typedef PlanningReport = Future<void> Function(
 });
 
 /// Opens the planner's board reads over the sockets [open] gives.
-typedef OpenPlanner = HttpPlanningSource Function({required PlannerOpen open});
+typedef OpenPlanner = PlannerConnection Function({required PlannerOpen open});
 
 /// Holds the window's way to this computer's planner, such as [BlockHost.connect] to its socket: throws a
 /// [BlockRefusal] where the window does not connect.
@@ -252,7 +256,10 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   int _levelsOpen = 0;
 
   Future<void>? _reaching;
-  HttpPlanningSource? _source;
+  PlannerConnection? _source;
+
+  /// The two sources over [_source], made anew with it.
+  ({HttpTrackerSource tracker, HttpPlannerSource planner})? _sides;
 
   /// The window's way to the planner the source calls through.
   BlockConnection? _connection;
@@ -494,11 +501,12 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     final oldSource = _source;
     final oldConnection = _connection;
     _source = source;
+    _sides = (tracker: HttpTrackerSource(source), planner: HttpPlannerSource(source));
     _connection = connection;
     _runningRead = false;
     _notReached = null;
     projectList.use(source.listProjects);
-    source.boardsMoved.addListener(projectList.renew);
+    _sides?.tracker.boardsMoved.addListener(projectList.renew);
     notifyListeners();
     oldSource?.close();
     oldConnection?.close();
@@ -555,11 +563,13 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// Closes the source and lets the window's way to the planner go.
   void _letGo() {
     final source = _source;
+    final sides = _sides;
     final connection = _connection;
     _source = null;
+    _sides = null;
     _connection = null;
     projectList.use(null);
-    source?.boardsMoved.removeListener(projectList.renew);
+    sides?.tracker.boardsMoved.removeListener(projectList.renew);
     source?.close();
     connection?.close();
   }
@@ -701,9 +711,9 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     }
   }
 
-  HttpPlanningSource _open(PlannerOpen open) => switch (_given) {
+  PlannerConnection _open(PlannerOpen open) => switch (_given) {
     final given? => given(open: open),
-    null => HttpPlanningSource(open, machine: _machineName(), limits: _limits()),
+    null => PlannerConnection(open, machine: _machineName(), limits: _limits()),
   };
 
   void _say(String words) {
@@ -713,13 +723,14 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   }
 
   @override
-  List<PlanningProvider> get providers => switch (_source) {
-    final source? => [
+  List<PlanningProvider> get providers => switch (_sides) {
+    final sides? => [
       PlanningProvider(
         name: name,
         connected: true,
         projects: _plannedHere(),
-        source: source,
+        tracker: sides.tracker,
+        planner: sides.planner,
         projectEntries: projectList.value ?? const [],
       ),
     ],

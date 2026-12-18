@@ -7,6 +7,7 @@ import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../board/planning_board.dart';
 import 'story_work_order.dart';
+import 'planner_source.dart';
 
 /// What the window made when it certified keys: how many it made, the count asked for and until when they hold.
 @immutable
@@ -122,13 +123,13 @@ class PlanKeys extends ChangeNotifier {
   final KeyCertifier certifier;
 
   /// The machine that carries [project] as planned by a source, as the certifier names it, or null where none does.
-  final String? Function(PlanningSource source, String project) machineOf;
+  final String? Function(PlannerSource source, String project) machineOf;
   final DateTime Function() _now;
 
-  final _pending = <(PlanningSource, String, String), _Release>{};
-  final _runOf = <(PlanningSource, String, String), String?>{};
-  final _read = <(PlanningSource, String, String), PlanRunKeys>{};
-  final _plans = <(PlanningSource, String, String), PlanKeysState>{};
+  final _pending = <(PlannerSource, String, String), _Release>{};
+  final _runOf = <(PlannerSource, String, String), String?>{};
+  final _read = <(PlannerSource, String, String), PlanRunKeys>{};
+  final _plans = <(PlannerSource, String, String), PlanKeysState>{};
   bool _disposed = false;
 
   /// The stock of a plan's keys.
@@ -158,7 +159,7 @@ class PlanKeys extends ChangeNotifier {
   /// [until] and for [reserve] beyond the offers, and which replaced the run [replaces] the request named; the plan is
   /// certified once the planner's reads name its run and its keys wanted.
   void released({
-    required PlanningSource source,
+    required PlannerSource source,
     required String project,
     required String story,
     required DateTime until,
@@ -170,13 +171,13 @@ class PlanKeys extends ChangeNotifier {
   }
 
   /// Notes that a read of [story]'s work names [run], or none.
-  void workSeen(PlanningSource source, String project, String story, String? run) {
+  void workSeen(PlannerSource source, String project, String story, String? run) {
     _runOf[(source, project, story)] = run;
     _settle(source, project, story);
   }
 
   /// Notes the keys a read of the project's work gave one run.
-  void keysRead(PlanningSource source, String project, PlanRunKeys keys) {
+  void keysRead(PlannerSource source, String project, PlanRunKeys keys) {
     _read[(source, project, keys.run)] = keys;
     for (final entry
         in _runOf.entries
@@ -188,24 +189,24 @@ class PlanKeys extends ChangeNotifier {
   }
 
   /// What the planner last said of [run]'s keys, or null before any read.
-  PlanRunKeys? keysOf(PlanningSource source, String project, String run) => _read[(source, project, run)];
+  PlanRunKeys? keysOf(PlannerSource source, String project, String run) => _read[(source, project, run)];
 
   /// What the screen keeps of [run]'s plan, or null where it knows none: after a restart of the window, or for a run
   /// the planner took in an earlier life of it.
-  PlanKeysState? planOf(PlanningSource source, String project, String run) => _plans[(source, project, run)];
+  PlanKeysState? planOf(PlannerSource source, String project, String run) => _plans[(source, project, run)];
 
   /// Whether [run] waits until the person presses Certify more.
-  bool waiting(PlanningSource source, String project, String run) => keysOf(source, project, run)?.waiting ?? false;
+  bool waiting(PlannerSource source, String project, String run) => keysOf(source, project, run)?.waiting ?? false;
 
   /// The latest end kept for [run], or null where none is kept or it has passed, so the end is asked anew.
-  DateTime? endOf(PlanningSource source, String project, String run) {
+  DateTime? endOf(PlannerSource source, String project, String run) {
     final end = planOf(source, project, run)?.until;
     return end != null && end.isAfter(_now()) ? end : null;
   }
 
   /// Certifies [run] up to the keys it wants plus its reserve, valid until [until], for the press of Certify more.
   Future<void> certifyMore({
-    required PlanningSource source,
+    required PlannerSource source,
     required String project,
     required String run,
     required DateTime until,
@@ -219,7 +220,7 @@ class PlanKeys extends ChangeNotifier {
     await _certify(source, project, run, plan, wanted + plan.reserve);
   }
 
-  void _settle(PlanningSource source, String project, String story) {
+  void _settle(PlannerSource source, String project, String story) {
     final release = _pending[(source, project, story)];
     final run = _runOf[(source, project, story)];
     if (release == null || run == null || run == release.replaces) return;
@@ -240,7 +241,7 @@ class PlanKeys extends ChangeNotifier {
     _ => planningFailureWords(error),
   };
 
-  Future<void> _certify(PlanningSource source, String project, String run, PlanKeysState plan, int count) async {
+  Future<void> _certify(PlannerSource source, String project, String run, PlanKeysState plan, int count) async {
     // The window refuses a count below one: with no offer wanting a key and no reserve there is nothing to make.
     if (count < 1) return;
     plan.certifying = true;
@@ -271,7 +272,7 @@ class PlanKeys extends ChangeNotifier {
   /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now; a refusal is the
   /// window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as not certified.
   Future<void> certifyPress({
-    required PlanningSource source,
+    required PlannerSource source,
     required String project,
     required String offer,
     required Duration runLength,

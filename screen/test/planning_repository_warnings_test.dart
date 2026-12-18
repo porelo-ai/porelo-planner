@@ -26,12 +26,12 @@ class _Counting extends MockPlanningSource {
   int opened = 0;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     opened++;
     final inner = super.watchStories(project);
-    late final StreamSubscription<PlanningSnapshot> watch;
-    late final StreamController<PlanningSnapshot> replies;
-    replies = StreamController<PlanningSnapshot>(
+    late final StreamSubscription<BoardSnapshot> watch;
+    late final StreamController<BoardSnapshot> replies;
+    replies = StreamController<BoardSnapshot>(
       onListen: () {
         watch = inner.listen(replies.add, onError: replies.addError, onDone: replies.close);
       },
@@ -53,9 +53,9 @@ class _Unshown extends _Counting {
   Completer<void>? answerGate;
 
   @override
-  Future<PlanningCorrectionSaved> saveCorrection(
+  Future<CorrectionSaved> saveCorrection(
     String project,
-    PlanningCorrection correction,
+    ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
   }) async {
@@ -75,7 +75,7 @@ class _Unshown extends _Counting {
 }
 
 /// Shows a board without stories whose repositories carry [warnings].
-Future<PlanningBoards> _show(
+Future<MachineBoards> _show(
   WidgetTester tester,
   MockPlanningSource backend,
   List<Object> warnings, {
@@ -104,11 +104,11 @@ Future<PlanningBoards> _show(
   };
   final client = MockPlanningClient(
     () => [
-      PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: backend),
+      PlanningProvider(name: 'local', connected: true, projects: ['demo'], tracker: backend, planner: backend),
     ],
     currentProvider: () => 'local',
   );
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -213,7 +213,7 @@ void main() {
           'repositoryWarnings': [_labels()],
           'revision': 'r1',
         };
-        final board = PlanningBoard(backend, 'demo', readWait: const Duration(milliseconds: 40));
+        final board = ProjectBoard(backend, 'demo', planner: backend, readWait: const Duration(milliseconds: 40));
         addTearDown(() async {
           board.dispose();
           await backend.end();
@@ -340,14 +340,14 @@ void main() {
   // Harm: a correction without a choice is offered for an item, whose correction is then sent with none; or an
   // answer outside its bounds reaches the header.
   test('only a Labels offers no choice, and a repository warning is read only within its bounds', () {
-    expect(PlanCorrection.read({'kind': 'Labels', 'choices': <String>[]})?.choices, isEmpty);
-    expect(PlanCorrection.read({'kind': 'Priority', 'choices': <String>[]}), isNull, reason: 'a Priority picks one');
-    expect(PlanCorrection.read({'kind': 'Move', 'choices': <String>[]}), isNull, reason: 'a Move picks one');
+    expect(OfferedCorrection.read({'kind': 'Labels', 'choices': <String>[]})?.choices, isEmpty);
+    expect(OfferedCorrection.read({'kind': 'Priority', 'choices': <String>[]}), isNull, reason: 'a Priority picks one');
+    expect(OfferedCorrection.read({'kind': 'Move', 'choices': <String>[]}), isNull, reason: 'a Move picks one');
 
-    expect(PlanRepositoryWarning.read(_labels())?.words, contains('it lacks documentation'));
+    expect(RepositoryWarning.read(_labels())?.words, contains('it lacks documentation'));
     // A repository lacking every one of the planner's labels, the platforms included, is still told.
     expect(
-      PlanRepositoryWarning.read({..._labels(), 'missing': planningTopicLabels, 'differing': <String>[]})?.missing,
+      RepositoryWarning.read({..._labels(), 'missing': planningTopicLabels, 'differing': <String>[]})?.missing,
       planningTopicLabels,
       reason: 'all nine labels missing are read',
     );
@@ -378,20 +378,20 @@ void main() {
       (
         {
           ..._labels(),
-          'missing': [for (var at = 0; at <= PlanRepositoryWarning.mostTopicLabels; at++) 'l$at'],
+          'missing': [for (var at = 0; at <= RepositoryWarning.mostTopicLabels; at++) 'l$at'],
         },
         'more labels than there are topic labels',
       ),
       ({..._labels(), 'differing': null}, 'no list'),
     ]) {
-      expect(PlanRepositoryWarning.read(value), isNull, reason: why);
+      expect(RepositoryWarning.read(value), isNull, reason: why);
     }
     expect(
-      PlanRepositoryWarning.readAll([for (var at = 0; at <= PlanRepositoryWarning.mostWarnings; at++) _labels()]),
+      RepositoryWarning.readAll([for (var at = 0; at <= RepositoryWarning.mostWarnings; at++) _labels()]),
       isEmpty,
       reason: 'more warnings than a board sends',
     );
-    expect(PlanRepositoryWarning.readAll([_labels(), 'no warning', _labels('repo-b')]).map((each) => each.repository), [
+    expect(RepositoryWarning.readAll([_labels(), 'no warning', _labels('repo-b')]).map((each) => each.repository), [
       'repo-a',
       'repo-b',
     ], reason: 'one that cannot be read is left out');

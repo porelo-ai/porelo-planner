@@ -6,7 +6,7 @@ import 'package:porelo_planning/src/plans.dart';
 void main() {
   // Harm: a daemon outcome disappears because the client reads obsolete fields.
   test('task outcomes remain available on story work', () {
-    final story = PlanStory.from({
+    final story = BoardStory.from({
       'work': {
         'atWork': false,
         'tasks': [
@@ -30,7 +30,7 @@ void main() {
 
   // Harm: nested acceptance text and findings are lost in the issue screen.
   test('issue details read the served nested record', () {
-    final detail = PlanIssueDetail.from({
+    final detail = IssueDetail.from({
       'issue': {
         'id': 'item',
         'whatMustBeTrue': 'Preserve the data.',
@@ -47,10 +47,10 @@ void main() {
 
   // Harm: a story's tested day read from an open or rejected story, or a board that fails on a story without one.
   test('a story reads the day it was closed, and none when the planner sends none', () {
-    final closed = PlanStory.from({'id': 'ST1', 'state': 'Finished', 'closedAt': '2026-03-04T05:06:07Z'});
+    final closed = BoardStory.from({'id': 'ST1', 'state': 'Finished', 'closedAt': '2026-03-04T05:06:07Z'});
     expect(closed.closedAt, DateTime.utc(2026, 3, 4, 5, 6, 7), reason: 'the tested day is read');
-    expect(PlanStory.from({'id': 'ST1', 'state': 'Review', 'closedAt': null}).closedAt, isNull, reason: 'open');
-    expect(PlanStory.from({'id': 'ST1', 'state': 'Review'}).closedAt, isNull, reason: 'none sent');
+    expect(BoardStory.from({'id': 'ST1', 'state': 'Review', 'closedAt': null}).closedAt, isNull, reason: 'open');
+    expect(BoardStory.from({'id': 'ST1', 'state': 'Review'}).closedAt, isNull, reason: 'none sent');
   });
 
   // Harm: a rejected story whose issue is held back is saved, yet the window says the planner did not confirm it.
@@ -62,9 +62,9 @@ void main() {
         ('Done', 'CLOSED'),
         ('Cancelled', 'CLOSED'),
       ])
-        PlanState.from({'name': name, 'kind': kind}),
+        BoardState.from({'name': name, 'kind': kind}),
     ];
-    final story = PlanStory.from({
+    final story = BoardStory.from({
       'id': 'ST1',
       'state': 'Backlog',
       'issues': [
@@ -91,7 +91,7 @@ void main() {
 
   // Harm: after a save, a reopened story still showing the day it was closed until the board is read again.
   test('a save keeps the closed day of a story it left alone and drops it from one it moved', () {
-    final story = PlanStory.from({
+    final story = BoardStory.from({
       'id': 'ST1',
       'state': 'Finished',
       'closedAt': '2026-03-04T05:06:07Z',
@@ -99,7 +99,7 @@ void main() {
         {'id': 'PL1', 'state': 'Finished'},
       ],
     });
-    expect(PlanStory.withMoves(story, {'PL9': 'Review'}, null).closedAt, isNotNull, reason: 'left alone');
-    expect(PlanStory.withMoves(story, const {}, 'Backlog').closedAt, isNull, reason: 'reopened');
+    expect(BoardStory.withMoves(story, {'PL9': 'Review'}, null).closedAt, isNotNull, reason: 'left alone');
+    expect(BoardStory.withMoves(story, const {}, 'Backlog').closedAt, isNull, reason: 'reopened');
   });
 }

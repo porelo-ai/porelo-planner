@@ -12,7 +12,7 @@ import 'support/fake_time.dart';
 class _Source extends FakePlanningSource {
   _Source([Map<String, dynamic>? board]) : super(board ?? smallBoard());
 
-  final watches = <StreamController<PlanningSnapshot>>[];
+  final watches = <StreamController<BoardSnapshot>>[];
   Completer<void>? saveHeld;
   Object? saveFailure;
   Completer<void>? refreshHeld;
@@ -52,7 +52,7 @@ class _Source extends FakePlanningSource {
   final Map<String, String> refusedAtSave = {};
 
   @override
-  Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves) {
+  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) {
     if (moves.any((move) => notAllowed.contains(move.id))) {
       return Future.error(PlanningRefusal('MoveNotAllowed', {}, '${moves.first.id} may not go there.'));
     }
@@ -63,15 +63,15 @@ class _Source extends FakePlanningSource {
     return super.previewMoves(project, moves);
   }
 
-  PlanningSnapshot get shown => versioned(board);
+  BoardSnapshot get shown => versioned(board);
 
   /// Sends the board as the planner holds it now on the newest watch.
   void send() => watches.last.add(shown);
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     if (watchFailure case final failure?) throw failure;
-    final watch = StreamController<PlanningSnapshot>(
+    final watch = StreamController<BoardSnapshot>(
       sync: true,
       // A future of the running zone, so that cancelling a watch under fake time ends there.
       onCancel: () => cancelHeld?.future ?? Future<void>.value(),
@@ -86,9 +86,9 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -128,9 +128,9 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async {
+  Future<BoardSnapshot> planningWorkflow(String project) async {
     if (workflowHeld case final held?) await held.future;
-    return PlanningSnapshot.from({
+    return BoardSnapshot.from({
       'states': board['states'],
       'phases': board['phases'],
       'faults': board['faults'] ?? <Object>[],
@@ -146,12 +146,12 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<PlanStoryDetail> getStory(String project, String story) async =>
-      PlanStoryDetail.from({'story': mockPlanningStory(board, story), 'revision': board['revision']});
+  Future<StoryDetail> getStory(String project, String story) async =>
+      StoryDetail.from({'story': mockPlanningStory(board, story), 'revision': board['revision']});
 
   @override
-  Future<PlanIssueList> listStoryIssues(String project, String story) async =>
-      PlanIssueList.from({'issues': mockPlanningStory(board, story)!['issues'], 'revision': board['revision']});
+  Future<IssueList> listStoryIssues(String project, String story) async =>
+      IssueList.from({'issues': mockPlanningStory(board, story)!['issues'], 'revision': board['revision']});
 }
 
 /// [board] moved on to r9 with the story or issue [id] changed, as another person's change would leave it.
@@ -216,21 +216,23 @@ Future<void> _turns() async {
 }
 
 /// A source and the board on it, whose watch has not yet been given its first board.
-(_Source, PlanningBoard) _watched({Map<String, dynamic>? data, Duration? readWait}) {
+(_Source, ProjectBoard) _watched({Map<String, dynamic>? data, Duration? readWait}) {
   final source = _Source(data);
-  final board = readWait == null ? PlanningBoard(source, 'demo') : PlanningBoard(source, 'demo', readWait: readWait);
+  final board = readWait == null
+      ? ProjectBoard(source, 'demo', planner: source)
+      : ProjectBoard(source, 'demo', planner: source, readWait: readWait);
   addTearDown(() {
     if (!board.disposed) board.dispose();
   });
   return (source, board);
 }
 
-void _answered(PlanningBoard board) {
+void _answered(ProjectBoard board) {
   expect(board.live, isTrue, reason: 'the watch answered');
   expect(board.snapshot?.complete, isTrue, reason: 'the board came whole');
 }
 
-Future<(_Source, PlanningBoard)> _liveBoard({Map<String, dynamic>? data, Duration? readWait}) async {
+Future<(_Source, ProjectBoard)> _liveBoard({Map<String, dynamic>? data, Duration? readWait}) async {
   final (source, board) = _watched(data: data, readWait: readWait);
   source.send();
   await _turns();
@@ -239,7 +241,7 @@ Future<(_Source, PlanningBoard)> _liveBoard({Map<String, dynamic>? data, Duratio
 }
 
 /// A live board under fake time, which only [FakeAsync.elapse] and [turns] move on.
-(_Source, PlanningBoard) _liveFake(FakeAsync async, {Map<String, dynamic>? data, Duration? readWait}) {
+(_Source, ProjectBoard) _liveFake(FakeAsync async, {Map<String, dynamic>? data, Duration? readWait}) {
   final (source, board) = _watched(data: data, readWait: readWait);
   source.send();
   turns(async);
@@ -248,7 +250,7 @@ Future<(_Source, PlanningBoard)> _liveBoard({Map<String, dynamic>? data, Duratio
 }
 
 /// A board whose watch failed, so only a Reload makes it take moves again.
-Future<(_Source, PlanningBoard)> _downBoard({Map<String, dynamic>? data, Duration? readWait}) async {
+Future<(_Source, ProjectBoard)> _downBoard({Map<String, dynamic>? data, Duration? readWait}) async {
   final (source, board) = await _liveBoard(data: data, readWait: readWait);
   source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
   await _turns();
@@ -257,7 +259,7 @@ Future<(_Source, PlanningBoard)> _downBoard({Map<String, dynamic>? data, Duratio
 }
 
 /// A failed board under fake time, whose Reload has opened its watch anew and been answered by nothing yet.
-(_Source, PlanningBoard) _reopenedFake(FakeAsync async, {Duration? readWait}) {
+(_Source, ProjectBoard) _reopenedFake(FakeAsync async, {Duration? readWait}) {
   final (source, board) = _liveFake(async, readWait: readWait);
   source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
   turns(async);
@@ -273,21 +275,20 @@ Future<(_Source, PlanningBoard)> _downBoard({Map<String, dynamic>? data, Duratio
 }
 
 /// Starts a Reload of a failed watch whose fetch the test holds, so the board is reopening.
-Future<void> _reloadHeld(_Source source, PlanningBoard board) async {
+Future<void> _reloadHeld(_Source source, ProjectBoard board) async {
   source.refreshHeld = Completer<void>();
   unawaited(board.reloadPlanning());
   await _turns();
   expect(board.reopening, isTrue, reason: 'the Reload runs');
 }
 
-bool _figuresShown(PlanningBoard board) => planningFiguresKnown(board) && board.snapshot?.complete == true;
+bool _figuresShown(ProjectBoard board) => planningFiguresKnown(board) && board.snapshot?.complete == true;
 
 /// Where story [id] stands, as the board shows it: a move sent shows on its card at once.
-String? _stateOf(PlanningBoard board, String id) =>
-    switch (board.stories.where((story) => story.id == id).firstOrNull) {
-      final story? => board.displayedState(story),
-      null => null,
-    };
+String? _stateOf(ProjectBoard board, String id) => switch (board.stories.where((story) => story.id == id).firstOrNull) {
+  final story? => board.displayedState(story),
+  null => null,
+};
 
 void main() {
   // Harm: the watch fails while a slow save runs, the save's end is skipped, and the board stays locked for good.
@@ -514,7 +515,7 @@ void main() {
     test('when another project is shown', () async {
       final (source, board) = await _downBoard();
       await _reloadHeld(source, board);
-      await board.changeProject(source, 'other');
+      await board.changeProject(source, 'other', planner: source);
       expect(board.reopening, isFalse);
       expect(board.takesMoves, isFalse);
       source.refreshHeld!.complete();
@@ -524,7 +525,7 @@ void main() {
 
     test('when the board is closed', () async {
       final source = _Source();
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       source.send();
       await _turns();
       source.watches.last.addError(const PlanningRefusal('Unreachable', {}, 'Down.'));
@@ -542,7 +543,7 @@ void main() {
     source.saveHeld = Completer<void>();
     unawaited(board.move('S1', 'Finished'));
     await _turns();
-    unawaited(board.changeProject(source, 'other'));
+    unawaited(board.changeProject(source, 'other', planner: source));
     await _turns();
     expect(board.project, 'other', reason: 'a move sent holds no switch: the planner writes it all the same');
     source.saveHeld!.complete();
@@ -805,7 +806,7 @@ void main() {
     test('an issue move from the story\'s page', () async {
       final (source, board) = await _downBoard(data: _wide());
       await _reloadHeld(source, board);
-      final detail = PlanningDetail(board, 'S1', null);
+      final detail = ItemDetail(board, 'S1', null);
       addTearDown(detail.dispose);
       await _turns();
       expect(detail.moveUnavailable, isNull);

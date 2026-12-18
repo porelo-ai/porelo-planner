@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/shared/client.dart';
-import 'package:porelo_planning/src/shared/http/planner_source.dart';
 
 import 'support/own_planner.dart';
+import 'support/http_sources.dart';
 
 /// What the planner's description gives `ProjectWorkReply`: runs and needsYou, and no revision.
 const _described = {
@@ -38,10 +38,10 @@ void main() {
   // The widget binding answers every HTTP request 400; the planner of this test is real.
   setUp(() => HttpOverrides.global = null);
 
-  Future<(OwnPlanner, HttpPlanningSource)> served(Object body) async {
+  Future<(OwnPlanner, HttpSources)> served(Object body) async {
     final planner = await OwnPlanner.start((method, path, _) => (HttpStatus.ok, jsonEncode(body)));
     addTearDown(() => planner.server.close(force: true));
-    final source = HttpPlanningSource(planner.open);
+    final source = HttpSources(planner.open);
     addTearDown(source.close);
     return (planner, source);
   }
@@ -51,7 +51,7 @@ void main() {
   test('reads the running work as the description gives it, without a revision', () async {
     final (planner, source) = await served(_described);
 
-    final read = await source.readProjectWork('demo');
+    final read = await source.planner.readProjectWork('demo');
 
     expect(planner.calls.single.$1, 'GET', reason: 'a read');
     expect(planner.calls.single.$2, '/projects/demo/work', reason: 'the work of the project');
@@ -65,7 +65,7 @@ void main() {
     final (_, source) = await served({'runs': 'none', 'needsYou': <dynamic>[]});
 
     await expectLater(
-      source.readProjectWork('demo'),
+      source.planner.readProjectWork('demo'),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'BadAnswer')),
     );
   });

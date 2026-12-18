@@ -8,6 +8,8 @@ import '../shared/planning_machines.dart';
 import 'block_place.dart';
 import 'machine_planner.dart' show listedMachine;
 import 'planner_project_list.dart';
+import '../board/planning_client.dart';
+import '../plans/planner_source.dart';
 
 /// The machine a task the planner orders for a project runs on: one of [machines] that carries the project, its host
 /// where a host carries it, otherwise the one the window shows now; null where that one is not watched.
@@ -28,10 +30,10 @@ BlockMachine? plannedTaskMachine(Iterable<BlockMachine> machines, bool Function(
 BlockMachine? planningMachineOf(
   Iterable<BlockMachine> machines,
   PlanningClient client,
-  PlanningSource source, {
+  PlannerSource source, {
   String? project,
 }) {
-  final provider = client.providers.where((provider) => identical(provider.source, source)).firstOrNull;
+  final provider = client.providers.where((provider) => identical(provider.planner, source)).firstOrNull;
   if (provider == null) return null;
   final named = machines.where((machine) => machine.name == provider.name).firstOrNull;
   if (named != null) return named;
@@ -211,13 +213,13 @@ class BlockPlanningAgents implements PlanningAgents {
   final String? Function() project;
 
   /// The machine whose planner provides a source, for the project.
-  final BlockMachine? Function(PlanningSource source, String? project) machineOf;
+  final BlockMachine? Function(PlannerSource source, String? project) machineOf;
 
   @override
-  Future<BlockAgents> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlannerSource source) async {
     final machine = machineOf(source, project());
     if (machine == null) {
-      final followed = client.providers.any((provider) => identical(provider.source, source));
+      final followed = client.providers.any((provider) => identical(provider.planner, source));
       throw StateError(switch ((followed, project() ?? client.chosenProject)) {
         (false, _) => 'This window no longer follows ${source.label}.',
         (true, null) => 'This window does not know which project ${source.label} starts on.',

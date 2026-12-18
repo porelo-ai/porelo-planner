@@ -92,7 +92,7 @@ void main() {
     host.dispose();
   });
 
-  Future<(PlanningBlock, PlanningBoard)> opened(WidgetTester tester) async {
+  Future<(PlanningBlock, ProjectBoard)> opened(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -107,7 +107,7 @@ void main() {
         ),
       ),
     );
-    PlanningBoard? board;
+    ProjectBoard? board;
     for (var turn = 0; turn < 40 && board == null; turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(seconds: 1));
@@ -176,7 +176,7 @@ void main() {
   testWidgets('the agents offered for another machine\'s board are that machine\'s', (tester) async {
     final (block, board) = await opened(tester);
 
-    final offered = await tester.runAsync(() => board.startHooks!.agents.on(board.backend));
+    final offered = await tester.runAsync(() => board.startHooks!.agents.on(board.planner));
 
     expect(offered?.agents.map((agent) => agent.name), ['agent-of-b-id'], reason: 'the agents of that machine');
     await closed(tester, block);

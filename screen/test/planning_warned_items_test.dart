@@ -28,7 +28,7 @@ const _twice = 'Its id names two issues; it can be neither worked nor moved unti
 
 /// Shows a board of [stories] and the issues in no story [issues] in the states Ready, Building and Finished, in one
 /// phase named [phase], as a planner serves it.
-Future<PlanningBoards> _show(
+Future<MachineBoards> _show(
   WidgetTester tester,
   List<Map<String, dynamic>> stories, {
   List<Map<String, dynamic>> issues = const [],
@@ -58,11 +58,11 @@ Future<PlanningBoards> _show(
     };
   final client = MockPlanningClient(
     () => [
-      PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: backend),
+      PlanningProvider(name: 'local', connected: true, projects: ['demo'], tracker: backend, planner: backend),
     ],
     currentProvider: () => 'local',
   );
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -236,7 +236,7 @@ void main() {
 
   // Harm: a move waiting for its save drops the mark, so a warned item looks sound until the board is read again.
   test('a story and its issues keep their warnings through a move', () {
-    final story = PlanStory.from({
+    final story = BoardStory.from({
       'id': 'S1',
       'title': 'Warned',
       'state': 'Ready',
@@ -246,7 +246,7 @@ void main() {
       'warnings': [_warning('StateOutsideWorkflow', _outside)],
     });
 
-    final moved = PlanStory.withMoves(story, {'I1': 'Building'}, 'Building');
+    final moved = BoardStory.withMoves(story, {'I1': 'Building'}, 'Building');
 
     expect(moved.warnings.map((warning) => warning.text), [_outside]);
     expect(moved.issues.single.warnings.map((warning) => warning.kind), ['IdTwice']);
@@ -442,9 +442,9 @@ void main() {
         ],
         'revision': 'r1',
       };
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    final detail = PlanningDetail(board, 'S1', null);
+    final detail = ItemDetail(board, 'S1', null);
     addTearDown(() async {
       detail.dispose();
       board.dispose();
@@ -456,7 +456,7 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: detail,
-              builder: (_, _) => PlanningStoryView(
+              builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
                 onTask: (_) {},

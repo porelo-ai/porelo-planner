@@ -3,9 +3,9 @@ import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 
-Future<(FakePlanningSource, PlanningBoard)> _open() async {
+Future<(FakePlanningSource, ProjectBoard)> _open() async {
   final source = FakePlanningSource(smallBoard());
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   addTearDown(() async {
     board.dispose();
     await source.close();
@@ -144,7 +144,7 @@ void main() {
     final first = smallBoard();
     (first['stories'] as List).first.remove('priority');
     final source = FakePlanningSource(first);
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await source.close();

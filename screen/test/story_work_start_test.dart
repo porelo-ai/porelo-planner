@@ -89,7 +89,7 @@ const _waitsForKey = {'state': 'waiting', 'waitsOn': 'noCertifiedKey'};
 
 void main() {
   late _Source source;
-  late PlanningBoard board;
+  late ProjectBoard board;
   final forms = <StoryWork>[];
   Future<StoryWork> form({PlanningPress? press, String mode = 'AGENT', PlanKeys? keys}) async {
     final work = planningStoryWork(board, board.stories.single, 'Building', press: press, keys: keys);
@@ -102,7 +102,7 @@ void main() {
 
   setUp(() async {
     source = _Source();
-    board = PlanningBoard(source, 'demo');
+    board = ProjectBoard(source, 'demo', planner: source);
     await pumpEventQueue();
   });
   tearDown(() async {
@@ -126,13 +126,13 @@ void main() {
       final pending = work.start();
       switch (change) {
         case 'source':
-          await board.changeProject(next, 'demo');
+          await board.changeProject(next, 'demo', planner: next);
         case 'project':
-          await board.changeProject(source, 'other');
+          await board.changeProject(source, 'other', planner: source);
         case 'story':
-          work.story = PlanStory.from({'id': 'ST2'});
+          work.story = BoardStory.from({'id': 'ST2'});
         case 'board':
-          work.board = PlanningBoard(source, 'demo');
+          work.board = ProjectBoard(source, 'demo', planner: source);
           addTearDown(work.board.dispose);
       }
       source.orderGate!.complete();
@@ -140,7 +140,7 @@ void main() {
       expect(await pending, isFalse, reason: change);
       expect(pressed, isEmpty, reason: change);
       if (forms.remove(work)) work.dispose();
-      await board.changeProject(source, 'demo');
+      await board.changeProject(source, 'demo', planner: source);
       source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
       await pumpEventQueue();
     }
@@ -418,9 +418,9 @@ void main() {
     final pressed = <String>[];
     source.states = ['waiting', 'waiting'];
     final work = await form(
-      press: (source, project, story, task) async {
+      press: (_, project, story, task) async {
         pressed.add(task.offer!);
-        await board.changeProject(source, 'other');
+        await board.changeProject(source, 'other', planner: source);
       },
     );
 
@@ -433,8 +433,8 @@ void main() {
   test('a press refused after the board moved on is said on no board', () async {
     source.states = ['waiting'];
     final work = await form(
-      press: (source, project, story, task) async {
-        await board.changeProject(source, 'other');
+      press: (_, project, story, task) async {
+        await board.changeProject(source, 'other', planner: source);
         throw const PlanningRefusal('NotCertified', {}, 'Not certified here.');
       },
     );

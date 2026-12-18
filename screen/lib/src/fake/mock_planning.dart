@@ -4,7 +4,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../shared/client.dart';
-import '../shared/models.dart';
+import '../board/board_models.dart';
+import '../board/held_models.dart';
+import '../board/move_models.dart';
+import '../plans/run_models.dart';
 import '../plans/plan_draft.dart';
 import '../plans/plan_durations.dart';
 import '../plans/plan_events.dart';
@@ -15,11 +18,14 @@ import 'planning_data.dart';
 import 'planning_moves.dart';
 import 'refusal.dart';
 import 'story_work.dart';
+import '../board/planning_client.dart';
+import '../board/tracker_source.dart';
+import '../plans/planner_source.dart';
 
 /// One provider's planning kept in memory: a whole board per project, answering as the daemon answers.
 ///
 /// A test or a rehearsal sets what the provider does next: refuse, hold a save, fail a watch or change a board.
-class MockPlanningSource implements PlanningSource, PlanningProjectWork, PlanningPlan {
+class MockPlanningSource implements TrackerSource, PlannerSource {
   /// Takes the provider's name for a person.
   MockPlanningSource([this.label = 'mock']);
 
@@ -911,10 +917,10 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   final Map<String, Object> partFailures = {};
 
   /// A story read a test answers itself, such as a delayed one.
-  Future<PlanStoryDetail> Function(String project, String story)? readStory;
+  Future<StoryDetail> Function(String project, String story)? readStory;
 
   /// An issue-list read a test answers itself.
-  Future<PlanIssueList> Function(String project, String story)? readIssues;
+  Future<IssueList> Function(String project, String story)? readIssues;
 
   /// Revision-checked work decisions on the same boards, with their calls observable.
   late final work = MockStoryWork(board, push);
@@ -1008,10 +1014,10 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// Keeps the directory of a local project's board, as the planner does, and shows the board with it; a project
   /// whose board names no local tracker is not offered the call.
   @override
-  Future<PlanningTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
+  Future<BoardTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
     final current = board(project);
     directoryCalls.add((project, directory, Map.unmodifiable(seen)));
-    if (PlanningTracker.from(current['tracker'])?.local != true) {
+    if (BoardTracker.from(current['tracker'])?.local != true) {
       throw PlanningRefusal('NotOffered', {'project': project}, 'This planner keeps no directory for $project.', true);
     }
     if (directory != null) {
@@ -1027,7 +1033,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       ...current,
       'tracker': {'kind': 'local', 'items': items, 'default': defaultItemsDirectory},
     });
-    return PlanningTracker.local(items, defaultItemsDirectory);
+    return BoardTracker.local(items, defaultItemsDirectory);
   }
 
   /// The projects asked to fetch their repositories, in order.
@@ -1089,11 +1095,11 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   final List<Map<String, dynamic>> previewCalls = [];
 
   @override
-  Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves) async {
+  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
     final listed = moves.map((move) => move.toMap()).toList();
     previewCalls.add({'project': project, 'moves': listed});
     // Previewed on the board the project's pending saves leave, as the planner judges the save's digest.
-    return PlanningMovePreview.from(previewPlanningMove(_left(project, board(project)), {'moves': listed}));
+    return MovePreview.from(previewPlanningMove(_left(project, board(project)), {'moves': listed}));
   }
 
   /// Takes [moves] into the project's queue as the planner does: refused at once for a preview that changed, the
@@ -1101,9 +1107,9 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// second move is never refused by the first; an item changed elsewhere since it was seen is held when the save is
   /// written. Announces the board with the save pending and, unless [queueMoves], writes it at once.
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -1149,7 +1155,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
           (move['story'] ?? move['issue']) as String,
     };
     if (unchanged.length == listed.length) {
-      return PlanningSaveQueued.from({
+      return SaveQueued.from({
         'items': [
           for (final id in unchanged) {'id': id, 'state': 'UNCHANGED'},
         ],
@@ -1167,7 +1173,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     ], written);
     _announce(project);
     if (!queueMoves) endSaveWritten(id);
-    return PlanningSaveQueued.from({
+    return SaveQueued.from({
       'save': id,
       'items': [
         for (final item in {for (final move in listed) (move['story'] ?? move['issue']) as String, ...written})
@@ -1388,7 +1394,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
 
   /// Adds an idea outside any story, numbered after its repository's issues, and shows the saved board.
   @override
-  Future<PlanningIssueAdded> createIssue(
+  Future<IssueAdded> createIssue(
     String project,
     String repository,
     String title,
@@ -1460,7 +1466,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
         },
       ],
     });
-    return PlanningIssueAdded(id: id, revision: next);
+    return IssueAdded(id: id, revision: next);
   }
 
   /// Priorities asked of it, each with its project, story, priority and versions seen.
@@ -1554,16 +1560,16 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   final List<Map<String, dynamic>> correctionCalls = [];
 
   @override
-  Future<PlanningCorrectionPreview> previewCorrection(String project, PlanningCorrection correction) async {
+  Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction) async {
     correctionPreviews.add({'project': project, 'correction': correction.toMap()});
-    return PlanningCorrectionPreview.from(previewPlanningCorrection(board(project), correction.toMap()));
+    return CorrectionPreview.from(previewPlanningCorrection(board(project), correction.toMap()));
   }
 
   /// Saves the correction as the planner does and shows the board at a new revision.
   @override
-  Future<PlanningCorrectionSaved> saveCorrection(
+  Future<CorrectionSaved> saveCorrection(
     String project,
-    PlanningCorrection correction,
+    ItemCorrection correction,
     Map<String, String> seen, {
     required String digest,
   }) async {
@@ -1572,7 +1578,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     final next = applyPlanningCorrection(board(project), correction.toMap(), seen, digest);
     if (moveFailure case final failure?) throw failure;
     push(project, next);
-    return PlanningCorrectionSaved.from({'revision': next['revision']});
+    return CorrectionSaved.from({'revision': next['revision']});
   }
 
   /// Labels changes asked of it, each with its project, item, whether it is a story, the labels and versions seen.
@@ -1601,36 +1607,31 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   final List<Map<String, dynamic>> workerCalls = [];
 
   @override
-  Future<PlanningWorkerSaved> setWorker(
-    String project,
-    String issue,
-    IssueWorker worker,
-    Map<String, String> seen,
-  ) async {
+  Future<WorkerSaved> setWorker(String project, String issue, IssueWorker worker, Map<String, String> seen) async {
     workerCalls.add({'project': project, 'issue': issue, 'worker': worker.wire, 'seen': seen});
     if (moveFailure case final failure?) throw failure;
     final current = board(project);
     final next = applyPlanningWorker(current, issue, worker.wire, seen);
     if (next['revision'] != current['revision']) push(project, next);
-    return PlanningWorkerSaved(revision: next['revision'] as String);
+    return WorkerSaved(revision: next['revision'] as String);
   }
 
   @override
-  Future<PlanStoryDetail> getStory(String project, String story) async {
+  Future<StoryDetail> getStory(String project, String story) async {
     if (detailFailure case final failure?) throw failure;
     if (partFailures['Story'] case final failure?) throw failure;
     if (readStory case final read?) return read(project, story);
     final record = mockPlanningStory(board(project), story);
     if (record == null) throw mockRefusal('NoSuchStory', {'story': story});
     // The format the planner names for the stores it stands in for.
-    return PlanStoryDetail.from({
+    return StoryDetail.from({
       'story': {...record, 'descriptionFormat': 'MARKDOWN'},
       'revision': board(project)['revision'],
     });
   }
 
   @override
-  Future<PlanIssueList> listStoryIssues(String project, String story) async {
+  Future<IssueList> listStoryIssues(String project, String story) async {
     if (detailFailure case final failure?) throw failure;
     if (partFailures['Issue list'] case final failure?) throw failure;
     if (readIssues case final read?) return read(project, story);
@@ -1638,7 +1639,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     if (record == null) throw mockRefusal('NoSuchStory', {'story': story});
     // A story whose record names no issues has its list unreported, never an empty one.
     final listed = record['issues'] as List?;
-    return PlanIssueList.from({
+    return IssueList.from({
       'issues': listed == null
           ? null
           : [
@@ -1690,9 +1691,9 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
 
   /// The held saves this mock keeps for [project], in the order they were held, as the planner's own read answers.
   @override
-  Future<List<PlanHeldSave>> listHeldSaves(String project) async => [
+  Future<List<HeldSave>> listHeldSaves(String project) async => [
     for (final held in (board(project)['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>())
-      PlanHeldSave.from(held),
+      HeldSave.from(held),
   ];
 
   /// The save states this mock answers by id, for the saves it settled itself.
@@ -1719,15 +1720,15 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   /// Answers a save this mock settled itself, a queued one as it stands and a held one as HELD; any other id is
   /// refused as NoSuchSave.
   @override
-  Future<PlanSaveState> readSave(String project, String save) async {
+  Future<SaveState> readSave(String project, String save) async {
     saveReads.add(save);
     if (failure case final failure?) throw failure;
-    if (_saveStates[save] case final state?) return PlanSaveState.from(state);
+    if (_saveStates[save] case final state?) return SaveState.from(state);
     if (_queued[save] case final queued? when queued.project == project) {
-      return PlanSaveState.from({'id': save, 'state': queued.state, 'items': <String>[]});
+      return SaveState.from({'id': save, 'state': queued.state, 'items': <String>[]});
     }
     if (_held[save] case final held? when held.project == project) {
-      return PlanSaveState.from({'id': save, 'state': 'HELD', 'items': <String>[]});
+      return SaveState.from({'id': save, 'state': 'HELD', 'items': <String>[]});
     }
     throw mockRefusal('NoSuchSave', {'save': save});
   }
@@ -1763,21 +1764,21 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   }
 
   @override
-  Future<PlanIssueDetail> getIssue(String project, String issue) async {
+  Future<IssueDetail> getIssue(String project, String issue) async {
     if (detailFailure case final failure?) throw failure;
     if (partFailures['Issue'] case final failure?) throw failure;
     final record = mockPlanningIssue(board(project), issue);
     if (record == null) throw mockRefusal('NoSuchIssue', {'issue': issue});
-    return PlanIssueDetail.from({
+    return IssueDetail.from({
       'issue': {...record, 'textFormat': 'MARKDOWN'},
       'revision': board(project)['revision'],
     });
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async {
+  Future<BoardSnapshot> planningWorkflow(String project) async {
     final current = board(project);
-    return PlanningSnapshot.from({
+    return BoardSnapshot.from({
       'states': current['states'],
       'phases': current['phases'],
       'work': current['work'] ?? <dynamic>[],
@@ -1790,8 +1791,8 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final replies = StreamController<PlanningSnapshot>();
+  Stream<BoardSnapshot> watchStories(String project) {
+    final replies = StreamController<BoardSnapshot>();
     StreamSubscription<(String, Map<String, dynamic>)>? subscription;
     var cancelled = false;
     void open() {
@@ -1800,12 +1801,12 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
         final first = board(project);
         subscription = _changes.stream.listen(
           (change) {
-            if (change.$1 == project) replies.add(PlanningSnapshot.from(planningSummary(change.$2)));
+            if (change.$1 == project) replies.add(BoardSnapshot.from(planningSummary(change.$2)));
           },
           onError: replies.addError,
           onDone: replies.close,
         );
-        replies.add(PlanningSnapshot.from(planningSummary(first)));
+        replies.add(BoardSnapshot.from(planningSummary(first)));
       } catch (error, stack) {
         replies.addError(error, stack);
       }
@@ -1934,7 +1935,13 @@ class MockPlanningClient extends ChangeNotifier implements PlanningClient {
     String name = 'mock',
     List<String> projects = const ['demo'],
   }) {
-    final provider = PlanningProvider(name: name, connected: true, projects: projects, source: source);
+    final provider = PlanningProvider(
+      name: name,
+      connected: true,
+      projects: projects,
+      tracker: source,
+      planner: source,
+    );
     return MockPlanningClient(() => [provider], currentProvider: () => name);
   }
 

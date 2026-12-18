@@ -115,13 +115,13 @@ Map<String, dynamic> _reason(String reason, {bool stopped = false}) => {
 
 void main() {
   late _Source source;
-  late PlanningBoard board;
+  late ProjectBoard board;
   late FakePlanningClient client;
 
   setUp(() async {
     source = _Source();
     client = FakePlanningClient([provider('origin', source)]);
-    board = PlanningBoard(source, 'demo')..taskChanges = const NoTasks();
+    board = ProjectBoard(source, 'demo', planner: source)..taskChanges = const NoTasks();
     await pumpEventQueue();
   });
   tearDown(() async {
@@ -209,7 +209,7 @@ void main() {
 
   // Harm: successful readers with invalid findings or refused saves disappear from Needs you with their raw answers.
   test('every durable issue reason remains in Needs you with the matching raw task answer', () async {
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(boards.dispose);
     for (final reason in [
       'ROUND_LIMIT',
@@ -315,16 +315,16 @@ void main() {
 
   // Harm: controls or directional characters hide findings while reported machine and answer fields are rewritten.
   test('display filtering preserves raw records and granted rounds remain known above ten', () {
-    final task = PlanWorkTask.from(
+    final task = RunTask.from(
       servedRunTask(ended: {'at': '', 'finished': true, 'why': 'a\u202eb', 'answer': 'x\u0000y\n\tz', 'unpushed': 0}),
     );
     expect(task.machine, 'Machine 🚀');
     expect(task.ended!.why, 'a\u202eb');
     expect(planningShown(task.ended!.why), 'ab');
     expect(planningShown(task.ended!.answer), 'xy\n\tz');
-    expect(PlanIssue.from(servedReadingIssue()).roundsMost, 12);
-    expect(PlanIssue.from(servedReadingIssue()..['rounds'] = -1).rounds, isNull);
-    expect(PlanWorkIssue.from(_reason('ROUND_LIMIT')..['roundsMost'] = 0).roundsMost, isNull);
+    expect(BoardIssue.from(servedReadingIssue()).roundsMost, 12);
+    expect(BoardIssue.from(servedReadingIssue()..['rounds'] = -1).rounds, isNull);
+    expect(RunIssue.from(_reason('ROUND_LIMIT')..['roundsMost'] = 0).roundsMost, isNull);
   });
 
   // Harm: issue failures unrelated to a stopped reading offer reading choices that cannot apply.

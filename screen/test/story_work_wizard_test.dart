@@ -176,7 +176,7 @@ class _Wizards implements PlanningWizards {
   }
 }
 
-Future<(MockPlanningSource, PlanningBoard)> _open(
+Future<(MockPlanningSource, ProjectBoard)> _open(
   WidgetTester tester, {
   List<String>? modes,
   MockPlanningSource? stand,
@@ -186,7 +186,7 @@ Future<(MockPlanningSource, PlanningBoard)> _open(
     final proposal = source.work.call('ProposeStoryWork', {'project': 'demo', 'story': 'ST1', 'to': 'Implementing'});
     source.work.proposals['ST1'] = {...proposal, 'modes': modes};
   }
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -203,7 +203,7 @@ class _HeldAgents implements PlanningAgents {
   final held = Completer<void>();
 
   @override
-  Future<BlockAgents> on(PlanningSource source) async {
+  Future<BlockAgents> on(PlannerSource source) async {
     await held.future;
     return BlockAgents(agents);
   }
@@ -261,7 +261,7 @@ class _Held extends StoryWork {
   }
 }
 
-StoryWork _work(PlanningBoard board, List<BlockAgent> agents) {
+StoryWork _work(ProjectBoard board, List<BlockAgent> agents) {
   final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: FakeAgents(agents));
   addTearDown(work.dispose);
   return work;
@@ -354,7 +354,7 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(find.byType(DropdownButton<PlanningBoard>), findsNothing, reason: 'no list of one machine');
+    expect(find.byType(DropdownButton<ProjectBoard>), findsNothing, reason: 'no list of one machine');
     expect(find.byType(DropdownButton<String>), findsNothing, reason: 'no list of one working state');
     expect(find.byKey(const Key('story-work-mode UNATTENDED')), findsNothing, reason: 'no card of one mode');
     expect(find.textContaining('Runs on'), findsNothing, reason: 'one machine is no choice and is not shown');
@@ -424,7 +424,7 @@ void main() {
     tester,
   ) async {
     final source = _Kept()..boards['demo'] = _reviewed();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -470,7 +470,7 @@ void main() {
       {...first, 'id': 'AA2', 'state': 'Reading', 'title': 'Issue AA2', 'link': 'https://example.org/issues/AA2'},
     ];
     final source = _WithoutReviewed()..boards['demo'] = board0;
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -504,7 +504,7 @@ void main() {
     tester,
   ) async {
     final source = _NeedsFindings()..boards['demo'] = _reviewed();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -555,7 +555,7 @@ void main() {
     'a refused proposal while the board moves shows the refusal alone and Retry asks on the board as it stands',
     (tester) async {
       final source = _MovedWhileRefused()..boards['demo'] = _board();
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       addTearDown(() async {
         board.dispose();
@@ -656,7 +656,7 @@ void main() {
     (data['states'] as List).insert(2, {'name': 'Reviewing', 'kind': 'WORKING'});
     ((data['phases'] as List).single as Map)['states'] = ['Backlog', 'Implementing', 'Reviewing', 'Finished'];
     final second = MockPlanningSource()..boards['demo'] = data;
-    final other = PlanningBoard(second, 'demo');
+    final other = ProjectBoard(second, 'demo', planner: second);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       other.dispose();
@@ -966,7 +966,7 @@ void main() {
   // Prevents the Who step from failing to draw when two of its tasks name the same agent.
   testWidgets('the Who step draws two repositories\' tasks on the same agent', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = _twoRepositories();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();

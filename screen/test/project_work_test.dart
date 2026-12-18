@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/shared/client.dart';
-import 'package:porelo_planning/src/plans/project_work.dart';
 
 Map<String, dynamic> _board(String revision) => {
   'revision': revision,
@@ -43,7 +42,7 @@ Map<String, dynamic> _work(List<Map<String, dynamic>> tasks, {String story = 'ST
 };
 
 /// A source whose work is served as set, refused as set, or held until the test answers it.
-class _WorkSource extends MockPlanningSource implements PlanningProjectWork {
+class _WorkSource extends MockPlanningSource implements PlannerSource {
   Map<String, dynamic> answer = _work([]);
   Object? refusal;
   int reads = 0;
@@ -63,12 +62,6 @@ class _WorkSource extends MockPlanningSource implements PlanningProjectWork {
     if (refusal case final refused?) throw refused;
     return ProjectWorkRead.from(answer);
   }
-}
-
-/// A source that offers no read of running work.
-class _NoWorkSource implements PlanningSource {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 40));
@@ -184,7 +177,7 @@ void main() {
     // Harm: the window's build is told of a change while it builds.
     test('a planner that reads no work is unknown without telling a listener', () {
       var told = 0;
-      final work = ProjectWork(_NoWorkSource(), 'demo')
+      final work = ProjectWork(NoPlanner(), 'demo')
         ..addListener(() => told++)
         ..renew();
       addTearDown(work.dispose);

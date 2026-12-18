@@ -87,9 +87,9 @@ class _Source extends FakePlanningSource {
 
   final resent = <String>[];
   final dropped = <String>[];
-  final _whole = StreamController<PlanningSnapshot>.broadcast();
+  final _whole = StreamController<BoardSnapshot>.broadcast();
 
-  PlanningSnapshot _snapshot() => PlanningSnapshot.from({...board, 'stories': mockVersionedStories(board)});
+  BoardSnapshot _snapshot() => BoardSnapshot.from({...board, 'stories': mockVersionedStories(board)});
 
   /// The planner's board with [held] as its held saves, as its stream tells a new one.
   void hold(List<Map<String, dynamic>> held) {
@@ -110,10 +110,10 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    late final StreamController<PlanningSnapshot> replies;
-    StreamSubscription<PlanningSnapshot>? changes;
-    replies = StreamController<PlanningSnapshot>(
+  Stream<BoardSnapshot> watchStories(String project) {
+    late final StreamController<BoardSnapshot> replies;
+    StreamSubscription<BoardSnapshot>? changes;
+    replies = StreamController<BoardSnapshot>(
       onListen: () {
         replies.add(_snapshot());
         changes = _whole.stream.listen(replies.add);
@@ -150,7 +150,7 @@ void main() {
     _desktop(tester);
     final source = _Source({...smallBoard(), 'heldSaves': _held()});
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -159,7 +159,7 @@ void main() {
     final board = boards.sources.single;
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: PlanningHeldSavesView(board: board)),
+        home: Scaffold(body: BoardHeldSavesView(board: board)),
       ),
     );
     await settle(tester);
@@ -210,7 +210,7 @@ void main() {
   testWidgets('held saves of a machine name it in their title', (tester) async {
     final source = _Source({...smallBoard(), 'heldSaves': _held()});
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -219,7 +219,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningHeldSavesView(board: boards.sources.single, machine: 'laptop'),
+          body: BoardHeldSavesView(board: boards.sources.single, machine: 'laptop'),
         ),
       ),
     );
@@ -234,7 +234,7 @@ void main() {
 
   // Harm: a save kept from another repository or branch is offered for a resend the planner never writes here.
   test('a save kept from elsewhere is never resendable, whatever the board says', () {
-    final save = PlanHeldSave.from({
+    final save = HeldSave.from({
       'id': _elsewhere,
       'run': false,
       'earlier': true,
@@ -597,7 +597,7 @@ void main() {
     final copied = _copies(tester);
     final saves = [
       for (final held in _held())
-        PlanHeldSave.from({
+        HeldSave.from({
           ...held,
           'answer': {'status': 409, 'text': 'Conflict', 'requestId': 'C0DE:9'},
         }),
@@ -606,7 +606,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: PlanningKeptHeldSavesView(saves: saves, project: 'demo', machine: 'laptop'),
+            child: BoardKeptHeldSavesView(saves: saves, project: 'demo', machine: 'laptop'),
           ),
         ),
       ),
@@ -651,7 +651,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: PlanningKeptHeldSavesView(saves: [], project: 'demo'),
+          body: BoardKeptHeldSavesView(saves: [], project: 'demo'),
         ),
       ),
     );
@@ -746,7 +746,7 @@ void main() {
       ],
     });
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -767,9 +767,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningKeptHeldSavesView(
+          body: BoardKeptHeldSavesView(
             saves: [
-              PlanHeldSave.from({..._held().first, 'saves': <dynamic>[]}),
+              HeldSave.from({..._held().first, 'saves': <dynamic>[]}),
             ],
             project: 'demo',
           ),
@@ -1017,7 +1017,7 @@ Future<_Source> _shown(WidgetTester tester, List<Map<String, dynamic>> held) asy
   _desktop(tester);
   final source = _Source({...smallBoard(), 'heldSaves': held});
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   addTearDown(() async {
     boards.dispose();
     client.dispose();
@@ -1026,7 +1026,7 @@ Future<_Source> _shown(WidgetTester tester, List<Map<String, dynamic>> held) asy
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: SingleChildScrollView(child: PlanningHeldSavesView(board: boards.sources.single)),
+        body: SingleChildScrollView(child: BoardHeldSavesView(board: boards.sources.single)),
       ),
     ),
   );

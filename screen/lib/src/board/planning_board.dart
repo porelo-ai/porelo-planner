@@ -4,11 +4,14 @@ import 'package:flutter/foundation.dart';
 
 import '../shared/client.dart';
 import 'issue_filter.dart';
-import '../shared/models.dart';
+import 'board_models.dart';
+import 'held_models.dart';
+import 'move_models.dart';
+import '../plans/run_models.dart';
+import '../shared/reading.dart';
 import '../plans/plan_keys.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
-import '../plans/plan_read.dart';
 import '../plans/plans_read.dart';
 import '../plans/project_work.dart';
 import '../shared/hooks.dart';
@@ -19,6 +22,10 @@ import '../plans/story_work.dart';
 import '../plans/story_work_order.dart';
 import 'ui/planning_state_kind.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
+import 'planning_client.dart';
+import 'tracker_source.dart';
+import '../shared/planning_load.dart';
+import '../plans/planner_source.dart';
 
 part 'board_commands.dart';
 part 'board_view_state.dart';
@@ -26,7 +33,7 @@ part 'save_tracker.dart';
 part '../plans/story_starts.dart';
 
 /// The priority limits offered above a board.
-enum PlanningPriority {
+enum PriorityLimit {
   /// All reported priorities, including unknown ones.
   all('All priorities', null),
 
@@ -39,7 +46,7 @@ enum PlanningPriority {
   /// Highest, High and Medium.
   medium('Medium and above', 2);
 
-  const PlanningPriority(this.label, this.maximum);
+  const PriorityLimit(this.label, this.maximum);
 
   /// The label shown in the filter.
   final String label;
@@ -49,9 +56,9 @@ enum PlanningPriority {
 }
 
 /// View choices retained for one project independently of its serving machine.
-class PlanningPreferences {
+class BoardPreferences {
   /// The priority limit.
-  PlanningPriority priority = PlanningPriority.all;
+  PriorityLimit priority = PriorityLimit.all;
 
   /// The search over identifier and title.
   String search = '';
@@ -86,21 +93,21 @@ class PlanningPreferences {
   /// Stories whose page shows its description folded to its heading.
   final Set<String> foldedDescriptions = {};
 
-  final Map<String, PlanningIssueFilter> _issueLists = {};
+  final Map<String, BoardIssueFilter> _issueLists = {};
 
   /// The search and sort of [story]'s issue list on its page, kept across leaving the page.
-  PlanningIssueFilter issueList(String story) => _issueLists.putIfAbsent(story, PlanningIssueFilter.new);
+  BoardIssueFilter issueList(String story) => _issueLists.putIfAbsent(story, BoardIssueFilter.new);
 }
 
 /// A card's move of this window not yet seen ended - previewed, asked about, being sent, in the planner's queue or
 /// unanswered - kept apart from the planner's state, so its card stands at its target until the board shows its end.
-class PendingPlanningMove {
+class PendingMove {
   /// Records the state the person saw and the target.
-  PendingPlanningMove(this.from, this.to, {this.isIssue = false, this.corrects, this.version = ''});
+  PendingMove(this.from, this.to, {this.isIssue = false, this.corrects, this.version = ''});
 
   /// The warning this move sets right as its correction offers, whose preview is always asked about; null for a move
   /// the person made on the board.
-  final PlanWarning? corrects;
+  final BoardWarning? corrects;
 
   /// Whether this destination belongs to an issue rather than a story.
   final bool isIssue;
@@ -134,7 +141,7 @@ class _SaveWait {
   _SaveWait(this.source, this.name, this.before);
 
   /// The board the write was made on.
-  final PlanningSource source;
+  final TrackerSource source;
   final String name;
 
   /// The revision the board stood at when the write began; null before any board.
@@ -174,10 +181,10 @@ class _StoryStart {
 
 /// A move whose preview warned, or one into a closed state whose store keeps a reason: it waits for the person's
 /// Confirm or Cancel, and nothing is saved before.
-class PlanningMoveQuestion {
+class MoveQuestion {
   /// Takes the move, its preview and the revision the preview was answered for; [asksReason] offers the reason, which
   /// starts as the one the move carries, so a move asked about again keeps what was typed.
-  PlanningMoveQuestion(
+  MoveQuestion(
     this.key,
     this.move,
     this.preview,
@@ -188,7 +195,7 @@ class PlanningMoveQuestion {
   }) : reason = ValueNotifier(move.reason ?? '');
 
   /// The warning the move sets right as its correction offers, or null for a move the person made on the board.
-  final PlanWarning? corrects;
+  final BoardWarning? corrects;
 
   /// Whether the person may give a reason why the item is closed, which may stay empty.
   final bool asksReason;
@@ -199,14 +206,14 @@ class PlanningMoveQuestion {
   /// Why the typed reason cannot be sent, as the planner would refuse it; null when it can.
   String? get reasonRefused => asksReason ? planningReasonRefusal(reason.value) : null;
 
-  /// The move's key in [PlanningBoard.pending].
+  /// The move's key in [ProjectBoard.pending].
   final String key;
 
   /// The move as it is saved.
-  final PlanningMove move;
+  final BoardMove move;
 
   /// The preview shown, with the warnings the window added.
-  final PlanningMovePreview preview;
+  final MovePreview preview;
 
   /// The revision the save goes against.
   final String revision;
@@ -215,39 +222,41 @@ class PlanningMoveQuestion {
   final bool again;
 
   /// What the person confirms.
-  List<PlanningMoveWarning> get warnings => preview.warnings;
+  List<MoveWarning> get warnings => preview.warnings;
 }
 
 /// A correction other than a move whose preview waits for the person's Confirm or Cancel; nothing is saved before.
-class PlanningCorrectionQuestion {
+class CorrectionQuestion {
   /// Takes the correction, its preview and the warning it sets right.
-  const PlanningCorrectionQuestion(this.correction, this.preview, this.warning);
+  const CorrectionQuestion(this.correction, this.preview, this.warning);
 
   /// The correction as it is saved.
-  final PlanningCorrection correction;
+  final ItemCorrection correction;
 
   /// What the planner answered it would write.
-  final PlanningCorrectionPreview preview;
+  final CorrectionPreview preview;
 
   /// The warning it sets right, as the board showed it.
-  final PlanWarning warning;
+  final BoardWarning warning;
 }
 
 /// A project's board, replaced only by whole replies from its machine.
-class PlanningBoard extends ChangeNotifier {
+class ProjectBoard extends ChangeNotifier {
   /// Keeps independently retained view choices; watches its project at once unless [watching] is false, and then only
   /// once [watch] opens it.
   ///
   /// [unansweredWait] and [readWait] are their defaults times [limits]' `services` unless given.
-  PlanningBoard(
-    this.backend,
+  ProjectBoard(
+    this.tracker,
     this.project, {
-    PlanningPreferences? preferences,
+    PlannerSource? planner,
+    BoardPreferences? preferences,
     this.limits = PlanningLimits.ones,
     Duration? unansweredWait,
     Duration? readWait,
     bool watching = true,
-  }) : preferences = preferences ?? PlanningPreferences(),
+  }) : planner = planner ?? NoPlanner(),
+       preferences = preferences ?? BoardPreferences(),
        unansweredWait = unansweredWait ?? limits.servicesOf(defaultUnansweredWait),
        readWait = readWait ?? limits.servicesOf(defaultReadWait) {
     _following = watching;
@@ -265,14 +274,18 @@ class PlanningBoard extends ChangeNotifier {
   /// The factors this board's limits follow.
   final PlanningLimits limits;
 
-  /// The machine supplying the board.
-  PlanningSource backend;
+  /// Where the board is read and written.
+  TrackerSource tracker;
+
+  /// Where the runs and the plans of the board's project are; a [NoPlanner] where none are kept, and then no work is
+  /// started.
+  PlannerSource planner;
 
   /// The project name sent to that machine.
   String project;
 
   /// Choices belonging to the project.
-  final PlanningPreferences preferences;
+  final BoardPreferences preferences;
 
   /// How long moves of a save answered too late may wait to show on the board before they are told as not saved.
   final Duration unansweredWait;
@@ -284,7 +297,7 @@ class PlanningBoard extends ChangeNotifier {
   Timer? _unansweredDeadline;
 
   /// The last whole reply, retained visibly stale after a failure.
-  PlanningSnapshot? snapshot;
+  BoardSnapshot? snapshot;
 
   /// The daemon's error, or an ended-watch explanation.
   String? problem;
@@ -356,7 +369,7 @@ class PlanningBoard extends ChangeNotifier {
 
   VoidCallback? _unfollowReconnect;
 
-  final Map<String, PendingPlanningMove> _pending = {};
+  final Map<String, PendingMove> _pending = {};
 
   /// The saves of the planner's queue this board listed as pending since it opened, so one no longer listed has ended.
   final Set<String> _listedSaves = {};
@@ -371,7 +384,7 @@ class PlanningBoard extends ChangeNotifier {
   int _settleTries = 0;
 
   /// Moves whose previews warned while another move was asked about, each asked in its turn.
-  final List<PlanningMoveQuestion> _laterQuestions = [];
+  final List<MoveQuestion> _laterQuestions = [];
 
   /// The writes whose change the watch has yet to show: those still out, which record what the watch delivers
   /// meanwhile, and those answered.
@@ -389,7 +402,7 @@ class PlanningBoard extends ChangeNotifier {
   bool saving = false;
 
   /// The move whose warnings wait for the person's choice, or null.
-  PlanningMoveQuestion? question;
+  MoveQuestion? question;
 
   /// Save, reload, or drop feedback, using daemon details on failures.
   String? moveProblem;
@@ -500,24 +513,24 @@ class PlanningBoard extends ChangeNotifier {
   /// Confirmation or revision-change feedback from the shared save.
   String? moveNotice;
 
-  (PlanningSource, String)? _queuedProject;
+  (TrackerSource, String, PlannerSource?)? _queuedProject;
 
   /// A board streamed during a save or reload, its order, and what its acceptance tells of the watch.
-  (PlanningSnapshot, int, VoidCallback)? _deferredSnapshot;
+  (BoardSnapshot, int, VoidCallback)? _deferredSnapshot;
 
   int _replyOrder = 0;
 
   int _snapshotOrder = 0;
 
   /// The held saves as the planner's held-save read last named them.
-  List<PlanHeldSave> _heldSaves = const [];
+  List<HeldSave> _heldSaves = const [];
 
   /// Whether this board has read the held-save list from its current source.
   bool heldSavesReported = false;
 
   /// The notes the planner gave on held saves it settled or resent itself, each shown once in the held saves' place
   /// until the person closes it.
-  List<PlanHeldNote> heldNotes = const [];
+  List<HeldNote> heldNotes = const [];
 
   /// The held saves this window dropped or resent itself: their leaving the list is the person's doing, not read.
   final Set<String> _ownHeldEnds = {};
@@ -539,7 +552,7 @@ class PlanningBoard extends ChangeNotifier {
   /// Reads once where each save stands that left the held list [before] without this window's drop or resend: the
   /// planner settled or resent it on its own, and a save it wrote whole may carry its note. A read that fails shows
   /// nothing and is not made again.
-  void _heldLeft(PlanningSource source, String name, List<PlanHeldSave> before) {
+  void _heldLeft(TrackerSource source, String name, List<HeldSave> before) {
     final now = {for (final save in _heldSaves) save.id};
     for (final save in before) {
       final id = save.id;
@@ -552,8 +565,8 @@ class PlanningBoard extends ChangeNotifier {
     }
   }
 
-  Future<void> _readNote(PlanningSource source, String name, String id) async {
-    final PlanSaveState state;
+  Future<void> _readNote(TrackerSource source, String name, String id) async {
+    final SaveState state;
     try {
       state = await source.readSave(name, id);
     } catch (_) {
@@ -561,7 +574,7 @@ class PlanningBoard extends ChangeNotifier {
     }
     final note = state.note;
     if (note == null || !_sameBoard(source, name) || _disposed) return;
-    final shown = PlanHeldNote(id, note);
+    final shown = HeldNote(id, note);
     if (shown.words.trim().isEmpty) return;
     heldNotes = List.unmodifiable([...heldNotes, shown]);
     notifyListeners();
@@ -594,12 +607,12 @@ class PlanningBoard extends ChangeNotifier {
 
   /// Reads `GET /projects/{project}/saves` into [heldSaves], then settles this window's saves against the list.
   Future<void> _readHeldSaves() async {
-    final source = backend;
+    final source = tracker;
     final name = project;
     final generation = _generation;
     final serial = ++_heldSavesRead;
     final events = _savesEvents;
-    final List<PlanHeldSave> saves;
+    final List<HeldSave> saves;
     try {
       saves = await source.listHeldSaves(name);
     } catch (error) {
@@ -619,7 +632,7 @@ class PlanningBoard extends ChangeNotifier {
       return;
     }
     if (!_sameBoard(source, name) || generation != _generation || serial != _heldSavesRead) return;
-    final before = heldSavesReported || _heldSaves.isNotEmpty ? _heldSaves : const <PlanHeldSave>[];
+    final before = heldSavesReported || _heldSaves.isNotEmpty ? _heldSaves : const <HeldSave>[];
     _heldSaves = List.unmodifiable(saves);
     _heldLeft(source, name, before);
     heldSavesReported = true;
@@ -635,7 +648,7 @@ class PlanningBoard extends ChangeNotifier {
   /// Whether the board shown was made of a save's answer, not sent by the planner.
   bool _shownSynthetic = false;
 
-  StreamSubscription<PlanningSnapshot>? _watching;
+  StreamSubscription<BoardSnapshot>? _watching;
   bool _following = true;
 
   /// Opens the project's stream where [selected]; else lets go of it with the reads and waits that follow it, the
@@ -725,7 +738,7 @@ class PlanningBoard extends ChangeNotifier {
     bool current() => !_disposed && generation == _generation;
     var ended = false;
     var reconnectVersion = 0;
-    final source = backend;
+    final source = tracker;
     final name = project;
     final reconnect = source is PlanningReconnect ? source as PlanningReconnect : null;
     // The saves answered from here on are what this watch's first board may predate.
@@ -833,10 +846,10 @@ class PlanningBoard extends ChangeNotifier {
             final workflow = reply.complete && (reply.states.isNotEmpty || reply.faults.isNotEmpty)
                 ? reply
                 : prior == null || unknown
-                ? await backend.planningWorkflow(project)
+                ? await tracker.planningWorkflow(project)
                 : prior;
             if (!current()) return;
-            final combined = _checked(PlanningSnapshot.fromParts(workflow, reply));
+            final combined = _checked(BoardSnapshot.fromParts(workflow, reply));
             void settle() {
               if (!current()) return;
               if (order > _refusalOrder) _clearRefusal();
@@ -932,10 +945,10 @@ class PlanningBoard extends ChangeNotifier {
   void _checkFirstBoard(String revision) {
     final waited = _writes.any((write) => write.waiting && write.awaited != null);
     if (_landed.isEmpty || _landed.contains(revision) || waited) return;
-    unawaited(_readAfterFirstBoard(backend, project));
+    unawaited(_readAfterFirstBoard(tracker, project));
   }
 
-  Future<void> _readAfterFirstBoard(PlanningSource source, String name) async {
+  Future<void> _readAfterFirstBoard(TrackerSource source, String name) async {
     try {
       await _readBeside(source, name);
     } catch (error) {
@@ -977,7 +990,7 @@ class PlanningBoard extends ChangeNotifier {
   /// Whether a story action is awaiting its answer.
   bool actionBusy = false;
 
-  final Map<String, PlanningSnapshot> _workSnapshots = {};
+  final Map<String, BoardSnapshot> _workSnapshots = {};
 
   /// Stories whose older daemon cannot supply missing watch fields.
   final Set<String> workUnsupported = {};
@@ -989,7 +1002,7 @@ class PlanningBoard extends ChangeNotifier {
   List<String> _repositories = const [];
 
   // Kept apart from the snapshot as the repositories are, which a story list does not name either.
-  List<PlanRepositoryWarning> _repositoryWarnings = const [];
+  List<RepositoryWarning> _repositoryWarnings = const [];
 
   final Map<String, _PendingPriority> _priorities = {};
 
@@ -999,8 +1012,8 @@ class PlanningBoard extends ChangeNotifier {
   final Map<String, _PendingPriority> _issuePriorities = {};
 
   /// Why the planner holds back an item with [warnings], in the words of those that hold it; null when none does.
-  /// Work is held by [PlanWarning.holds]; with [change], moves and edits are, by [PlanWarning.holdsChange].
-  static String? heldBy(List<PlanWarning> warnings, {bool change = false}) {
+  /// Work is held by [BoardWarning.holds]; with [change], moves and edits are, by [BoardWarning.holdsChange].
+  static String? heldBy(List<BoardWarning> warnings, {bool change = false}) {
     final words = [
       for (final warning in warnings)
         if (change ? warning.holdsChange : warning.holds)
@@ -1010,27 +1023,29 @@ class PlanningBoard extends ChangeNotifier {
   }
 
   /// The correction [warnings] offer that the window knows, with the warning offering it; null when none does.
-  static (PlanWarning, PlanCorrection)? offeredCorrection(List<PlanWarning> warnings, {required bool story}) {
+  static (BoardWarning, OfferedCorrection)? offeredCorrection(List<BoardWarning> warnings, {required bool story}) {
     for (final warning in warnings) {
       final correction = warning.correction;
       if (correction == null) continue;
       // A Move sets an issue's state, a Priority a story's; any other is offered as none.
-      if (correction.kind == (story ? PlanCorrection.priority : PlanCorrection.move)) return (warning, correction);
+      if (correction.kind == (story ? OfferedCorrection.priority : OfferedCorrection.move)) {
+        return (warning, correction);
+      }
     }
     return null;
   }
 
   /// The correction other than a move whose preview waits for the person's Confirm or Cancel; null when none does.
-  PlanningCorrectionQuestion? correctionQuestion;
+  CorrectionQuestion? correctionQuestion;
 
   /// The issue made outside the project whose add is out, or null; its row offers no second add meanwhile.
   String? listing;
 
   /// Whether the board still shows [source]'s [name]: a save's end is told to the board it was made on, whatever
   /// watch failed or opened again meanwhile, and never to another project's.
-  bool _sameBoard(PlanningSource source, String name) => !_disposed && identical(backend, source) && project == name;
+  bool _sameBoard(TrackerSource source, String name) => !_disposed && identical(tracker, source) && project == name;
 
-  PlanningSnapshot _checked(PlanningSnapshot reply) {
+  BoardSnapshot _checked(BoardSnapshot reply) {
     if (!reply.complete || reply.revision.isEmpty) {
       throw StateError('The planner did not report a complete planning board and revision.');
     }
@@ -1039,16 +1054,16 @@ class PlanningBoard extends ChangeNotifier {
 
   /// The board the open stream showed last, or holds back while a save runs; null while no stream is open or none came
   /// yet. The stream's board is the board: the window reads none beside it.
-  PlanningSnapshot? _streamedBoard(PlanningSource source, String name) {
+  BoardSnapshot? _streamedBoard(TrackerSource source, String name) {
     final held = _deferredSnapshot?.$1 ?? snapshot;
     return _sameBoard(source, name) && _watching != null && live && held != null && held.complete ? held : null;
   }
 
   /// Each wait for the stream's next board, answered with that board and its number once it is shown or held back.
-  final List<Completer<(PlanningSnapshot, int)>> _boardWaits = [];
+  final List<Completer<(BoardSnapshot, int)>> _boardWaits = [];
 
   /// Answers every wait for the stream's next board with [board], numbered [order].
-  void _answerBoardWaits(PlanningSnapshot board, int order) {
+  void _answerBoardWaits(BoardSnapshot board, int order) {
     _firstAwaited = false;
     final waits = List.of(_boardWaits);
     _boardWaits.clear();
@@ -1070,11 +1085,11 @@ class PlanningBoard extends ChangeNotifier {
   /// The board as the stream shows it, with its number: the one it showed last while it is open and live, unless
   /// [fresh]; else the first board of the stream opened anew, whose first frame is the whole board. A board that does
   /// not come within [readWait] fails the read as timed out.
-  Future<(PlanningSnapshot, int)> _read({bool fresh = false}) async {
+  Future<(BoardSnapshot, int)> _read({bool fresh = false}) async {
     if (!fresh) {
-      if (_streamedBoard(backend, project) case final held?) return (held, _deferredSnapshot?.$2 ?? _snapshotOrder);
+      if (_streamedBoard(tracker, project) case final held?) return (held, _deferredSnapshot?.$2 ?? _snapshotOrder);
     }
-    return _nextBoard(backend, project, fresh: fresh);
+    return _nextBoard(tracker, project, fresh: fresh);
   }
 
   /// Why the last stream failed or ended before it brought a board; null once a stream brought one.
@@ -1091,8 +1106,8 @@ class PlanningBoard extends ChangeNotifier {
   /// [fresh] asks for a board read after now. A stream that failed or ended is opened anew only where [reopensLost],
   /// for a person's action: a read the board makes of itself after the loss, which would open it again on each
   /// failure and ask the planner without pause, fails with the loss instead.
-  Future<(PlanningSnapshot, int)> _nextBoard(
-    PlanningSource source,
+  Future<(BoardSnapshot, int)> _nextBoard(
+    TrackerSource source,
     String name, {
     bool fresh = false,
     bool reopensLost = true,
@@ -1103,7 +1118,7 @@ class PlanningBoard extends ChangeNotifier {
     }
     final lost = _lostError;
     if (!fresh && !reopensLost && _watching == null && lost != null) return Future.error(lost);
-    final wait = Completer<(PlanningSnapshot, int)>();
+    final wait = Completer<(BoardSnapshot, int)>();
     _boardWaits.add(wait);
     // A stream opened anew for an earlier wait brings a board read after now too, so it is not opened once more.
     if (fresh && !_firstAwaited || _watching == null) _openAnew();
@@ -1138,7 +1153,7 @@ class PlanningBoard extends ChangeNotifier {
   /// whether that board is the one shown now; [workflow] is kept for the callers, since the stream's board carries its
   /// workflow. A board that does not come within [readWait] fails as timed out.
   Future<bool> _readBeside(
-    PlanningSource source,
+    TrackerSource source,
     String name, {
     bool workflow = false,
     bool fresh = false,
@@ -1152,7 +1167,7 @@ class PlanningBoard extends ChangeNotifier {
 
   /// Shows the newer of a read's board and one streamed while the read waited, so pending moves are reconciled only
   /// against the board that stays.
-  void _acceptNewest(PlanningSnapshot reply, int order, {bool reconcile = true}) {
+  void _acceptNewest(BoardSnapshot reply, int order, {bool reconcile = true}) {
     final deferred = _deferredSnapshot;
     _deferredSnapshot = null;
     if (deferred != null && deferred.$2 > order) {
@@ -1167,16 +1182,16 @@ class PlanningBoard extends ChangeNotifier {
   /// Shows [accepted] unless a board numbered later is shown; answers whether it did. A board the planner sent at the
   /// revision of a [synthetic] one still shown replaces it whatever its number, since it carries what the synthetic
   /// board lacks. A [synthetic] board is one made of a save's answer.
-  bool _accept(PlanningSnapshot accepted, {required int order, bool reconcile = true, bool synthetic = false}) {
+  bool _accept(BoardSnapshot accepted, {required int order, bool reconcile = true, bool synthetic = false}) {
     final prior = snapshot;
     final completes = _shownSynthetic && !synthetic && prior != null && prior.revision == accepted.revision;
     if (order <= _snapshotOrder && !completes) return false;
     // A read of the lists names no lock or unlisted issues; the last whole board's still stand.
     final whole = accepted.unlistedReported && accepted.vaultLockedReported;
-    final kept = prior == null || whole ? accepted : PlanningSnapshot.keeping(accepted, prior);
+    final kept = prior == null || whole ? accepted : BoardSnapshot.keeping(accepted, prior);
     // A read of the story list names no breaches; at the revision a whole board named them for, they still stand.
     final reply = !kept.rulesReported && prior != null && prior.rulesReported && prior.revision == kept.revision
-        ? PlanningSnapshot.ruledBy(kept, prior)
+        ? BoardSnapshot.ruledBy(kept, prior)
         : kept;
     snapshot = reply;
     _shownSynthetic = synthetic;
@@ -1219,10 +1234,10 @@ class PlanningBoard extends ChangeNotifier {
 
   /// What the columns were sorted from, and the columns; a board of hundreds of stories is sorted once per change,
   /// not once per column and frame.
-  (List<Object?>, Map<String, List<PlanStory>>)? _columns;
+  (List<Object?>, Map<String, List<BoardStory>>)? _columns;
 
   /// What the stories outside the phases were sorted from, and the stories; sorted once per change, as [cards] are.
-  (List<Object?>, List<PlanStory>)? _unplaced;
+  (List<Object?>, List<BoardStory>)? _unplaced;
 
   void _changed() {
     if (!_disposed) notifyListeners();
@@ -1249,7 +1264,7 @@ class PlanningBoard extends ChangeNotifier {
 }
 
 /// Keeps boards for watched projects and selects an available planning provider.
-class PlanningBoards extends ChangeNotifier {
+class MachineBoards extends ChangeNotifier {
   /// Observes the client's providers without opening anything of its own; with [agents] each board it makes can order
   /// work from its Needs you rows, on every board of the same project, through [wizards] when the window has them, and
   /// [press] does the window's part of a start the person pressed.
@@ -1259,7 +1274,7 @@ class PlanningBoards extends ChangeNotifier {
   ///
   /// Each board it makes follows the limits of its source when that is a [PlanningLimited], 1.0 otherwise, so a
   /// source the window makes after its `Limits()` read reaches every board made from it.
-  PlanningBoards(
+  MachineBoards(
     this.client, {
     PlanningPress? press,
     PlanningChooseDiscussion? chooseDiscussion,
@@ -1294,12 +1309,16 @@ class PlanningBoards extends ChangeNotifier {
   /// Every plan of this machine, read through the first of its sources that reads plans; read when asked, never by
   /// itself.
   late final plans = PlanningPlans(
-    () => client.providers.map((provider) => provider.source).whereType<PlanningPlan>().firstOrNull,
+    () => client.providers.map((provider) => provider.planner).whereType<PlannerSource>().firstOrNull,
   );
 
   /// The machine [plans] are read from, as the window's connection names it; empty where none is reached.
   String get plansProvider =>
-      client.providers.where((provider) => provider.source is PlanningPlan).firstOrNull?.name ?? '';
+      client.providers
+          .where((provider) => provider.planner != null && provider.planner is! NoPlanner)
+          .firstOrNull
+          ?.name ??
+      '';
 
   void _plansChanged() {
     if (!_disposed) notifyListeners();
@@ -1318,22 +1337,22 @@ class PlanningBoards extends ChangeNotifier {
   final PlanningTaskChanges? taskChanges;
 
   /// Every board of [board]'s project, by its machine.
-  Map<PlanningBoard, String> machinesOf(PlanningBoard board) => {
+  Map<ProjectBoard, String> machinesOf(ProjectBoard board) => {
     for (final source in sources.where((source) => source.project == board.project)) source: machineOf(source),
   };
 
   /// The machines known now that have not supplied [board]'s project.
-  List<String> unavailableMachinesOf(PlanningBoard board) => [
+  List<String> unavailableMachinesOf(ProjectBoard board) => [
     for (final machine in providerNames)
       if (!sources.any((source) => source.project == board.project && machineOf(source) == machine)) machine,
   ];
-  final Map<(String, String), PlanningBoard> _boards = {};
-  final Map<PlanningBoard, ProjectWork> _works = {};
+  final Map<(String, String), ProjectBoard> _boards = {};
+  final Map<ProjectBoard, ProjectWork> _works = {};
 
   /// The `needsYou` and `atWork` each board's project was listed with last.
-  final Map<PlanningBoard, (int?, int?)> _listedCounts = {};
+  final Map<ProjectBoard, (int?, int?)> _listedCounts = {};
   bool _watching = true;
-  PlanningBoard? _following;
+  ProjectBoard? _following;
   String? _selectedSource;
 
   /// Whether this machine's boards are shown, so its selected board holds the one stream; else none does.
@@ -1345,13 +1364,13 @@ class PlanningBoards extends ChangeNotifier {
 
   /// The running work of [board]'s project: read on each new board while it is shown, else once its listed count
   /// changed.
-  ProjectWork? workOf(PlanningBoard board) => _works[board];
+  ProjectWork? workOf(ProjectBoard board) => _works[board];
 
   /// Whether [board] is the one shown, the only one that holds a stream.
-  bool isShown(PlanningBoard board) => _watching && identical(board, _following);
+  bool isShown(ProjectBoard board) => _watching && identical(board, _following);
 
   /// The planner's list entry of [board]'s project, from [board]'s own provider, so counts never cross machines.
-  PlanningProjectEntry? entryOf(PlanningBoard board) => client.providers
+  PlanningProjectEntry? entryOf(ProjectBoard board) => client.providers
       .where((provider) => provider.name == sourceOf(board) && provider.connected)
       .expand((provider) => provider.projectEntries)
       .where((entry) => entry.name == board.project)
@@ -1360,7 +1379,7 @@ class PlanningBoards extends ChangeNotifier {
   /// How many items of [board]'s project need the person: for the one shown, the items its Needs-you rows show, those
   /// of its stories and those in no story, and its held saves, null while the board is not live or read whole or its
   /// held saves are not read yet; from the planner's list for every other.
-  int? needsCount(PlanningBoard board) {
+  int? needsCount(ProjectBoard board) {
     if (!identical(board, _following)) return entryOf(board)?.needsYou;
     if (!board.live || board.snapshot?.complete != true || !board.heldSavesReported) return null;
     return board.stories.fold<int>(0, (sum, story) => sum + attentionIssues(board, story).length) +
@@ -1368,10 +1387,10 @@ class PlanningBoards extends ChangeNotifier {
         board.heldSaves.length;
   }
 
-  final Map<String, PlanningPreferences> _preferences = {};
+  final Map<String, BoardPreferences> _preferences = {};
 
   /// Where a project's view choices come from when something keeps them; this boards' own otherwise.
-  final PlanningPreferences Function(String project)? preferencesOf;
+  final BoardPreferences Function(String project)? preferencesOf;
   String? _selected;
   bool _disposed = false;
   final Map<String, bool> _connected = {};
@@ -1379,14 +1398,13 @@ class PlanningBoards extends ChangeNotifier {
   void _sync() {
     if (_disposed) return;
     final providers = client.providers;
-    final wanted = <(String, String), PlanningSource>{
+    final wanted = <(String, String), PlanningProvider>{
       for (final provider in providers)
         for (final project in provider.projects)
-          if (provider.connected || _boards.containsKey((provider.name, project)))
-            (provider.name, project): provider.source,
+          if (provider.connected || _boards.containsKey((provider.name, project))) (provider.name, project): provider,
     };
     for (final key in _boards.keys.toList()) {
-      if (!wanted.containsKey(key) || !identical(_boards[key]!.backend, wanted[key])) {
+      if (!wanted.containsKey(key) || !identical(_boards[key]!.tracker, wanted[key]!.tracker)) {
         final removed = _boards.remove(key)!;
         _works.remove(removed)?.dispose();
         _listedCounts.remove(removed);
@@ -1401,19 +1419,20 @@ class PlanningBoards extends ChangeNotifier {
         if (identical(existing, _following) &&
             connected &&
             (!existing.live && existing.problem != null || _connected[entry.key.$1] == false)) {
-          unawaited(existing.changeProject(entry.value, entry.key.$2));
+          unawaited(existing.changeProject(entry.value.tracker, entry.key.$2, planner: entry.value.planner));
         }
         continue;
       }
-      final board = PlanningBoard(
-        entry.value,
+      final board = ProjectBoard(
+        entry.value.tracker,
         entry.key.$2,
+        planner: entry.value.planner,
         watching: false,
         preferences: _preferences.putIfAbsent(
           entry.key.$2,
-          () => preferencesOf?.call(entry.key.$2) ?? PlanningPreferences(),
+          () => preferencesOf?.call(entry.key.$2) ?? BoardPreferences(),
         ),
-        limits: switch (entry.value) {
+        limits: switch (entry.value.tracker) {
           PlanningLimited(:final limits) => limits,
           _ => PlanningLimits.ones,
         },
@@ -1426,7 +1445,7 @@ class PlanningBoards extends ChangeNotifier {
       board.notedSaves = _notedSaves;
       board.addListener(_changed);
       _boards[entry.key] = board;
-      _works[board] = ProjectWork(board.backend, board.project)..addListener(_changed);
+      _works[board] = ProjectWork(board.planner, board.project)..addListener(_changed);
     }
     _connected
       ..clear()
@@ -1482,7 +1501,7 @@ class PlanningBoards extends ChangeNotifier {
 
   /// Boards whose save waits for the planner's answer, including providers no longer selected: a save other than a
   /// move, or a move being sent. A move the planner took into its queue is written whether the window stays or not.
-  Iterable<PlanningBoard> get pendingBoards => _boards.values.where((board) => board.saving || board.sendsMoves);
+  Iterable<ProjectBoard> get pendingBoards => _boards.values.where((board) => board.saving || board.sendsMoves);
 
   /// Whether any board holds a save still waiting for its answer, so a leave is asked first.
   bool get hasPendingMoves => pendingBoards.isNotEmpty;
@@ -1508,7 +1527,7 @@ class PlanningBoards extends ChangeNotifier {
   ];
 
   /// Whether the window marked [row] of [board] seen.
-  bool _seenRow(PlanningBoard board, PlanningAttention row) {
+  bool _seenRow(ProjectBoard board, PlanningAttention row) {
     final machine = machineOf(board);
     if (row.endOn(machine) case final end?) return seen?.endSeen(end) ?? false;
     if (row.putAwayOn(machine) case final kept?) return seen?.putAwaySeen(kept) ?? false;
@@ -1516,7 +1535,7 @@ class PlanningBoards extends ChangeNotifier {
   }
 
   /// The rows of one story that need a person, from its own board: the run's end, then each issue.
-  static List<PlanningAttention> storyAttention(PlanningBoard board, PlanStory story) => [
+  static List<PlanningAttention> storyAttention(ProjectBoard board, BoardStory story) => [
     if (board.endedOf(story) case final ended?) PlanningAttention(board, story, ended: ended),
     for (final issue in attentionIssues(board, story))
       PlanningAttention(
@@ -1529,22 +1548,22 @@ class PlanningBoards extends ChangeNotifier {
   ];
 
   /// Every durable issue reason remains visible, including successful readers whose findings could not save.
-  static List<PlanIssue> attentionIssues(PlanningBoard board, PlanStory story) {
+  static List<BoardIssue> attentionIssues(ProjectBoard board, BoardStory story) {
     final work = board.workOf(story);
     final ids = <String>{
       for (final issue in story.issues)
         if (issue.readingStopped == true || issue.needsYou == true) issue.id,
-      for (final issue in work?.issues ?? <PlanWorkIssue>[])
+      for (final issue in work?.issues ?? <RunIssue>[])
         if (planReasonNeedsAttention(issue.reason) || issue.needsYou == true || issue.readingStopped == true)
           issue.issue,
     };
     return [for (final id in ids) _attentionIssue(story, work, id)];
   }
 
-  static PlanIssue _attentionIssue(PlanStory story, PlanWork? work, String id) {
+  static BoardIssue _attentionIssue(BoardStory story, StoryRun? work, String id) {
     final issue = story.issues.where((issue) => issue.id == id).firstOrNull;
     final result = work?.issues.where((issue) => issue.issue == id).firstOrNull;
-    return PlanIssue.from({
+    return BoardIssue.from({
       'id': id,
       'repository': issue?.repository ?? '',
       'rounds': result?.rounds ?? issue?.rounds,
@@ -1557,7 +1576,7 @@ class PlanningBoards extends ChangeNotifier {
   }
 
   /// Pairs the issue with its latest raw task result, even when finished is true.
-  static WorkEnded? issueEnd(PlanningBoard board, PlanStory story, String issue) => board
+  static WorkEnded? issueEnd(ProjectBoard board, BoardStory story, String issue) => board
       .workOf(story)
       ?.tasks
       .reversed
@@ -1566,18 +1585,18 @@ class PlanningBoards extends ChangeNotifier {
       ?.ended;
 
   /// The machine identity owning this exact source.
-  String machineOf(PlanningBoard board) =>
-      _boards.entries.where((entry) => identical(entry.value, board)).firstOrNull?.key.$1 ?? board.backend.label;
+  String machineOf(ProjectBoard board) =>
+      _boards.entries.where((entry) => identical(entry.value, board)).firstOrNull?.key.$1 ?? board.tracker.label;
 
   /// Every source, including stale boards, for machine-scoped attention rows.
-  List<PlanningBoard> get sources => List.unmodifiable(_boards.values);
+  List<ProjectBoard> get sources => List.unmodifiable(_boards.values);
 
   /// The project names with at least one provider that has not refused planning.
   List<String> get projects =>
       _boards.entries.where((entry) => !entry.value.unsupported).map((entry) => entry.key.$2).toSet().toList();
 
   /// The selected board, preferring the current machine whenever it offers planning.
-  PlanningBoard? get selected {
+  ProjectBoard? get selected {
     final available = projects;
     final name = available.contains(_selected)
         ? _selected
@@ -1591,19 +1610,19 @@ class PlanningBoards extends ChangeNotifier {
     return _provider(name);
   }
 
-  PlanningBoard? _provider(String name) {
+  ProjectBoard? _provider(String name) {
     // A provider chosen for the project stands until its stream fails; then another provider's board is followed.
     final pinned = _boards[(_selectedSource, name)];
     if (pinned != null && !pinned.watchFailed) return pinned;
     final candidates = _boards.values.where((board) => board.project == name && !board.unsupported).toList();
     final preferred = _boards[(client.currentProvider, name)];
-    bool holdsPending(PlanningBoard board) => board.pending.isNotEmpty || board.saving;
+    bool holdsPending(ProjectBoard board) => board.pending.isNotEmpty || board.saving;
     if (preferred != null && !preferred.unsupported && holdsPending(preferred)) return preferred;
     final pending = candidates.where(holdsPending).firstOrNull;
     if (pending != null) return pending;
-    bool connected(PlanningBoard board) =>
+    bool connected(ProjectBoard board) =>
         client.providers.any((provider) => provider.connected && provider.name == sourceOf(board));
-    bool usable(PlanningBoard board) => connected(board) && !board.watchFailed;
+    bool usable(ProjectBoard board) => connected(board) && !board.watchFailed;
     if (preferred != null && !preferred.unsupported && usable(preferred)) return preferred;
     final following = _following;
     // With every provider's stream failed, the board followed stays: going back to another failed one would open its
@@ -1615,20 +1634,20 @@ class PlanningBoards extends ChangeNotifier {
   }
 
   /// The stable owner of a board, independent of the current machine selection.
-  String? sourceOf(PlanningBoard board) =>
+  String? sourceOf(ProjectBoard board) =>
       _boards.entries.where((entry) => identical(entry.value, board)).firstOrNull?.key.$1;
 
   /// A detail destination stays on its original project and machine.
-  PlanningBoard? at(String? source, String? project) => _boards[(source, project)];
+  ProjectBoard? at(String? source, String? project) => _boards[(source, project)];
 
   /// Errors from other providers of the selected project, retained even while a live provider supplies it.
   List<String> get providerProblems => problemsFor(selected);
 
   /// Errors from other providers of the board actually on screen, including a pinned destination.
-  List<String> problemsFor(PlanningBoard? shown) => [
+  List<String> problemsFor(ProjectBoard? shown) => [
     for (final board in _boards.values)
       if (!identical(board, shown) && board.project == shown?.project && board.problem != null)
-        '${board.backend.label}: ${board.problem}',
+        '${board.tracker.label}: ${board.problem}',
   ];
 
   /// Selects a project without resetting its view choices, with [source] the provider whose board shows and follows it;

@@ -67,9 +67,15 @@ Future<Duration> _fastest(Future<void> Function() step) async {
 /// The times to open Planning, to return to it after leaving and to fold and unfold a phase, on a board of [count].
 Future<({Duration open, Duration back, Duration fold})> _times(WidgetTester tester, int count) async {
   final source = MockPlanningSource()..boards['demo'] = _board(count);
-  final provider = PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: source);
+  final provider = PlanningProvider(
+    name: 'local',
+    connected: true,
+    projects: ['demo'],
+    tracker: source,
+    planner: source,
+  );
   final client = MockPlanningClient(() => [provider], currentProvider: () => 'local');
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   Widget shown(bool planning) => MaterialApp(
     home: Scaffold(body: planning ? planningView(boards: boards) : const SizedBox.shrink()),
   );

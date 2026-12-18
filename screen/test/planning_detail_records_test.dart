@@ -1,33 +1,32 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 void main() {
   // Harm: omitted or malformed detail fields masquerade as a clean reading or completed work.
   test('detail records distinguish absent reports from explicit empty reports', () {
-    final missing = PlanIssueDetail.from({});
+    final missing = IssueDetail.from({});
     expect(missing.issue, isNull);
     expect(missing.criteriaReported, isFalse);
     expect(missing.findingsReported, isFalse);
     expect(missing.subAgentsReported, isFalse);
-    expect(PlanStoryDetail.from({'story': false}).story, isNull);
-    expect(PlanIssueList.from({'issues': 'wrong'}).reported, isFalse);
-    expect(PlanIssueList.from({'issues': <dynamic>[]}).reported, isTrue);
-    final empty = PlanIssueDetail.from({
+    expect(StoryDetail.from({'story': false}).story, isNull);
+    expect(IssueList.from({'issues': 'wrong'}).reported, isFalse);
+    expect(IssueList.from({'issues': <dynamic>[]}).reported, isTrue);
+    final empty = IssueDetail.from({
       'issue': {'whatMustBeTrue': '', 'findings': <dynamic>[], 'subAgents': <dynamic>[]},
     });
     expect(empty.criteriaReported, isTrue);
     expect(empty.findingsReported, isTrue);
     expect(empty.subAgentsReported, isTrue);
     expect(empty.findings, isEmpty);
-    expect(PlanIssue.from({}).blockedByReported, isFalse);
-    expect(PlanIssue.from({'blockedBy': <String>[]}).blockedByReported, isTrue);
+    expect(BoardIssue.from({}).blockedByReported, isFalse);
+    expect(BoardIssue.from({'blockedBy': <String>[]}).blockedByReported, isTrue);
   });
 
   // Harm: malformed entries are filtered into an apparently clean reading or empty work list.
   test('malformed list entries cannot confirm a complete empty report', () {
-    final malformed = PlanIssueDetail.from({
+    final malformed = IssueDetail.from({
       'issue': {
         'findings': [false],
         'whatMustBeTrue': [9],
@@ -38,18 +37,18 @@ void main() {
     expect(malformed.criteriaReported, isFalse);
     expect(malformed.subAgentsReported, isFalse);
     expect(
-      PlanIssueList.from({
+      IssueList.from({
         'issues': [false],
       }).reported,
       isFalse,
     );
     expect(
-      PlanStory.from({
+      BoardStory.from({
         'issues': [false],
       }).issuesReported,
       isFalse,
     );
-    final partial = PlanIssueDetail.from({
+    final partial = IssueDetail.from({
       'issue': {
         'findings': [
           false,
@@ -71,18 +70,18 @@ void main() {
       ['  '],
       ['parent', false],
     ]) {
-      expect(PlanIssue.from({'blockedBy': value}).blockedByReported, isFalse, reason: 'Malformed blockers: $value');
+      expect(BoardIssue.from({'blockedBy': value}).blockedByReported, isFalse, reason: 'Malformed blockers: $value');
     }
-    final empty = PlanIssue.from({'blockedBy': <String>[]});
+    final empty = BoardIssue.from({'blockedBy': <String>[]});
     expect(empty.blockedByReported, isTrue);
     expect(empty.blockedBy, isEmpty);
-    final valid = PlanIssue.from({
+    final valid = BoardIssue.from({
       'blockedBy': ['parent', 'other'],
     });
     expect(valid.blockedByReported, isTrue);
     expect(valid.blockedBy, ['parent', 'other']);
     expect(
-      PlanIssueDetail.from({
+      IssueDetail.from({
         'issue': {
           'whatMustBeTrue': [''],
         },
@@ -93,12 +92,12 @@ void main() {
 
   // Harm: findings lose their locations or an unknown severity crashes the issue screen.
   test('findings preserve numbers locations and unknown severity without invented values', () {
-    final absent = PlanFinding.from({'number': '3', 'file': false, 'line': 3.5});
+    final absent = RunFinding.from({'number': '3', 'file': false, 'line': 3.5});
     expect(absent.number, isNull);
     expect(absent.file, isNull);
     expect(absent.line, isNull);
     expect(absent.severity, isEmpty);
-    final finding = PlanFinding.from({
+    final finding = RunFinding.from({
       'number': 4,
       'severity': 'LATER',
       'text': 'Check this',
@@ -110,21 +109,21 @@ void main() {
     expect(finding.text, 'Check this');
     expect(finding.file, 'lib/a.dart');
     expect(finding.line, 0);
-    expect(PlanFinding.from({'line': 7}).file, isNull);
-    expect(PlanFinding.from({'file': 'lib/a.dart'}).line, isNull);
+    expect(RunFinding.from({'line': 7}).file, isNull);
+    expect(RunFinding.from({'file': 'lib/a.dart'}).line, isNull);
   });
 
   // Harm: empty optional strings render invalid locations, blockers or task links.
   test('empty optional locations and list entries remain absent', () {
-    expect(PlanFinding.from({'file': '', 'line': 42}).file, isNull);
-    expect(PlanFinding.from({'file': ''}).file, isNull);
-    final issue = PlanIssue.from({
+    expect(RunFinding.from({'file': '', 'line': 42}).file, isNull);
+    expect(RunFinding.from({'file': ''}).file, isNull);
+    final issue = BoardIssue.from({
       'blockedBy': ['', '  ', 'parent'],
     });
     expect(issue.blockedBy, ['parent']);
     expect(issue.blockedByReported, isFalse);
     expect(
-      PlanWork.from({
+      StoryRun.from({
         'tasks': [
           false,
           {'task': 'task', 'role': mockRole('author'), 'readLanded': <String>[]},
@@ -136,7 +135,7 @@ void main() {
 
   // Harm: a blocking finding is buried behind notes or readers lose the report order.
   test('blocking findings precede notes and unknown severities in stable report order', () {
-    final reply = PlanIssueDetail.from({
+    final reply = IssueDetail.from({
       'issue': {
         'findings': [
           {'number': 5, 'severity': 'NOTE'},
@@ -153,14 +152,14 @@ void main() {
 
   // Harm: issue ownership or source text is lost and navigation reaches the wrong item.
   test('standalone records preserve source text revisions ownership and sub-agent fields', () {
-    final story = PlanStoryDetail.from({
+    final story = StoryDetail.from({
       'story': {'id': 'S2', 'description': '# Source'},
       'revision': 'story-rev',
     });
     expect(story.story!.id, 'S2');
     expect(story.revision, 'story-rev');
     expect(story.story!.description, '# Source');
-    final issue = PlanIssueDetail.from({
+    final issue = IssueDetail.from({
       'revision': 'issue-rev',
       'issue': {
         'id': 'I2',
@@ -180,7 +179,7 @@ void main() {
       [agent.name, agent.role?.name, agent.agent, agent.model, agent.brief],
       ['Reader', 'tester', 'Agent', 'Model', 'Read only'],
     );
-    expect(PlanWorker.from({'model': false}).model, isEmpty);
+    expect(RunWorker.from({'model': false}).model, isEmpty);
   });
   // Harm: the stand-in overwrites the daemon fixture's reported or absent issue owner.
   test('the stand-in preserves an explicit issue owner and explicit absence', () {
@@ -202,12 +201,12 @@ void main() {
   });
   // Harm: move serialization changes the selected issue, target or the queued save's id.
   test('issue move records preserve the exact wire fields and the queued save', () {
-    const move = PlanningIssueMove('sample', 'Review');
+    const move = IssueMove('sample', 'Review');
     expect(move.toMap(), {'issue': 'sample', 'to': 'Review'});
-    expect(PlanningSaveQueued.from({'save': 'next', 'ignored': true}).save, 'next');
-    expect(PlanningSaveQueued.from(<String, dynamic>{}).save, isNull);
-    expect(PlanningSaveQueued.from({'save': false}).save, isNull);
-    expect(PlanningSaveQueued.from({'save': 'next', 'items': 'none'}).items, isEmpty);
+    expect(SaveQueued.from({'save': 'next', 'ignored': true}).save, 'next');
+    expect(SaveQueued.from(<String, dynamic>{}).save, isNull);
+    expect(SaveQueued.from({'save': false}).save, isNull);
+    expect(SaveQueued.from({'save': 'next', 'items': 'none'}).items, isEmpty);
   });
 
   // Harm: a rejected batch partially changes the store or a write over an older version overwrites newer work.

@@ -24,11 +24,11 @@ Map<String, dynamic> _plan() =>
     jsonDecode(File('../planner/app/src/main/resources/mock/plan.json').readAsStringSync()) as Map<String, dynamic>;
 
 /// A board of the mock's stories whose source serves [plan], or no plan.
-Future<(MockPlanningSource, PlanningBoard)> _board(WidgetTester tester, {Map<String, dynamic>? plan}) async {
+Future<(MockPlanningSource, ProjectBoard)> _board(WidgetTester tester, {Map<String, dynamic>? plan}) async {
   final source = MockPlanningSource();
   source.boards['demo'] = mockPlanningBoard();
   if (plan != null) source.plans['demo'] = plan;
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -38,7 +38,7 @@ Future<(MockPlanningSource, PlanningBoard)> _board(WidgetTester tester, {Map<Str
 }
 
 /// The plan view of [board] at [width], at [at], or else at 90 minutes into the mock plan.
-Future<void> _show(WidgetTester tester, PlanningBoard board, {double width = 1600, DateTime? at, String? plan}) async {
+Future<void> _show(WidgetTester tester, ProjectBoard board, {double width = 1600, DateTime? at, String? plan}) async {
   tester.view
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
@@ -603,7 +603,7 @@ void main() {
     ) async {
       final source = MockPlanningSource()..boardGate = Completer<void>();
       source.boards['demo'] = mockPlanningBoard();
-      final board = PlanningBoard(source, 'demo');
+      final board = ProjectBoard(source, 'demo', planner: source);
       addTearDown(() async {
         board.dispose();
         await tester.runAsync(source.end);

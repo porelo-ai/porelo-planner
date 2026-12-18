@@ -4,7 +4,7 @@ import 'package:porelo_planning/src/board/story_groups.dart';
 
 import 'support/porelo_workflow.dart';
 
-PlanIssue _issue(String id, String state, {List<String> blockedBy = const []}) => PlanIssue.from({
+BoardIssue _issue(String id, String state, {List<String> blockedBy = const []}) => BoardIssue.from({
   'id': id,
   'repository': 'repo',
   'title': 'Issue $id',
@@ -21,7 +21,7 @@ final _states = [
     ('Finished', 'CLOSED'),
     ('Rejected', 'CLOSED'),
   ])
-    PlanState.from({'name': name, 'kind': kind}),
+    BoardState.from({'name': name, 'kind': kind}),
 ];
 
 /// Each issue's group, by its id.
@@ -97,7 +97,7 @@ void main() {
       issues: issues,
       board: board,
       states: [
-        for (final state in _states) state.review ? PlanState.from({'name': state.name, 'kind': 'WAITING'}) : state,
+        for (final state in _states) state.review ? BoardState.from({'name': state.name, 'kind': 'WAITING'}) : state,
       ],
     );
     expect(
@@ -133,7 +133,7 @@ void main() {
   // Harm: the story page groups and counts an analyzed or estimated issue as waiting for review, though only the end
   // of the last work is review and the board and the planner count it as left to build.
   test('under Porelo\'s own rules an analyzed or estimated issue waits under its state and only Review is review', () {
-    final states = [for (final state in poreloStates) PlanState.from(state)];
+    final states = [for (final state in poreloStates) BoardState.from(state)];
     final groups = groupStoryIssues(
       issues: [_issue('A1', 'Analyzed'), _issue('A2', 'Estimated'), _issue('A3', 'Review')],
       board: const [],
@@ -154,7 +154,7 @@ void main() {
   test('each issue counts once, and one in a state the workflow lacks is left but in no state', () {
     final counts = StoryIssueCounter(_states, const {'Review'}, const []).count([
       for (final state in ['Backlog', 'Backlog', 'Parked'])
-        PlanIssue.from({
+        BoardIssue.from({
           'id': state,
           'state': state,
           'size': state == 'Parked' ? '' : 'M',

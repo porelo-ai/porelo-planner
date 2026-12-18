@@ -1,23 +1,23 @@
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../story_issue_counts.dart';
 import 'planning_state_kind.dart';
 
 /// The state group a filter keeps, or null for a filter that is not one state group.
-PlanningStateKind? _group(PlanningFilter filter) => switch (filter) {
-  PlanningFilter.implementing => PlanningStateKind.implementing,
-  PlanningFilter.analysis => PlanningStateKind.analysis,
-  PlanningFilter.backlog => PlanningStateKind.backlog,
-  PlanningFilter.estimated => PlanningStateKind.estimated,
-  PlanningFilter.idea => PlanningStateKind.idea,
+StateGroup? _group(PlanningFilter filter) => switch (filter) {
+  PlanningFilter.implementing => StateGroup.implementing,
+  PlanningFilter.analysis => StateGroup.analysis,
+  PlanningFilter.backlog => StateGroup.backlog,
+  PlanningFilter.estimated => StateGroup.estimated,
+  PlanningFilter.idea => StateGroup.idea,
   PlanningFilter.blocked || PlanningFilter.review => null,
 };
 
 /// The board's filters over one workflow: which it can use, which states each keeps, and which stories match.
-class PlanningBoardFilter {
+class WorkflowFilter {
   /// Reads the workflow's [states] with [review] the states that wait for the person's review, and [storyReview]
   /// the state a story waits in for it; [issues] are every issue the board holds, whose states tell what is blocked.
-  PlanningBoardFilter(List<PlanState> states, this.review, {this.storyReview, Iterable<PlanIssue> issues = const []})
+  WorkflowFilter(List<BoardState> states, this.review, {this.storyReview, Iterable<BoardIssue> issues = const []})
     : _kinds = {for (final state in states) state.name: planningStateKind(state, review)},
       _counter = StoryIssueCounter(states, review, issues);
 
@@ -27,7 +27,7 @@ class PlanningBoardFilter {
   /// The state a story waits in for the person's review, or null when the workflow has none.
   final String? storyReview;
 
-  final Map<String, PlanningStateKind> _kinds;
+  final Map<String, StateGroup> _kinds;
   final StoryIssueCounter _counter;
 
   /// The workflow's states [filter] keeps, in workflow order; for Blocked none, since a
@@ -56,7 +56,7 @@ class PlanningBoardFilter {
   ];
 
   /// Whether [story] has an issue [filter] keeps, counted from its issues; null when they are not all known.
-  bool? matches(PlanStory story, PlanningFilter filter) {
+  bool? matches(BoardStory story, PlanningFilter filter) {
     // Only a story as a whole is reviewed, so the filter keeps the stories standing in the review state, which
     // needs none of its issues.
     if (filter == PlanningFilter.review) return storyReview != null && story.state == storyReview;
@@ -69,19 +69,19 @@ class PlanningBoardFilter {
 
   /// Whether [story] stays on a board filtered by [filter]: one whose issues are not all known stays under none that
   /// asks for them.
-  bool keeps(PlanStory story, PlanningFilter? filter) => filter == null || (matches(story, filter) ?? false);
+  bool keeps(BoardStory story, PlanningFilter? filter) => filter == null || (matches(story, filter) ?? false);
 
   /// How many of [stories] have issues that are not all known.
-  int unknown(Iterable<PlanStory> stories) => stories.where((story) => _counter.story(story) == null).length;
+  int unknown(Iterable<BoardStory> stories) => stories.where((story) => _counter.story(story) == null).length;
 
   /// How many of [stories] each usable filter keeps; partial when some stories' issues are not all known, so the count
   /// is the least.
-  Map<PlanningFilter, PlanningFilterCount> counts(Iterable<PlanStory> stories) {
+  Map<PlanningFilter, FilterCount> counts(Iterable<BoardStory> stories) {
     final listed = stories.toList();
     final unknown = this.unknown(listed);
     return {
       for (final filter in filters)
-        filter: PlanningFilterCount(
+        filter: FilterCount(
           listed.where((story) => matches(story, filter) == true).length,
           filter == PlanningFilter.review ? 0 : unknown,
         ),
@@ -90,9 +90,9 @@ class PlanningBoardFilter {
 }
 
 /// How many stories a filter keeps, and how many it could not tell.
-class PlanningFilterCount {
+class FilterCount {
   /// Takes the stories counted and those whose issues are not all known.
-  const PlanningFilterCount(this.stories, this.unknown);
+  const FilterCount(this.stories, this.unknown);
 
   /// The stories that have an issue of the filter.
   final int stories;

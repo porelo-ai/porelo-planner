@@ -39,11 +39,11 @@ void main() {
     };
     final client = MockPlanningClient(
       () => [
-        PlanningProvider(name: 'local', connected: true, projects: ['checkout'], source: backend),
+        PlanningProvider(name: 'local', connected: true, projects: ['checkout'], tracker: backend, planner: backend),
       ],
       currentProvider: () => 'local',
     );
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();

@@ -56,9 +56,9 @@ Map<String, dynamic> _board({String manualState = 'Backlog', Object? work}) => {
   'repositories': ['repo'],
 };
 
-Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, Map<String, dynamic> data) async {
+Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, Map<String, dynamic> data) async {
   final source = MockPlanningSource()..boards['demo'] = data;
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -67,9 +67,9 @@ Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, Map<Strin
   return (source, board);
 }
 
-Future<PlanningDetail> _show(
+Future<ItemDetail> _show(
   WidgetTester tester,
-  PlanningBoard board, {
+  ProjectBoard board, {
   String? issue,
   void Function(String issue, String to)? onStartIssue,
 }) async {
@@ -77,7 +77,7 @@ Future<PlanningDetail> _show(
     ..physicalSize = const Size(1280, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final detail = PlanningDetail(board, 'ST1', issue);
+  final detail = ItemDetail(board, 'ST1', issue);
   addTearDown(detail.dispose);
   await tester.pumpWidget(
     MaterialApp(
@@ -86,7 +86,7 @@ Future<PlanningDetail> _show(
           child: ListenableBuilder(
             listenable: detail,
             builder: (_, _) => issue == null
-                ? PlanningStoryView(
+                ? BoardStoryView(
                     detail: detail,
                     onStartIssue: onStartIssue,
                     onIssue: (_) {},
@@ -94,7 +94,7 @@ Future<PlanningDetail> _show(
                     taskUnavailable: (_) => null,
                     openLink: (_) async {},
                   )
-                : PlanningIssueView(
+                : BoardIssueView(
                     detail: detail,
                     onStory: (_) {},
                     onIssue: (_) {},
@@ -317,7 +317,7 @@ void main() {
     final data = _board();
     ((data['stories'] as List).first['issues'] as List).add(_issue('PL2.1', 'MANUAL', parent: 'PL2'));
     final (source, board) = await _open(tester, data);
-    PlanIssue issue(String id) => board.stories.single.issues.firstWhere((each) => each.id == id);
+    BoardIssue issue(String id) => board.stories.single.issues.firstWhere((each) => each.id == id);
     expect(board.workerUnavailable(issue('PL2')), isNull, reason: 'nothing is saved, so the switch is offered');
 
     for (final moved in ['PL2', 'PL2.1']) {
@@ -346,7 +346,7 @@ void main() {
     expect(board.workerUnavailable(issue('PL2')), isNotNull, reason: 'its sub-issue\'s save is unanswered');
     final shown = board.snapshot!;
     final head = issue('PL2');
-    board.snapshot = PlanningSnapshot.from({'revision': shown.revision, 'stories': <dynamic>[]});
+    board.snapshot = BoardSnapshot.from({'revision': shown.revision, 'stories': <dynamic>[]});
     expect(board.snapshot!.complete, isFalse, reason: 'the fixture shows a partial board');
     expect(board.workerUnavailable(head), isNotNull, reason: 'a partial board cannot tell what is staged');
     board.snapshot = shown;
@@ -481,7 +481,7 @@ void main() {
       ),
     );
     final story = board.stories.single;
-    expect(PlanningBoards.attentionIssues(board, story), isEmpty, reason: 'reason MANUAL needs nobody');
+    expect(MachineBoards.attentionIssues(board, story), isEmpty, reason: 'reason MANUAL needs nobody');
     expect(board.startUnavailable(story), isNull, reason: 'the story can still start its agent\'s issue');
 
     final (_, unrun) = await _open(tester, _board(manualState: 'Implementing'));

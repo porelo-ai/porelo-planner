@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../run_models.dart';
+import '../../shared/reading.dart';
 import '../plan_keys.dart';
 import '../../board/planning_board.dart';
 import '../../board/story_issue_counts.dart';
@@ -206,7 +207,7 @@ class _StoryWorkSteps {
       if (_machineChoice)
         _labeled(
           'Runs on',
-          DropdownButton<PlanningBoard>(
+          DropdownButton<ProjectBoard>(
             key: const Key('story-work-machine'),
             value: work.board,
             isExpanded: true,
@@ -225,10 +226,7 @@ class _StoryWorkSteps {
                   ),
                 ),
               for (final machine in work.unavailableMachines)
-                DropdownMenuItem<PlanningBoard>(
-                  enabled: false,
-                  child: Text('$machine — project planning not reported'),
-                ),
+                DropdownMenuItem<ProjectBoard>(enabled: false, child: Text('$machine — project planning not reported')),
             ],
             onChanged: work.starting || work.tasks.isNotEmpty
                 ? null
@@ -506,7 +504,7 @@ class _StoryWorkSteps {
     );
   }
 
-  Widget _sub(String repository, PlanAssignment sub, bool enabled) {
+  Widget _sub(String repository, RunAssignment sub, bool enabled) {
     final chosen = work.choices[(repository, sub.id)]!;
     return Padding(
       key: Key('story-work-sub $repository ${sub.id}'),

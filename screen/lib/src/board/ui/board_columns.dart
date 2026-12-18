@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import 'actions.dart';
 import 'board_boxes.dart';
@@ -23,7 +23,7 @@ class PhaseColumn extends StatelessWidget {
   final int at;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// A phase fills the board's height and scrolls on its own; its states' cards are built only once in its view.
   @override
@@ -97,10 +97,10 @@ class UnplacedColumn extends StatelessWidget {
   /// What the board page shares.
   final BoardViewModel model;
   final String state;
-  final List<PlanStory> stories;
+  final List<BoardStory> stories;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The [stories] and the issues in no story in [state], which no phase shows, in a column of their own named after
   /// the value, or No state, that takes no drop.
@@ -141,7 +141,7 @@ class UnplacedColumn extends StatelessWidget {
             ),
             if (noStory)
               SliverToBoxAdapter(
-                child: PlanningNoStoryCard(
+                child: BoardNoStoryCard(
                   board: board,
                   state: state,
                   onIssue: (id) => model.settings.onIssue('', id),
@@ -167,7 +167,7 @@ class UnlistedColumn extends StatelessWidget {
   final BoardViewModel model;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The open issues of the project's repositories that are no items of the project, each with its tracker link, its
   /// author and an Add; the title, the author's login and association are shown as plain text, and only an HTTPS link

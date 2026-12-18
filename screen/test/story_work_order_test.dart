@@ -519,7 +519,7 @@ void main() {
       ...mockRole('author'),
       'rights': ['push'],
     };
-    StoryWorkOrder from(List<PlanRepositoryWork> repositories) => StoryWorkOrder.from(
+    StoryWorkOrder from(List<RunRepositoryWork> repositories) => StoryWorkOrder.from(
       servedOrder(),
       request: StoryWorkRequest(
         project: 'demo',

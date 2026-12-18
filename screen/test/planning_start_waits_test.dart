@@ -17,7 +17,7 @@ void main() {
       addTearDown(tester.view.reset);
       final source = MockPlanningSource();
       final client = MockPlanningClient.of(source);
-      final boards = PlanningBoards(client);
+      final boards = MachineBoards(client);
       addTearDown(() async {
         boards.dispose();
         client.dispose();

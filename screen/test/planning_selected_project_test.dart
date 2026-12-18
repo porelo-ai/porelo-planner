@@ -15,17 +15,17 @@ import 'package:porelo_planning/src/shared/planning_machines.dart';
 import 'support/fake_planning.dart';
 import 'support/own_planner.dart';
 
-class _HttpSource extends HttpPlanningSource {
-  _HttpSource(super.open);
+class _HttpSource extends HttpTrackerSource {
+  _HttpSource(super.connection);
 
   final closed = <String>[];
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     final stream = super.watchStories(project);
-    StreamSubscription<PlanningSnapshot>? subscription;
-    late final StreamController<PlanningSnapshot> controller;
-    controller = StreamController<PlanningSnapshot>(
+    StreamSubscription<BoardSnapshot>? subscription;
+    late final StreamController<BoardSnapshot> controller;
+    controller = StreamController<BoardSnapshot>(
       onListen: () {
         subscription = stream.listen(controller.add, onError: controller.addError, onDone: controller.close);
       },
@@ -46,7 +46,7 @@ Future<void> _until(bool Function() done) async {
   fail('The planner did not receive the expected requests.');
 }
 
-class _Source extends FakePlanningSource implements PlanningProjectWork {
+class _Source extends FakePlanningSource {
   _Source() : super(smallBoard());
 
   final requests = <String>[];
@@ -56,15 +56,15 @@ class _Source extends FakePlanningSource implements PlanningProjectWork {
   final closed = <String>[];
   final refreshed = <String>[];
   final workReads = <String>[];
-  final watches = <String, StreamController<PlanningSnapshot>>{};
+  final watches = <String, StreamController<BoardSnapshot>>{};
   final needs = <String, List<Map<String, String>>>{};
   Completer<void>? cancelHeld;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     requests.add('GET /projects/$project/events');
     order.add('GET /projects/$project/events');
-    final controller = StreamController<PlanningSnapshot>(
+    final controller = StreamController<BoardSnapshot>(
       onCancel: () async {
         order.add('let go of /projects/$project/events');
         if (cancelHeld case final held?) await held.future;
@@ -93,7 +93,8 @@ PlanningProvider _listed(_Source source, {int? first = 0, int? second = 2, int? 
   name: 'local',
   connected: true,
   projects: ['first', 'second'],
-  source: source,
+  tracker: source,
+  planner: source,
   projectEntries: [
     PlanningProjectEntry(name: 'first', state: PlanningProjectState.open, needsYou: first, atWork: 0),
     PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: second, atWork: atWork),
@@ -133,22 +134,24 @@ void main() {
       );
     });
     planner.streamed.addAll(['/projects/first/events', '/projects/second/events']);
-    final source = _HttpSource(planner.open);
-    final listed = await source.listProjects();
+    final connection = PlannerConnection(planner.open);
+    final source = _HttpSource(connection);
+    final listed = await connection.listProjects();
     final client = FakePlanningClient([
       PlanningProvider(
         name: 'local',
         connected: true,
         projects: listed.map((row) => row.name).toList(),
         projectEntries: listed,
-        source: source,
+        tracker: source,
+        planner: HttpPlannerSource(connection),
       ),
     ])..chosenProject = 'first';
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
-      source.close();
+      connection.close();
       await planner.server.close(force: true);
     });
     List<String> requests() =>
@@ -172,7 +175,7 @@ void main() {
   test('lets go of the old stream before it opens the selected project, without waiting for its close', () async {
     final source = _Source();
     final client = FakePlanningClient([_listed(source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 import 'planning_detail_widgets.dart';
 import '../../shared/ui/style.dart';
 
 /// The board's issue row, shared by stories and the card of issues in no story.
-class PlanningIssueRow extends StatelessWidget {
+class BoardIssueRow extends StatelessWidget {
   /// Keeps issue navigation and actions with the board that supplied the row.
-  const PlanningIssueRow({
+  const BoardIssueRow({
     required this.issue,
     required this.onOpen,
     this.sizeBadge,
@@ -21,7 +22,7 @@ class PlanningIssueRow extends StatelessWidget {
   final Widget? correction;
 
   /// The issue as reported at the board's revision.
-  final PlanIssue issue;
+  final BoardIssue issue;
 
   /// Opens the issue's own page.
   final VoidCallback onOpen;
@@ -48,7 +49,7 @@ class PlanningIssueRow extends StatelessWidget {
               child: TextButton(
                 key: Key('planning-issue ${issue.id}'),
                 // An id that names another issue too opens no page, since no read by that id finds one.
-                onPressed: issue.id.isEmpty || PlanWarning.namesTwice(issue.warnings) ? null : onOpen,
+                onPressed: issue.id.isEmpty || BoardWarning.namesTwice(issue.warnings) ? null : onOpen,
                 child: Text(planningShown('${issue.id} · ${issue.repository}', multiline: false)),
               ),
             ),

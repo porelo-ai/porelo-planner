@@ -29,15 +29,15 @@ class _Machine extends MockPlanningSource {
   }
 
   final List<String> order;
-  StreamController<PlanningSnapshot>? _open;
+  StreamController<BoardSnapshot>? _open;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     order.add('open $label');
     final inner = super.watchStories(project);
-    StreamSubscription<PlanningSnapshot>? subscription;
-    late final StreamController<PlanningSnapshot> outer;
-    outer = StreamController<PlanningSnapshot>(
+    StreamSubscription<BoardSnapshot>? subscription;
+    late final StreamController<BoardSnapshot> outer;
+    outer = StreamController<BoardSnapshot>(
       onListen: () => subscription = inner.listen(outer.add, onError: outer.addError, onDone: outer.close),
       onCancel: () {
         order.add('let go of $label');
@@ -70,7 +70,7 @@ void main() {
     final local = _Machine('local', order);
     final elsewhere = _Machine('elsewhere', order, title: _elsewhereTitle);
     final client = FakePlanningClient([provider('local', local), provider('elsewhere', elsewhere)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     await _turns(tester);
     expect(order, ['open local'], reason: 'only the board shown is followed');
 
@@ -121,7 +121,7 @@ void main() {
     final local = _Machine('local', order);
     final elsewhere = _Machine('elsewhere', order, title: _elsewhereTitle);
     final client = FakePlanningClient([provider('local', local), provider('elsewhere', elsewhere)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       client.dispose();
@@ -175,7 +175,8 @@ void main() {
             name: machine.name,
             connected: true,
             projects: const ['demo'],
-            source: machine.name == 'laptop' ? laptop : elsewhere,
+            tracker: machine.name == 'laptop' ? laptop : elsewhere,
+            planner: machine.name == 'laptop' ? laptop : elsewhere,
           ),
       ],
       changes: host.machines,

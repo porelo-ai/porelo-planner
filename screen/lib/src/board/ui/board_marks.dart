@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../../shared/reading.dart';
 import '../../shared/ui/style.dart';
 
 /// [text] on one line, as the screen shows what an agent or a repository wrote.

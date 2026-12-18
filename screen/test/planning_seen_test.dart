@@ -84,7 +84,7 @@ Map<String, dynamic> _board({String? endedAt}) => {
 };
 
 void main() {
-  Future<(PlanningBoards, MockPlanningSource, _Seen)> show(WidgetTester tester, Map<String, dynamic> board) async {
+  Future<(MachineBoards, MockPlanningSource, _Seen)> show(WidgetTester tester, Map<String, dynamic> board) async {
     tester.view
       ..physicalSize = const Size(1600, 1200)
       ..devicePixelRatio = 1;
@@ -92,7 +92,7 @@ void main() {
     final backend = MockPlanningSource()..boards['checkout'] = board;
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
     final seen = _Seen();
-    final boards = PlanningBoards(client, seen: seen);
+    final boards = MachineBoards(client, seen: seen);
     addTearDown(() async {
       boards.dispose();
       client.dispose();

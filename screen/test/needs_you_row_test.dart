@@ -153,7 +153,7 @@ class _Opened extends NoTasks {
   final List<String> tasks = [];
 
   @override
-  void open(PlanningBoard board, String task) => tasks.add(task);
+  void open(ProjectBoard board, String task) => tasks.add(task);
 }
 
 /// A host counting how often the screen sent the person to Needs you.
@@ -166,13 +166,13 @@ class _Host extends TestHost {
 
 void main() {
   late MockPlanningSource backend;
-  late PlanningBoard board;
+  late ProjectBoard board;
   setUp(() async {
     backend = MockPlanningSource()..boards['checkout'] = _board();
     backend.work.findings['Stopped'] = [
       {'number': 1, 'severity': 'BLOCKING', 'text': 'A credential would escape.'},
     ];
-    board = PlanningBoard(backend, 'checkout');
+    board = ProjectBoard(backend, 'checkout', planner: backend);
     await Future<void>.delayed(Duration.zero);
   });
   tearDown(() async {
@@ -180,7 +180,7 @@ void main() {
     await backend.end();
   });
 
-  PlanningAttention row(String story, String issue) => PlanningBoards.storyAttention(
+  PlanningAttention row(String story, String issue) => MachineBoards.storyAttention(
     board,
     board.stories.firstWhere((each) => each.id == story),
   ).firstWhere((row) => row.issue?.id == issue);
@@ -221,7 +221,7 @@ void main() {
     final tasks = ((held['work'] as Map<String, dynamic>)['tasks'] as List).cast<Map<String, dynamic>>();
     (tasks.last['ended'] as Map<String, dynamic>)['neverLands'] = why;
     final source = MockPlanningSource()..boards['checkout'] = snapshot;
-    final settled = PlanningBoard(source, 'checkout');
+    final settled = ProjectBoard(source, 'checkout', planner: source);
     addTearDown(() async {
       settled.dispose();
       await source.end();
@@ -229,7 +229,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await show(
       tester,
-      PlanningBoards.storyAttention(
+      MachineBoards.storyAttention(
         settled,
         settled.stories.firstWhere((each) => each.id == 'Held'),
       ).firstWhere((each) => each.issue?.id == 'Nameless'),
@@ -284,13 +284,13 @@ void main() {
     bare.work.findings['Stopped'] = [
       {'number': 1, 'severity': 'BLOCKING', 'text': 'A credential would escape.'},
     ];
-    final agentless = PlanningBoard(bare, 'checkout');
+    final agentless = ProjectBoard(bare, 'checkout', planner: bare);
     addTearDown(() async {
       agentless.dispose();
       await bare.end();
     });
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    final stopped = PlanningBoards.storyAttention(
+    final stopped = MachineBoards.storyAttention(
       agentless,
       agentless.stories.firstWhere((each) => each.id == 'Held'),
     ).firstWhere((row) => row.issue?.id == 'Stopped');
@@ -327,7 +327,7 @@ void main() {
   ) async {
     final snapshot = _unreadableBoard();
     final source = MockPlanningSource()..boards['checkout'] = snapshot;
-    final unreadable = PlanningBoard(source, 'checkout');
+    final unreadable = ProjectBoard(source, 'checkout', planner: source);
     addTearDown(() async {
       unreadable.dispose();
       await source.end();
@@ -335,7 +335,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await show(
       tester,
-      PlanningBoards.storyAttention(
+      MachineBoards.storyAttention(
         unreadable,
         unreadable.stories.firstWhere((each) => each.id == 'Held'),
       ).firstWhere((row) => row.issue?.id == 'Unreadable'),
@@ -385,11 +385,11 @@ void main() {
         ..['reason'] = 'NEXT_STEP_UNAVAILABLE'
         ..['findings'] = findings;
       final source = MockPlanningSource()..boards['checkout'] = snapshot;
-      final board = PlanningBoard(source, 'checkout');
+      final board = ProjectBoard(source, 'checkout', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await show(
         tester,
-        PlanningBoards.storyAttention(
+        MachineBoards.storyAttention(
           board,
           board.stories.firstWhere((each) => each.id == 'Held'),
         ).firstWhere((row) => row.issue?.id == 'Unreadable'),
@@ -417,14 +417,14 @@ void main() {
   // Harm: the window's planning tests pass a rework of an unreadable reading that the planner refuses.
   test('the fake refuses a rework of a reading whose findings could not be read', () async {
     final source = MockPlanningSource()..boards['checkout'] = _unreadableBoard();
-    final unreadable = PlanningBoard(source, 'checkout');
+    final unreadable = ProjectBoard(source, 'checkout', planner: source);
     addTearDown(() async {
       unreadable.dispose();
       await source.end();
     });
     await Future<void>.delayed(Duration.zero);
     final reading = ReadingDecision(
-      PlanningBoards.storyAttention(
+      MachineBoards.storyAttention(
         unreadable,
         unreadable.stories.firstWhere((each) => each.id == 'Held'),
       ).firstWhere((row) => row.issue?.id == 'Unreadable'),
@@ -460,7 +460,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final client = MockPlanningClient.of(backend, projects: ['checkout']);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() {
       boards.dispose();
       client.dispose();

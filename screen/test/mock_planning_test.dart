@@ -87,7 +87,7 @@ void main() {
   test('setting the same mock story list keeps the revision and emits no event', () async {
     final source = MockPlanningSource();
     source.boards['demo'] = smallBoard();
-    final seen = <PlanningSnapshot>[];
+    final seen = <BoardSnapshot>[];
     final watch = source.watchStories('demo').listen(seen.add);
     addTearDown(() async {
       await watch.cancel();
@@ -216,7 +216,7 @@ void main() {
   // Harm: the stand-in's board drifts from what the screen is shown, and every test reads a board nobody sees.
   test('the board shows the stored board and every replacement of it', () async {
     final source = MockPlanningSource();
-    final seen = <PlanningSnapshot>[];
+    final seen = <BoardSnapshot>[];
     final watch = source.watchStories('demo').listen(seen.add);
     addTearDown(watch.cancel);
     await pumpEventQueue();
@@ -235,7 +235,7 @@ void main() {
     const save = '11111111-1111-4111-8111-111111111111';
     final source = MockPlanningSource();
     addTearDown(source.end);
-    final seen = <PlanningSnapshot>[];
+    final seen = <BoardSnapshot>[];
     final watch = source.watchStories('demo').listen(seen.add);
     addTearDown(watch.cancel);
     await pumpEventQueue();
@@ -306,7 +306,7 @@ void main() {
   // Harm: a rule changed on the stand-in never reaches the screen, so the window's tests pass over the old rules.
   test('a rule changed in a board the stand-in pushes reaches the screen\'s board', () async {
     final source = MockPlanningSource();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await source.end();
@@ -333,7 +333,7 @@ void main() {
       ..refusedStory = 'ST291'
       ..refusalDetail = 'not now';
     final before = source.board('demo')['revision'] as String;
-    const moves = [PlanningStoryMove('ST291', 'Rejected')];
+    const moves = [StoryMove('ST291', 'Rejected')];
     final preview = await source.previewMoves('demo', moves);
 
     await expectLater(
@@ -351,12 +351,12 @@ void main() {
     final before = source.board('demo')['revision'] as String;
 
     await expectLater(
-      source.previewMoves('demo', const [PlanningStoryMove('ST295', 'Review')]),
+      source.previewMoves('demo', const [StoryMove('ST295', 'Review')]),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'MoveNotAllowed')),
     );
     expect(source.board('demo')['revision'], before, reason: 'the refused move wrote nothing');
 
-    const moves = [PlanningStoryMove('ST295', 'Rejected')];
+    const moves = [StoryMove('ST295', 'Rejected')];
     final preview = await source.previewMoves('demo', moves);
     await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
     final story = mockPlanningStory(source.board('demo'), 'ST295')!;
@@ -794,7 +794,7 @@ void main() {
     addTearDown(client.dispose);
 
     expect(client.currentProvider, 'mock');
-    expect(client.providers.single.source, same(source));
+    expect(client.providers.single.tracker, same(source));
     expect(client.providers.single.projects, ['demo']);
   });
 
@@ -810,7 +810,7 @@ void main() {
       };
       source.refusedDirectories['/home/mock/gone'] = 'The directory does not exist.';
 
-      final other = PlanningTracker.local('/home/mock/other', source.defaultItemsDirectory);
+      final other = BoardTracker.local('/home/mock/other', source.defaultItemsDirectory);
       expect(await source.setItemsDirectory('demo', '/home/mock/other', const {}), other);
       expect((await source.planningWorkflow('demo')).tracker, other);
       expect(other.awayFromDefault, isTrue);

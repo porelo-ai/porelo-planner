@@ -64,7 +64,7 @@ void main() {
       ],
     };
     final local = MockPlanningSource()..boards['alpha'] = building;
-    final boards = PlanningBoards(FakePlanningClient([provider('local', local, project: 'alpha')]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', local, project: 'alpha')]));
     addTearDown(() async {
       boards.dispose();
       await local.end();
@@ -86,7 +86,7 @@ void main() {
       provider('local2', local, project: 'beta'),
       provider('remote', remote, project: 'alpha'),
     ]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     addTearDown(() async {
       boards.dispose();
       await local.end();
@@ -115,7 +115,7 @@ void main() {
   test('the count known before a move stays while it is saved', () async {
     // S2 of the small board stands in Review.
     final source = _HeldSource({...smallBoard(), 'work': _work});
-    final boards = PlanningBoards(FakePlanningClient([provider('local', source)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
     addTearDown(boards.dispose);
     await pumpEventQueue();
     expect(boards.review.value, 1, reason: 'the count as read');
@@ -135,10 +135,10 @@ void main() {
     final first = stories.first;
     final issue = (first['issues'] as List).first as Map<String, dynamic>;
     issue['minutesLeft'] = 30;
-    final read = PlanningSnapshot.from(board);
+    final read = BoardSnapshot.from(board);
     expect(read.stories.first.issues.first.minutesLeft, 30, reason: 'the minutes as read');
 
-    final saved = PlanningSnapshot.saved(read, 'r2', {issue['id'] as String: 'Finished'}, const {});
+    final saved = BoardSnapshot.saved(read, 'r2', {issue['id'] as String: 'Finished'}, const {});
 
     expect(saved.stories.first.issues.first.minutesLeft, isNull, reason: 'the moved issue');
   });
@@ -151,9 +151,9 @@ class _HeldSource extends FakePlanningSource {
   Completer<void> gate = Completer<void>();
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,

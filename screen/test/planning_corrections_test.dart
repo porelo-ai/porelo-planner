@@ -39,9 +39,9 @@ Map<String, dynamic> _issue(String id, String state, {List<Object> warnings = co
 /// A source whose correction previews answer another choice than asked: Low.
 class _OtherChoice extends MockPlanningSource {
   @override
-  Future<PlanningCorrectionPreview> previewCorrection(String project, PlanningCorrection correction) async {
+  Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction) async {
     final asked = await super.previewCorrection(project, correction);
-    return PlanningCorrectionPreview(
+    return CorrectionPreview(
       revision: asked.revision,
       digest: asked.digest,
       from: asked.from,
@@ -71,14 +71,14 @@ class _Counting extends MockPlanningSource {
   int reads = -1;
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     reads++;
     return super.watchStories(project);
   }
 }
 
 /// Shows a board of [stories] and the issues in no story [issues] in the states Ready, Building and Finished.
-Future<(PlanningBoards, TestHost)> _show(
+Future<(MachineBoards, TestHost)> _show(
   WidgetTester tester,
   MockPlanningSource backend,
   List<Map<String, dynamic>> stories, {
@@ -106,11 +106,11 @@ Future<(PlanningBoards, TestHost)> _show(
   };
   final client = MockPlanningClient(
     () => [
-      PlanningProvider(name: 'local', connected: true, projects: ['demo'], source: backend),
+      PlanningProvider(name: 'local', connected: true, projects: ['demo'], tracker: backend, planner: backend),
     ],
     currentProvider: () => 'local',
   );
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   final host = TestHost();
   addTearDown(() async {
     boards.dispose();
@@ -529,26 +529,26 @@ void main() {
 
   // Harm: a correction the planner offers within the description's bounds is dropped by the window.
   test('a correction with valid choices is kept', () {
-    final kept = PlanCorrection.read({
+    final kept = OfferedCorrection.read({
       'kind': 'Move',
-      'choices': [for (var at = 0; at < PlanCorrection.mostChoices; at++) 'State $at'],
+      'choices': [for (var at = 0; at < OfferedCorrection.mostChoices; at++) 'State $at'],
     });
-    expect(kept?.choices, hasLength(PlanCorrection.mostChoices));
-    expect(PlanCorrection.read(_priority())?.choices, ['Highest', 'High', 'Medium', 'Low']);
+    expect(kept?.choices, hasLength(OfferedCorrection.mostChoices));
+    expect(OfferedCorrection.read(_priority())?.choices, ['Highest', 'High', 'Medium', 'Low']);
   });
 
   // Harm: an answer that names more choices than any workflow holds, or a choice that is no name, reaches a menu.
   test('a correction is read only within its bounds', () {
-    PlanCorrection? read(Object? choices, [Object? kind = 'Move']) =>
-        PlanCorrection.read({'kind': kind, 'choices': choices});
+    OfferedCorrection? read(Object? choices, [Object? kind = 'Move']) =>
+        OfferedCorrection.read({'kind': kind, 'choices': choices});
 
     expect(read(['Ready', 'In review'])?.choices, ['Ready', 'In review']);
     expect(read(<String>[]), isNull, reason: 'no choice');
-    expect(read([for (var at = 0; at <= PlanCorrection.mostChoices; at++) 'S$at']), isNull, reason: 'too many');
+    expect(read([for (var at = 0; at <= OfferedCorrection.mostChoices; at++) 'S$at']), isNull, reason: 'too many');
     expect(read(['Ready\u202e']), isNull, reason: 'no name');
     expect(read(['x' * 65]), isNull, reason: 'too long');
     expect(read(['Ready'], 'move'), isNull, reason: 'no kind');
     expect(read('Ready'), isNull, reason: 'no list');
-    expect(PlanCorrection.read(null), isNull);
+    expect(OfferedCorrection.read(null), isNull);
   });
 }

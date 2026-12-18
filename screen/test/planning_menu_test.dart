@@ -101,10 +101,10 @@ void main() {
           body: StatefulBuilder(
             builder: (context, setState) {
               rebuild = setState;
-              return PlanningActionMenu(
+              return BoardActionMenu(
                 tooltip: 'Board actions',
                 actions: [
-                  PlanningAction(
+                  BoardAction(
                     id: 'discuss',
                     label: 'Discuss an idea…',
                     run: () => runs++,

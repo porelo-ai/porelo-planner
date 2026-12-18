@@ -8,7 +8,7 @@ Future<List<Uri>> _show(WidgetTester tester, String text, {String format = 'MARK
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: PlanningText(
+          child: BoardText(
             text: text,
             format: format,
             openLink: (address) async {

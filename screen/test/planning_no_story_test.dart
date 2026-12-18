@@ -72,18 +72,18 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
+  Stream<BoardSnapshot> watchStories(String project) {
     boardReads++;
     if (boardReadFailure case final error? when boardReads > 0) return Stream.error(error);
     return super.watchStories(project);
   }
 
   @override
-  Future<PlanningMovePreview> previewMoves(String project, List<PlanningMove> moves) {
+  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) {
     previews++;
     if (b902TimesOut && moves.any((move) => move.id == 'B902')) {
       return Future.value(
-        PlanningMovePreview.from({
+        MovePreview.from({
           'revision': board(project)['revision'],
           'digest': FakePlanningSource.digestAt(board(project)['revision']),
           'issues': <Object>[],
@@ -96,9 +96,9 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -125,7 +125,7 @@ class _Source extends MockPlanningSource {
       throw const PlanningRefusal('TimedOut');
     }
     _muted = unshown;
-    final PlanningSaveQueued saved;
+    final SaveQueued saved;
     try {
       saved = await super.saveMoves(project, moves, seen, digest: digest, confirm: confirm);
     } finally {
@@ -152,7 +152,7 @@ class _Source extends MockPlanningSource {
 Future<void> _turn() => Future<void>.delayed(Duration.zero);
 
 /// The source and the board on it, before the board's watch has answered.
-(_Source, PlanningBoard) _open({Duration? readWait}) {
+(_Source, ProjectBoard) _open({Duration? readWait}) {
   final source = _Source();
   final small = smallBoard();
   source.boards['demo'] = {
@@ -164,7 +164,7 @@ Future<void> _turn() => Future<void>.delayed(Duration.zero);
     ],
     'issues': [_looseIssue()],
   };
-  final board = PlanningBoard(source, 'demo', readWait: readWait);
+  final board = ProjectBoard(source, 'demo', planner: source, readWait: readWait);
   addTearDown(() async {
     board.dispose();
     await source.end();
@@ -172,7 +172,7 @@ Future<void> _turn() => Future<void>.delayed(Duration.zero);
   return (source, board);
 }
 
-Future<(_Source, PlanningBoard)> _opened({Duration? readWait}) async {
+Future<(_Source, ProjectBoard)> _opened({Duration? readWait}) async {
   final opened = _open(readWait: readWait);
   await _turn();
   return opened;
@@ -198,7 +198,7 @@ void main() {
       ...smallBoard(),
       'issues': [_looseIssue(), warned],
     };
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await source.end();
@@ -460,7 +460,7 @@ void main() {
     board.expandNoStory('Backlog');
     board.showAllNoStory('Backlog');
     source.boards['other'] = {...source.board('demo')};
-    await board.changeProject(source, 'other');
+    await board.changeProject(source, 'other', planner: source);
     await _turn();
     expect(board.preferences.expandedNoStoryStates, isEmpty);
     expect(board.preferences.allNoStoryStates, isEmpty);
@@ -664,9 +664,9 @@ void main() {
     board.search('unrelated');
     expect(board.noStoryIn('Backlog'), isEmpty);
     board.search('');
-    board.filter(PlanningPriority.high);
+    board.filter(PriorityLimit.high);
     expect(board.noStoryIn('Backlog'), isEmpty, reason: 'issues without a story have no priority');
-    board.filter(PlanningPriority.all);
+    board.filter(PriorityLimit.all);
     expect(board.noStoryIn('Backlog').map((issue) => issue.id), ['B900']);
   });
 

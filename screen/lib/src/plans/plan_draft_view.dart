@@ -11,13 +11,13 @@ library;
 import 'package:flutter/material.dart';
 
 import '../shared/client.dart';
-import '../shared/models.dart';
+import '../board/board_models.dart';
 import 'plan_draft.dart';
 import 'plan_gantt.dart';
 import 'plan_list.dart';
 import 'plan_pick.dart';
-import 'plan_read.dart';
 import 'plan_view.dart';
+import 'planner_source.dart';
 
 /// The draft [plan] of [project], read and changed through [source].
 class PlanDraftView extends StatefulWidget {
@@ -34,14 +34,14 @@ class PlanDraftView extends StatefulWidget {
     this.onShowPlan,
   });
 
-  final PlanningPlan source;
+  final PlannerSource source;
   final String project;
 
   /// The draft's id.
   final String plan;
 
   /// The board the picker offers issues of and the issues' titles, states and dependencies are read from.
-  final PlanningSnapshot? board;
+  final BoardSnapshot? board;
 
   /// The time the picture's now line marks; the clock's when absent.
   final DateTime Function()? now;
@@ -154,16 +154,16 @@ class _PlanDraftViewState extends State<PlanDraftView> {
   }
 
   /// The board's issues by their ids, those of a story and those of no story.
-  Map<String, PlanIssue> get _issues => {
-    for (final story in widget.board?.stories ?? const <PlanStory>[])
+  Map<String, BoardIssue> get _issues => {
+    for (final story in widget.board?.stories ?? const <BoardStory>[])
       for (final issue in story.issues) issue.id: issue,
-    for (final issue in widget.board?.noStory ?? const <PlanIssue>[]) issue.id: issue,
+    for (final issue in widget.board?.noStory ?? const <BoardIssue>[]) issue.id: issue,
   };
 
   /// The story of the board that holds [issue] or its parent, or null.
   String? _storyOf(String issue) {
     final parent = _issues[issue]?.parent;
-    for (final story in widget.board?.stories ?? const <PlanStory>[]) {
+    for (final story in widget.board?.stories ?? const <BoardStory>[]) {
       if (story.issues.any((each) => each.id == issue || each.id == parent)) return story.id;
     }
     return null;

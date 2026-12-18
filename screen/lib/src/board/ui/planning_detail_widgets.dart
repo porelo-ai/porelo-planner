@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import '../../shared/client.dart' show planningPlatformLabels, planningTopicLabelOf, planningTopicLabels;
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../plans/run_models.dart';
+import '../../shared/reading.dart';
 import '../../plans/story_work_order.dart' show PlanningEndKind, PlanningRunPlace, PlanningTaskRole, planningJudgment;
 import '../../plans/work_reply.dart' show validTaskLabel;
 
@@ -10,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../planning_board.dart';
 import 'actions.dart';
 import '../../shared/ui/style.dart';
+import '../tracker_source.dart';
 
 /// An absent value is not an empty successful report.
 String planningValue(String value) => value.isEmpty ? 'Not reported' : planningShown(value);
@@ -40,9 +42,9 @@ Widget planningSection(BuildContext context, String title, List<Widget> children
     );
 
 /// Offers only a web address actually supplied by the machine.
-class PlanningWebLink extends StatefulWidget {
+class BoardWebLink extends StatefulWidget {
   /// Takes the machine's link unchanged.
-  const PlanningWebLink({required this.link, required this.label, required this.openLink, super.key});
+  const BoardWebLink({required this.link, required this.label, required this.openLink, super.key});
 
   /// The reported link.
   final String link;
@@ -54,14 +56,14 @@ class PlanningWebLink extends StatefulWidget {
   final Future<void> Function(Uri) openLink;
 
   @override
-  State<PlanningWebLink> createState() => _PlanningWebLinkState();
+  State<BoardWebLink> createState() => _BoardWebLinkState();
 }
 
-class _PlanningWebLinkState extends State<PlanningWebLink> {
+class _BoardWebLinkState extends State<BoardWebLink> {
   String? _problem;
 
   @override
-  void didUpdateWidget(PlanningWebLink oldWidget) {
+  void didUpdateWidget(BoardWebLink oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.link != widget.link) _problem = null;
   }
@@ -93,9 +95,9 @@ class _PlanningWebLinkState extends State<PlanningWebLink> {
 
 /// A task named by this story, with the machine it runs on as reported and when it ended; one at work opens in the
 /// window, with a visible explanation when the window cannot open it, and any other is named alone.
-class PlanningTaskLink extends StatelessWidget {
+class BoardTaskLink extends StatelessWidget {
   /// Takes availability from the task's own machine.
-  const PlanningTaskLink({
+  const BoardTaskLink({
     required this.name,
     required this.onOpen,
     required this.unavailable,
@@ -107,7 +109,7 @@ class PlanningTaskLink extends StatelessWidget {
   });
 
   /// The task as the planner served it, whose role, place and held items are shown under its name.
-  final PlanWorkTask? run;
+  final RunTask? run;
 
   /// The task's full name.
   final String name;
@@ -193,7 +195,7 @@ String planningPlaceText(PlanningRunPlace? place) {
 }
 
 /// A run's role with what it may do, its place and its held items, as served.
-String planningRunFacts(PlanWorkTask task) =>
+String planningRunFacts(RunTask task) =>
     '${planningRoleText(task.role, readLanded: task.readLanded)}'
     ' · at ${task.placeUnreadable ? 'a place the screen cannot read' : planningPlaceText(task.place)}'
     ' · held ${task.held ?? 'unknown'}';
@@ -291,7 +293,7 @@ String planningWorker(IssueWorker? worker) => switch (worker) {
 
 /// The mark of an item the store could not fully read, each warning's sentence a line of its tooltip; null when it
 /// has none.
-Widget? planningWarningMark(List<PlanWarning> warnings, {Key? key}) => warnings.isEmpty
+Widget? planningWarningMark(List<BoardWarning> warnings, {Key? key}) => warnings.isEmpty
     ? null
     : Tooltip(
         message: planningShown(
@@ -461,9 +463,9 @@ Widget _labelChip(Key key, String text, double width, TextStyle? style) => Sized
 
 /// The button that chooses the topic labels an item carries, in a dialog showing what the save leaves on it; a label
 /// of the person's own stays and is shown as kept.
-class PlanningLabelsEdit extends StatelessWidget {
+class BoardLabelsEdit extends StatelessWidget {
   /// Takes the item, its labels, why it cannot be changed now and what saves the choice.
-  const PlanningLabelsEdit({
+  const BoardLabelsEdit({
     required this.item,
     required this.labels,
     required this.unavailable,

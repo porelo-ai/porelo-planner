@@ -27,7 +27,7 @@ class BoardToolbar extends StatelessWidget {
   final BoardViewModel model;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   static bool _asking(List<FilterEntry> entries) =>
       [PlanningFilter.review, PlanningFilter.blocked].any((filter) => entries.any((entry) => entry.filter == filter));
@@ -74,17 +74,17 @@ class BoardToolbar extends StatelessWidget {
         whole: true,
         Semantics(
           label: 'Priority',
-          child: DropdownButtonFormField<PlanningPriority>(
+          child: DropdownButtonFormField<PriorityLimit>(
             key: const Key('planning-priority'),
             initialValue: board.preferences.priority,
             decoration: dense,
             isExpanded: narrow,
             selectedItemBuilder: (context) => [
-              for (final priority in PlanningPriority.values)
+              for (final priority in PriorityLimit.values)
                 Text('Priority: ${priority.label}', maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
             items: [
-              for (final priority in PlanningPriority.values)
+              for (final priority in PriorityLimit.values)
                 DropdownMenuItem(value: priority, child: Text(priority.label)),
             ],
             onChanged: (priority) {
@@ -133,11 +133,11 @@ class BoardToolbar extends StatelessWidget {
           onPressed: board.reloadHeld ? null : () => unawaited(board.reloadPlanning()),
           icon: const Icon(Icons.refresh),
         ),
-      PlanningActionMenu(
+      BoardActionMenu(
         key: const Key('planning-board-menu'),
         tooltip: 'Planning of ${board.project}',
         actions: [
-          PlanningAction(
+          BoardAction(
             id: 'planning-new-issue',
             label: 'New issue…',
             unavailable: board.newIssueUnavailable,
@@ -236,14 +236,14 @@ class BoardInfo extends StatelessWidget {
   final Widget child;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   @override
   Widget build(BuildContext context) => Tooltip(
     key: const Key('planning-board-info'),
     message:
         'The stories of project ${board.project} by state, the most important first.\n'
-        'From ${board.backend.label}',
+        'From ${board.tracker.label}',
     triggerMode: TooltipTriggerMode.tap,
     child: child,
   );

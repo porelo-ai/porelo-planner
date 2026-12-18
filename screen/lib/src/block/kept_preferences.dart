@@ -61,12 +61,12 @@ class KeptPreferences {
   /// How many entries of one kind are kept for a project.
   static const most = 500;
 
-  final _byProject = <String, PlanningPreferences>{};
+  final _byProject = <String, BoardPreferences>{};
   String? _kept;
   Future<void> _tail = Future<void>.value();
 
   /// The choices of [project], the same object each time.
-  PlanningPreferences of(String project) => _byProject.putIfAbsent(project, PlanningPreferences.new);
+  BoardPreferences of(String project) => _byProject.putIfAbsent(project, BoardPreferences.new);
 
   /// Keeps the choices as they are now, where they changed.
   void keep() {
@@ -80,10 +80,9 @@ class KeptPreferences {
         );
   }
 
-  static bool _isFirst(PlanningPreferences each) =>
-      jsonEncode(_written(each)) == jsonEncode(_written(PlanningPreferences()));
+  static bool _isFirst(BoardPreferences each) => jsonEncode(_written(each)) == jsonEncode(_written(BoardPreferences()));
 
-  static Map<String, Object?> _written(PlanningPreferences each) => {
+  static Map<String, Object?> _written(BoardPreferences each) => {
     'priority': each.priority.name,
     'foldedPhases': each.foldedPhases.take(most).toList(),
     'foldedStates': each.foldedStates.take(most).toList(),
@@ -95,7 +94,7 @@ class KeptPreferences {
     for (final MapEntry(:key, :value) in stored.entries) {
       if (value is! Map<String, dynamic>) continue;
       final each = of(key);
-      each.priority = PlanningPriority.values.asNameMap()[value['priority']] ?? each.priority;
+      each.priority = PriorityLimit.values.asNameMap()[value['priority']] ?? each.priority;
       _fill(each.foldedPhases, value['foldedPhases']);
       _fill(each.foldedStates, value['foldedStates']);
       _fill(each.expandedStories, value['expandedStories']);

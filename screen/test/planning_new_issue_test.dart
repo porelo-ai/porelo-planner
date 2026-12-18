@@ -10,13 +10,13 @@ import 'support/story_work_support.dart';
 class _Source extends FakePlanningSource {
   _Source([Map<String, dynamic>? board]) : super(board ?? smallBoard());
 
-  final watches = <String, StreamController<PlanningSnapshot>>{};
+  final watches = <String, StreamController<BoardSnapshot>>{};
 
   void send(String project) => watches[project]!.add(versioned(board));
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>();
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>();
     watches[project] = watch;
     return watch.stream;
   }
@@ -35,7 +35,7 @@ class _HeldSource extends _Source {
   final answer = Completer<void>();
 
   @override
-  Future<PlanningIssueAdded> createIssue(
+  Future<IssueAdded> createIssue(
     String project,
     String repository,
     String title,
@@ -61,13 +61,13 @@ class _HeldSource extends _Source {
   }
 }
 
-Future<PlanningBoards> _show(WidgetTester tester, _Source source) async {
+Future<MachineBoards> _show(WidgetTester tester, _Source source) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   final host = TestHost();
   addTearDown(() async {
     boards.dispose();
@@ -113,7 +113,7 @@ Future<void> _fill(WidgetTester tester) async {
 /// A source that warns of a who-asked line until the new issue is sent confirmed.
 class _WarningSource extends _Source {
   @override
-  Future<PlanningIssueAdded> createIssue(
+  Future<IssueAdded> createIssue(
     String project,
     String repository,
     String title,

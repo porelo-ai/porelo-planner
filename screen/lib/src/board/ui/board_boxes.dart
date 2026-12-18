@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
@@ -20,13 +20,13 @@ class PhaseBoxes extends StatelessWidget {
   final BoardViewModel model;
 
   /// The phase whose boxes stand here.
-  final PlanPhase phase;
+  final BoardPhase phase;
 
   /// Whether the column is folded, which shows the same boxes in its narrower width.
   final bool folded;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +78,7 @@ class PhaseBoxes extends StatelessWidget {
     );
   }
 
-  Widget _box(BuildContext context, {required PlanState target, required String label, required String id}) {
+  Widget _box(BuildContext context, {required BoardState target, required String label, required String id}) {
     final hover = 'box $id';
     final scheme = Theme.of(context).colorScheme;
     return Padding(

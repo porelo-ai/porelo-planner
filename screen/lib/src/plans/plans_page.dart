@@ -9,11 +9,12 @@ import 'package:flutter/material.dart';
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
-import '../shared/models.dart';
+import '../shared/reading.dart';
 import 'plan_draft.dart';
 import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
 import 'plans_read.dart';
+import 'planner_source.dart';
 
 /// Which plans the page lists, by their state.
 enum PlansShown { all, running, drafts, ended }
@@ -570,7 +571,7 @@ class _PlansPageState extends State<_PlansView> {
     };
   }
 
-  Future<void> _act(String plan, Future<void> Function(PlanningPlan source) action) async {
+  Future<void> _act(String plan, Future<void> Function(PlannerSource source) action) async {
     final source = _page.plans.sourceOf();
     if (source == null) {
       setState(() => _said = 'The planner of $_where is not reached.');

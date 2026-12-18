@@ -12,13 +12,13 @@ import 'support/story_work_support.dart';
 class _Source extends FakePlanningSource {
   _Source(super.board);
 
-  final watches = <String, StreamController<PlanningSnapshot>>{};
+  final watches = <String, StreamController<BoardSnapshot>>{};
 
   void send(String project) => watches[project]!.add(versioned(board));
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>();
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>();
     watches[project] = watch;
     return watch.stream;
   }
@@ -63,13 +63,13 @@ Map<String, dynamic> _board() {
   };
 }
 
-Future<PlanningBoards> _showBoard(WidgetTester tester, _Source source) async {
+Future<MachineBoards> _showBoard(WidgetTester tester, _Source source) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   final host = TestHost();
   addTearDown(() async {
     boards.dispose();
@@ -232,7 +232,7 @@ void main() {
   // Harm: the story page offers no way to see a change made by hand on the tracker.
   testWidgets('the story page\'s Read anew has the planner read the story anew', (tester) async {
     final source = MockPlanningSource()..boards['demo'] = _board();
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     addTearDown(() async {
       board.dispose();
@@ -242,7 +242,7 @@ void main() {
       ..physicalSize = const Size(1280, 2000)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final detail = PlanningDetail(board, 'S1', null);
+    final detail = ItemDetail(board, 'S1', null);
     addTearDown(detail.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -250,7 +250,7 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: detail,
-              builder: (_, _) => PlanningStoryView(
+              builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
                 onTask: (_) {},

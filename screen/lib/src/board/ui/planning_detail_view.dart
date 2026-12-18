@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
 import 'planning_issue_view.dart';
@@ -12,8 +12,8 @@ import 'planning_story_view.dart';
 import '../../shared/ui/style.dart';
 
 /// One story's or issue's page on the planning screen, read anew while it is shown.
-class PlanningDetailView extends StatefulWidget {
-  const PlanningDetailView({
+class BoardDetailView extends StatefulWidget {
+  const BoardDetailView({
     required this.pageButton,
     required this.pageNote,
     required this.press,
@@ -37,9 +37,9 @@ class PlanningDetailView extends StatefulWidget {
   final PlanningPress? press;
   final PlanningAgents agents;
   final PlanningWizards? wizards;
-  final Map<PlanningBoard, String> machines;
+  final Map<ProjectBoard, String> machines;
   final List<String> unavailableMachines;
-  final PlanningBoard board;
+  final ProjectBoard board;
   final Future<void> Function(Uri) openLink;
   final String story;
   final String? issue;
@@ -51,11 +51,11 @@ class PlanningDetailView extends StatefulWidget {
   final String? Function(String) taskUnavailable;
 
   @override
-  State<PlanningDetailView> createState() => _PlanningDetailViewState();
+  State<BoardDetailView> createState() => _BoardDetailViewState();
 }
 
-class _PlanningDetailViewState extends State<PlanningDetailView> {
-  late final detail = PlanningDetail(widget.board, widget.story, widget.issue);
+class _BoardDetailViewState extends State<BoardDetailView> {
+  late final detail = ItemDetail(widget.board, widget.story, widget.issue);
 
   /// A move of one issue into a working state is its start: the dialog opens for that issue alone.
   void _startIssue(String issue, String to) {
@@ -118,7 +118,7 @@ class _PlanningDetailViewState extends State<PlanningDetailView> {
           ),
           ?widget.pageNote,
           // The issue page names the project in its own header.
-          if (widget.issue == null) Text('Project ${widget.board.project} · From ${widget.board.backend.label}'),
+          if (widget.issue == null) Text('Project ${widget.board.project} · From ${widget.board.tracker.label}'),
           if (detail.loading) ...[
             Text(
               widget.issue == null ? 'Reading the latest details…' : 'Waiting for the planner’s answer.',
@@ -156,7 +156,7 @@ class _PlanningDetailViewState extends State<PlanningDetailView> {
             ),
           ],
           if (widget.issue == null)
-            PlanningStoryView(
+            BoardStoryView(
               detail: detail,
               onStartIssue: _startIssue,
               onIssue: widget.onIssue,
@@ -165,7 +165,7 @@ class _PlanningDetailViewState extends State<PlanningDetailView> {
               openLink: widget.openLink,
             )
           else
-            PlanningIssueView(
+            BoardIssueView(
               detail: detail,
               onStory: widget.onStory,
               onIssue: widget.onIssue,

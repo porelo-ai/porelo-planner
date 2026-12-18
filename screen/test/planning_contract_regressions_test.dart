@@ -11,7 +11,7 @@ import 'support/story_work_support.dart';
 Future<void> _turn() => Future<void>.delayed(Duration.zero);
 
 /// The state the board shows an issue in, its move in flight included.
-String? _shownState(PlanningBoard board, String id) =>
+String? _shownState(ProjectBoard board, String id) =>
     board.pendingIssues[id]?.to ??
     board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == id).state;
 
@@ -19,7 +19,7 @@ void main() {
   // Harm: a refused, unsupported or lost save leaves the card looking moved, and the person believes it was.
   test('every failed save returns the card to its reported state and says why', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     addTearDown(() async {
       board.dispose();
       await backend.end();
@@ -43,7 +43,7 @@ void main() {
   // Harm: a watch masks missing application of the save acknowledgement.
   test('a save applies confirmed issue identities before a later listing or watch', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     addTearDown(() async {
       board.dispose();
       await backend.end();
@@ -61,13 +61,13 @@ void main() {
   // Harm: a failed parent read prevents a successful issue refresh from reaching the screen.
   test('successful issue changes survive a failed parent refresh', () async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
+    final board = ProjectBoard(backend, 'demo', planner: backend);
     addTearDown(() async {
       board.dispose();
       await backend.end();
     });
     await _turn();
-    final detail = PlanningDetail(board, 'ST291', 'B541');
+    final detail = ItemDetail(board, 'ST291', 'B541');
     addTearDown(detail.dispose);
     await _turn();
     final stories = (backend.boards['demo']!['stories'] as List).cast<Map<String, dynamic>>();
@@ -92,7 +92,7 @@ void main() {
     (data['states'] as List).removeWhere(
       (state) => (state as Map)['kind'] == 'WORKING' && state['name'] != 'Investigating',
     );
-    final a = PlanningBoard(first, 'demo'), b = PlanningBoard(second, 'demo');
+    final a = ProjectBoard(first, 'demo', planner: first), b = ProjectBoard(second, 'demo', planner: second);
     await tester.runAsync(_turn);
     final work = planningStoryWork(
       a,
@@ -107,7 +107,7 @@ void main() {
     // The second machine's one working state is no choice, so it stands as text.
     expect(find.text('Working state: Investigating'), findsOneWidget);
     expect(find.byKey(const Key('story-work-target')), findsNothing);
-    expect(tester.widget<DropdownButton<PlanningBoard>>(find.byKey(const Key('story-work-machine'))).value, same(b));
+    expect(tester.widget<DropdownButton<ProjectBoard>>(find.byKey(const Key('story-work-machine'))).value, same(b));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     work.dispose();

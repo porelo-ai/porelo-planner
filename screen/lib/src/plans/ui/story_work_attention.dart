@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/client.dart';
 import '../../shared/hooks.dart';
-import '../../shared/models.dart';
+import '../../board/board_models.dart';
+import '../run_models.dart';
+import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
 import '../run_attention.dart';
 import '../../board/story_issue_counts.dart';
@@ -14,6 +15,7 @@ import 'plan_keys_notice.dart' show PlanCertifyMore;
 import '../../board/ui/planning_detail_widgets.dart' show planningStartRefusalWords;
 import 'story_work_wizard.dart';
 import '../../shared/ui/style.dart';
+import '../planner_source.dart';
 
 /// Story outcomes and reading stops retain the daemon's words until the board clears them.
 ///
@@ -149,7 +151,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
               if (widget.openStory)
                 _openStoryButton(
                   context,
-                  PlanningAction(
+                  BoardAction(
                     id: 'planning.open-story',
                     label: 'Open story',
                     unavailable: widget.resolved
@@ -207,7 +209,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                   ),
               if (!widget.resolved && reading?.detail == null && reading?.busy == true)
                 const Text('Reading the last findings…'),
-              for (final finding in reading?.detail?.blockingFirst ?? <PlanFinding>[])
+              for (final finding in reading?.detail?.blockingFirst ?? <RunFinding>[])
                 Text('${_severityWords(finding.severity)}: ${planningShown(finding.text)}'),
               if (reading?.problem case final problem?) Text(problem, key: Key('reading-error ${issue.id}')),
               if (!widget.resolved && reading != null) ...[
@@ -257,7 +259,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// The issue whose task end the row shows: an open row's issue, unless its reading stopped other than by a
   /// reader's end; null where the row shows none.
-  PlanIssue? get _taskEndIssue {
+  BoardIssue? get _taskEndIssue {
     final issue = widget.row.issue;
     if (issue == null || widget.resolved) return null;
     return issue.readingStopped != true || _readerEnds.contains(widget.row.reason) ? issue : null;
@@ -273,7 +275,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// The task whose end raised the row's reason for [issue], how the window opens it, and why it cannot; the task is
   /// null where none can be told.
-  (PlanWorkTask?, PlanningTaskChanges?, String?) _raising(PlanIssue issue) {
+  (RunTask?, PlanningTaskChanges?, String?) _raising(BoardIssue issue) {
     final row = widget.row;
     final reason = row.reason;
     final task = planningTaskEndReasons.contains(reason)
@@ -290,7 +292,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The task end that raised the issue, opened in the window, or the reason in words where it cannot be.
-  Widget _taskEnd(PlanIssue issue) {
+  Widget _taskEnd(BoardIssue issue) {
     final row = widget.row;
     final words = _reasonWords(row.reason);
     final (task, changes, unavailable) = _raising(issue);
@@ -313,10 +315,10 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// What answers the row's reason: start again, stop, move on or go to the reading's done state, each with why
   /// it cannot be done where it cannot.
-  Widget _answers(BuildContext context, PlanIssue issue) {
+  Widget _answers(BuildContext context, BoardIssue issue) {
     final row = widget.row;
     final reason = row.reason;
-    final actions = <(String, PlanningAction)>[
+    final actions = <(String, BoardAction)>[
       if (PlanningPassOver.reasons.contains(reason)) ('story-work-start ${issue.id}', _start(context, issue)),
       if (_movesOn.contains(reason)) ('story-work-move-on ${issue.id}', _onward(issue, 'Move on')),
       if (reason == 'INVALID_FINDINGS') ('story-work-review ${issue.id}', _onward(issue, 'Go to')),
@@ -352,7 +354,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The row's own Start, passing over its reason as the row shows it.
-  PlanningAction _start(BuildContext context, PlanIssue issue) {
+  BoardAction _start(BuildContext context, BoardIssue issue) {
     final row = widget.row;
     final board = row.board;
     final hooks = board.startHooks;
@@ -363,7 +365,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
         : board.states.where((state) => state.kind == 'WORKING').firstOrNull;
     final passOver = run == null ? null : PlanningPassOver(issue: issue.id, reason: row.reason, run: run);
     final left = _unpushedLeft();
-    return PlanningAction(
+    return BoardAction(
       id: 'story-work.start/${issue.id}',
       label: 'Start again…',
       unavailable: board.isDisposed
@@ -423,20 +425,20 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The commits the last ended task of the row's issue left unpushed, or null where it did not say.
-  int? _issueUnpushed(PlanIssue issue) {
+  int? _issueUnpushed(BoardIssue issue) {
     final work = widget.row.board.workOf(widget.row.story);
     return work == null ? null : _lastEnded(work, issue.id)?.unpushed;
   }
 
   /// The end of the last ended task of [issue] in [work], or null where none ended.
-  static WorkEnded? _lastEnded(PlanWork work, String issue) =>
+  static WorkEnded? _lastEnded(StoryRun work, String issue) =>
       work.tasks.reversed.where((task) => task.issues.contains(issue) && task.ended != null).firstOrNull?.ended;
 
   /// Stops the row's run, once the person confirms it.
-  PlanningAction _stop(BuildContext context, PlanIssue issue) {
+  BoardAction _stop(BuildContext context, BoardIssue issue) {
     final row = widget.row;
     final board = row.board;
-    return PlanningAction(
+    return BoardAction(
       id: 'story-work.stop/${issue.id}',
       label: 'Stop work',
       unavailable: board.isDisposed ? 'this source is no longer watched' : board.stopUnavailable(row.story),
@@ -472,15 +474,15 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// Stages the issue's move to the done state of the rule it stands under and opens its story, where the person
   /// saves it.
-  PlanningAction _onward(PlanIssue issue, String verb) {
+  BoardAction _onward(BoardIssue issue, String verb) {
     final row = widget.row;
     final board = row.board;
-    final done = (board.snapshot?.work ?? const <PlanWorkRule>[])
+    final done = (board.snapshot?.work ?? const <WorkRule>[])
         .where((rule) => rule.state == issue.state)
         .firstOrNull
         ?.done;
     final move = done == null || done.isEmpty ? null : movePlanningIssueAction(board, issue, done);
-    return PlanningAction(
+    return BoardAction(
       id: 'story-work.onward/${issue.id}',
       label: done == null || done.isEmpty ? verb : planningShown('$verb $done', multiline: false),
       unavailable: move == null
@@ -493,13 +495,13 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     );
   }
 
-  Widget _openStoryButton(BuildContext context, PlanningAction command) => Tooltip(
+  Widget _openStoryButton(BuildContext context, BoardAction command) => Tooltip(
     message: command.unavailable ?? command.label,
     child: TextButton(onPressed: command.available ? command.run : null, child: const Text('Open story')),
   );
 
   Widget _decision(BuildContext context, ReadingDecision reading, String choice) {
-    final command = PlanningAction(
+    final command = BoardAction(
       id: 'reading.$choice',
       label: _label(choice, unreadable: _unreadable),
       unavailable: reading.unavailable,
@@ -591,13 +593,13 @@ class _ReworkingDialog extends StatefulWidget {
   const _ReworkingDialog({required this.findings, required this.blocking, required this.rule});
 
   /// The stopped reading's findings, blocking ones first.
-  final List<PlanFinding> findings;
+  final List<RunFinding> findings;
 
   /// Whether a finding blocks, so a rework needs no words.
   final bool blocking;
 
   /// The rule the rework runs under.
-  final PlanWorkRule? rule;
+  final WorkRule? rule;
 
   @override
   State<_ReworkingDialog> createState() => _ReworkingDialogState();

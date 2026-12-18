@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../../plans/plan_keys.dart';
 import 'board_problems.dart';
 
@@ -11,7 +11,7 @@ class BoardFreshnessLine extends StatelessWidget {
   const BoardFreshnessLine({required this.freshness, this.now, super.key});
 
   /// What the planner said.
-  final PlanBoardFreshness freshness;
+  final BoardFreshness freshness;
 
   /// The time the words are said at; the system's when null.
   final DateTime? now;
@@ -27,7 +27,7 @@ class BoardFreshnessLine extends StatelessWidget {
 }
 
 /// What the line says of [freshness] at [now], or null where the board is confirmed and its last look worked.
-String? planningFreshnessWords(PlanBoardFreshness freshness, DateTime now) {
+String? planningFreshnessWords(BoardFreshness freshness, DateTime now) {
   if (!freshness.reported) return null;
   final confirmed = freshness.confirmedAt;
   final standing = confirmed == null

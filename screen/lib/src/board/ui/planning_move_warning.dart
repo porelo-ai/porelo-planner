@@ -2,20 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../move_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'planning_detail_widgets.dart';
 import '../../shared/ui/style.dart';
 
-/// The warnings of the move [PlanningBoard.question] holds, or the preview of the correction
-/// [PlanningBoard.correctionQuestion] holds, with Confirm and Cancel; nothing when neither is asked about. Nothing is
+/// The warnings of the move [ProjectBoard.question] holds, or the preview of the correction
+/// [ProjectBoard.correctionQuestion] holds, with Confirm and Cancel; nothing when neither is asked about. Nothing is
 /// saved before Confirm, and Cancel sends nothing.
-class PlanningMoveWarningPanel extends StatelessWidget {
+class BoardMoveWarningPanel extends StatelessWidget {
   /// Shows [board]'s question, with Confirm and Cancel unless [buttons] is false and they stand apart.
-  const PlanningMoveWarningPanel({required this.board, this.buttons = true, super.key});
+  const BoardMoveWarningPanel({required this.board, this.buttons = true, super.key});
 
   /// The board whose move is asked about.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// Whether Confirm and Cancel stand in the panel; the board keeps them apart, in view, below what scrolls.
   final bool buttons;
@@ -56,22 +58,22 @@ class PlanningMoveWarningPanel extends StatelessWidget {
             for (final warning in asked.warnings) ..._warning(warning, _closed(board)),
             if (asked.asksReason) ...[
               const SizedBox(height: Space.small),
-              PlanningMoveReason(question: asked, key: ValueKey(asked)),
+              BoardMoveReason(question: asked, key: ValueKey(asked)),
             ],
-            if (buttons) ...[const SizedBox(height: Space.small), PlanningMoveButtons(board: board)],
+            if (buttons) ...[const SizedBox(height: Space.small), BoardMoveButtons(board: board)],
           ],
         ),
       ),
     );
   }
 
-  /// The preview of the correction [PlanningBoard.correctionQuestion] holds; nothing when none is asked about.
+  /// The preview of the correction [ProjectBoard.correctionQuestion] holds; nothing when none is asked about.
   Widget _correction(BuildContext context) {
     final asked = board.correctionQuestion;
     if (asked == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final preview = asked.preview;
-    final what = asked.warning.correction?.kind == PlanCorrection.priority ? 'priority' : 'value';
+    final what = asked.warning.correction?.kind == OfferedCorrection.priority ? 'priority' : 'value';
     final repository = asked.correction.repository;
     return Card(
       key: const Key('planning-correction'),
@@ -97,7 +99,7 @@ class PlanningMoveWarningPanel extends StatelessWidget {
                   ? [for (final call in preview.calls) call.words]
                   : ['${asked.correction.id}: ${preview.from.isEmpty ? 'none' : preview.from} to ${preview.to}'],
             ),
-            if (buttons) ...[const SizedBox(height: Space.small), PlanningMoveButtons(board: board)],
+            if (buttons) ...[const SizedBox(height: Space.small), BoardMoveButtons(board: board)],
           ],
         ),
       ),
@@ -105,7 +107,7 @@ class PlanningMoveWarningPanel extends StatelessWidget {
   }
 
   /// What a correction sets right and what it changes, one line each, as its preview answered.
-  static List<Widget> _corrects(PlanWarning warning, List<String> changes) => [
+  static List<Widget> _corrects(BoardWarning warning, List<String> changes) => [
     Text(
       planningShown('It sets right: ${warning.text.isEmpty ? warning.kind : warning.text}', multiline: false),
       key: const Key('planning-correction-warning'),
@@ -118,12 +120,12 @@ class PlanningMoveWarningPanel extends StatelessWidget {
   ];
 
   /// The board's closed states, into which a moved issue is settled and its file deleted.
-  static Set<String> _closed(PlanningBoard board) => {
+  static Set<String> _closed(ProjectBoard board) => {
     for (final state in board.states)
       if (state.kind == 'CLOSED') state.name,
   };
 
-  List<Widget> _warning(PlanningMoveWarning warning, Set<String> closed) => [
+  List<Widget> _warning(MoveWarning warning, Set<String> closed) => [
     Text(
       planningShown(_said(warning, closed), multiline: false),
       key: Key('planning-move-warning-item ${warning.kind} ${warning.item}'),
@@ -141,15 +143,15 @@ class PlanningMoveWarningPanel extends StatelessWidget {
       ),
   ];
 
-  static String _said(PlanningMoveWarning warning, Set<String> closed) => switch (warning.kind) {
-    PlanningMoveWarning.runningWork when warning.local =>
+  static String _said(MoveWarning warning, Set<String> closed) => switch (warning.kind) {
+    MoveWarning.runningWork when warning.local =>
       '${warning.item} has a start this window handed on that the planner does not report yet; it is stopped first.',
-    PlanningMoveWarning.runningWork =>
+    MoveWarning.runningWork =>
       '${warning.item} has agent tasks at work, stopped first: ${[...warning.tasks, ...warning.offers.map((offer) => 'offer $offer, not started')].join(', ')}.',
-    PlanningMoveWarning.issuesAlong when closed.contains(warning.to) =>
+    MoveWarning.issuesAlong when closed.contains(warning.to) =>
       '${warning.item} carries these issues along; their files are deleted as each is closed:',
-    PlanningMoveWarning.issuesAlong => '${warning.item} carries these issues along:',
-    PlanningMoveWarning.skipsStates =>
+    MoveWarning.issuesAlong => '${warning.item} carries these issues along:',
+    MoveWarning.skipsStates =>
       '${warning.item} skips ${warning.skipped.join(', ')} on its way from ${warning.from} to ${warning.to}.',
     _ => '${warning.item}: ${warning.kind}',
   };
@@ -157,18 +159,18 @@ class PlanningMoveWarningPanel extends StatelessWidget {
 
 /// The one-line field for the person's reason why the item is closed, which may stay empty; it counts characters as
 /// the planner does, after trimming.
-class PlanningMoveReason extends StatefulWidget {
+class BoardMoveReason extends StatefulWidget {
   /// Edits [question]'s reason.
-  const PlanningMoveReason({required this.question, super.key});
+  const BoardMoveReason({required this.question, super.key});
 
   /// The move asked about.
-  final PlanningMoveQuestion question;
+  final MoveQuestion question;
 
   @override
-  State<PlanningMoveReason> createState() => _PlanningMoveReasonState();
+  State<BoardMoveReason> createState() => _BoardMoveReasonState();
 }
 
-class _PlanningMoveReasonState extends State<PlanningMoveReason> {
+class _BoardMoveReasonState extends State<BoardMoveReason> {
   late final TextEditingController _text = TextEditingController(text: widget.question.reason.value);
 
   @override
@@ -197,13 +199,13 @@ class _PlanningMoveReasonState extends State<PlanningMoveReason> {
   );
 }
 
-/// Confirm and Cancel of the move [PlanningBoard.question] holds; nothing when no move is asked about.
-class PlanningMoveButtons extends StatelessWidget {
+/// Confirm and Cancel of the move [ProjectBoard.question] holds; nothing when no move is asked about.
+class BoardMoveButtons extends StatelessWidget {
   /// Answers [board]'s question.
-  const PlanningMoveButtons({required this.board, super.key});
+  const BoardMoveButtons({required this.board, super.key});
 
   /// The board whose move is asked about.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +229,7 @@ class PlanningMoveButtons extends StatelessWidget {
         ],
       );
     }
-    final stops = asked.warnings.any((warning) => warning.kind == PlanningMoveWarning.runningWork);
+    final stops = asked.warnings.any((warning) => warning.kind == MoveWarning.runningWork);
     return Wrap(
       spacing: Space.small,
       children: [

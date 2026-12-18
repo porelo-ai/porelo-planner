@@ -19,7 +19,7 @@ class PlanHeldLine extends StatefulWidget {
   const PlanHeldLine({required this.board, required this.host, required this.provider, required this.work, super.key});
 
   /// The board whose plan is shown.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The window; it offers the machine's page only when it is a [PlanningMachinePage].
   final PlanningHost host;

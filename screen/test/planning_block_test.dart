@@ -64,9 +64,9 @@ class _HeldSource extends FakePlanningSource {
   final gate = Completer<void>();
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -336,7 +336,7 @@ void main() {
         name: 'two',
         connected: true,
         projects: ['second'],
-        source: FakePlanningSource(_figures(review: 1), label: 'two'),
+        tracker: FakePlanningSource(_figures(review: 1), label: 'two'),
         projectEntries: [PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: 1)],
       ),
     ]);

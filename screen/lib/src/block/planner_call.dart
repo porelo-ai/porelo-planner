@@ -1,4 +1,4 @@
-import '../shared/http/planner_source.dart';
+import '../shared/http/planner_connection.dart';
 import '../shared/planning_limits.dart';
 
 /// Calls this account's planner once over a socket [open] gives, through the planning package's [callPlanner],

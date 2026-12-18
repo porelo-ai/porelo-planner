@@ -1,7 +1,7 @@
-import '../shared/models.dart';
+import 'board_models.dart';
 
 /// The orders a story's issue list can be sorted in, as the menu names them.
-enum PlanningIssueSort {
+enum BoardIssueSort {
   /// By the identifier's trailing number, as the board orders stories.
   identifier('Identifier'),
 
@@ -17,14 +17,14 @@ enum PlanningIssueSort {
   /// By state, in the board's reported state order.
   state('State');
 
-  const PlanningIssueSort(this.label);
+  const BoardIssueSort(this.label);
 
   /// The name shown in the sort menu.
   final String label;
 }
 
 /// One story's issue list choices - the search, the sort and its direction - and the issues they show.
-class PlanningIssueFilter {
+class BoardIssueFilter {
   /// The text searched for; empty hides no issue.
   String search = '';
 
@@ -32,13 +32,13 @@ class PlanningIssueFilter {
   bool searchOpen = false;
 
   /// The order of the shown issues.
-  PlanningIssueSort sort = PlanningIssueSort.identifier;
+  BoardIssueSort sort = BoardIssueSort.identifier;
 
   /// Whether the order runs up rather than down.
   bool ascending = true;
 
   /// Picks [chosen]: another sort runs ascending, the current one again flips its direction.
-  void choose(PlanningIssueSort chosen) {
+  void choose(BoardIssueSort chosen) {
     ascending = chosen == sort ? !ascending : true;
     sort = chosen;
   }
@@ -55,7 +55,7 @@ class PlanningIssueFilter {
   /// The issues of [issues] the search lets through, in the chosen order; an unreported or unknown value stands after
   /// the reported ones either way, issues of an equal key keep their given order, and [issues] itself is never
   /// changed. [states] is the board's state order.
-  List<PlanIssue> shown(List<PlanIssue> issues, List<String> states) {
+  List<BoardIssue> shown(List<BoardIssue> issues, List<String> states) {
     final query = searchOpen ? search.trim().toLowerCase() : '';
     final found = [
       for (final (index, issue) in issues.indexed)
@@ -70,17 +70,17 @@ class PlanningIssueFilter {
     return [for (final (_, issue) in found) issue];
   }
 
-  static String _words(PlanIssue issue) =>
+  static String _words(BoardIssue issue) =>
       [issue.id, issue.title, issue.repository, issue.state, issue.size].join(' ').toLowerCase();
 
   /// 0 for a reported value the sort knows, 1 for one it does not know, 2 for none reported.
-  int _tier(PlanIssue issue, List<String> states) {
+  int _tier(BoardIssue issue, List<String> states) {
     final (value, known) = switch (sort) {
-      PlanningIssueSort.identifier => (issue.id, _trailingNumber.hasMatch(issue.id)),
-      PlanningIssueSort.title => (issue.title, true),
-      PlanningIssueSort.repository => (issue.repository, true),
-      PlanningIssueSort.size => (issue.size, _sizes.contains(issue.size)),
-      PlanningIssueSort.state => (issue.state, states.contains(issue.state)),
+      BoardIssueSort.identifier => (issue.id, _trailingNumber.hasMatch(issue.id)),
+      BoardIssueSort.title => (issue.title, true),
+      BoardIssueSort.repository => (issue.repository, true),
+      BoardIssueSort.size => (issue.size, _sizes.contains(issue.size)),
+      BoardIssueSort.state => (issue.state, states.contains(issue.state)),
     };
     return value.isEmpty
         ? 2
@@ -89,12 +89,12 @@ class PlanningIssueFilter {
         : 1;
   }
 
-  int _compare(PlanIssue a, PlanIssue b, List<String> states) => switch (sort) {
-    PlanningIssueSort.identifier => byIdentifier(a.id, b.id),
-    PlanningIssueSort.title => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-    PlanningIssueSort.repository => a.repository.toLowerCase().compareTo(b.repository.toLowerCase()),
-    PlanningIssueSort.size => _byRank(_sizes, a.size, b.size),
-    PlanningIssueSort.state => _byRank(states, a.state, b.state),
+  int _compare(BoardIssue a, BoardIssue b, List<String> states) => switch (sort) {
+    BoardIssueSort.identifier => byIdentifier(a.id, b.id),
+    BoardIssueSort.title => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+    BoardIssueSort.repository => a.repository.toLowerCase().compareTo(b.repository.toLowerCase()),
+    BoardIssueSort.size => _byRank(_sizes, a.size, b.size),
+    BoardIssueSort.state => _byRank(states, a.state, b.state),
   };
 
   /// By trailing number, an identifier without one after those with one, then by its text.

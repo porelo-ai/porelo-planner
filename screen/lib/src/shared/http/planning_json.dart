@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import '../client.dart';
-import '../models.dart';
+import '../../board/board_models.dart';
+import '../../board/move_models.dart';
+import '../planning_load.dart';
 
 /// Reading and checking what travels between the screen and the planner: the forms of its names, a refusal's body, the
 /// board a stream brings and the changes it applies to it. Everything here is pure, and a failure is a
@@ -62,7 +64,7 @@ abstract final class PlanningJson {
   }
 
   /// The correction's body as the planner reads it, each field checked before it leaves the window.
-  static Map<String, dynamic> correction(PlanningCorrection correction) => {
+  static Map<String, dynamic> correction(ItemCorrection correction) => {
     if (correction.story case final story?) 'story': checked('story', story, storyId),
     if (correction.issue case final issue?) 'issue': checked('issue', issue, issueId),
     if (correction.repository case final repository?) 'repository': checked('repository', repository, projectName),
@@ -86,7 +88,7 @@ abstract final class PlanningJson {
 
   /// Refuses an answer naming an issue's worker other than the description names; a planner older than the screen
   /// names none, and its issues are read with their worker unknown.
-  static void workersNamed(Iterable<PlanIssue> issues) {
+  static void workersNamed(Iterable<BoardIssue> issues) {
     if (issues.any((issue) => issue.workerMalformed)) {
       throw const PlanningRefusal(
         'BadAnswer',
@@ -285,15 +287,15 @@ abstract final class PlanningJson {
     return result;
   }
 
-  static PlanningSnapshot board(Object? json) {
+  static BoardSnapshot board(Object? json) {
     if (json is! Map<String, dynamic> ||
         json['revision'] is! String ||
         !_revision.hasMatch(json['revision'] as String)) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner streamed a board without a revision');
     }
-    final PlanningSnapshot snapshot;
+    final BoardSnapshot snapshot;
     try {
-      snapshot = PlanningSnapshot.from(json);
+      snapshot = BoardSnapshot.from(json);
     } on Object catch (error) {
       throw PlanningRefusal('BadAnswer', const {}, 'the planner streamed a board that cannot be read: $error');
     }

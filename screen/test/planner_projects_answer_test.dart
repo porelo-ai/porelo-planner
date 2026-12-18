@@ -3,17 +3,17 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/shared/client.dart';
-import 'package:porelo_planning/src/shared/http/planner_source.dart';
 
 import 'support/own_planner.dart';
+import 'support/http_sources.dart';
 
 void main() {
   late OwnPlanner planner;
-  late HttpPlanningSource source;
+  late HttpSources source;
 
   Future<void> answering(Object? rows) async {
     planner = await OwnPlanner.start((method, path, _) => (HttpStatus.ok, jsonEncode(rows)));
-    source = HttpPlanningSource(PlannerWay(planner).open);
+    source = HttpSources(PlannerWay(planner).open);
   }
 
   tearDown(() async {
@@ -33,7 +33,7 @@ void main() {
 
       Object? error;
       try {
-        await source.listProjects();
+        await source.connection.listProjects();
       } on Object catch (caught) {
         error = caught;
       }
@@ -49,7 +49,7 @@ void main() {
       {'name': 'far', 'state': 'elsewhere', 'host': 'build'},
     ]);
 
-    final listed = await source.listProjects();
+    final listed = await source.connection.listProjects();
 
     expect(listed.map((entry) => (entry.name, entry.needsYou, entry.host)), [
       ('demo', 0, null),

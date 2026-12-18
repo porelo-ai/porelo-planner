@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import '../shared/client.dart' show planningPriorities, planningTopicLabelOf, planningTopicLabels;
-import '../shared/models.dart';
+import '../board/move_models.dart';
 import 'planning_data.dart';
 import 'refusal.dart';
 import 'story_state.dart';
+import '../board/tracker_source.dart';
 
 /// Validates a complete save on a copy, publishing nothing on a refusal.
 Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, dynamic> parameters) {

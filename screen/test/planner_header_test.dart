@@ -30,7 +30,7 @@ Map<String, dynamic> _board() => {
   'revision': 'r1',
 };
 
-late PlanningBoards _boards;
+late MachineBoards _boards;
 late MockPlanningSource _source;
 
 Future<MachineHost> _show(
@@ -46,9 +46,15 @@ Future<MachineHost> _show(
   final source = MockPlanningSource()
     ..boards['checkout'] = _board()
     ..boards['other'] = _board();
-  final boards = PlanningBoards(
+  final boards = MachineBoards(
     FakePlanningClient([
-      PlanningProvider(name: 'local', connected: true, projects: ['checkout', 'other'], source: source),
+      PlanningProvider(
+        name: 'local',
+        connected: true,
+        projects: ['checkout', 'other'],
+        tracker: source,
+        planner: source,
+      ),
     ]),
   );
   _boards = boards;
@@ -362,9 +368,15 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..boards['other'] = _board();
-    final boards = PlanningBoards(
+    final boards = MachineBoards(
       FakePlanningClient([
-        PlanningProvider(name: 'local', connected: true, projects: ['checkout', 'other'], source: source),
+        PlanningProvider(
+          name: 'local',
+          connected: true,
+          projects: ['checkout', 'other'],
+          tracker: source,
+          planner: source,
+        ),
       ]),
     );
     addTearDown(() async {
@@ -398,9 +410,15 @@ void main() {
     final source = MockPlanningSource()
       ..boards['checkout'] = _board()
       ..boards['other'] = _board();
-    final boards = PlanningBoards(
+    final boards = MachineBoards(
       FakePlanningClient([
-        PlanningProvider(name: 'local', connected: true, projects: ['checkout', 'other'], source: source),
+        PlanningProvider(
+          name: 'local',
+          connected: true,
+          projects: ['checkout', 'other'],
+          tracker: source,
+          planner: source,
+        ),
       ]),
     );
     addTearDown(() async {
@@ -426,7 +444,7 @@ void main() {
       ..physicalSize = const Size(1280, 800)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final boards = PlanningBoards(FakePlanningClient([]));
+    final boards = MachineBoards(FakePlanningClient([]));
     addTearDown(boards.dispose);
     final host = MachineHost(machine: _laptop, machines: [_laptop], projects: null);
     await tester.pumpWidget(

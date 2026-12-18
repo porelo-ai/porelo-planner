@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import '../../shared/ui/remembered_scroll.dart';
 import '../../shared/ui/style.dart';
@@ -20,16 +20,16 @@ class BoardScrolls {
   });
 
   /// The board whose preferences keep the places.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The cards of a state the filter keeps.
-  final List<PlanStory> Function(String name) shownOf;
+  final List<BoardStory> Function(String name) shownOf;
 
   /// The columns after the phases.
-  final List<({String state, List<PlanStory> stories})> Function() unplacedColumns;
+  final List<({String state, List<BoardStory> stories})> Function() unplacedColumns;
 
   /// The key of a story's card.
-  final String Function(PlanStory story) cardKey;
+  final String Function(BoardStory story) cardKey;
 
   /// The page's own context, whose cards a search looks for.
   final BuildContext Function() context;
@@ -120,7 +120,7 @@ class BoardScrolls {
 
   /// Brings the card at [index] of the column's [stories] into view, the column's scroll found by [scroll], unless it
   /// is the card the search showed last.
-  void reveal(ScrollController? Function() scroll, List<PlanStory> stories, int index, int generation) {
+  void reveal(ScrollController? Function() scroll, List<BoardStory> stories, int index, int generation) {
     final key = Key(cardKey(stories[index]));
     // The same first card again is left where the person scrolled it.
     if (key == shownFound) return;

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../shared/client.dart';
-import '../shared/http/planner_source.dart';
+import '../shared/http/planner_connection.dart';
 import '../shared/planning_limits.dart';
 import 'planner_call.dart';
 

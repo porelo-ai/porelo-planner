@@ -4,7 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../shared/models.dart';
+import '../held_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'planning_detail_widgets.dart' show planningLocalTime;
 import '../../shared/ui/style.dart';
@@ -49,7 +50,7 @@ class _HeldReadProblem extends StatelessWidget {
 class _HeldNotes extends StatelessWidget {
   const _HeldNotes({required this.board});
 
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -86,12 +87,12 @@ class _HeldNotes extends StatelessWidget {
 /// what it is, Resend all and Drop all at its top right, and one card per held save, titled by its change, with its
 /// issue as a link, its Held, reason and tries, Details in place, Resend where the planner resends it, and Drop. It
 /// shows nothing while the board holds none.
-class PlanningHeldSavesView extends StatelessWidget {
+class BoardHeldSavesView extends StatelessWidget {
   /// Shows the held saves of [board], held by the planner on [machine] when one is named.
-  const PlanningHeldSavesView({required this.board, this.machine, this.openLink, super.key});
+  const BoardHeldSavesView({required this.board, this.machine, this.openLink, super.key});
 
   /// The board whose held saves are shown and resent or dropped.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The machine whose planner holds the saves, or null when the window shows only its own.
   final String? machine;
@@ -164,7 +165,7 @@ class PlanningHeldSavesView extends StatelessWidget {
                     ),
                 ],
               ),
-              PlanningHeldSaveLines(
+              BoardHeldSaveLines(
                 saves: saves,
                 project: project,
                 machine: machine,
@@ -207,7 +208,7 @@ class PlanningHeldSavesView extends StatelessWidget {
   }
 
   /// Drops [saves] once the person agrees, one after the other, stopping at the first the planner does not drop.
-  Future<void> _dropAll(BuildContext context, List<PlanHeldSave> lines) async {
+  Future<void> _dropAll(BuildContext context, List<HeldSave> lines) async {
     final project = board.project;
     // A folded line drops every save it folds, so the person is told the saves, not the lines.
     final count = lines.fold(0, (sum, line) => sum + line.saves.length);
@@ -237,7 +238,7 @@ class PlanningHeldSavesView extends StatelessWidget {
   }
 
   /// Resends [save] once the person agrees, when it makes a new item the tracker may already hold; at once otherwise.
-  Future<void> _resend(BuildContext context, PlanHeldSave save) async {
+  Future<void> _resend(BuildContext context, HeldSave save) async {
     if (save.mayStand) {
       final id = save.id;
       final standing = [for (final command in save.commands) ?command.creates?.standing];
@@ -278,7 +279,7 @@ class PlanningHeldSavesView extends StatelessWidget {
     await board.resendSave(save.id);
   }
 
-  Widget? _actions(BuildContext context, PlanHeldSave save) {
+  Widget? _actions(BuildContext context, HeldSave save) {
     // A line whose folded saves are not known is neither resent nor dropped: either could leave saves held unseen.
     if (save.savesUnreadable) return null;
     final unavailable = board.heldSaveUnavailable(save.id);
@@ -306,14 +307,14 @@ class PlanningHeldSavesView extends StatelessWidget {
 }
 
 /// A project's held saves as the window keeps them while no board of it is live: the same section, cards, details and
-/// Copy as [PlanningHeldSavesView], from [saves] alone, with no Resend or Drop, since no planner is reached to act on
+/// Copy as [BoardHeldSavesView], from [saves] alone, with no Resend or Drop, since no planner is reached to act on
 /// them. It shows nothing while [saves] is empty.
-class PlanningKeptHeldSavesView extends StatelessWidget {
+class BoardKeptHeldSavesView extends StatelessWidget {
   /// Shows [saves] of [project], held by the planner on [machine] when one is named.
-  const PlanningKeptHeldSavesView({required this.saves, required this.project, this.machine, super.key});
+  const BoardKeptHeldSavesView({required this.saves, required this.project, this.machine, super.key});
 
   /// The held saves the window kept.
-  final List<PlanHeldSave> saves;
+  final List<HeldSave> saves;
 
   /// The project whose saves they are.
   final String project;
@@ -332,7 +333,7 @@ class PlanningKeptHeldSavesView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _HeldSavesHead(project: project, machine: machine, count: saves.length, actions: const []),
-            PlanningHeldSaveLines(saves: saves, project: project, machine: machine),
+            BoardHeldSaveLines(saves: saves, project: project, machine: machine),
           ],
         ),
       ),
@@ -406,9 +407,9 @@ String planningHeldSavesTitle(String project, String? machine, {int? count}) =>
 /// Held saves, one card each, every card opened in place for its details and closed again. A card stays open while a
 /// newer save folds into it, since it is known by the oldest save it folds. [actions] gives a card's Resend and Drop,
 /// shown on the card whether it is open or not; without it the cards are only read.
-class PlanningHeldSaveLines extends StatefulWidget {
+class BoardHeldSaveLines extends StatefulWidget {
   /// Shows [saves] of [project], held by the planner on [machine] when one is named.
-  const PlanningHeldSaveLines({
+  const BoardHeldSaveLines({
     required this.saves,
     required this.project,
     this.machine,
@@ -419,7 +420,7 @@ class PlanningHeldSaveLines extends StatefulWidget {
   });
 
   /// The lines to show.
-  final List<PlanHeldSave> saves;
+  final List<HeldSave> saves;
 
   /// The project whose saves they are, named in the details copied.
   final String project;
@@ -428,7 +429,7 @@ class PlanningHeldSaveLines extends StatefulWidget {
   final String? machine;
 
   /// A line's Resend and Drop, or null for a line that offers none; null for lines that are only read.
-  final Widget? Function(PlanHeldSave save)? actions;
+  final Widget? Function(HeldSave save)? actions;
 
   /// The page of a story or issue by its id, or null where none is known.
   final Uri? Function(String target)? linkOf;
@@ -437,10 +438,10 @@ class PlanningHeldSaveLines extends StatefulWidget {
   final Future<void> Function(Uri)? openLink;
 
   @override
-  State<PlanningHeldSaveLines> createState() => _PlanningHeldSaveLinesState();
+  State<BoardHeldSaveLines> createState() => _BoardHeldSaveLinesState();
 }
 
-class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
+class _BoardHeldSaveLinesState extends State<BoardHeldSaveLines> {
   /// The open lines, by the oldest save each folds.
   final _open = <String>{};
 
@@ -448,10 +449,10 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
   final _allTries = <String>{};
 
   /// What a line is known by: the oldest save it folds, which a newer save folding in leaves as it is.
-  static String _line(PlanHeldSave save) => save.saves.isEmpty ? save.id : save.saves.first;
+  static String _line(HeldSave save) => save.saves.isEmpty ? save.id : save.saves.first;
 
   @override
-  void didUpdateWidget(PlanningHeldSaveLines old) {
+  void didUpdateWidget(BoardHeldSaveLines old) {
     super.didUpdateWidget(old);
     // A line no longer shown is forgotten, so one resent or dropped and held again later opens closed.
     final lines = widget.saves.map(_line).toSet();
@@ -464,7 +465,7 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final save in widget.saves)
-        PlanningHeldSaveLine(
+        BoardHeldSaveLine(
           save: save,
           project: widget.project,
           machine: widget.machine,
@@ -483,7 +484,7 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
     ],
   );
 
-  Uri? _issueLink(PlanHeldSave save) {
+  Uri? _issueLink(HeldSave save) {
     final target = planningHeldSaveIssue(save);
     if (target == null) return null;
     final link = widget.linkOf?.call(target);
@@ -494,9 +495,9 @@ class _PlanningHeldSaveLinesState extends State<PlanningHeldSaveLines> {
 /// One held save's card: its change as the title, its issue as a link, the chips Held, the short reason and the
 /// tries, with Details and its [actions]; opened, four blocks: what it changes, why it is held with the forge's answer
 /// word for word and its request id with Copy, its tries, and what the person can do, with Copy all details.
-class PlanningHeldSaveLine extends StatelessWidget {
+class BoardHeldSaveLine extends StatelessWidget {
   /// Shows [save] of [project], open or closed.
-  const PlanningHeldSaveLine({
+  const BoardHeldSaveLine({
     required this.save,
     required this.project,
     required this.open,
@@ -512,7 +513,7 @@ class PlanningHeldSaveLine extends StatelessWidget {
   });
 
   /// The line.
-  final PlanHeldSave save;
+  final HeldSave save;
 
   /// The project whose save it is.
   final String project;
@@ -770,7 +771,7 @@ class PlanningHeldSaveLine extends StatelessWidget {
                         Text(
                           planningShown(_read(change), multiline: false),
                           key: Key('held-save-before $id $at'),
-                          style: change.read == PlanHeldValueRead.never
+                          style: change.read == HeldValueRead.never
                               ? quiet?.copyWith(fontStyle: FontStyle.italic)
                               : TextStyle(
                                   decoration: TextDecoration.lineThrough,
@@ -1024,7 +1025,7 @@ String planningHeldField(String field) {
 
 /// What a held save changes, as its card's title: its first change, and how many more it makes; where it changes no
 /// field the board names, where it comes from.
-String planningHeldSaveTitle(PlanHeldSave save) {
+String planningHeldSaveTitle(HeldSave save) {
   if (save.changes.isEmpty) {
     for (final command in save.commands) {
       if (command.creates case final creates? when command.state != 'DONE') {
@@ -1049,20 +1050,20 @@ String planningHeldSaveTitle(PlanHeldSave save) {
 }
 
 /// What sending a held state change again would do to an issue the work has carried on, in one sentence.
-String planningHeldSaveMovesBack(PlanHeldChange change) => planningShown(
+String planningHeldSaveMovesBack(HeldChange change) => planningShown(
   'Resending would move ${change.target} back from ${change.now ?? 'its state now'} to ${change.saved ?? 'no state'}.',
   multiline: false,
 );
 
 /// The story or issue a held save is about: its first change's, else its first command's; null where it names none.
-String? planningHeldSaveIssue(PlanHeldSave save) {
+String? planningHeldSaveIssue(HeldSave save) {
   if (save.changes.isNotEmpty) return save.changes.first.target;
   if (save.commands.isNotEmpty) return save.commands.first.target;
   return null;
 }
 
 /// Where a held save applies, in one sentence per item it changes.
-String planningHeldSaveWhere(PlanHeldSave save, String project) {
+String planningHeldSaveWhere(HeldSave save, String project) {
   final fields = <String, List<String>>{};
   for (final change in save.changes) {
     (fields[change.target] ??= []).add(change.field);
@@ -1086,7 +1087,7 @@ String _where(String target, List<String> names, String project) {
 }
 
 /// Why a held save is held, in a few words for its chip: by the reason of its first command refused or held.
-String planningHeldSaveReasonShort(PlanHeldSave save) {
+String planningHeldSaveReasonShort(HeldSave save) {
   final command = save.commands.where((each) => each.state == 'REFUSED' || each.state == 'HELD').firstOrNull;
   return switch (command?.reason) {
     'Unreachable' => 'GitHub unreachable',
@@ -1109,7 +1110,7 @@ String planningHeldSaveReasonShort(PlanHeldSave save) {
 
 /// One try, as the Tries block shows it: when it ended, how it was made and how it ended. The first saves of a line
 /// are its saves, the first of them on the board or by a run; a try past them is a resend.
-String planningHeldTryLine(PlanHeldSave save, int at, PlanHeldTry tried, {DateTime? now}) {
+String planningHeldTryLine(HeldSave save, int at, HeldTry tried, {DateTime? now}) {
   final time = tried.at == null ? 'time not known' : planningLocalTime(tried.at!.toIso8601String(), now: now);
   final saves = save.saves.length;
   // Without the line's saves, or with its older tries cut, the place of a try says nothing of how it was made.
@@ -1142,7 +1143,7 @@ String planningHeldFoldNote(int saves) {
 }
 
 /// Where a held save comes from, in one sentence.
-String planningHeldSaveSource(PlanHeldSave save) {
+String planningHeldSaveSource(HeldSave save) {
   if (save.earlier) {
     final where = save.repository.isEmpty ? 'another repository' : save.repository;
     return planningShown(
@@ -1163,11 +1164,11 @@ String planningHeldSaveSource(PlanHeldSave save) {
 }
 
 /// What a held labels correction changes, in one sentence.
-String planningHeldLabels(PlanHeldCommand command) =>
+String planningHeldLabels(HeldCommand command) =>
     planningShown('Corrects the labels of ${command.target} to the planner\'s labels.', multiline: false);
 
 /// When a held save was last tried, in one sentence in local time; null for a save with no try kept.
-String? planningHeldSaveLastTried(PlanHeldSave save, {DateTime? now}) {
+String? planningHeldSaveLastTried(HeldSave save, {DateTime? now}) {
   DateTime? last;
   for (final tried in save.tries) {
     final at = tried.at;
@@ -1179,13 +1180,13 @@ String? planningHeldSaveLastTried(PlanHeldSave save, {DateTime? now}) {
 
 /// How often a line was tried, and whether it folds several saves of one change; a line tried as often as the
 /// planner sends tries for names no exact count, since older ones are left out.
-String planningHeldSaveTries(PlanHeldSave save) {
+String planningHeldSaveTries(HeldSave save) {
   final tries = planningHeldSaveTriesCount(save);
   return save.saves.length > 1 ? '$tries, same change' : tries;
 }
 
 /// How many tries a line has in words; a line tried [_mostTries] times or more names no exact count.
-String planningHeldSaveTriesCount(PlanHeldSave save) {
+String planningHeldSaveTriesCount(HeldSave save) {
   final count = save.tries.length;
   return count >= _mostTries
       ? '$_mostTries or more tries'
@@ -1195,7 +1196,7 @@ String planningHeldSaveTriesCount(PlanHeldSave save) {
 }
 
 /// What a held command makes and where, in one sentence.
-String planningHeldCreates(PlanHeldCommand command, PlanHeldCreate creates) => planningShown(
+String planningHeldCreates(HeldCommand command, HeldCreate creates) => planningShown(
   'Creates the ${command.makesStory ? 'story' : 'issue'} "${creates.title}" in ${command.target}.',
   multiline: false,
 );
@@ -1212,11 +1213,11 @@ const planningHeldResendWarning =
     'second one.';
 
 /// The item that already stands under a held create's title.
-String planningHeldStanding(PlanHeldStanding item) =>
+String planningHeldStanding(HeldStanding item) =>
     planningShown('Already standing under this title: ${item.id} ${item.title}', multiline: false);
 
 /// One command: its target, where it stands and why.
-String planningHeldCommand(PlanHeldCommand command) {
+String planningHeldCommand(HeldCommand command) {
   final state = switch (command.state) {
     'QUEUED' => 'waiting',
     'DONE' => 'saved',
@@ -1230,14 +1231,14 @@ String planningHeldCommand(PlanHeldCommand command) {
   return planningShown('${command.target} · $state$reason', multiline: false);
 }
 
-String _read(PlanHeldChange change) => switch (change.read) {
-  PlanHeldValueRead.never => 'not read',
-  PlanHeldValueRead.empty => 'empty',
-  PlanHeldValueRead.value => change.now!,
+String _read(HeldChange change) => switch (change.read) {
+  HeldValueRead.never => 'not read',
+  HeldValueRead.empty => 'empty',
+  HeldValueRead.value => change.now!,
 };
 
 /// The forge's answer word for word, after its status.
-String planningHeldAnswer(PlanHeldAnswer answer) =>
+String planningHeldAnswer(HeldAnswer answer) =>
     '${answer.status == 0 ? 'No status' : 'HTTP ${answer.status}'}${answer.text.isEmpty ? '' : ' · ${_oneLine(answer.text)}'}';
 
 /// [text] on one line: each line break or tab a space, so the forge's words stay apart, then without the control and
@@ -1248,7 +1249,7 @@ String _oneLine(String text) =>
 /// The whole record of a held save as text, for the person to copy: its project and machine, where it comes from, why
 /// it is held, the saves it folds, what it would change, the forge's answer with its request id, every try and every
 /// command; Copy all details lists every try, oldest first. Times are in UTC, so a copy reads alike wherever it is pasted.
-String planningHeldSaveDetails(PlanHeldSave save, {required String project, String? machine}) {
+String planningHeldSaveDetails(HeldSave save, {required String project, String? machine}) {
   String utc(DateTime? at) => at == null ? 'time not known' : at.toUtc().toIso8601String();
   final answer = save.answer;
   final lines = [

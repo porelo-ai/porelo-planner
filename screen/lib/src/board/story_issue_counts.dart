@@ -1,4 +1,4 @@
-import '../shared/models.dart';
+import 'board_models.dart';
 
 /// A story's issues counted by where they stand, each once: what is left to build of them, and what holds it back.
 class StoryIssueCounts {
@@ -30,7 +30,7 @@ class StoryIssueCounts {
 class StoryIssueCounter {
   /// Reads the workflow's [states], the states in [review] and, of [issues], every issue the board holds, those that
   /// hold another back.
-  StoryIssueCounter(List<PlanState> states, this.review, Iterable<PlanIssue> issues)
+  StoryIssueCounter(List<BoardState> states, this.review, Iterable<BoardIssue> issues)
     : _states = [for (final state in states) state.name],
       _closed = {
         for (final state in states)
@@ -49,16 +49,16 @@ class StoryIssueCounter {
   final List<String> _states;
   final Set<String> _closed;
   final Set<String> _holding = {};
-  final Map<PlanStory, StoryIssueCounts?> _counted = Map.identity();
+  final Map<BoardStory, StoryIssueCounts?> _counted = Map.identity();
 
-  bool _building(PlanIssue issue) => !_closed.contains(issue.state) && !review.contains(issue.state);
+  bool _building(BoardIssue issue) => !_closed.contains(issue.state) && !review.contains(issue.state);
 
   /// The counts of [story]'s issues; null when the board does not hold them whole, so no part is told as the whole.
-  StoryIssueCounts? story(PlanStory story) =>
+  StoryIssueCounts? story(BoardStory story) =>
       _counted.putIfAbsent(story, () => story.issuesWhole ? count(story.issues) : null);
 
   /// The counts of [issues], each id once.
-  StoryIssueCounts count(List<PlanIssue> issues) {
+  StoryIssueCounts count(List<BoardIssue> issues) {
     final states = {for (final state in _states) state: 0};
     final sizes = <String, int>{};
     var (blocked, left, unsized, unestimated) = (0, 0, 0, 0);
@@ -96,12 +96,12 @@ class StoryIssueCounter {
   }
 }
 
-Iterable<PlanIssue> _once(List<PlanIssue> issues) => {for (final issue in issues) issue.id: issue}.values;
+Iterable<BoardIssue> _once(List<BoardIssue> issues) => {for (final issue in issues) issue.id: issue}.values;
 
 /// The minutes left of [story]'s issues, its sub-issues among them, each once, from which the end of its work is
 /// proposed; null when none has any or the board does not hold its issues whole. Only an issue left to build has
 /// minutes left.
-double? storyMinutesLeft(PlanStory? story) {
+double? storyMinutesLeft(BoardStory? story) {
   if (story == null || !story.issuesWhole) return null;
   final minutes = _once(story.issues).map((issue) => issue.minutesLeft).nonNulls;
   return minutes.isEmpty ? null : minutes.reduce((sum, own) => sum + own);

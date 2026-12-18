@@ -1,14 +1,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
 
-import 'client.dart';
 import '../board/planning_board.dart';
 import '../plans/story_work_order.dart';
+import '../plans/planner_source.dart';
 
 /// What the window does for a start the person pressed, once the planner's answer names its offer: it certifies the
 /// key the planner draws for that start. The planner, not the window, starts the task.
 typedef PlanningPress = Future<void> Function(
-  PlanningSource source,
+  PlannerSource source,
   String project,
   String story,
   PlanningTaskOrder task,
@@ -18,7 +18,7 @@ typedef PlanningPress = Future<void> Function(
 typedef PlanningDiscussionChoice = ({String agent, String? model});
 
 /// Asks the person which agent and model discuss an idea in [project] of [source]; null where they turned it away.
-typedef PlanningChooseDiscussion = Future<PlanningDiscussionChoice?> Function(PlanningSource source, String project);
+typedef PlanningChooseDiscussion = Future<PlanningDiscussionChoice?> Function(PlannerSource source, String project);
 
 /// A task the planner started, named by its container; never inferred from a prepared order.
 class PlanningTaskStarted {
@@ -31,10 +31,10 @@ class PlanningTaskStarted {
 /// What the screen shows of a run, and what the window does with it.
 abstract interface class PlanningTaskChanges {
   /// Why the window cannot open the task in [container] of [board]'s project now, or null when it can.
-  String? unavailable(PlanningBoard board, String container);
+  String? unavailable(ProjectBoard board, String container);
 
   /// Opens the task in [container] of [board]'s project in the window.
-  void open(PlanningBoard board, String container);
+  void open(ProjectBoard board, String container);
 }
 
 /// How the window shows a wizard of the screen's steps with its own wizard frame.
@@ -56,7 +56,7 @@ abstract interface class PlanningWizards {
 /// The agents and models a start may choose. A model is typed as it is named; agents come from the window.
 abstract interface class PlanningAgents {
   /// The agents [source]'s provider offers a start.
-  Future<BlockAgents> on(PlanningSource source);
+  Future<BlockAgents> on(PlannerSource source);
 }
 
 /// What a start from a Needs you row asks of the window, held by the row's board before the screen was ever shown.
@@ -82,10 +82,10 @@ class PlanningStartHooks {
   final PlanningAgents agents;
 
   /// The machines a start from a board may choose, each with the name the person knows it by, the board among them.
-  final Map<PlanningBoard, String> Function(PlanningBoard board) machines;
+  final Map<ProjectBoard, String> Function(ProjectBoard board) machines;
 
   /// The machines that have not supplied a board's project, by name.
-  final List<String> Function(PlanningBoard board) unavailableMachines;
+  final List<String> Function(ProjectBoard board) unavailableMachines;
 
   /// The window's wizard that shows Start work's steps, or null for the screen's own frame.
   final PlanningWizards? wizards;

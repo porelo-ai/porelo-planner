@@ -13,13 +13,13 @@ import 'support/story_work_support.dart';
 class _Source extends FakePlanningSource {
   _Source(super.board);
 
-  final watches = <String, StreamController<PlanningSnapshot>>{};
+  final watches = <String, StreamController<BoardSnapshot>>{};
 
   void send(String project) => watches[project]!.add(versioned(board));
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>();
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>();
     // A stream opened anew brings the board first, as the planner's does; the first one the test feeds.
     if (watches.containsKey(project)) watch.add(versioned(board));
     watches[project] = watch;
@@ -46,13 +46,13 @@ Map<String, dynamic> _oneColumn() {
   };
 }
 
-Future<PlanningBoards> _show(WidgetTester tester, _Source source) async {
+Future<MachineBoards> _show(WidgetTester tester, _Source source) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = FakePlanningClient([provider('local', source)]);
-  final boards = PlanningBoards(client);
+  final boards = MachineBoards(client);
   final host = TestHost();
   addTearDown(() async {
     boards.dispose();
@@ -72,7 +72,7 @@ Future<PlanningBoards> _show(WidgetTester tester, _Source source) async {
   return boards;
 }
 
-List<String> _ids(List<PlanStory> stories) => [for (final story in stories) story.id];
+List<String> _ids(List<BoardStory> stories) => [for (final story in stories) story.id];
 
 void main() {
   // Harm: a priority chosen on the card that never reaches the planner, or one shown as saved before the board
@@ -198,8 +198,8 @@ void main() {
   // Harm: the story page offering a priority the planner refuses.
   testWidgets('the story page offers no priority below the story\'s open issues', (tester) async {
     final backend = MockPlanningSource();
-    final board = PlanningBoard(backend, 'demo');
-    final detail = PlanningDetail(board, 'ST291', null);
+    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final detail = ItemDetail(board, 'ST291', null);
     addTearDown(() async {
       detail.dispose();
       board.dispose();
@@ -212,7 +212,7 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: detail,
-              builder: (_, _) => PlanningStoryView(
+              builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
                 onTask: (_) {},
@@ -262,7 +262,7 @@ void main() {
   // Harm: a priority sent against no board, or while a save runs, would be refused as stale or race the save.
   test('no priority is sent while the board is not live', () async {
     final source = _Source(_oneColumn());
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(() async {
       board.dispose();
       await source.close();
@@ -278,8 +278,8 @@ void main() {
     tester,
   ) async {
     final backend = MockPlanningSource()..moveGate = Completer<void>();
-    final board = PlanningBoard(backend, 'demo');
-    final detail = PlanningDetail(board, 'ST291', null);
+    final board = ProjectBoard(backend, 'demo', planner: backend);
+    final detail = ItemDetail(board, 'ST291', null);
     addTearDown(() async {
       detail.dispose();
       board.dispose();
@@ -291,7 +291,7 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: detail,
-              builder: (_, _) => PlanningStoryView(
+              builder: (_, _) => BoardStoryView(
                 detail: detail,
                 onIssue: (_) {},
                 onTask: (_) {},

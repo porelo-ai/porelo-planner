@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 /// A source whose fetches the test answers one by one and whose every watch it holds.
-class _Source extends Fake implements PlanningSource {
+class _Source extends Fake implements TrackerSource, PlannerSource {
   final fetches = <Completer<String>>[];
-  final watches = <StreamController<PlanningSnapshot>>[];
+  final watches = <StreamController<BoardSnapshot>>[];
 
   @override
   Future<String?> refreshProject(String project) {
@@ -16,17 +17,17 @@ class _Source extends Fake implements PlanningSource {
   }
 
   @override
-  Stream<PlanningSnapshot> watchStories(String project) {
-    final watch = StreamController<PlanningSnapshot>(sync: true);
+  Stream<BoardSnapshot> watchStories(String project) {
+    final watch = StreamController<BoardSnapshot>(sync: true);
     watches.add(watch);
     return watch.stream;
   }
 
   @override
-  Future<PlanningSnapshot> planningWorkflow(String project) async => _board(const []);
+  Future<BoardSnapshot> planningWorkflow(String project) async => _board(const []);
 }
 
-PlanningSnapshot _board(List<String> faults) => PlanningSnapshot.from({
+BoardSnapshot _board(List<String> faults) => BoardSnapshot.from({
   'revision': 'r1',
   'states': [
     {'name': 'Ready', 'kind': 'WAITING'},
@@ -47,9 +48,9 @@ PlanningSnapshot _board(List<String> faults) => PlanningSnapshot.from({
 Future<void> _turn() => Future<void>.delayed(Duration.zero);
 
 /// A board whose watch is open and live, but whose board has a fault.
-Future<(_Source, PlanningBoard)> _faultyBoard() async {
+Future<(_Source, ProjectBoard)> _faultyBoard() async {
   final source = _Source();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   addTearDown(board.dispose);
   source.watches.single.add(_board(['a fault']));
   await _turn();
@@ -59,7 +60,7 @@ Future<(_Source, PlanningBoard)> _faultyBoard() async {
 }
 
 /// A board whose watch failed, so it is no longer live.
-Future<(_Source, PlanningBoard)> _downBoard() async {
+Future<(_Source, ProjectBoard)> _downBoard() async {
   final (source, board) = await _faultyBoard();
   source.watches.single.addError(const PlanningRefusal('Unreachable', {}, 'The planner stopped answering.'));
   await _turn();

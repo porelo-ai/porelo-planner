@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:markdown/markdown.dart' as md;
 
-import '../../shared/models.dart';
+import '../../shared/reading.dart';
 import 'actions.dart';
 import 'planning_detail_widgets.dart';
 import '../../shared/ui/style.dart';
@@ -34,9 +34,9 @@ final _tooDeep = RegExp(
 /// Rendered Markdown keeps the screen's rules: a link opens only through [openLink] and only for an `https` address
 /// with a host and no user part; an image is never fetched, its alternative text stands for it; HTML is shown as the
 /// text it is; and every piece of text is cleaned of control and direction characters after parsing.
-class PlanningText extends StatelessWidget {
+class BoardText extends StatelessWidget {
   /// Takes the text, its format and how the window opens a web address.
-  const PlanningText({required this.text, required this.format, required this.openLink, super.key});
+  const BoardText({required this.text, required this.format, required this.openLink, super.key});
 
   /// The store's text.
   final String text;

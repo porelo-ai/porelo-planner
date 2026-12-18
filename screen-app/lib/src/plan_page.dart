@@ -4,15 +4,17 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
+import 'package:porelo_planning/src/plans/planner_source.dart';
+import 'package:porelo_planning/src/board/tracker_source.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 
-/// The Plan view of [project] over a board of its own on [source], as the block shows it.
+/// The Plan view of [project] over a board of its own on [tracker] and [planner], as the block shows it.
 class PlanPage extends StatefulWidget {
-  const PlanPage({super.key, required this.source, required this.project});
+  const PlanPage({super.key, required this.tracker, required this.planner, required this.project});
 
-  final PlanningSource source;
+  final TrackerSource tracker;
+  final PlannerSource planner;
   final String project;
 
   @override
@@ -20,7 +22,7 @@ class PlanPage extends StatefulWidget {
 }
 
 class _PlanPageState extends State<PlanPage> {
-  late final PlanningBoard board = PlanningBoard(widget.source, widget.project);
+  late final ProjectBoard board = ProjectBoard(widget.tracker, widget.project, planner: widget.planner);
 
   @override
   void dispose() {

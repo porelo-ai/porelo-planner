@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,9 +16,9 @@ import 'planning_text.dart';
 import '../../shared/ui/style.dart';
 
 /// The issue as one page: a header of who and where, its text on the left, a panel of what it links to on the right.
-class PlanningIssueView extends StatelessWidget {
+class BoardIssueView extends StatelessWidget {
   /// Keeps navigation on the issue's original provider.
-  const PlanningIssueView({
+  const BoardIssueView({
     required this.detail,
     required this.onStory,
     required this.onIssue,
@@ -29,7 +30,7 @@ class PlanningIssueView extends StatelessWidget {
   });
 
   /// The retained reads.
-  final PlanningDetail detail;
+  final ItemDetail detail;
 
   /// Returns to the owning story.
   final ValueChanged<String> onStory;
@@ -90,7 +91,7 @@ class PlanningIssueView extends StatelessWidget {
   }
 
   /// The id, repository, project and title; the state, size, priority and worker as chips; the revision to copy.
-  Widget _top(BuildContext context, PlanIssueDetail reply, PlanIssue issue) {
+  Widget _top(BuildContext context, IssueDetail reply, BoardIssue issue) {
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final board = detail.board;
@@ -110,7 +111,7 @@ class PlanningIssueView extends StatelessWidget {
             Text('·', style: muted),
             Text('Project ${board.project}', style: muted),
             Text('·', style: muted),
-            Text('From ${board.backend.label}', style: muted),
+            Text('From ${board.tracker.label}', style: muted),
           ],
         ),
         Text(planningValue(issue.title), style: theme.textTheme.headlineSmall),
@@ -138,7 +139,7 @@ class PlanningIssueView extends StatelessWidget {
               ),
             ),
             ?planningLabels(issue.id, issue.labels),
-            PlanningLabelsEdit(
+            BoardLabelsEdit(
               item: issue.id,
               labels: issue.labels,
               unavailable: detail.labelsSaving
@@ -146,7 +147,7 @@ class PlanningIssueView extends StatelessWidget {
                   : board.labelsUnavailable(issue.id, story: false),
               onSave: (labels) => unawaited(detail.setLabels(issue.id, labels, story: false)),
             ),
-            PlanningWebLink(link: issue.link, label: 'Open issue', openLink: openLink),
+            BoardWebLink(link: issue.link, label: 'Open issue', openLink: openLink),
             if (planningShown(reply.revision, multiline: false).trim() case final revision when revision.isNotEmpty)
               _revision(context, revision),
           ],
@@ -197,7 +198,7 @@ class PlanningIssueView extends StatelessWidget {
   }
 
   /// What must be true as flowing text and the issue's own text as its format, then its last reading and sub-agents.
-  Widget _header(BuildContext context, PlanIssueDetail reply, PlanIssue issue, bool settled) => Column(
+  Widget _header(BuildContext context, IssueDetail reply, BoardIssue issue, bool settled) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: Space.wide,
     children: [
@@ -212,7 +213,7 @@ class PlanningIssueView extends StatelessWidget {
           const Text('No acceptance criteria.')
         else
           for (final text in reply.whatMustBeTrue.where((text) => text.trim().isNotEmpty))
-            PlanningText(text: text, format: reply.textFormat, openLink: openLink),
+            BoardText(text: text, format: reply.textFormat, openLink: openLink),
       ]),
       // A settled issue's file is gone and an unreported text is said nowhere, so neither leaves an empty box.
       if (!settled &&
@@ -228,7 +229,7 @@ class PlanningIssueView extends StatelessWidget {
             margin: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(Space.wide),
-              child: PlanningText(
+              child: BoardText(
                 key: const Key('planning-issue-text'),
                 text: planningWithoutHeading(
                   reply.text,
@@ -306,7 +307,7 @@ class PlanningIssueView extends StatelessWidget {
   }
 
   /// One panel of what the issue links to: its story, its waits, its sub-issues, its repository and its work.
-  Widget _details(BuildContext context, PlanIssueDetail reply, PlanIssue issue) {
+  Widget _details(BuildContext context, IssueDetail reply, BoardIssue issue) {
     final theme = Theme.of(context);
     final work = detail.story?.story?.work;
     final owner = _ownerOf(issue.id);
@@ -371,7 +372,7 @@ class PlanningIssueView extends StatelessWidget {
                 children: [
                   Text(planningShown(wait.spoken, multiline: false), key: Key('planning-waits-on ${wait.spoken}')),
                   Text(wait.stateSpoken, style: theme.textTheme.bodySmall),
-                  if (wait.link case final link?) PlanningWebLink(link: link, label: 'Open', openLink: openLink),
+                  if (wait.link case final link?) BoardWebLink(link: link, label: 'Open', openLink: openLink),
                 ],
               ),
         ],
@@ -407,7 +408,7 @@ class PlanningIssueView extends StatelessWidget {
             for (final task in work.tasks.where(
               (task) => task.issues.contains(issue.id) || task.repository == issue.repository,
             ))
-              PlanningTaskLink(
+              BoardTaskLink(
                 name: task.task,
                 onOpen: () => onTask(task.task),
                 machine: task.machine,
@@ -476,7 +477,7 @@ class PlanningIssueView extends StatelessWidget {
   }
 
   /// The issue as the board holds it under one of its stories, if any.
-  PlanIssue? _issue(String id) =>
+  BoardIssue? _issue(String id) =>
       detail.board.stories.expand((story) => story.issues).where((item) => item.id == id).firstOrNull;
 
   /// The story on the board that holds the issue, if any.
@@ -485,7 +486,7 @@ class PlanningIssueView extends StatelessWidget {
       .firstOrNull
       ?.id;
 
-  Widget _workerSwitch(PlanIssue issue) {
+  Widget _workerSwitch(BoardIssue issue) {
     final unavailable = detail.workerSaving ? 'waiting for the planner' : detail.board.workerUnavailable(issue);
     final next = issue.byHand ? IssueWorker.agent : IssueWorker.manual;
     return Tooltip(
@@ -532,5 +533,5 @@ String _withoutHeadingAndHead(String text, String id) {
 }
 
 /// Whether the page shows What must be true from [reply] above the Description.
-bool _whatMustBeTrueShown(PlanIssueDetail reply) =>
+bool _whatMustBeTrueShown(IssueDetail reply) =>
     reply.criteriaReported && reply.whatMustBeTrue.any((text) => text.trim().isNotEmpty);

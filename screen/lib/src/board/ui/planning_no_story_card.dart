@@ -3,18 +3,19 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../shared/client.dart';
-import '../../shared/models.dart';
+import '../board_models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_issue_row.dart';
 import '../../shared/ui/style.dart';
+import '../tracker_source.dart';
 
 /// One state's issues in no story, folded independently of its stories.
-class PlanningNoStoryCard extends StatelessWidget {
+class BoardNoStoryCard extends StatelessWidget {
   /// Uses the same issue rows and size badges as the board's stories.
-  const PlanningNoStoryCard({
+  const BoardNoStoryCard({
     required this.board,
     required this.state,
     required this.onIssue,
@@ -25,7 +26,7 @@ class PlanningNoStoryCard extends StatelessWidget {
   });
 
   /// The board supplying the issues and saving their changes.
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   /// The workflow state whose issues are shown.
   final String state;
@@ -40,7 +41,7 @@ class PlanningNoStoryCard extends StatelessWidget {
   final Future<void> Function(Uri) openLink;
 
   /// Draws the board's reported size badge.
-  final Widget? Function(PlanIssue) sizeBadge;
+  final Widget? Function(BoardIssue) sizeBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +97,7 @@ class PlanningNoStoryCard extends StatelessWidget {
               for (final issue in all ? issues : issues.take(20))
                 Padding(
                   padding: const EdgeInsets.only(top: Space.small),
-                  child: PlanningIssueRow(
+                  child: BoardIssueRow(
                     issue: issue,
                     refusal: board.refusalOf('issue ${issue.id}'),
                     onOpen: () => onIssue(issue.id),
@@ -126,7 +127,7 @@ class PlanningNoStoryCard extends StatelessWidget {
     );
   }
 
-  Widget _menu(BuildContext context, PlanIssue issue) => PopupMenuButton<(String, String, int)>(
+  Widget _menu(BuildContext context, BoardIssue issue) => PopupMenuButton<(String, String, int)>(
     key: Key('planning-no-story-menu ${issue.id}'),
     tooltip: 'Change ${planningShown(issue.id, multiline: false)}',
     // A move waits behind the saves out; changing a story's list is held while one is out.
@@ -155,7 +156,7 @@ class PlanningNoStoryCard extends StatelessWidget {
     onSelected: (choice) => unawaited(_choose(context, issue, choice.$1, choice.$2, choice.$3)),
   );
 
-  Future<void> _choose(BuildContext context, PlanIssue issue, String action, String revision, int generation) async {
+  Future<void> _choose(BuildContext context, BoardIssue issue, String action, String revision, int generation) async {
     if (board.disposed || board.generation != generation) return;
     if (action == 'read') {
       await board.readAnew(issue.id);
@@ -200,7 +201,7 @@ class PlanningNoStoryCard extends StatelessWidget {
           title: const Text('Move to…'),
           children: [
             for (final target in board.states)
-              if ((target.name != issue.state || PlanWarning.repairable(issue.warnings)) &&
+              if ((target.name != issue.state || BoardWarning.repairable(issue.warnings)) &&
                   board.issueMayEnter(issue, target))
                 SimpleDialogOption(
                   key: Key('planning-move-to ${issue.id} ${target.name}'),
@@ -218,7 +219,7 @@ class PlanningNoStoryCard extends StatelessWidget {
 
 class _StorySearch extends StatefulWidget {
   const _StorySearch({required this.board});
-  final PlanningBoard board;
+  final ProjectBoard board;
 
   @override
   State<_StorySearch> createState() => _StorySearchState();

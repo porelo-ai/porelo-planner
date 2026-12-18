@@ -9,9 +9,9 @@ class _ReplyOnlySource extends FakePlanningSource {
   _ReplyOnlySource(super.board);
 
   @override
-  Future<PlanningSaveQueued> saveMoves(
+  Future<SaveQueued> saveMoves(
     String project,
-    List<PlanningMove> moves,
+    List<BoardMove> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -19,7 +19,7 @@ class _ReplyOnlySource extends FakePlanningSource {
     saves.add((project, moves, board['revision'] as String));
     seens.add(seen);
     storiesFailure = const PlanningRefusal('Unavailable');
-    return PlanningSaveQueued.from({
+    return SaveQueued.from({
       'save': 'save-1',
       'items': [
         for (final move in moves) {'id': move.id, 'state': 'QUEUED'},
@@ -53,7 +53,7 @@ void main() {
   // Harm: a reopened story still shows Finished until the planner wrote the reopen, as if it had not been made.
   test('a story reopened shows in the state its reopen names while its save is queued', () async {
     final source = _ReplyOnlySource(_closedBoard());
-    final boards = PlanningBoards(FakePlanningClient([provider('local', source)]));
+    final boards = MachineBoards(FakePlanningClient([provider('local', source)]));
     addTearDown(boards.dispose);
     await pumpEventQueue();
     final board = boards.selected!;

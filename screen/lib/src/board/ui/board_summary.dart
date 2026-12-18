@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'board_toolbar.dart';
 import 'board_view_model.dart';
@@ -16,7 +16,7 @@ class BoardSummary extends StatelessWidget {
   final BoardViewModel model;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +61,7 @@ class ReloadProgress extends StatelessWidget {
   final BoardViewModel model;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// A Reload's read of the whole board at the end of the figures' line, one line high so the line keeps its height,
   /// and only once it takes longer than a moment; a look for changes on a live board is words alone, no bar, so it
@@ -104,7 +104,7 @@ class NotesMarker extends StatelessWidget {
   final BoardViewModel model;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The breaches of the stories' rules above the board: one is said whole, several take one line until the person
   /// opens them. They are no failure, so they are not in the error color.
@@ -145,15 +145,15 @@ class NotesMarker extends StatelessWidget {
 }
 
 /// The planning notes the marker opened, each in the planner's words.
-class PlanningNotes extends StatelessWidget {
+class BoardNotes extends StatelessWidget {
   /// Takes the page's shared model and what this area shows.
-  const PlanningNotes({required this.model, super.key});
+  const BoardNotes({required this.model, super.key});
 
   /// What the board page shares.
   final BoardViewModel model;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// The planning notes the marker opened, each in the planner's words.
   @override

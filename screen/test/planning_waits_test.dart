@@ -26,7 +26,7 @@ const _waits = [
 Future<void> _row(WidgetTester tester, Map<String, dynamic> issue) => tester.pumpWidget(
   MaterialApp(
     home: Scaffold(
-      body: PlanningIssueRow(issue: PlanIssue.from(issue), onOpen: () {}),
+      body: BoardIssueRow(issue: BoardIssue.from(issue), onOpen: () {}),
     ),
   ),
 );
@@ -34,20 +34,20 @@ Future<void> _row(WidgetTester tester, Map<String, dynamic> issue) => tester.pum
 void main() {
   // Harm: a missing field from an older planner read as "waits on nothing", so the person takes a held issue as free.
   test('a missing waitsOn is not reported, an empty one is nothing to wait on', () {
-    final missing = PlanIssue.from(_issue(sayWaits: false));
+    final missing = BoardIssue.from(_issue(sayWaits: false));
     expect(missing.waitsOnReported, isFalse, reason: 'an older planner says nothing');
-    expect(PlanIssue.from(_issue(waitsOn: 'none')).waitsOnReported, isFalse, reason: 'a malformed field');
-    final empty = PlanIssue.from(_issue());
+    expect(BoardIssue.from(_issue(waitsOn: 'none')).waitsOnReported, isFalse, reason: 'a malformed field');
+    final empty = BoardIssue.from(_issue());
     expect(empty.waitsOnReported, isTrue);
     expect(empty.waitsOn, isEmpty);
-    final waiting = PlanIssue.from(_issue(waitsOn: _waits));
+    final waiting = BoardIssue.from(_issue(waitsOn: _waits));
     expect(waiting.waitsOn.map((wait) => (wait.spoken, wait.done)), [
       ('other-org/done#1', true),
       ('other-org/open#2', false),
       ('something not readable', null),
     ]);
     expect(waiting.waitsHolding.map((wait) => wait.spoken), ['other-org/open#2', 'something not readable']);
-    expect(PlanIssue.withState(waiting, 'Building').waitsOn, hasLength(3), reason: 'a moved issue keeps its waits');
+    expect(BoardIssue.withState(waiting, 'Building').waitsOn, hasLength(3), reason: 'a moved issue keeps its waits');
   });
 
   // Harm: a row shows an issue free whose blocker in another repository is open or unknown.
@@ -88,9 +88,9 @@ void main() {
           },
         ],
       };
-    final board = PlanningBoard(source, 'demo');
+    final board = ProjectBoard(source, 'demo', planner: source);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    final detail = PlanningDetail(board, 'ST1', 'PL1');
+    final detail = ItemDetail(board, 'ST1', 'PL1');
     addTearDown(() async {
       detail.dispose();
       board.dispose();
@@ -102,7 +102,7 @@ void main() {
           body: SingleChildScrollView(
             child: ListenableBuilder(
               listenable: detail,
-              builder: (_, _) => PlanningIssueView(
+              builder: (_, _) => BoardIssueView(
                 detail: detail,
                 onStory: (_) {},
                 onIssue: (_) {},
@@ -135,6 +135,6 @@ void main() {
         reason: 'the state of $spoken',
       );
     }
-    expect(find.byType(PlanningWebLink), findsNWidgets(2), reason: 'the issue\'s own link and the done wait\'s');
+    expect(find.byType(BoardWebLink), findsNWidgets(2), reason: 'the issue\'s own link and the done wait\'s');
   });
 }

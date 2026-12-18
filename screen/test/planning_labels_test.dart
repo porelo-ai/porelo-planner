@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
+import 'support/http_sources.dart';
+
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
 
@@ -55,9 +57,9 @@ Map<String, dynamic> _board({List<String> labels = const ['documentation', 'need
   'repositories': ['repo'],
 };
 
-Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, {Map<String, dynamic>? data}) async {
+Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, {Map<String, dynamic>? data}) async {
   final source = MockPlanningSource()..boards['demo'] = data ?? _board();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
     board.dispose();
@@ -66,12 +68,12 @@ Future<(MockPlanningSource, PlanningBoard)> _open(WidgetTester tester, {Map<Stri
   return (source, board);
 }
 
-Future<PlanningDetail> _show(WidgetTester tester, PlanningBoard board, {String? issue, double width = 1280}) async {
+Future<ItemDetail> _show(WidgetTester tester, ProjectBoard board, {String? issue, double width = 1280}) async {
   tester.view
     ..physicalSize = Size(width, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final detail = PlanningDetail(board, 'ST1', issue);
+  final detail = ItemDetail(board, 'ST1', issue);
   addTearDown(detail.dispose);
   await tester.pumpWidget(
     MaterialApp(
@@ -80,14 +82,14 @@ Future<PlanningDetail> _show(WidgetTester tester, PlanningBoard board, {String? 
           child: ListenableBuilder(
             listenable: detail,
             builder: (_, _) => issue == null
-                ? PlanningStoryView(
+                ? BoardStoryView(
                     detail: detail,
                     onIssue: (_) {},
                     onTask: (_) {},
                     taskUnavailable: (_) => null,
                     openLink: (_) async {},
                   )
-                : PlanningIssueView(
+                : BoardIssueView(
                     detail: detail,
                     onStory: (_) {},
                     onIssue: (_) {},
@@ -275,7 +277,7 @@ void main() {
     ];
     final source = FakePlanningSource(data);
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     final host = TestHost();
     addTearDown(() async {
       boards.dispose();
@@ -324,7 +326,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningLabelsEdit(item: 'PL1', labels: const ['tests'], unavailable: why, onSave: (_) {}),
+          body: BoardLabelsEdit(item: 'PL1', labels: const ['tests'], unavailable: why, onSave: (_) {}),
         ),
       ),
     );
@@ -339,7 +341,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningLabelsEdit(item: 'PL1', labels: const ['tests'], unavailable: null, onSave: (_) {}),
+          body: BoardLabelsEdit(item: 'PL1', labels: const ['tests'], unavailable: null, onSave: (_) {}),
         ),
       ),
     );
@@ -349,15 +351,15 @@ void main() {
   // Harm: the labels the person reads differ from those the planner reported, a label of the person's own lost on the
   // way, so a choice of topic labels is made over labels the item does not carry.
   test('an issue and a story read the labels the planner reports, and none when it reports none', () {
-    final issue = PlanIssue.from(_issue('PL1', ['documentation', 'needs-design']));
+    final issue = BoardIssue.from(_issue('PL1', ['documentation', 'needs-design']));
     expect(issue.labels, ['documentation', 'needs-design'], reason: 'every label, the person\'s own among them');
-    expect(PlanIssue.withState(issue, 'Finished').labels, issue.labels, reason: 'a move keeps them');
-    final story = PlanStory.from(_board()['stories'][0] as Map<String, dynamic>);
+    expect(BoardIssue.withState(issue, 'Finished').labels, issue.labels, reason: 'a move keeps them');
+    final story = BoardStory.from(_board()['stories'][0] as Map<String, dynamic>);
     expect(story.labels, ['usability']);
     expect(story.issues.single.labels, ['documentation', 'needs-design'], reason: 'its issues\' own');
-    expect(PlanStory.withMoves(story, const {}, 'Finished').labels, ['usability'], reason: 'a move keeps them');
-    expect(PlanIssue.from({'id': 'PL2'}).labels, isEmpty, reason: 'none reported reads as none');
-    expect(PlanStory.from({'id': 'ST2'}).labels, isEmpty, reason: 'none reported reads as none');
+    expect(BoardStory.withMoves(story, const {}, 'Finished').labels, ['usability'], reason: 'a move keeps them');
+    expect(BoardIssue.from({'id': 'PL2'}).labels, isEmpty, reason: 'none reported reads as none');
+    expect(BoardStory.from({'id': 'ST2'}).labels, isEmpty, reason: 'none reported reads as none');
   });
 
   // Harm: a label of the person's own hidden on the board or the page, so the person sets topic labels without seeing
@@ -372,7 +374,7 @@ void main() {
     data['stories'][0]['labels'] = storyLabels;
     final source = FakePlanningSource(data);
     final client = FakePlanningClient([provider('local', source)]);
-    final boards = PlanningBoards(client);
+    final boards = MachineBoards(client);
     final host = TestHost();
     addTearDown(() async {
       boards.dispose();
@@ -542,10 +544,10 @@ void main() {
     for (final name in ['needs-design', 'Größe 🙂', 'a${String.fromCharCode(0xe0080)}b']) {
       expect(planningLabelName(name), isTrue, reason: name);
     }
-    final source = HttpPlanningSource(() async => fail('no planner may be called'));
+    final source = HttpSources(() async => fail('no planner may be called'));
     addTearDown(source.close);
     try {
-      await source.setLabels('demo', 'repo#7', ['a${String.fromCharCode(0xe0041)}b'], const {}, story: false);
+      await source.tracker.setLabels('demo', 'repo#7', ['a${String.fromCharCode(0xe0041)}b'], const {}, story: false);
       fail('the label was not refused');
     } on PlanningRefusal catch (refused) {
       expect((refused.name, refused.parameters['label']), ('LabelNotAllowed', ''), reason: 'never named back');

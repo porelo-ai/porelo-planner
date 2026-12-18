@@ -55,13 +55,13 @@ Map<String, dynamic> _board() => {
 /// The page of story ST1, or of its [issue], [width] wide, and the source it reads.
 Future<MockPlanningSource> _show(WidgetTester tester, {String? issue, double width = 1600}) async {
   final source = MockPlanningSource()..boards['demo'] = _board();
-  final board = PlanningBoard(source, 'demo');
+  final board = ProjectBoard(source, 'demo', planner: source);
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   tester.view
     ..physicalSize = Size(width, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final detail = PlanningDetail(board, 'ST1', issue);
+  final detail = ItemDetail(board, 'ST1', issue);
   addTearDown(() async {
     detail.dispose();
     board.dispose();
@@ -74,14 +74,14 @@ Future<MockPlanningSource> _show(WidgetTester tester, {String? issue, double wid
           child: ListenableBuilder(
             listenable: detail,
             builder: (_, _) => issue == null
-                ? PlanningStoryView(
+                ? BoardStoryView(
                     detail: detail,
                     onIssue: (_) {},
                     onTask: (_) {},
                     taskUnavailable: (_) => null,
                     openLink: (_) async {},
                   )
-                : PlanningIssueView(
+                : BoardIssueView(
                     detail: detail,
                     onStory: (_) {},
                     onIssue: (_) {},

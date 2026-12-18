@@ -133,7 +133,7 @@ void main() {
     final provider = local.providers.single;
     expect(provider.connected, isTrue);
     expect(provider.projects, ['demo'], reason: 'the projects are the ones its own list says it plans');
-    await provider.source.planningWorkflow('demo');
+    await provider.tracker.planningWorkflow('demo');
     // The window asks the planner's build and its list of projects by itself once it found it: those read no board,
     // and may come at any point.
     final project = running.calls.where((call) => call.$2 != '/health' && call.$2 != '/projects');
@@ -256,13 +256,13 @@ void main() {
     here.serve(first);
     final local = client(follow: const Duration(milliseconds: 20));
     await local.reach();
-    final before = local.providers.single.source;
+    final before = local.providers.single.tracker;
     final second = await planner();
 
     here.drop();
     here.serve(second);
-    await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
-    await local.providers.single.source.planningWorkflow('demo');
+    await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.tracker, before));
+    await local.providers.single.tracker.planningWorkflow('demo');
 
     expect(local.notReached, isNull);
     expect(second.calls.map((call) => call.$2), contains('/projects/demo/workflow'));
@@ -298,15 +298,15 @@ void main() {
     final second = await planner();
     final local = client(follow: const Duration(milliseconds: 20), shown: UserService.stopped);
     await local.reach();
-    final before = local.providers.single.source;
+    final before = local.providers.single.tracker;
 
     here.drop();
     await until(local, () => local.notReached == plannerServiceStopped);
     expect(local.providers, isEmpty);
 
     here.serve(second);
-    await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.source, before));
-    await local.providers.single.source.planningWorkflow('demo');
+    await until(local, () => local.providers.isNotEmpty && !identical(local.providers.single.tracker, before));
+    await local.providers.single.tracker.planningWorkflow('demo');
 
     expect(second.calls, isNotEmpty, reason: 'the planner that came was read');
   });
@@ -437,7 +437,7 @@ void main() {
     here.serve(await planner());
     final local = client(limits: PlanningLimits(services: 2, retries: 3));
     await local.reach();
-    final limits = (local.providers.single.source as PlanningLimited).limits;
+    final limits = (local.providers.single.tracker as PlanningLimited).limits;
     expect((limits.services, limits.retries), (2, 3));
   });
 }

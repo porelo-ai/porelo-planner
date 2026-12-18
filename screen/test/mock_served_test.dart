@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
+
+import 'support/http_sources.dart';
+
 import 'package:porelo_planning/src/plans.dart';
 
 /// The planner's mock mode as recorded by the planner's own test, which fails when the mock answers otherwise.
@@ -116,7 +119,7 @@ class _RecordedMock {
 }
 
 /// What the board shows of a snapshot, in the order served.
-List<String> _shown(PlanningSnapshot snapshot) => [
+List<String> _shown(BoardSnapshot snapshot) => [
   for (final state in snapshot.states) 'state ${state.name} ${state.kind}',
   for (final phase in snapshot.phases) 'phase ${phase.name} ${phase.states}',
   for (final story in snapshot.stories) ...[
@@ -126,11 +129,11 @@ List<String> _shown(PlanningSnapshot snapshot) => [
   ],
 ];
 
-Future<(_RecordedMock, HttpPlanningSource)> _started() async {
+Future<(_RecordedMock, HttpSources)> _started() async {
   final mock = _RecordedMock();
   await mock.start();
   addTearDown(mock.stop);
-  final source = HttpPlanningSource(mock.open);
+  final source = HttpSources(mock.open);
   addTearDown(source.close);
   return (mock, source);
 }
@@ -140,9 +143,9 @@ void main() {
   // name, and the window's board shows it empty or refuses the planner's answer.
   test('the screen reads the mock\'s board as the board the window\'s mock tests assert', () async {
     final (mock, source) = await _started();
-    final reference = PlanningSnapshot.from(mockPlanningBoard());
+    final reference = BoardSnapshot.from(mockPlanningBoard());
 
-    final read = await source.watchStories('demo').first.timeout(const Duration(seconds: 10));
+    final read = await source.tracker.watchStories('demo').first.timeout(const Duration(seconds: 10));
 
     expect(read.revision, 'mock@1', reason: 'the revision the mock serves first');
     expect(read.states, isNotEmpty, reason: 'the workflow\'s states were read');
@@ -160,11 +163,11 @@ void main() {
   test('the screen reads the mock\'s board event as the board it read', () async {
     final (mock, source) = await _started();
 
-    final watched = await source.watchStories('demo').first.timeout(const Duration(seconds: 10));
+    final watched = await source.tracker.watchStories('demo').first.timeout(const Duration(seconds: 10));
 
     expect(
       _shown(watched),
-      _shown(PlanningSnapshot.from(mockPlanningBoard())),
+      _shown(BoardSnapshot.from(mockPlanningBoard())),
       reason: 'the event carries the board the window\'s mock tests assert',
     );
     expect(
@@ -183,10 +186,10 @@ void main() {
   test('the screen reads one issue and one move as the mock answers them', () async {
     final (mock, source) = await _started();
 
-    final detail = await source.getIssue('demo', 'B541');
-    const moves = [PlanningIssueMove('B542', 'Review')];
-    final preview = await source.previewMoves('demo', moves);
-    final moved = await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
+    final detail = await source.tracker.getIssue('demo', 'B541');
+    const moves = [IssueMove('B542', 'Review')];
+    final preview = await source.tracker.previewMoves('demo', moves);
+    final moved = await source.tracker.saveMoves('demo', moves, preview.targets, digest: preview.digest);
 
     expect(
       '${(detail.issue?.id, detail.issue?.state, detail.whatMustBeTrue)}',

@@ -50,7 +50,7 @@ void main() {
     connect: connect ?? here.connect,
     service: PlannerService(run: service.run, osRelease: () async => osRelease, user: 'person'),
     packagesChangedAt: packagesChangedAt ?? () async => null,
-    open: open ?? ({required open}) => HttpPlanningSource(open),
+    open: open ?? ({required open}) => PlannerConnection(open),
     ask: () async => PlannerBuild(version: runningVersion?.call()),
     wait: const Duration(milliseconds: 400),
     poll: const Duration(milliseconds: 20),

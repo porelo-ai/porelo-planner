@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models.dart';
+import '../board_models.dart';
 import '../planning_board.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
@@ -15,10 +15,10 @@ class StoryTile extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final PlanStory story;
+  final BoardStory story;
 
   /// The board shown.
-  PlanningBoard get board => model.board;
+  ProjectBoard get board => model.board;
 
   /// An id as a folded column shows it: its number from `#` on, or the whole id where it has none.
   static String _folded(String id) {
