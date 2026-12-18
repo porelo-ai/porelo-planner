@@ -99,6 +99,23 @@ final class Seen {
     }
 
     /**
+     * The same with some issues seen in another form, as a save's answer gave them.
+     *
+     * @param issues the issues, each seen already
+     * @return what is seen with them
+     */
+    Seen with(final List<Issue> issues) {
+        final Map<String, Issue> all = new LinkedHashMap<>(byId);
+        for (final Issue issue : issues) {
+            final String id = idOf.get(issue.ref());
+            if (id != null) {
+                all.put(id, issue);
+            }
+        }
+        return new Seen(all, filled, confirmed);
+    }
+
+    /**
      * The issues of an answer, each named by its own reference, which is the planner's id for an
      * issue it names by its tracker reference.
      *

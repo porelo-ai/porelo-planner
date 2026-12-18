@@ -385,6 +385,17 @@ final class CommandGroups {
         return target;
     }
 
+    /** The items whose own write is among the commands given, as their state and its reason are. */
+    static Set<String> written(final List<Command> done) {
+        final Set<String> items = new LinkedHashSet<>();
+        for (final Command command : done) {
+            if (command instanceof Command.Write write) {
+                items.add(write.target());
+            }
+        }
+        return items;
+    }
+
     private static String target(final Command command) {
         return switch (command) {
             case Command.Write write -> write.target();

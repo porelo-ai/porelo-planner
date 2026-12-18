@@ -74,8 +74,18 @@ final class BoardSaves {
             final Basis named,
             final java.util.Map<String, java.util.Set<String>> ends) {
         return submitted(
-                queues, name, store, writes, seen, recheck, before, targets, named, ends,
-                Again.NOT);
+                queues,
+                name,
+                store,
+                writes,
+                seen,
+                recheck,
+                before,
+                targets,
+                named,
+                ends,
+                Again.NOT,
+                stood -> {});
     }
 
     /**
@@ -85,6 +95,8 @@ final class BoardSaves {
      * only what does not stand, and no command of it never sent is kept beside the one sent again.
      *
      * @param again how the caller judges a refused group again
+     * @param stood takes the items a refused group wrote before its refusal is thrown, which names
+     *     none of them
      */
     static BoardService.Saved submitted(
             final CommandQueues queues,
@@ -97,10 +109,14 @@ final class BoardSaves {
             final Set<String> targets,
             final Basis named,
             final java.util.Map<String, java.util.Set<String>> ends,
-            final Again again) {
+            final Again again,
+            final java.util.function.Consumer<Set<String>> stood) {
         final CommandQueue queue = queues.queue(name, store);
         final CommandGroup group = CommandGroups.of(writes, seen, recheck, before, ends);
         final CommandOutcome outcome = queue.submit(group);
+        if (outcome instanceof CommandOutcome.Refused refused) {
+            stood.accept(CommandGroups.written(refused.done()));
+        }
         if (again != Again.NOT) {
             givenUpWhenChanged(queue, group.id(), outcome, again == Again.WHAT_DOES_NOT_STAND);
         }

@@ -809,6 +809,15 @@ public final class TrackerStore implements PlanningStore {
     Board answered(final SaveMark mark, final List<org.fuin.porelo.issues.api.model.Issue> issues) {
         final TrackerBoardReader reader = through();
         final long began = order.begin();
+        final Snapshot before = mark.board();
+        if (before != null) {
+            for (final org.fuin.porelo.issues.api.model.Issue issue : issues) {
+                final BoardModel.ProjectItem then = before.raw().get(issue.ref().value());
+                if (then != null && then.version() != null) {
+                    reader.savedAs(then.version(), issue);
+                }
+            }
+        }
         return served(
                 guarded(
                                 () -> {
@@ -1260,7 +1269,12 @@ public final class TrackerStore implements PlanningStore {
     private Planned planned(final TrackerBoardReader reader, final List<Command> commands) {
         final Snapshot held = current();
         final ProjectConfig now = held.config();
-        final Seen seen = reader.seenRead(held);
+        final Seen shown = reader.seenRead(held);
+        final List<org.fuin.porelo.issues.api.model.Issue> since =
+                reader.savedSince(shown, commands);
+        final Seen seen = since.isEmpty() ? shown : shown.with(since);
+        // Judged as the earlier save left them; the board held stays as the tracker showed it.
+        final Board board = since.isEmpty() ? held.board() : reader.laidOn(held, since).board();
         final Map<String, List<String>> planned = new LinkedHashMap<>();
         for (final Command command : commands) {
             if (command instanceof Command.SetBlockers set) {
@@ -1269,15 +1283,14 @@ public final class TrackerStore implements PlanningStore {
         }
         final List<Recheck> rechecks = commands.stream().map(Command::recheck).toList();
         final org.fuin.porelo.issues.api.view.IssueSet ruled =
-                RuleReads.view(rechecks, seen, planned, held.board())
+                RuleReads.view(rechecks, seen, planned, board)
                         .map(view -> reader.tracker().read(view))
                         .orElseGet(
                                 () ->
                                         new org.fuin.porelo.issues.api.view.IssueSet(
                                                 Map.of(), List.of()));
         final ReadDependencies dependencies =
-                new ReadDependencies(
-                        held.board(), ruled, seen, now.workflow(), parts.storyStates());
+                new ReadDependencies(board, ruled, seen, now.workflow(), parts.storyStates());
         for (final Recheck recheck : rechecks) {
             recheck.rule().accept(dependencies);
         }
@@ -1285,8 +1298,7 @@ public final class TrackerStore implements PlanningStore {
         // A reason a comment holds already is never posted again, so its issue's comments are read;
         // a save without a reason reads none.
         final Batches.Plan plan =
-                batches.plan(
-                        commands, held.board(), comments(reader, batches.commentsNeeded(commands)));
+                batches.plan(commands, board, comments(reader, batches.commentsNeeded(commands)));
         return new Planned(held, seen, plan);
     }
 

@@ -71,8 +71,8 @@ public final class MemoryTracker implements IssueTracker {
      */
     public static final class Entry {
         final IssueRef ref;
-        final long number;
-        String title;
+        public final long number;
+        public String title;
         String body = "";
         @Nullable String type;
         boolean open = true;
@@ -83,10 +83,10 @@ public final class MemoryTracker implements IssueTracker {
         List<IssueRef> children = new ArrayList<>();
         List<IssueRef> blockedBy = new ArrayList<>();
         boolean onBoard;
-        @Nullable String column;
+        public @Nullable String column;
         Map<FieldName, FieldValue> fields = new LinkedHashMap<>();
         final List<String> comments = new ArrayList<>();
-        long changedAt;
+        public long changedAt;
 
         /** Whether the change log last saw it on the board, so leaving the board is logged gone. */
         boolean loggedOnBoard;
@@ -141,7 +141,7 @@ public final class MemoryTracker implements IssueTracker {
     private @Nullable Failure nextScopeFails;
 
     /** The issue as an earlier read held it, answered once by the next read of the kind given. */
-    private @Nullable Entry lagging;
+    private List<Entry> lagging = List.of();
 
     private @Nullable Class<?> laggingKind;
 
@@ -543,9 +543,20 @@ public final class MemoryTracker implements IssueTracker {
      * @param kind the view whose next read lags
      */
     public void lagNextRead(final Entry earlier, final Class<? extends View<?>> kind) {
+        lagNextRead(List.of(earlier), kind);
+    }
+
+    /**
+     * Makes the next read of the kind given answer several issues as an earlier read held them,
+     * once, as {@link #lagNextRead(Entry, Class)} does for one.
+     *
+     * @param earlier the issues as an earlier read held them, from {@link #copyOf}
+     * @param kind the view whose next read lags
+     */
+    public void lagNextRead(final List<Entry> earlier, final Class<? extends View<?>> kind) {
         lock.lock();
         try {
-            lagging = earlier.copy();
+            lagging = earlier.stream().map(Entry::copy).toList();
             laggingKind = kind;
         } finally {
             lock.unlock();
@@ -617,21 +628,21 @@ public final class MemoryTracker implements IssueTracker {
                 throw new TrackerException(
                         new Failure.Unreachable("The issue could not be read by name."));
             }
-            final Entry stale = lagging;
-            final Entry current;
-            if (stale != null && laggingKind != null && laggingKind.isInstance(view)) {
-                lagging = null;
+            final List<Entry> current = new ArrayList<>();
+            if (laggingKind != null && laggingKind.isInstance(view)) {
+                for (final Entry stale : lagging) {
+                    final Entry now = entries.put(stale.ref, stale);
+                    if (now != null) {
+                        current.add(now);
+                    }
+                }
+                lagging = List.of();
                 laggingKind = null;
-                current = entries.put(stale.ref, stale);
-            } else {
-                current = null;
             }
             try {
                 return (R) answer(view);
             } finally {
-                if (current != null) {
-                    entries.put(current.ref, current);
-                }
+                current.forEach(now -> entries.put(now.ref, now));
             }
         } finally {
             lock.unlock();

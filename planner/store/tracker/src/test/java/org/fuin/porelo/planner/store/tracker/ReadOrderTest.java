@@ -272,6 +272,85 @@ class ReadOrderTest {
                 .isInstanceOf(CommandWritten.Done.class);
     }
 
+    /** Moves the issue from its first state on and answers the board the step answered. */
+    private Board firstStep() {
+        return Objects.requireNonNull(
+                save(move(TrackerBoards.ISSUE_ID, "Backlog", Basis.none())).board());
+    }
+
+    /** Moves the issue on, judged on the issue as a board shows it. */
+    private CommandWritten nextStep(final Board judged) {
+        return save(move(
+                        TrackerBoards.ISSUE_ID,
+                        "Finished",
+                        Basis.none().with(TrackerBoards.ISSUE_ID, issue(judged).version())))
+                .commands()
+                .getFirst();
+    }
+
+    @Test
+    void aStepAfterALookThatStillShowsTheIssueAsBeforeTheStepBeforeItIsWritten() {
+        // Harm: a look the tracker answers late takes the board back behind a move's first step,
+        // so its second step is refused as changed by someone else, though nobody changed it, and
+        // the issue is left half way.
+        store.board();
+        final MemoryTracker.Entry before = now();
+        boards.memory.asPerson(boards.story, entry -> entry.title = "Renamed at the tracker");
+        final Board stepped = firstStep();
+        before.changedAt = now().changedAt;
+        boards.memory.lagNextRead(before, View.ChangedSince.class);
+        assertThat(issue(store.poll()).state())
+                .as("the state the look answered between the steps")
+                .isEqualTo("Idea");
+
+        CommandWritten second = nextStep(stepped);
+        if (second instanceof CommandWritten.Conflict) {
+            // A step refused as changed is judged once more, on the board as it stands.
+            second = nextStep(store.board());
+        }
+
+        assertThat(second)
+                .as("the second step, judged on the version the first one answered")
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(now().column).as("the state at the tracker").isEqualTo("Finished");
+        assertThat(issue(store.board()).state()).as("the state held").isEqualTo("Finished");
+    }
+
+    @Test
+    void aStepAfterAPersonTookTheStepBeforeItBackIsRefused() {
+        // Harm: the planner takes a person's move back for a late answer of the tracker, which
+        // shows the same version, and writes its next step over that move.
+        store.board();
+        final Board stepped = firstStep();
+        boards.memory.asPerson(boards.issue, entry -> entry.column = "Idea");
+        assertThat(issue(store.poll()).state()).as("the state looked at").isEqualTo("Idea");
+
+        assertThat(nextStep(stepped))
+                .as("the step judged on the version before the person's move")
+                .isInstanceOf(CommandWritten.Conflict.class);
+        assertThat(now().column).as("the state the person set").isEqualTo("Idea");
+    }
+
+    @Test
+    void aStepAfterAPersonEditedTheIssueIsRefusedUnsentAndTheEditIsShown() {
+        // Harm: a write judged on the version of the planner's own earlier step is sent though the
+        // board shows a person's edit made since, or the board hides that edit behind the step.
+        store.board();
+        final Board stepped = firstStep();
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+        store.poll();
+        boards.counting.reset();
+
+        assertThat(nextStep(stepped))
+                .as("the step judged on the version before the person's edit")
+                .isInstanceOf(CommandWritten.Conflict.class);
+        assertThat(boards.counting.executes()).as("what was sent").isEmpty();
+        assertThat(now().column).as("the state at the tracker").isEqualTo("Backlog");
+        assertThat(issue(store.board()).title())
+                .as("the title on the board")
+                .isEqualTo("Renamed at the tracker");
+    }
+
     /** The issue's node id on a board read, as the read order keys what it laid. */
     private static String nodeId(final Snapshot board) {
         return Objects.requireNonNull(board.items().get(TrackerBoards.ISSUE_ID)).issueId();

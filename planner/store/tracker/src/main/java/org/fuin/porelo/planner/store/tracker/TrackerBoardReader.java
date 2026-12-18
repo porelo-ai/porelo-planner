@@ -31,6 +31,7 @@ import org.fuin.porelo.issues.api.view.IssueSet;
 import org.fuin.porelo.issues.api.view.Related;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.CallHold;
+import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.issues.FieldNames;
@@ -142,6 +143,18 @@ public final class TrackerBoardReader implements BoardReader {
      */
     private final Map<IssueRef, Map.Entry<String, String>> confirmed =
             new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * An issue as the tracker answered the last save of it.
+     *
+     * @param before the version the window was shown of it when that save began
+     * @param after the issue as that save's answer gave it
+     * @param shown the version the window is shown of it since
+     */
+    private record Saved(String before, Issue after, String shown) {}
+
+    /** The last save's answer for each issue, while the issue is held at one of its versions. */
+    private final Map<IssueRef, Saved> saved = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Makes the reader.
@@ -540,6 +553,15 @@ public final class TrackerBoardReader implements BoardReader {
                             });
             confirmed.forEach((ref, versions) -> stands.put(ref, versions.getKey()));
         }
+        // An issue held at any other version was changed by someone else since.
+        saved.entrySet()
+                .removeIf(
+                        each -> {
+                            final Issue now = byRef.get(each.getKey().value());
+                            final String version = now == null ? "" : shown(now.version());
+                            return !version.equals(each.getValue().before())
+                                    && !version.equals(each.getValue().shown());
+                        });
         return new Seen(seen, Set.copyOf(filled), stands);
     }
 
@@ -670,6 +692,60 @@ public final class TrackerBoardReader implements BoardReader {
         final Map<String, Issue> named = new LinkedHashMap<>();
         issues.forEach(issue -> named.put(issue.ref().value(), issue));
         return delta(held, new LinkedHashSet<>(named.keySet()), named, Map.of());
+    }
+
+    /**
+     * A board with issues as a save's answer gave them, for judging alone: nothing held changes.
+     *
+     * @param held the board held
+     * @param issues the issues as the answer gave them
+     * @return the board with them
+     */
+    Snapshot laidOn(final Snapshot held, final List<Issue> issues) {
+        return BoardMapping.laidOn(held, answered(held, issues), states);
+    }
+
+    /**
+     * Keeps what a save's answer gave of an issue, for a write judged on it.
+     *
+     * @param before the version the window was shown of it when the save began
+     * @param after the issue as the answer gives it
+     */
+    void savedAs(final String before, final Issue after) {
+        saved.put(after.ref(), new Saved(before, after, shown(after.version())));
+    }
+
+    /**
+     * The issues the commands were judged on as an earlier save's answer gave them, while the board
+     * shows them as before that save. A tracker's version has no order, so such a board may come
+     * from a late answer or from a person who took the save back; a write that expects the answered
+     * version is written in the one case and refused by the tracker in the other.
+     *
+     * @param seen the issues held
+     * @param commands the commands to be written
+     * @return the issues as the earlier save's answer gave them
+     */
+    List<Issue> savedSince(final Seen seen, final List<Command> commands) {
+        final Map<IssueRef, Issue> since = new LinkedHashMap<>();
+        for (final Command command : commands) {
+            command.basis()
+                    .items()
+                    .forEach(
+                            (id, judged) -> {
+                                final Issue now = seen.find(id);
+                                if (now == null) {
+                                    return;
+                                }
+                                final Saved last = saved.get(now.ref());
+                                if (last != null
+                                        && !seen.filledIn(last.after())
+                                        && shown(now.version()).equals(last.before())
+                                        && last.shown().equals(judged.value())) {
+                                    since.put(now.ref(), last.after());
+                                }
+                            });
+        }
+        return List.copyOf(since.values());
     }
 
     /**
