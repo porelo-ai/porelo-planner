@@ -765,6 +765,8 @@ public class MoveService {
         // The items a save of this call stood for, and the issues whose move stopped part way.
         final Set<String> moved = new java.util.HashSet<>();
         final Set<String> failed = new LinkedHashSet<>();
+        // The stories a stage raised with its issue, by the issue's place.
+        final Map<Integer, List<String>> raised = new java.util.HashMap<>();
         Board held = board;
         @Nullable TrackerProblem stopped = null;
         // The store's refusal that stopped the batch part way, kept for the save's state.
@@ -831,6 +833,12 @@ public class MoveService {
                         if (refusal == null) {
                             java.util.Objects.requireNonNull(stood.get(at.get(i))).add(state);
                             moved.add(issue);
+                            final @Nullable List<String> with =
+                                    saved.answer().results().get(i).raised();
+                            if (with != null) {
+                                raised.computeIfAbsent(at.get(i), none -> new ArrayList<>())
+                                        .addAll(with);
+                            }
                             try {
                                 final Issue left = leftBy(store, saved, issue, state);
                                 stepped.put(issue, left);
@@ -910,6 +918,11 @@ public class MoveService {
                             && result.refusal() == null
                             && result.outcome() == ItemResult.OutcomeEnum.SAVED) {
                 wrote.add(ask.issue());
+            }
+            wrote.addAll(raised.getOrDefault(at, List.of()));
+            final @Nullable List<String> withTarget = result == null ? null : result.raised();
+            if (withTarget != null) {
+                wrote.addAll(withTarget);
             }
             final @Nullable ItemResult early = answered.get(at);
             if (early != null) {

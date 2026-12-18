@@ -554,7 +554,14 @@ final class SerializationCheck {
                                 "rev-1",
                                 List.of("AA1"),
                                 Map.of("AA1", "v2"),
-                                CommandOutbox.Note.RESENT)));
+                                CommandOutbox.Note.RESENT,
+                                7,
+                                "task:project:task-1",
+                                CommandOutbox.Why.NONE,
+                                Map.of("AA1", "Working"),
+                                Map.of("AA1", "Review"),
+                                List.of())),
+                7);
     }
 
     private static CommandOutbox.Entry entry(
@@ -611,7 +618,8 @@ final class SerializationCheck {
                         number % 2 == 0 || number > 2 ? "" : "window-1",
                         number % 2 == 0 || number > 2
                                 ? List.of()
-                                : List.of("00000000-0000-0000-0000-000000000099"));
+                                : List.of("00000000-0000-0000-0000-000000000099"))
+                .begun(state == CommandOutbox.State.IN_FLIGHT ? WHEN : CommandOutbox.NOW);
     }
 
     /** A value of a type with every part set, records filled to {@value #DEPTH} deep. */

@@ -1,0 +1,158 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.app.answers.SaveState;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.DirectQueue;
+import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.StageMetrics;
+import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.planner.store.local.LocalDirectoryStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The ways a save ends in a project whose items lie in a directory of their own: it is written on
+ * the call, whole or not at all, so it is saved, refused or needless and never waits or is held.
+ */
+class DirectSaveEndingsTest {
+
+    private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+
+    @TempDir Path directory;
+
+    private LocalDirectoryStore store;
+
+    private DirectSaves saves;
+
+    private HeldSavesService service;
+
+    private ChangesRegistry changes;
+
+    private WorkRecord records;
+
+    private String issue;
+
+    @BeforeEach
+    void serve() throws Exception {
+        final Path items =
+                Files.createDirectory(
+                        directory.resolve("items"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        final TrackedProject project =
+                new TrackedProject(
+                        null,
+                        "",
+                        "local",
+                        "",
+                        ProjectRepository.named(List.of("engine")),
+                        new Workflow(
+                                List.of("Idea", "Backlog", "Done"), List.of(), List.of("Done")),
+                        "files",
+                        states -> states.isEmpty() ? "Idea" : states.getFirst());
+        store =
+                new LocalDirectoryStore(
+                        items,
+                        PrivateFiles.ofSystem(),
+                        project,
+                        () -> project,
+                        StageMetrics.NONE,
+                        CLOCK);
+        issue =
+                store.createIssue(
+                                store.board().revision(),
+                                new NewIssue("engine", "Keep the data", "It survives", "S"))
+                        .id();
+        saves = new DirectSaves("alpha", new DirectQueue(store), CLOCK);
+        records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
+        final Projects projects = new Projects((name, repository, branch) -> store, records);
+        changes =
+                new ChangesRegistry(
+                        projects,
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor());
+        service = new HeldSavesService(projects, changes, name -> saves);
+        GivenInTests.give(
+                projects, "alpha", "{\"repository\": \"git@example.org:example-org/engine.git\"}");
+    }
+
+    @AfterEach
+    void close() {
+        changes.close();
+        records.close();
+    }
+
+    private CommandGroup moving(final Board seen, final String state) {
+        return CommandGroups.of(
+                new Writes(Map.of(issue, state), Map.of()),
+                Basis.of(seen),
+                Recheck.none(),
+                seen,
+                Map.of());
+    }
+
+    @Test
+    void aSaveWrittenOnTheCallIsToldSavedWithWhatItWrote() {
+        // Harm: a project without an adapter cannot tell an agent how its save ended.
+        final CommandGroup save = moving(store.board(), "Backlog");
+
+        assertThat(saves.submit(save)).isInstanceOf(CommandOutcome.Done.class);
+
+        final SaveState state = service.state("alpha", save.id());
+        assertThat(state.state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state.items()).containsExactly(issue);
+        assertThat(state.revision()).isEqualTo(store.board().revision().value());
+    }
+
+    @Test
+    void aSaveOnAnOlderVersionIsRefusedWithItsReasonWritesNothingAndIsNotHeld() {
+        // Harm: a refused save overwrites a newer change, or waits for a person whose call was
+        // answered already.
+        final Board before = store.board();
+        saves.submit(moving(before, "Backlog"));
+        final CommandGroup late = moving(before, "Done");
+
+        assertThat(saves.submit(late)).isInstanceOf(CommandOutcome.Refused.class);
+
+        final SaveState state = service.state("alpha", late.id());
+        assertThat(state.state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state.reason()).isNotBlank();
+        assertThat(store.issue(issue).state()).as("the newer change stays").isEqualTo("Backlog");
+        assertThat(saves.groups()).as("the saves that wait for a person").isEmpty();
+    }
+
+    @Test
+    void aSaveOfWhatStandsAlreadyChangesNothingAndIsToldSaved() {
+        // Harm: a save with nothing to write is told as a failure, or touches the item again.
+        saves.submit(moving(store.board(), "Backlog"));
+        final String revision = store.board().revision().value();
+        final CommandGroup again = moving(store.board(), "Backlog");
+
+        assertThat(saves.submit(again)).isInstanceOf(CommandOutcome.Done.class);
+
+        assertThat(service.state("alpha", again.id()).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(store.board().revision().value()).isEqualTo(revision);
+    }
+}

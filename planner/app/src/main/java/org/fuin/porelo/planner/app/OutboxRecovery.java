@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandShown;
 import org.fuin.porelo.planner.store.Version;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the outbox does with the commands a stop left: each one begun is settled against the board,
@@ -31,10 +33,10 @@ final class OutboxRecovery {
 
     /**
      * Settles each begun command against one fresh read of the items the begun commands name, holds
-     * the rest of a held one's group, and keeps one begun behind a command that waits again waiting
-     * behind it, as one that may stand. A board copy taken before the stop never settles a command:
-     * a group's commands are begun together, so one written before the stop stands only on the
-     * tracker.
+     * each command of a held one's group that cannot stand without it, and keeps one begun behind a
+     * command it needs that waits again waiting behind it, as one that may stand. A board copy
+     * taken before the stop never settles a command: a group's commands are begun together, so one
+     * written before the stop stands only on the tracker.
      */
     static List<Entry> settledAtOpen(
             final List<Entry> list,
@@ -42,30 +44,35 @@ final class OutboxRecovery {
             final Map<String, State> settled,
             final Clock clock) {
         final List<Entry> next = new ArrayList<>();
-        Entry heldBy = null;
-        Entry waitsBy = null;
+        final Map<String, Why> held = new HashMap<>();
+        final Set<String> waits = new HashSet<>();
         Board board = null;
         for (final Entry entry : list) {
-            if (waitsBy != null
-                    && entry.group().equals(waitsBy.group())
-                    && entry.state() == State.IN_FLIGHT) {
-                // Begun together with one that waits again: it waits behind it, as one that may
-                // stand, so its run finds it standing or refuses it for the owner account; a
-                // command done behind one not written would break the group's order.
-                final Entry waits = entry.to(State.QUEUED, Why.NONE).resumed(true);
-                next.add(waits);
+            if (entry.state() == State.IN_FLIGHT
+                    && entry.needs().stream().anyMatch(waits::contains)) {
+                // Begun together with one it cannot stand without that waits again: it waits
+                // behind it, as one that may stand, so its run finds it standing or refuses it.
+                final Entry again = entry.to(State.QUEUED, Why.NONE).resumed(true);
+                next.add(again);
+                waits.add(entry.id());
                 settled.put(entry.id(), State.QUEUED);
                 continue;
             }
-            if (heldBy != null && entry.group().equals(heldBy.group())) {
+            final @Nullable Why heldBy =
+                    entry.needs().stream()
+                            .map(held::get)
+                            .filter(java.util.Objects::nonNull)
+                            .findFirst()
+                            .orElse(null);
+            if (heldBy != null && entry.goes()) {
                 // One begun with the command that holds it may stand, and is never sent unseen.
                 next.add(
-                        entry.to(State.HELD, heldBy.why())
+                        entry.to(State.HELD, heldBy)
                                 .resumed(entry.resumed() || entry.state() == State.IN_FLIGHT));
+                held.put(entry.id(), heldBy);
                 settled.put(entry.id(), State.HELD);
                 continue;
             }
-            heldBy = null;
             if (entry.state() != State.IN_FLIGHT) {
                 next.add(entry);
                 continue;
@@ -75,25 +82,28 @@ final class OutboxRecovery {
                 board = boards.apply(named(list));
             }
             final Entry settledNow = settled(entry, board);
+            final java.time.Instant now = clock.instant();
             // A try begun before the stop ends here when the repair holds it; one the board cannot
-            // show is untold, its begin lost with the run that began it.
+            // show is untold.
             final Entry after =
                     settledNow.state() == State.HELD
                             ? entry.ended(
                                     new CommandOutbox.Try(
-                                            clock.instant(),
+                                            now,
                                             State.HELD,
                                             settledNow.why(),
                                             CommandOutbox.Answer.NONE,
-                                            CommandOutbox.NOW,
+                                            entry.begun().isAfter(now)
+                                                    ? CommandOutbox.NOW
+                                                    : entry.begun(),
                                             !showable(OutboxStates.command(entry))))
                             : settledNow;
             next.add(after);
             settled.put(entry.id(), after.state());
             if (after.state() == State.HELD) {
-                heldBy = after;
+                held.put(after.id(), after.why());
             } else if (after.state() == State.QUEUED) {
-                waitsBy = after;
+                waits.add(after.id());
             }
         }
         return next;

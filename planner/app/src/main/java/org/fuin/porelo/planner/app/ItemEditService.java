@@ -96,9 +96,10 @@ public class ItemEditService {
             final Board before,
             final Set<String> targets,
             final CommandGroups.Written written,
+            final PlanningStore store,
             final Basis seen) {
         final CommandOutcome.Created made = written.made();
-        final Board after = written.afterCreate();
+        final Board after = written.afterCreate(store);
         final Set<String> ids = new LinkedHashSet<>(targets);
         ids.add(made.item());
         ids.addAll(made.issues());
@@ -217,6 +218,7 @@ public class ItemEditService {
                                                                                             seen,
                                                                                             Recheck
                                                                                                     .none())),
+                                                                    given.store(),
                                                                     seen)));
             LOG.info(
                     "Made story {} in project {} as revision {}",
@@ -324,6 +326,7 @@ public class ItemEditService {
                                                                                         judged,
                                                                                         Recheck
                                                                                                 .none())),
+                                                                given.store(),
                                                                 judged);
                                                     }));
             LOG.info(

@@ -189,13 +189,13 @@ final class HeldSaveLines {
             if (group.earlier() || stopped(group)) {
                 continue;
             }
-            final boolean saving =
-                    group.commands().stream()
-                            .anyMatch(t -> t.state() == CommandOutbox.State.IN_FLIGHT);
+            final boolean saving = saving(group);
             final boolean waits =
                     group.commands().stream()
                             .anyMatch(t -> t.state() == CommandOutbox.State.QUEUED);
-            if (!saving && !waits) {
+            if (!waits
+                    && group.commands().stream()
+                            .noneMatch(t -> t.state() == CommandOutbox.State.IN_FLIGHT)) {
                 continue;
             }
             List<HeldChange> changes = new ArrayList<>();
@@ -296,11 +296,7 @@ final class HeldSaveLines {
         final Map<Fold, Integer> folds = new LinkedHashMap<>();
         for (final CommandOutbox.Group group : saves.groups()) {
             if (!stopped(group)) {
-                if (group.commands().stream().anyMatch(t -> STOPPED.contains(t.state()))) {
-                    // Refused or held beside a command under way: the file is not as the outbox
-                    // writes it, so the group is shown neither as held nor as anything else.
-                    unshown(logged, project, group, "a command is still queued or under way");
-                }
+                // One with a command refused beside others still to be sent is a pending save.
                 continue;
             }
             final Optional<HeldSave> answer = answer(project, saves, group, board, readAt, logged);
@@ -378,6 +374,22 @@ final class HeldSaveLines {
                 .filter(ids -> ids.contains(id))
                 .findFirst()
                 .orElse(List.of(id));
+    }
+
+    /**
+     * Whether a save still going is being written rather than waiting whole: a command of it is
+     * under way, or a part of it is written and the rest waits.
+     *
+     * @param group a group with a command waiting or under way
+     * @return true when it is told as being written
+     */
+    static boolean saving(final CommandOutbox.Group group) {
+        return group.commands().stream()
+                .anyMatch(
+                        t ->
+                                t.state() == CommandOutbox.State.IN_FLIGHT
+                                        || t.state() == CommandOutbox.State.DONE
+                                        || t.partly());
     }
 
     /** Whether the group is refused or held, with no command waiting or under way. */

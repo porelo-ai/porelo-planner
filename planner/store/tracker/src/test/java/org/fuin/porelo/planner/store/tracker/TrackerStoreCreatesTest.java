@@ -1324,7 +1324,7 @@ class TrackerStoreCreatesTest {
 
     @Test
     void aMadeStoryWhoseAnswerCouldNotBeLaidIsReadAtTheTrackersOwnVersion() {
-        // Harm: a save that fails after its create was sent leaves the made story kept at a
+        // Harm: a create whose answer could not be laid leaves the made story kept at a
         // version no window was ever given, and the board read next shows it.
         store.board();
         boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
@@ -1339,9 +1339,13 @@ class TrackerStoreCreatesTest {
                     return results;
                 });
 
-        assertThatThrownBy(() -> save(idea("idea")))
-                .as("the save with no board to lay its answer on")
-                .isInstanceOf(org.fuin.porelo.planner.store.StoreException.Unreadable.class);
+        final GroupWritten written = save(idea("idea"));
+
+        assertThat(written.board()).as("the board with no answer laid on it").isNull();
+        assertThat(written.commands())
+                .as("the create, which stands whatever became of the board")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
         trackerCaughtUp();
 
         assertThat(shownVersion(store.board()))

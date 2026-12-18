@@ -361,6 +361,12 @@ final class LoggedStore implements PlanningStore {
         return BoardLog.read(project, store.readAfter(written));
     }
 
+    /** The store's own lookup of a save in doubt, logged as every board read is. */
+    @Override
+    public Board lookUp(final java.util.Set<String> items) {
+        return BoardLog.read(project, store.lookUp(items));
+    }
+
     /** The store's own record of a task's save, kept beside its items. */
     @Override
     public void recordCaller(

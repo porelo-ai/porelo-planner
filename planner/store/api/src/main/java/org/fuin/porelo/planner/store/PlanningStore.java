@@ -625,6 +625,19 @@ public interface PlanningStore {
         return board();
     }
 
+    /**
+     * Reads the items named afresh from where they are kept, to look up a save whose outcome is in
+     * doubt; a board held from before the save would not tell. A store whose held board is always
+     * current answers that.
+     *
+     * @param items the ids of the items the save names; one that is no item of the board is passed
+     *     over
+     * @return the board with them
+     */
+    default Board lookUp(final Set<String> items) {
+        return readAfter(items);
+    }
+
     /** Reads what a call of several saves writes, once for the call. */
     @FunctionalInterface
     interface Reads {

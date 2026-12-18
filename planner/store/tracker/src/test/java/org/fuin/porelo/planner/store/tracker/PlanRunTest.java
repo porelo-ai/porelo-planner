@@ -327,6 +327,59 @@ class PlanRunTest {
                 .isInstanceOf(CommandWritten.Partly.class);
     }
 
+    // Harm: an issue closed whose closing comment never left is told as saved, and the person's
+    // reason is lost without a word.
+    @Test
+    void aCommandWhoseLastStepWasNotSentIsWrittenInPartWithWhatStoppedIt() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Backlog");
+        final Failure limit = new Failure.RateLimited(Duration.ofSeconds(42), "Too many.");
+        final CommandId other = new CommandId("other/move");
+        final CommandId move = new CommandId("close/move");
+        final CommandId comment = new CommandId("close/reason");
+        final Batches.Plan plan =
+                new Batches.Plan(
+                        List.of(
+                                new Batches.Planned(
+                                        new Batch(
+                                                new BatchId("close+other"),
+                                                List.of(
+                                                        new MoveTo(move, ref, "Doing"),
+                                                        new MoveTo(other, ref, "Doing"),
+                                                        new org.fuin.porelo.issues.api.command
+                                                                .Command.AddComment(
+                                                                comment, ref, "Why."))),
+                                        List.of("close", "other"))),
+                        List.of());
+        final PlanRun cut =
+                new PlanRun(
+                        answering(
+                                batch ->
+                                        new BatchResult.Written(
+                                                batch.id(),
+                                                List.of(
+                                                        new org.fuin.porelo.issues.api.command
+                                                                .CommandResult.Done(move),
+                                                        new org.fuin.porelo.issues.api.command
+                                                                .CommandResult.Failed(other, limit),
+                                                        new org.fuin.porelo.issues.api.command
+                                                                .CommandResult.NotSent(comment)),
+                                                java.util.Map.of(),
+                                                java.util.Map.of(),
+                                                List.of())),
+                        TrackerStore.WRITE_WITHIN);
+
+        final PlanRun.Ran ran = cut.run(plan);
+
+        assertThat(ran.commands().getFirst())
+                .as("the move with its comment")
+                .isInstanceOfSatisfying(
+                        CommandWritten.Partly.class,
+                        partly ->
+                                assertThat(((TrackerException) partly.why()).failure())
+                                        .as("what stopped it")
+                                        .isEqualTo(limit));
+    }
+
     // Harm: a call that may have left before it failed, answered as not sent, is sent again and
     // makes its new issue twice.
     @Test

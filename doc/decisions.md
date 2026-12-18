@@ -290,8 +290,8 @@ their own go in batches of their own, so one conflict or refusal stops only the 
 batches of a save go in one call.
 Each command is answered on its own: done, unchanged, written in part, failed before anything of it was written, a
 conflict, not sent, or unknown. A call that broke after it may have been sent, or an answer that leaves a command out,
-is unknown, never not sent: the outbox holds an unknown command for the person and never sends it again unseen, and
-the next open of the project settles a command whose call was out at a stop from one read of the items it names.
+is unknown, never not sent: the items it names are read again by name and one found written is saved; any other the
+outbox holds and never sends again unseen, and the next open of the project settles a command whose call was out at a stop from one read of the items it names.
 A command that writes a comment besides its state - a closing reason, a readiness verdict, a measured stage's figures -
 is guarded on the whole issue, so the same comment is not posted twice, and reads the issue's comments first: a comment
 that already stands is not posted again, and one an earlier try left out is posted though the state stands already.
@@ -350,6 +350,33 @@ written leaves them, and one refused or held moves to `heldSaves`. The outbox ke
 whole with the revision each left, so an agent, which follows no changes stream, reads how its save ended by its id.
 A batch that passes issues through states is still written step by step on the call, since each step is judged on
 the board the steps before it leave.
+
+## A save ends in one of six ways
+
+Each command of a save ends on its own, and the outbox keeps how, whoever made the save:
+
+- **Saved**: it stands at the tracker.
+- **Refused**: nothing of it was written and its caller is told the reason. It leaves the saves that wait, and what it
+  would have written can be read by its id for as long as the outbox keeps ended saves. Only a refusal nobody waits
+  for, as a queued save's, is held for the person.
+- **Not sent**: the tracker limited its calls, or the project stayed busy. It keeps its place over a restart and is
+  sent again by the planner once the tracker's own wait has passed, and only what is missing of it.
+- **Unknown**: the tracker did not say whether it stands. It is looked up, never sent again unseen.
+- **Needless**: the board shows it already, or a later change replaced it. It leaves and writes nothing.
+- **Held**: no look can settle it, or no caller waits for its answer, so a person decides.
+
+A save's commands fall together only where one cannot stand without another: an item's later change, a story's after
+its issues, a blocker's removal after the move that ended it. Every other command is written though one beside it was
+refused, so one move the tracker refuses keeps no other unsaved. Failures of one call over many commands are kept as
+one try, with each command's outcome. How a save ended is written to the file together with its last command's end, so
+there is no moment in which a save the planner took is told as one it never had. Ended saves make room for new ones,
+never a save that waits nor what it stands on.
+
+A failure nobody foresaw is kept with its class alone; its words, which may name a path or what the save carried, stand
+once in the log with the save's id and are told to no window.
+
+A store that writes a save under its own lock, whole or not at all, knows only saved, refused and needless, and keeps
+no outbox: how its saves ended is told until the planner stops.
 
 ## A caller's key makes a save once
 

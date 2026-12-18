@@ -327,7 +327,7 @@ public class Problems {
      * Appends a fault's cause chain to a log line: each cause's class and scrubbed words, and the
      * first frames where the innermost was thrown, never a trace.
      */
-    private static void chain(
+    static void chain(
             final Throwable fault, final StringBuilder format, final List<Object> values) {
         final List<Throwable> chain = new java.util.ArrayList<>();
         final java.util.Set<Throwable> seen =
@@ -373,6 +373,9 @@ public class Problems {
      * handler names: one ERROR line with the fault's cause chain and where it was thrown.
      */
     private static void logFault(final StoreException.Fault fault) {
+        if (UnforeseenLog.logged(fault.getCause() != null ? fault.getCause() : fault)) {
+            return;
+        }
         final List<Object> values = new java.util.ArrayList<>();
         values.add(LogText.of(fault.subject()));
         final StringBuilder format = new StringBuilder("A call about {} failed in the planner: ");

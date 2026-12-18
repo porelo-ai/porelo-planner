@@ -148,12 +148,6 @@ interface HeldSaves {
     }
 
     /**
-     * Every group the outbox holds not written whole, this source's first in order, then those kept
-     * from other sources; those still running included.
-     *
-     * @return the groups
-     */
-    /**
      * Sends a held window's group whose write the tracker did not tell again on the planner's own
      * judgment, only while its one untold try, its newest, ended at the time given.
      *
@@ -194,6 +188,32 @@ interface HeldSaves {
         drop(group);
     }
 
+    /**
+     * Takes a held group of which nothing is left to write, as the board shows it or a later change
+     * replaced it, out of the held saves and keeps its end to be read; where no end is kept it is
+     * dropped.
+     *
+     * @param group the group's id
+     * @param revision the revision of the board it was judged by
+     * @param items the items it would have written
+     * @param tries the group's tries as it was judged by; it leaves only while it still holds
+     *     exactly these, held
+     * @throws IllegalStateException when it runs, or no longer stands as judged
+     */
+    default void needless(
+            final String group,
+            final String revision,
+            final List<String> items,
+            final List<CommandOutbox.Try> tries) {
+        drop(group);
+    }
+
+    /**
+     * Every group the outbox holds not written whole, this source's first in order, then those kept
+     * from other sources; those still running included.
+     *
+     * @return the groups
+     */
     List<CommandOutbox.Group> groups();
 
     /**

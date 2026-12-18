@@ -242,7 +242,7 @@ public class IssueCreation {
                         raised,
                         Basis.of(board),
                         made -> told.accept(made.item()));
-        final Board created = written.afterCreate();
+        final Board created = written.afterCreate(store);
         final Set<String> targets =
                 new java.util.LinkedHashSet<>(Targets.of(board, new Operation.CreateIssue(story)));
         targets.add(written.made().item());

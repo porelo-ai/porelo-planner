@@ -224,7 +224,18 @@ class CommandRunnerTest {
         return outbox;
     }
 
+    /**
+     * Where a command stands: among the kept ones, or in a save its caller was told the refusal of.
+     */
     private static State state(final CommandOutbox outbox, final String group, final String id) {
+        final CommandOutbox.Saved ended = outbox.saved(group).orElse(null);
+        if (ended != null && ended.stopped()) {
+            return ended.refused().stream()
+                    .filter(each -> each.id().equals(id))
+                    .map(CommandOutbox.Entry::state)
+                    .findFirst()
+                    .orElse(State.DONE);
+        }
         return outbox.told(group).stream()
                 .filter(told -> told.id().equals(id))
                 .findFirst()
@@ -402,8 +413,7 @@ class CommandRunnerTest {
         // save of the same issue written before it.
         final Fake store = new Fake();
         final CommandRunner runner =
-                new CommandRunner(
-                        outbox(), store, Duration.ofMinutes(5), Duration.ofMillis(200), () -> {});
+                new CommandRunner(outbox(), store, Duration.ofMillis(200), () -> {});
         final AtomicBoolean refusedOnce = new AtomicBoolean();
         runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
@@ -431,13 +441,17 @@ class CommandRunnerTest {
                 .containsExactly("write c3", "write c1", "write c2");
     }
 
-    /** A store that turns the first write of c1 away for the tracker's rate, before it wrote. */
-    private static Fake limitingOnce() {
+    /**
+     * A store that turns the first two writes of c1 away for the tracker's rate, before they wrote:
+     * a run waits the first out itself and puts the save back to wait after the second.
+     */
+    private static Fake limitingTwice() {
         final Fake store = new Fake();
-        final AtomicBoolean limited = new AtomicBoolean(true);
+        final java.util.concurrent.atomic.AtomicInteger limits =
+                new java.util.concurrent.atomic.AtomicInteger(2);
         store.onGroup =
                 commands ->
-                        commands.getFirst().id().equals("c1") && limited.getAndSet(false)
+                        commands.getFirst().id().equals("c1") && limits.getAndDecrement() > 0
                                 ? List.of(
                                         new CommandWritten.Failed(
                                                 "c1", limited(Duration.ofMillis(1))))
@@ -460,24 +474,19 @@ class CommandRunnerTest {
             throws Exception {
         // Harm: the later save is written first and the earlier one then puts its older value over
         // it.
-        final Fake store = limitingOnce();
+        final Fake store = limitingTwice();
         final CommandRunner runner =
-                new CommandRunner(
-                        outbox(),
-                        store,
-                        Duration.ofMinutes(5),
-                        Duration.ofMillis(200),
-                        failingOnce());
+                new CommandRunner(outbox(), store, Duration.ofMillis(200), failingOnce());
         runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
         final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
 
-        until(() -> writes(store, "c1") == 2 && writes(store, "c2") == 1);
+        until(() -> writes(store, "c1") == 3 && writes(store, "c2") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
 
         assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
-                .containsExactly("write c1", "write c1", "write c2");
+                .containsExactly("write c1", "write c1", "write c1", "write c2");
         assertThat(runner.ordered()).as("no save left in the order").isZero();
     }
 
@@ -485,14 +494,9 @@ class CommandRunnerTest {
     void aSaveWhoseCallerWaitedLeavesTheOrderWhenItsRunFails() throws Exception {
         // Harm: nobody tries it again here, so in the order it holds every later save of its issue
         // back for ever.
-        final Fake store = limitingOnce();
+        final Fake store = limitingTwice();
         final CommandRunner runner =
-                new CommandRunner(
-                        outbox(),
-                        store,
-                        Duration.ofMinutes(5),
-                        Duration.ofMillis(200),
-                        failingOnce());
+                new CommandRunner(outbox(), store, Duration.ofMillis(200), failingOnce());
 
         assertThatThrownBy(
                         () ->
@@ -679,8 +683,7 @@ class CommandRunnerTest {
         // Harm: the worker picks a group that is gone over and over and never sleeps.
         final CommandOutbox outbox = outbox();
         final CommandRunner runner =
-                new CommandRunner(
-                        outbox, new Fake(), Duration.ofMinutes(5), Duration.ofMillis(20), () -> {});
+                new CommandRunner(outbox, new Fake(), Duration.ofMillis(20), () -> {});
         final java.util.concurrent.atomic.AtomicInteger tries =
                 new java.util.concurrent.atomic.AtomicInteger();
         runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
@@ -702,6 +705,46 @@ class CommandRunnerTest {
             runner.drain(Duration.ofSeconds(5));
             worker.join(TimeUnit.SECONDS.toMillis(5));
         }
+    }
+
+    @Test
+    void aSaveRefusedInOnePartKeepsThePlaceOfThePartThatWaits() throws Exception {
+        // Harm: the part that waits loses its place as the whole save reads refused, and a later
+        // save of its issue is written before it, which then puts the older value over it.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        store.onGroup =
+                commands ->
+                        commands.size() == 2
+                                ? List.of(
+                                        new CommandWritten.Failed(
+                                                "c1",
+                                                new StoreException.NotSavable(
+                                                        "porelo-lib", "marker")),
+                                        new CommandWritten.Failed(
+                                                "c2", limited(Duration.ofMinutes(1))))
+                                : List.of(new CommandWritten.Done(commands.getFirst().id(), null));
+        final CommandRunner runner = new CommandRunner(outbox(clock), store);
+        runner.submit(
+                new CommandGroup(
+                                "g1",
+                                List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Review")))
+                        .needing(Map.of("c2", List.of())));
+        runner.queue(new CommandGroup("g2", List.of(move("c3", "AB2", "Building"))).from("w2"));
+        runner.queue(new CommandGroup("g3", List.of(move("c4", "AC3", "Building"))).from("w3"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        until(() -> writes(store, "c4") == 1);
+        assertThat(writes(store, "c3")).as("not sent before the part that waits").isZero();
+
+        clock.pass(Duration.ofMinutes(1));
+        runner.resumeDue(NO_LOCK);
+        until(() -> writes(store, "c3") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
+                .as("the part that waited before the later save of its issue")
+                .endsWith("write c2", "write c3");
     }
 
     @Test
@@ -1250,10 +1293,8 @@ class CommandRunnerTest {
                                     .as("refused before anything was written")
                                     .isFalse();
                         });
-        assertThat(outbox.told("g1"))
-                .as("the commands the outbox keeps for the owner account")
-                .extracting(CommandOutbox.Told::state)
-                .doesNotContain(State.HELD);
+        assertThat(outbox.pending()).as("nothing held for the owner account").isEmpty();
+        assertThat(state(outbox, "g1", "c1")).as("its end can be read").isEqualTo(State.REFUSED);
     }
 
     @Test
@@ -1298,7 +1339,7 @@ class CommandRunnerTest {
 
         assertThat(store.calls).as("nothing sent for the item").doesNotContain("write c3");
         assertThat(state(outbox, "g1", "c2")).isEqualTo(State.REFUSED);
-        assertThat(outbox.told("g1").get(1).places()).containsExactly("STATE");
+        assertThat(outbox.saved("g1").orElseThrow().why().places()).containsExactly("STATE");
         assertThat(state(outbox, "g1", "c3")).isEqualTo(State.HELD);
         assertThat(outcome)
                 .isInstanceOfSatisfying(
@@ -1376,7 +1417,9 @@ class CommandRunnerTest {
         assertThat(state(outbox, "g1", "c2"))
                 .as("the conflict waits for the owner account")
                 .isEqualTo(State.REFUSED);
-        assertThat(outbox.told("g1").get(1).places()).as("its places").containsExactly("STATE");
+        assertThat(outbox.saved("g1").orElseThrow().why().places())
+                .as("its places")
+                .containsExactly("STATE");
         assertThat(state(outbox, "g1", "c3")).as("the third stands").isEqualTo(State.DONE);
         assertThat(outcome)
                 .isInstanceOfSatisfying(
@@ -1484,9 +1527,10 @@ class CommandRunnerTest {
     }
 
     @Test
-    void aBusyStoreIsTriedAgainThenTheGroupIsHeldForTheOwnerAccountNeverRefused() {
-        // Harm: a save refused for good because another held the project a moment, or one told it
-        // waits that nothing ever runs again until a restart, or a part written told as nothing.
+    void aStoreThatStaysBusyKeepsTheRestOfTheSaveAndItIsSentAgainByItself() {
+        // Harm: a save refused or held for a person because another held the project a while, or a
+        // part written told as nothing.
+        final VirtualClock clock = new VirtualClock();
         final Fake store = new Fake();
         store.onWrite =
                 command -> {
@@ -1495,7 +1539,7 @@ class CommandRunnerTest {
                     }
                     return new Written.Done(null, null);
                 };
-        final CommandOutbox outbox = outbox();
+        final CommandOutbox outbox = outbox(clock);
         final CommandRunner runner = new CommandRunner(outbox, store);
         final Command first = move("c1", "AA1", "Building");
         final Command second = move("c2", "AB2", "Building");
@@ -1503,26 +1547,31 @@ class CommandRunnerTest {
         final CommandOutcome outcome =
                 runner.submit(new CommandGroup("g1", List.of(first, second)));
 
-        assertThat(store.calls.stream().filter(call -> call.equals("write c2")).count())
-                .isEqualTo(CommandRunner.BUSY_TRIES);
-        assertThat(state(outbox, "g1", "c2"))
-                .as("held for the owner account")
-                .isEqualTo(State.HELD);
-        assertThat(outbox.waiting()).as("never run again unasked").isEmpty();
+        assertThat(writes(store, "c2")).isEqualTo(CommandRunner.BUSY_TRIES);
+        assertThat(state(outbox, "g1", "c2")).as("keeps its place").isEqualTo(State.QUEUED);
         assertThat(outcome)
                 .isInstanceOfSatisfying(
                         CommandOutcome.Held.class,
                         held -> {
                             assertThat(held.done()).containsExactly(first);
                             assertThat(held.unsent()).containsExactly(second);
+                            assertThat(held.until()).as("when it is sent again").isNotNull();
                         });
         assertThatThrownBy(() -> CommandGroups.done(outcome, store))
                 .isInstanceOfSatisfying(
                         StoreException.PartlySaved.class,
-                        partly -> assertThat(partly.issues()).containsExactly("AA1=Building"));
+                        partly -> {
+                            assertThat(partly.issues()).containsExactly("AA1=Building");
+                            assertThat(partly.getMessage())
+                                    .as("told that the rest is sent, so it is not made again")
+                                    .contains("AB2 not saved yet", "sent again");
+                        });
 
         store.onWrite = command -> new Written.Done(null, null);
-        assertThat(runner.resend("g1")).isInstanceOf(CommandOutcome.Done.class);
+        clock.pass(Duration.ofHours(1));
+        runner.resumeDue(NO_LOCK);
+        assertThat(outbox.pending()).as("written").isEmpty();
+        assertThat(writes(store, "c1")).as("the part that stood, once").isEqualTo(1);
     }
 
     @Test
@@ -1547,7 +1596,9 @@ class CommandRunnerTest {
         store.onWrite = command -> new Written.Conflict(List.of("STATE"));
         final CommandOutbox outbox = outbox();
         final CommandRunner runner = new CommandRunner(outbox, store);
-        runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        // No caller waits for its answer, so its refusal is held for the person.
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        runner.resume(outbox.waiting(), NO_LOCK);
         runner.resume(outbox.waiting(), NO_LOCK);
         assertThat(store.calls.stream().filter(call -> call.equals("write c1")).count())
                 .as("never resumed on its own")
@@ -1569,10 +1620,11 @@ class CommandRunnerTest {
         store.onWrite = command -> new Written.Conflict(List.of("STATE"));
         final CommandOutbox outbox = outbox();
         final CommandRunner runner = new CommandRunner(outbox, store);
-        runner.submit(
+        outbox.enqueue(
                 new CommandGroup(
                         "g1",
                         List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Building"))));
+        runner.resume(outbox.waiting(), NO_LOCK);
         store.onWrite = command -> new Written.Done(null, null);
         store.calls.clear();
         final CountDownLatch judging = new CountDownLatch(1);
@@ -2773,13 +2825,7 @@ class CommandRunnerTest {
 
     private static CommandRunner runner(
             final CommandOutbox outbox, final PlanningStore store, final Plan plan) {
-        return new CommandRunner(
-                outbox,
-                store,
-                CommandRunner.LONGEST_WAIT,
-                CommandRunner.SHORTEST_WAIT,
-                () -> {},
-                plan);
+        return new CommandRunner(outbox, store, CommandRunner.SHORTEST_WAIT, () -> {}, plan);
     }
 
     /** Opens the outbox again, resumes its runner with the plan, and closes it as a stop would. */
@@ -3357,12 +3403,7 @@ class CommandRunnerTest {
         final CommandOutbox outbox = outbox(clock);
         final List<String> set = new ArrayList<>();
         final CommandRunner runner =
-                new CommandRunner(
-                        outbox,
-                        store,
-                        CommandRunner.LONGEST_WAIT,
-                        CommandRunner.SHORTEST_WAIT,
-                        () -> set.add("set"));
+                new CommandRunner(outbox, store, CommandRunner.SHORTEST_WAIT, () -> set.add("set"));
 
         final CommandOutcome outcome =
                 runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
@@ -3394,9 +3435,9 @@ class CommandRunnerTest {
     }
 
     @Test
-    void aGroupPartlyWrittenBeforeTheTrackersLimitIsNeverSentAgainByItself() {
-        // Harm: the window told the save stands in part while the planner sends the rest itself,
-        // so the rest, a made issue among it, stands twice once the person saves it again.
+    void theRestOfASaveTheTrackerLimitedPartWayIsSentAgainByItselfAndItsPartOnce() {
+        // Harm: a save written in part before the tracker's limit held for a person to send by
+        // hand, or the part that stood written again with the rest.
         final VirtualClock clock = new VirtualClock();
         final Fake store = new Fake();
         store.onGroup =
@@ -3409,12 +3450,7 @@ class CommandRunnerTest {
                                 : List.of(new CommandWritten.Done("c2", null));
         final CommandOutbox outbox = outbox(clock);
         final CommandRunner runner =
-                new CommandRunner(
-                        outbox,
-                        store,
-                        CommandRunner.LONGEST_WAIT,
-                        CommandRunner.SHORTEST_WAIT,
-                        () -> {});
+                new CommandRunner(outbox, store, CommandRunner.SHORTEST_WAIT, () -> {});
 
         final CommandOutcome outcome =
                 runner.submit(
@@ -3422,20 +3458,29 @@ class CommandRunnerTest {
                                 "g1",
                                 List.of(
                                         move("c1", "AA1", "Building"),
-                                        move("c2", "AA2", "Building"))));
+                                        move("c2", "AB2", "Building"))));
 
         assertThat(outcome)
-                .as("ended as before, with no time the planner sends it")
-                .satisfies(
-                        ended ->
-                                assertThat(
-                                                ended instanceof CommandOutcome.Held held
-                                                        && held.until() != null)
-                                        .isFalse());
-        assertThat(outbox.nextWait()).as("no wait kept").isEmpty();
-        clock.pass(Duration.ofMinutes(2));
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Held.class,
+                        held -> {
+                            assertThat(held.until())
+                                    .as("the tracker's own wait")
+                                    .isEqualTo(clock.instant().plus(Duration.ofMinutes(1)));
+                            assertThat(held.done())
+                                    .extracting(Command::id)
+                                    .as("told which part stands")
+                                    .containsExactly("c1");
+                        });
+        assertThat(HeldSaveLines.saving(outbox.pending().getFirst()))
+                .as("a part is written, so it is being saved and not only queued")
+                .isTrue();
+        clock.pass(Duration.ofMinutes(1));
         runner.resumeDue(NO_LOCK);
-        assertThat(writes(store, "c2")).as("not sent again by the planner").isEqualTo(1);
+        assertThat(store.calls)
+                .filteredOn(call -> call.startsWith("write"))
+                .containsExactly("write c1,c2", "write c2");
+        assertThat(outbox.pending()).as("written").isEmpty();
     }
 
     @Test
@@ -3486,15 +3531,13 @@ class CommandRunnerTest {
     }
 
     @Test
-    void aWaitLongerThanTheLongestASaveWaitsRefusesItForTheOwnerAccount() {
-        // Harm: a save waiting unseen for an hour while the person thinks it is written.
+    void aSaveTheTrackerHoldsBackForHoursKeepsItsPlaceAndIsSentAfterThatWait() {
+        // Harm: a save of a long limit refused, for the person to make again, though the planner
+        // sends it itself once the tracker takes calls.
         final VirtualClock clock = new VirtualClock();
+        final Duration wait = Duration.ofHours(3);
         final Fake store = new Fake();
-        store.onGroup =
-                commands ->
-                        List.of(
-                                new CommandWritten.Failed(
-                                        "c1", limited(CommandRunner.LONGEST_WAIT.plusSeconds(1))));
+        store.onGroup = commands -> List.of(new CommandWritten.Failed("c1", limited(wait)));
         final CommandOutbox outbox = outbox(clock);
         final CommandRunner runner = new CommandRunner(outbox, store);
 
@@ -3503,14 +3546,19 @@ class CommandRunnerTest {
 
         assertThat(outcome)
                 .isInstanceOfSatisfying(
-                        CommandOutcome.Refused.class,
-                        refused -> assertThat(refused.mayHaveWritten()).isFalse());
-        assertThat(state(outbox, "g1", "c1")).isEqualTo(State.REFUSED);
-        assertThat(outbox.told("g1").getFirst().why())
-                .as("named as the kind the window knows")
-                .extracting(org.fuin.porelo.planner.core.work.SaveFailure::name)
-                .isEqualTo("Unreachable");
-        assertThat(outbox.nextWait()).as("nothing waits").isEmpty();
+                        CommandOutcome.Held.class,
+                        held ->
+                                assertThat(held.until())
+                                        .as("the tracker's own wait")
+                                        .isEqualTo(clock.instant().plus(wait)));
+        assertThat(state(outbox, "g1", "c1")).isEqualTo(State.QUEUED);
+
+        store.onGroup = commands -> List.of(new CommandWritten.Done("c1", null));
+        clock.pass(wait);
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(writes(store, "c1")).as("sent again by itself").isEqualTo(2);
+        assertThat(outbox.pending()).as("written").isEmpty();
     }
 
     @Test

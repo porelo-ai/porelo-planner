@@ -73,8 +73,22 @@ public sealed interface CommandWritten
      *
      * @param command the command's id
      * @param why the failure of the step that failed
+     * @param created what a create made before that step, or null when it made nothing or the store
+     *     cannot name it
      */
-    record Partly(String command, RuntimeException why) implements CommandWritten {}
+    record Partly(String command, RuntimeException why, CommandOutcome.@Nullable Created created)
+            implements CommandWritten {
+
+        /**
+         * A command written in part that made nothing to name.
+         *
+         * @param command the command's id
+         * @param why the failure of the step that failed
+         */
+        public Partly(final String command, final RuntimeException why) {
+            this(command, why, null);
+        }
+    }
 
     /**
      * Not written, for certain.
@@ -96,8 +110,20 @@ public sealed interface CommandWritten
      * Not sent, since a command it depends on, or the call before it, did not stand.
      *
      * @param command the command's id
+     * @param why what kept it from being sent, such as the tracker's limit with its wait, or null
+     *     when only a command beside it did not stand
      */
-    record NotSent(String command) implements CommandWritten {}
+    record NotSent(String command, @Nullable RuntimeException why) implements CommandWritten {
+
+        /**
+         * A command not sent for no reason of its own.
+         *
+         * @param command the command's id
+         */
+        public NotSent(final String command) {
+            this(command, null);
+        }
+    }
 
     /**
      * Whether the command stands as it would have written it.

@@ -156,10 +156,6 @@ final class RunnerQueues implements ProjectQueues {
 
         private final Runnable saved;
 
-        /** The saves written on the call that the store stopped, which the outbox never held. */
-        private final OutboxHeldSaves.StoppedOnCall stoppedOnCall =
-                new OutboxHeldSaves.StoppedOnCall();
-
         private final Place place;
 
         /** The keys callers gave the project's saves, once the outbox opened. */
@@ -193,7 +189,6 @@ final class RunnerQueues implements ProjectQueues {
                     new CommandRunner(
                             outbox,
                             store,
-                            limits.retryPause(CommandRunner.LONGEST_WAIT),
                             limits.retryPause(CommandRunner.SHORTEST_WAIT),
                             this::set,
                             // Before the resume began no plan is had: those saves are noted after.
@@ -445,8 +440,7 @@ final class RunnerQueues implements ProjectQueues {
 
         @Override
         public HeldSaves held(final RefusedEventResave runs) {
-            return new OutboxHeldSaves(
-                    outbox, runner, new OutboxResave(runs, outbox), stoppedOnCall, keys);
+            return new OutboxHeldSaves(outbox, runner, new OutboxResave(runs, outbox), keys);
         }
     }
 }

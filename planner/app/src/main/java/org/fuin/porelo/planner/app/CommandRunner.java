@@ -46,10 +46,10 @@ final class CommandRunner implements CommandQueue {
     static final int BUSY_TRIES = 3;
 
     /**
-     * The longest wait of the tracker a save waits for at the retries factor 1; one the tracker
-     * asks longer is refused for the owner account instead, so no save waits unseen for long.
+     * How many of the shortest waits a save waits that the store stayed too busy for, before it is
+     * sent again.
      */
-    static final Duration LONGEST_WAIT = Duration.ofMinutes(15);
+    static final int BUSY_WAITS = 30;
 
     /** The shortest wait before a save the tracker limited is sent again, at the factor 1. */
     static final Duration SHORTEST_WAIT = Duration.ofSeconds(1);
@@ -67,7 +67,6 @@ final class CommandRunner implements CommandQueue {
 
     private final CommandOutbox outbox;
     private final PlanningStore store;
-    private final Duration longestWait;
     private final Duration shortestWait;
     private final Runnable waited;
     private final PlanSaves plans;
@@ -136,7 +135,7 @@ final class CommandRunner implements CommandQueue {
      * @param store the project's store
      */
     CommandRunner(final CommandOutbox outbox, final PlanningStore store) {
-        this(outbox, store, LONGEST_WAIT, SHORTEST_WAIT, () -> {}, PlanSaves.NONE);
+        this(outbox, store, SHORTEST_WAIT, () -> {}, PlanSaves.NONE);
     }
 
     /**
@@ -145,17 +144,15 @@ final class CommandRunner implements CommandQueue {
      *
      * @param outbox the project's outbox, open
      * @param store the project's store
-     * @param longestWait the longest wait of the tracker a save waits for
      * @param shortestWait the shortest wait before a save the tracker limited is sent again
      * @param waited told each time a group is put back to wait for the tracker
      */
     CommandRunner(
             final CommandOutbox outbox,
             final PlanningStore store,
-            final Duration longestWait,
             final Duration shortestWait,
             final Runnable waited) {
-        this(outbox, store, longestWait, shortestWait, waited, PlanSaves.NONE);
+        this(outbox, store, shortestWait, waited, PlanSaves.NONE);
     }
 
     /**
@@ -163,8 +160,6 @@ final class CommandRunner implements CommandQueue {
      *
      * @param outbox the project's outbox, open
      * @param store the project's store
-     * @param longestWait the longest wait of the tracker a save waits for; a longer one refuses it
-     *     for the owner account
      * @param shortestWait the shortest wait before a save the tracker limited is sent again
      * @param waited told each time a group is put back to wait for the tracker, so its next run is
      *     set
@@ -173,13 +168,11 @@ final class CommandRunner implements CommandQueue {
     CommandRunner(
             final CommandOutbox outbox,
             final PlanningStore store,
-            final Duration longestWait,
             final Duration shortestWait,
             final Runnable waited,
             final PlanSaves plans) {
         this.outbox = outbox;
         this.store = store;
-        this.longestWait = longestWait;
         this.shortestWait = shortestWait;
         this.waited = waited;
         this.plans = plans;
@@ -837,6 +830,7 @@ final class CommandRunner implements CommandQueue {
      * @param revision the revision of the board that showed it written
      * @param items the items it wrote or made
      * @param tries the group's tries as it was judged by
+     * @param note how the planner ended it: found written, or needless
      * @throws StoreException.Busy while the runner drains; the group stays as it was
      * @throws IllegalStateException when the group runs, was tried again since it was judged, or
      *     the outbox holds it no longer or not held
@@ -845,7 +839,8 @@ final class CommandRunner implements CommandQueue {
             final String group,
             final String revision,
             final List<String> items,
-            final List<CommandOutbox.Try> tries) {
+            final List<CommandOutbox.Try> tries,
+            final CommandOutbox.Note note) {
         enter();
         try {
             if (!take(group)) {
@@ -863,7 +858,7 @@ final class CommandRunner implements CommandQueue {
                     throw new IllegalStateException(
                             "The group " + group + " was tried again since it was judged.");
                 }
-                outbox.landed(group, revision, items);
+                outbox.landed(group, revision, items, note);
             } finally {
                 hand(group);
             }
@@ -986,7 +981,7 @@ final class CommandRunner implements CommandQueue {
     /** Admits a group of the outbox that is not in the order yet. */
     private void admitted(final String group) {
         if (!order.holds(group)) {
-            final SaveOrder.Names names = names(group);
+            final SaveOrder.Names names = toSend(group);
             synchronized (gate) {
                 if (!order.holds(group)) {
                     order.admitKept(group, names);
@@ -998,6 +993,17 @@ final class CommandRunner implements CommandQueue {
     /** What a group touches on the board as it stands; what it still has to write alone. */
     private SaveOrder.Names names(final String group) {
         return names(outbox.left(group, true), outbox.left(group, false), outbox.window(group));
+    }
+
+    /**
+     * What a group touches on the board as it stands that the planner itself still sends: a command
+     * of it refused or held is the person's, and a later save of its item never waits for one.
+     */
+    private SaveOrder.Names toSend(final String group) {
+        return names(
+                outbox.leftToSend(group, true),
+                outbox.leftToSend(group, false),
+                outbox.window(group));
     }
 
     /**
@@ -1035,7 +1041,7 @@ final class CommandRunner implements CommandQueue {
 
     /** Starts a group named anew if its turn came; it keeps its place and holds nothing if not. */
     private boolean turn(final String group) {
-        final SaveOrder.Names names = names(group);
+        final SaveOrder.Names names = toSend(group);
         synchronized (gate) {
             return begins(group, names, false);
         }
@@ -1289,9 +1295,9 @@ final class CommandRunner implements CommandQueue {
         boolean keeps = false;
         try {
             final CommandOutcome outcome = run(group, answered, read);
-            if (outcome instanceof CommandOutcome.Held held) {
-                until = held.until();
-            }
+            // Asked of the outbox, not of the answer: a save refused in one command may have the
+            // others waiting, which keep its place as well as a whole save that waits.
+            until = outbox.waitsUntil(group).orElse(null);
             return outcome;
         } catch (final RuntimeException failed) {
             keeps = triedAgain && outbox.toSend().contains(group);
@@ -1422,24 +1428,20 @@ final class CommandRunner implements CommandQueue {
             return outcome;
         }
         final boolean versions = !window.isEmpty() || !caller.isEmpty();
-        if (!versions && ofRun) {
+        if (!versions && ofRun || outbox.stopped(group)) {
+            // A run's is told by its run; one of which a command was refused did not end written.
             return outcome;
         }
         try {
-            final @Nullable Board after = done.board() != null ? done.board() : store.board();
-            final Map<String, String> left = new LinkedHashMap<>();
-            String revision = "";
-            if (after != null) {
-                revision = after.revision().value();
-                for (final String item : versions ? items : List.<String>of()) {
-                    final org.fuin.porelo.planner.store.@Nullable Version version =
-                            org.fuin.porelo.planner.store.Rebasing.left(after, item);
-                    if (version != null && store.showsWriteAlone(item, version)) {
-                        left.put(item, version.value());
-                    }
-                }
+            final String kept = outbox.saved(group).map(CommandOutbox.Saved::revision).orElse("");
+            String revision = kept;
+            if (kept.isEmpty()) {
+                // The write that ended it answered no board: the one the store holds now tells.
+                final @Nullable Board after = done.board() != null ? done.board() : store.board();
+                revision = after == null ? "" : after.revision().value();
+                outbox.keep(
+                        group, window, revision, items, versions ? left(after, items) : Map.of());
             }
-            outbox.keep(group, window, revision, items, left);
             LOG.info(
                     "Saved group {} of project {} as revision {}",
                     LogText.of(group),
@@ -1452,6 +1454,26 @@ final class CommandRunner implements CommandQueue {
                     cause(unkept));
         }
         return outcome;
+    }
+
+    /**
+     * The version a board shows of each item given, of those alone whose version can carry no other
+     * writer's change.
+     */
+    private Map<String, String> left(
+            final @Nullable Board after, final java.util.Collection<String> items) {
+        final Map<String, String> left = new LinkedHashMap<>();
+        if (after == null) {
+            return left;
+        }
+        for (final String item : items) {
+            final org.fuin.porelo.planner.store.@Nullable Version version =
+                    org.fuin.porelo.planner.store.Rebasing.left(after, item);
+            if (version != null && store.showsWriteAlone(item, version)) {
+                left.put(item, version.value());
+            }
+        }
+        return left;
     }
 
     /**
@@ -1678,40 +1700,16 @@ final class CommandRunner implements CommandQueue {
             targets.put(command.id(), each.target());
             if (each.state() == CommandOutbox.State.DONE) {
                 done.add(command);
-            } else {
+            } else if (each.state() == CommandOutbox.State.QUEUED) {
+                // One refused before, beside others the tracker's limit kept waiting, stays so.
                 left.add(command);
             }
         }
         final Judgment judged;
         try {
-            judged = store.judgment(new CommandGroup(group, left, outbox.story(group)));
+            judged = judged(group, left);
         } catch (final RuntimeException refused) {
-            final Command first = left.getFirst();
-            final List<Command> rest = left.subList(1, left.size());
-            try {
-                if (answered && outbox.fresh(group) && outbox.story(group).isEmpty()) {
-                    // A window's save refused before anything began, and the caller is answered:
-                    // nothing stays. A run's stays refused, since the run keeps its event under
-                    // Needs you under this group, which the owner account saves again.
-                    outbox.unqueue(group);
-                } else {
-                    // A group recovered or sent again: kept for the owner account, never dropped.
-                    outbox.begin(first.id());
-                    outbox.refused(first.id(), refused, false, null);
-                }
-            } catch (final RuntimeException unkept) {
-                LOG.warn(
-                        "Group {} was refused at its judgment, but the outbox could not be"
-                                + " written, so it may still be sent: {}",
-                        LogText.of(group),
-                        cause(unkept));
-                return new CommandOutcome.Held(
-                        done,
-                        left,
-                        "The save was refused, but the outbox kept it; it may still be sent.",
-                        true);
-            }
-            return new CommandOutcome.Refused(first, refused, false, done, rest);
+            return unjudged(group, answered, refused, done, left);
         }
         if (naming != null) {
             naming.before(left);
@@ -1736,8 +1734,100 @@ final class CommandRunner implements CommandQueue {
                     Set.of(),
                     "The outbox could not be written; the save waits for the owner account.");
         }
-        return written(new Run(group, judged, left, targets, done, created, naming, moving), read);
+        return written(
+                new Run(
+                        group,
+                        judged,
+                        left,
+                        targets,
+                        done,
+                        created,
+                        naming,
+                        moving,
+                        !outbox.story(group).isEmpty(),
+                        answered,
+                        new ArrayList<>()),
+                read);
     }
+
+    /**
+     * The store's judgment of the commands left; a limit of the tracker met by its reading that
+     * asks for no more than the shortest wait is waited for here, once, and told to nobody.
+     */
+    private Judgment judged(final String group, final List<Command> left) {
+        final CommandGroup of = new CommandGroup(group, left, outbox.story(group));
+        try {
+            return store.judgment(of);
+        } catch (final StoreException.RateLimited limited) {
+            if (!paused(limited.retryAfter())) {
+                throw limited;
+            }
+            return store.judgment(of);
+        }
+    }
+
+    /**
+     * Ends a group whose rules could not be judged or refused it, before anything of it was begun:
+     * one the tracker limited waits and is sent again, one whose caller waits for this answer
+     * leaves as refused, and any other is kept for the owner account.
+     */
+    private CommandOutcome unjudged(
+            final String group,
+            final boolean answered,
+            final RuntimeException refused,
+            final List<Command> done,
+            final List<Command> left) {
+        final Command first = left.getFirst();
+        final List<Command> rest = left.subList(1, left.size());
+        final boolean ofRun = !outbox.story(group).isEmpty();
+        final StoreException.@Nullable RateLimited limited =
+                !ofRun && refused instanceof StoreException.RateLimited limit ? limit : null;
+        unforeseen(group, refused);
+        try {
+            if (limited != null) {
+                outbox.begin(ids(left), Map.of());
+                return waiting(
+                        group,
+                        done,
+                        left,
+                        Map.of(),
+                        outbox.waitFor(ids(left), pause(limited.retryAfter())),
+                        limited);
+            }
+            if (ofRun) {
+                // A run's stays refused, since the run keeps its event under Needs you under this
+                // group, which the owner account saves again.
+                outbox.begin(first.id());
+                outbox.refused(first.id(), refused, false, null);
+            } else if (answered && outbox.fresh(group)) {
+                outbox.refuse(group, refused);
+            } else {
+                // A group recovered or sent again: kept for the owner account, never dropped.
+                outbox.begin(ids(left), Map.of());
+                outbox.end(
+                        left.stream()
+                                .map(c -> new CommandOutbox.Failed(c.id(), refused, false, false))
+                                .toList(),
+                        List.of(),
+                        null);
+            }
+        } catch (final RuntimeException unkept) {
+            LOG.warn(
+                    "Group {} was refused at its judgment, but the outbox could not be"
+                            + " written, so it may still be sent: {}",
+                    LogText.of(group),
+                    cause(unkept));
+            return new CommandOutcome.Held(
+                    done,
+                    left,
+                    "The save was refused, but the outbox kept it; it may still be sent.",
+                    true);
+        }
+        return new CommandOutcome.Refused(first, refused, false, done, rest);
+    }
+
+    /** A command of a run that does not stand, with what refused it and whether it may stand. */
+    private record Stopped(Command command, Throwable why, boolean may) {}
 
     /**
      * One run of a group's commands begun on disk, with what of it stands so far.
@@ -1750,6 +1840,10 @@ final class CommandRunner implements CommandQueue {
      * @param created what each create written made, by its command's id
      * @param naming what names a task's group on its items, or null
      * @param moving the plan's events of each command's moves, by its id
+     * @param ofRun whether a story's run saves the group: it repairs its own, so nothing of it is
+     *     sent again behind it
+     * @param answered whether its caller waits for this very answer
+     * @param stopped the commands refused or held in this run, in their order
      */
     private record Run(
             String group,
@@ -1759,7 +1853,10 @@ final class CommandRunner implements CommandQueue {
             List<Command> done,
             Map<String, CommandOutcome.Created> created,
             @Nullable Naming naming,
-            Map<String, CommandOutbox.PlanDue> moving) {
+            Map<String, CommandOutbox.PlanDue> moving,
+            boolean ofRun,
+            boolean answered,
+            List<Stopped> stopped) {
 
         String target(final Command command) {
             return Objects.requireNonNull(targets.get(command.id()));
@@ -1792,18 +1889,19 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Writes a group's commands begun on disk with the store's one call for them, and ends each on
-     * disk by its own outcome: those that stand done at once, a conflict refused for the owner
-     * account, a failure refused or held as the board shows it, one never sent put back to wait. A
-     * busy store is tried again for what it did not send; what it still does not send is held.
+     * disk by its own outcome: those that stand done at once, a conflict refused, a failure refused
+     * or held as the board shows it. One never sent that stands without those refused is sent at
+     * once; what the tracker's limit or a busy store turned away waits and is sent again by itself.
      */
     private CommandOutcome written(final Run run, final boolean read) {
         final Set<String> written = new LinkedHashSet<>();
         List<Command> pending = run.left();
         int busy = 0;
+        boolean paused = false;
         while (true) {
             final GroupWritten answer;
             try {
-                answer = call(run.judged(), pending);
+                answer = call(run, pending);
             } catch (final Error error) {
                 // Left begun on disk: the next open settles each against what the tracker holds.
                 return new CommandOutcome.Refused(
@@ -1826,6 +1924,10 @@ final class CommandRunner implements CommandQueue {
                     }
                 } else {
                     rest.add(command);
+                    if (each instanceof CommandWritten.Partly made && made.created() != null) {
+                        // The item stands though not all of it does: its caller is told of it.
+                        run.created().put(command.id(), made.created());
+                    }
                     if (each == null) {
                         // A store that answers nothing for a command it was sent leaves it unknown.
                         by.put(
@@ -1842,7 +1944,16 @@ final class CommandRunner implements CommandQueue {
                 run.done().addAll(stand);
                 stand.forEach(command -> written.add(run.target(command)));
                 try {
-                    outbox.done(ids(stand), run.created());
+                    final @Nullable Board board = answer.board();
+                    outbox.done(
+                            ids(stand),
+                            run.created(),
+                            board == null
+                                    ? null
+                                    : new CommandOutbox.Left(
+                                            run.group(),
+                                            board.revision().value(),
+                                            left(board, run.targets().values())));
                 } catch (final RuntimeException unkept) {
                     // They stand: the next open finds them begun, settles them as done as the
                     // board shows them, and hands a task's on with its record due. A record
@@ -1865,251 +1976,433 @@ final class CommandRunner implements CommandQueue {
                 }
             }
             if (rest.isEmpty()) {
-                return new CommandOutcome.Done(read ? after(answer, written) : null, run.created());
+                return stopped(run, answer, written, read);
             }
             final List<Command> unsent =
                     rest.stream().filter(command -> unsent(by.get(command.id()))).toList();
-            final @Nullable RuntimeException busyWhy = busy(rest, by);
-            if (busyWhy != null && unsent.size() == rest.size() && ++busy < BUSY_TRIES) {
+            if (busy(rest, by) != null && unsent.size() == rest.size() && ++busy < BUSY_TRIES) {
                 // Nothing of these was written: each is still begun, and sent again.
                 pending = unsent;
                 continue;
             }
-            final @Nullable CommandOutcome outcome =
-                    ended(run, rest, unsent, by, busyWhy, answer, written);
-            if (outcome != null) {
-                return outcome;
+            if (!paused && !run.ofRun() && limitedAlone(rest, by)) {
+                paused = true;
+                if (paused(Objects.requireNonNull(longest(rest, by)).retryAfter())) {
+                    pending = rest;
+                    continue;
+                }
             }
-            // Every command that failed was found standing: those not sent go now.
-            pending = unsent;
+            final Ending ending = ended(run, rest, by, answer, written);
+            if (ending.outcome() != null) {
+                return ending.outcome();
+            }
+            if (ending.left().isEmpty()) {
+                return stopped(run, answer, written, read);
+            }
+            // What was not sent and stands without those that ended goes now.
+            pending = ending.left();
             busy = 0;
         }
     }
 
     /**
-     * Ends on disk each command of a write that does not stand, by its own outcome, and answers the
-     * group: done when every command found standing, held when the store stayed busy, else refused
-     * for its first command that does not stand. Null when every command that failed was found
-     * standing and some were not sent: they stay begun, and are sent now.
+     * What ending a write's commands came to.
+     *
+     * @param outcome the group's answer, or null while some of it is still to be sent now
+     * @param left the commands still begun, to be sent now
      */
-    private @Nullable CommandOutcome ended(
+    private record Ending(@Nullable CommandOutcome outcome, List<Command> left) {}
+
+    /**
+     * The answer of a group nothing of which waits: written whole, or refused for its first command
+     * that does not stand. A refused one whose caller waits for this answer leaves the held saves,
+     * as its caller is told why; what may stand unseen stays for the person.
+     */
+    private CommandOutcome stopped(
+            final Run run,
+            final GroupWritten answer,
+            final Set<String> written,
+            final boolean read) {
+        if (run.stopped().isEmpty()) {
+            return new CommandOutcome.Done(read ? after(answer, written) : null, run.created());
+        }
+        final @Nullable Board board = after(answer, written);
+        if (run.answered() && !run.ofRun()) {
+            try {
+                outbox.refusedFor(run.group(), board == null ? "" : board.revision().value());
+            } catch (final RuntimeException unkept) {
+                LOG.warn(
+                        "Group {} was refused and its caller told, but it stays held: {}",
+                        LogText.of(run.group()),
+                        cause(unkept));
+            }
+        }
+        return refused(run, false);
+    }
+
+    /** The refusal of a group for its first command that does not stand. */
+    private static CommandOutcome refused(final Run run, final boolean waits) {
+        final Stopped first = run.stopped().getFirst();
+        return new CommandOutcome.Refused(
+                first.command(),
+                first.why(),
+                waits || run.stopped().stream().anyMatch(Stopped::may),
+                run.done(),
+                run.others(first.command()),
+                run.created());
+    }
+
+    /**
+     * Ends on disk each command of a write that does not stand, by its own outcome: found standing,
+     * refused or held; waiting, when the tracker's limit or a busy store turned it away; or to be
+     * sent now, when it was not sent and stands without those that ended.
+     */
+    private Ending ended(
             final Run run,
             final List<Command> rest,
-            final List<Command> unsent,
             final Map<String, CommandWritten> by,
-            final @Nullable RuntimeException busyWhy,
             final GroupWritten answer,
             final Set<String> written) {
-        final StoreException.@Nullable RateLimited limited = limited(run, rest, unsent, by);
-        if (limited != null && busyWhy == null) {
-            return waits(run, rest, limited, answer, written);
-        }
-        // A command that may have written, or one begun before this run, may stand: the board
-        // tells.
+        final List<Command> waits = new ArrayList<>();
+        final Set<String> partly = new HashSet<>();
+        final List<Command> unsent = new ArrayList<>();
+        final List<CommandOutbox.Failed> failed = new ArrayList<>();
         final Set<String> unsure = new LinkedHashSet<>();
         for (final Command command : rest) {
-            if (!unsent.contains(command)
-                    && (mayHaveWritten(by.get(command.id())) || outbox.resumed(command.id()))) {
+            final CommandWritten each = Objects.requireNonNull(by.get(command.id()));
+            final boolean limited = !run.ofRun() && limit(command, each) != null;
+            if (limited || busyWhy(each) != null) {
+                waits.add(command);
+                if (each instanceof CommandWritten.Partly) {
+                    partly.add(command.id());
+                }
+                continue;
+            }
+            final CommandOutbox.@Nullable Failed how = failed(run, command, each);
+            if (how == null) {
+                unsent.add(command);
+                continue;
+            }
+            failed.add(how);
+            if (how.may() || outbox.resumed(command.id())) {
                 unsure.add(run.target(command));
             }
         }
-        final @Nullable Board board = unsure.isEmpty() ? null : readAfter(unsure);
-        @Nullable Command first = null;
-        @Nullable Throwable why = null;
-        boolean may = false;
-        for (final Command command : rest) {
-            if (unsent.contains(command)) {
-                continue;
-            }
-            final CommandWritten each = Objects.requireNonNull(by.get(command.id()));
-            final CommandOutbox.State state;
-            final Throwable cause;
-            try {
-                switch (each) {
-                    case CommandWritten.Conflict conflict -> {
-                        // A new story's target is its repository, no item: it is named by the
-                        // items that moved, as the story an issue it takes left. Every other
-                        // command keeps its target, which its caller tells its refusals by.
-                        final List<String> moved =
-                                command instanceof Command.CreateStory
-                                                && !conflict.items().isEmpty()
-                                        ? conflict.items()
-                                        : List.of(changed(run, command));
-                        outbox.conflict(command.id(), conflict.places(), moved.getFirst());
-                        state = CommandOutbox.State.REFUSED;
-                        cause = new StoreException.Changed(moved);
-                    }
-                    case CommandWritten.Failed failed -> {
-                        state = outbox.refused(command.id(), failed.why(), false, board);
-                        cause = failed.why();
-                    }
-                    case CommandWritten.Unknown unknown -> {
-                        state = outbox.refused(command.id(), unknown.why(), true, board, true);
-                        cause = unknown.why();
-                    }
-                    case CommandWritten.Partly partly -> {
-                        state = outbox.refused(command.id(), partly.why(), true, board);
-                        cause = partly.why();
-                    }
-                    default ->
-                            throw new IllegalStateException(
-                                    "A command that stands or was not sent is ended elsewhere.");
-                }
-            } catch (final RuntimeException unkept) {
-                return unkept(run.group(), unkept, run.done(), run.others(null), written);
-            }
-            if (state == CommandOutbox.State.DONE) {
-                run.done().add(command);
-                written.add(run.target(command));
-                told(run, List.of(command));
-                final Naming naming = run.naming();
-                if (naming != null) {
-                    // Found standing on the board after its call failed: named as one written.
-                    naming.wrote(List.of(command), Map.of());
-                }
-            } else if (first == null) {
-                first = command;
-                why = cause;
-                may = mayHaveWritten(each);
-            }
-        }
-        if (first == null && busyWhy == null && !unsent.isEmpty() && unsent.size() < rest.size()) {
-            return null;
-        }
+        // A command that may have written, or one begun before this run, may stand: the board
+        // tells.
+        final @Nullable Board board = unsure.isEmpty() ? null : lookedUp(unsure);
+        final List<Command> open = new ArrayList<>(unsent);
+        open.addAll(waits);
+        final Map<String, CommandOutbox.State> states;
         try {
-            outbox.requeue(ids(unsent));
+            states = outbox.end(failed, ids(open), board);
+        } catch (final RuntimeException unkept) {
+            return new Ending(
+                    unkept(run.group(), unkept, run.done(), run.others(null), written), List.of());
+        }
+        final List<Command> found = new ArrayList<>();
+        for (final CommandOutbox.Failed each : failed) {
+            final Command command = command(rest, each.id());
+            if (states.get(each.id()) == CommandOutbox.State.DONE) {
+                found.add(command);
+            } else {
+                run.stopped().add(new Stopped(command, each.cause(), each.may()));
+                unforeseen(run.group(), each.cause());
+            }
+        }
+        if (!found.isEmpty()) {
+            run.done().addAll(found);
+            found.forEach(command -> written.add(run.target(command)));
+            told(run, found);
+            final Naming naming = run.naming();
+            if (naming != null) {
+                // Found standing on the board after its call failed: named as one written.
+                naming.wrote(found, Map.of());
+            }
+        }
+        unsent.removeIf(command -> states.containsKey(command.id()));
+        waits.removeIf(command -> states.containsKey(command.id()));
+        if (waits.isEmpty() && (unsent.isEmpty() || unsent.size() < rest.size() && !run.ofRun())) {
+            return new Ending(null, unsent);
+        }
+        if (run.ofRun() || waits.isEmpty()) {
+            return new Ending(unsent(run, by, waits, unsent, answer, written), List.of());
+        }
+        waits.addAll(unsent);
+        return new Ending(waits(run, rest, by, waits, partly, answer, written), List.of());
+    }
+
+    /** How a command of a write that does not stand failed, or null for one not sent. */
+    private static CommandOutbox.@Nullable Failed failed(
+            final Run run, final Command command, final CommandWritten each) {
+        return switch (each) {
+            case CommandWritten.Conflict conflict -> {
+                // A new story's target is its repository, no item: it is named by the items that
+                // moved, as the story an issue it takes left. Every other command keeps its
+                // target, which its caller tells its refusals by.
+                final List<String> moved =
+                        command instanceof Command.CreateStory && !conflict.items().isEmpty()
+                                ? conflict.items()
+                                : List.of(changed(run, command));
+                yield new CommandOutbox.Failed(
+                        command.id(),
+                        new StoreException.Changed(moved),
+                        false,
+                        false,
+                        conflict.places(),
+                        moved.getFirst());
+            }
+            case CommandWritten.Failed failed ->
+                    new CommandOutbox.Failed(command.id(), failed.why(), false, false);
+            case CommandWritten.Unknown unknown ->
+                    new CommandOutbox.Failed(command.id(), unknown.why(), true, true);
+            case CommandWritten.Partly partly ->
+                    new CommandOutbox.Failed(command.id(), partly.why(), true, false);
+            case CommandWritten.NotSent left ->
+                    left.why() == null
+                            ? null
+                            : new CommandOutbox.Failed(command.id(), left.why(), false, false);
+            default -> throw new IllegalStateException("A command that stands is ended elsewhere.");
+        };
+    }
+
+    /**
+     * Holds what a story's run or a store that breaks its word left unsent: a run repairs its own
+     * group, and a store that sends nothing and tells no reason is asked no more.
+     */
+    private CommandOutcome unsent(
+            final Run run,
+            final Map<String, CommandWritten> by,
+            final List<Command> waits,
+            final List<Command> unsent,
+            final GroupWritten answer,
+            final Set<String> written) {
+        final List<Command> open = new ArrayList<>(unsent);
+        open.addAll(waits);
+        try {
+            outbox.requeue(ids(open));
+            if (!run.stopped().isEmpty()) {
+                // Not sent beside a command that did not stand: the run decides both.
+                outbox.hold(run.group(), run.stopped().getFirst().why());
+                after(answer, written);
+                return refused(run, false);
+            }
         } catch (final RuntimeException unkept) {
             return unkept(run.group(), unkept, run.done(), run.others(null), written);
         }
-        if (busyWhy != null) {
-            return held(
-                    run.group(),
-                    busyWhy,
-                    run.done(),
-                    run.others(null),
-                    written,
-                    "The project stayed busy; the save waits for the owner account.");
-        }
-        if (first == null) {
-            if (!unsent.isEmpty()) {
-                return held(
-                        run.group(),
-                        new IllegalStateException("The store left a command of the group unsent."),
-                        run.done(),
-                        run.others(null),
-                        written,
-                        "The store did not send the whole save; it waits for the owner account.");
-            }
-            return new CommandOutcome.Done(after(answer, written), run.created());
-        }
-        if (!unsent.isEmpty()) {
-            try {
-                // Not sent beside a command that did not stand: the owner account decides both.
-                outbox.hold(run.group(), Objects.requireNonNull(why));
-            } catch (final RuntimeException unkept) {
-                return unkept(run.group(), unkept, run.done(), run.others(null), written);
-            }
-        }
-        after(answer, written);
-        return new CommandOutcome.Refused(
-                first, Objects.requireNonNull(why), may, run.done(), run.others(first));
+        final @Nullable RuntimeException busyWhy = busy(waits, by);
+        return held(
+                run.group(),
+                busyWhy != null
+                        ? busyWhy
+                        : new IllegalStateException(
+                                "The store left a command of the group unsent."),
+                run.done(),
+                run.others(null),
+                written,
+                busyWhy != null
+                        ? "The project stayed busy; the save waits for the owner account."
+                        : "The store did not send the whole save; it waits for the owner account.");
+    }
+
+    private static Command command(final List<Command> of, final String id) {
+        return of.stream().filter(each -> each.id().equals(id)).findFirst().orElseThrow();
     }
 
     /**
-     * The tracker's limit that turned away every command of a window's or a task's write, before
-     * writing any of the group, when the group may wait for it: those not sent beside it wait with
-     * it, every command that stands comes before them in the group's order, and the wait is no
-     * longer than the longest a save waits. Null for any other write, which ends as before.
+     * The tracker's limit that turned a command away or cut it off part way, or null for any other
+     * outcome. A create of which a part stands is no such: sent again it would make the item twice.
      */
-    private StoreException.@Nullable RateLimited limited(
-            final Run run,
-            final List<Command> rest,
-            final List<Command> unsent,
-            final Map<String, CommandWritten> by) {
-        if (!outbox.story(run.group()).isEmpty()) {
-            // A run's group is repaired by its run, never sent again behind it.
-            return null;
-        }
-        if (!run.done().isEmpty()) {
-            // Told as partly saved, which the window answers as it does today; sent again here as
-            // well, the rest would stand twice, a made issue among it.
-            return null;
-        }
+    private static StoreException.@Nullable RateLimited limit(
+            final Command command, final CommandWritten each) {
+        final @Nullable Throwable why =
+                switch (each) {
+                    case CommandWritten.Failed failed -> failed.why();
+                    case CommandWritten.NotSent unsent -> unsent.why();
+                    case CommandWritten.Partly partly when !makes(command) ->
+                            partly.why() instanceof StoreException.PartlySaved
+                                            && partly.why().getCause() != null
+                                    ? partly.why().getCause()
+                                    : partly.why();
+                    default -> null;
+                };
+        return why instanceof StoreException.RateLimited limited ? limited : null;
+    }
+
+    private static boolean makes(final Command command) {
+        return command instanceof Command.CreateIssue
+                || command instanceof Command.CreateIdea
+                || command instanceof Command.CreateStory;
+    }
+
+    /** The limit with the longest wait among the commands given, or null for none. */
+    private static StoreException.@Nullable RateLimited longest(
+            final List<Command> rest, final Map<String, CommandWritten> by) {
         StoreException.@Nullable RateLimited longest = null;
         for (final Command command : rest) {
-            if (unsent.contains(command)) {
-                continue;
-            }
-            if (!(by.get(command.id()) instanceof CommandWritten.Failed failed)
-                    || !(failed.why() instanceof StoreException.RateLimited limit)) {
-                return null;
-            }
-            if (longest == null || limit.retryAfter().compareTo(longest.retryAfter()) > 0) {
-                longest = limit;
+            final StoreException.@Nullable RateLimited limited =
+                    limit(command, Objects.requireNonNull(by.get(command.id())));
+            if (limited != null
+                    && (longest == null
+                            || limited.retryAfter().compareTo(longest.retryAfter()) > 0)) {
+                longest = limited;
             }
         }
-        final List<Command> open = run.others(null);
-        final boolean behind =
-                open.equals(run.left().subList(run.left().size() - open.size(), run.left().size()));
-        return longest != null && behind && longest.retryAfter().compareTo(longestWait) <= 0
-                ? longest
-                : null;
+        return longest;
+    }
+
+    /** Whether the tracker's limit alone turned all of these away, with nothing of them written. */
+    private static boolean limitedAlone(
+            final List<Command> rest, final Map<String, CommandWritten> by) {
+        return longest(rest, by) != null
+                && rest.stream()
+                        .allMatch(
+                                command ->
+                                        switch (Objects.requireNonNull(by.get(command.id()))) {
+                                            case CommandWritten.Failed failed ->
+                                                    failed.why()
+                                                            instanceof StoreException.RateLimited;
+                                            case CommandWritten.NotSent unsent -> true;
+                                            default -> false;
+                                        });
     }
 
     /**
-     * Puts every command of a write the tracker limited that does not stand back to wait for the
-     * tracker's wait, and answers the group held until then: nothing of those was written, and the
-     * planner sends them again itself once the wait has passed.
+     * Waits here for a limit of the tracker that asks for no more than the shortest wait, which is
+     * told to nobody; a stop ends the wait, and the save then stays waiting for the next open.
+     *
+     * @return whether it was waited out; false for a longer one and once the runner stops
+     */
+    private boolean paused(final Duration wait) {
+        if (wait.compareTo(shortestWait) > 0) {
+            return false;
+        }
+        final long end = System.nanoTime() + shortestWait.toNanos();
+        synchronized (gate) {
+            while (!stopping) {
+                final long left = end - System.nanoTime();
+                if (left <= 0) {
+                    return true;
+                }
+                try {
+                    TimeUnit.NANOSECONDS.timedWait(gate, left);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private Duration pause(final Duration asked) {
+        return asked.compareTo(shortestWait) < 0 ? shortestWait : asked;
+    }
+
+    /**
+     * Puts the commands the tracker's limit or a busy store turned away, and those not sent behind
+     * them, back to wait, on the versions the part of the group that stands left, and answers the
+     * group held until then: only what is missing is sent again, by the planner itself.
      */
     private CommandOutcome waits(
             final Run run,
             final List<Command> rest,
-            final StoreException.RateLimited limited,
+            final Map<String, CommandWritten> by,
+            final List<Command> open,
+            final Set<String> partly,
             final GroupWritten answer,
             final Set<String> written) {
-        final Duration wait =
-                limited.retryAfter().compareTo(shortestWait) < 0
-                        ? shortestWait
-                        : limited.retryAfter();
+        final List<Command> waits = rest.stream().filter(open::contains).toList();
+        final Set<String> touched = new LinkedHashSet<>(written);
+        waits.stream()
+                .filter(command -> partly.contains(command.id()))
+                .forEach(command -> touched.add(run.target(command)));
+        final @Nullable Board board = partly.isEmpty() ? after(answer, written) : lookedUp(touched);
+        final StoreException.@Nullable RateLimited limit = longest(waits, by);
         final java.time.Instant until;
         try {
-            until = outbox.waitFor(ids(rest), wait);
+            final Map<String, org.fuin.porelo.planner.store.Version> left = new HashMap<>();
+            left(board, touched)
+                    .forEach(
+                            (item, version) ->
+                                    left.put(
+                                            item,
+                                            new org.fuin.porelo.planner.store.Version(version)));
+            outbox.rejudge(ids(waits), left);
+            until =
+                    outbox.waitFor(
+                            ids(waits),
+                            limit == null
+                                    ? shortestWait.multipliedBy(BUSY_WAITS)
+                                    : pause(limit.retryAfter()),
+                            partly);
         } catch (final RuntimeException unkept) {
             return unkept(run.group(), unkept, run.done(), run.others(null), written);
         }
+        final CommandOutcome waiting =
+                waiting(
+                        run.group(),
+                        run.done(),
+                        run.others(null),
+                        run.created(),
+                        until,
+                        limit == null ? Objects.requireNonNull(busy(waits, by)) : limit);
+        return run.stopped().isEmpty() ? waiting : refused(run, true);
+    }
+
+    /** Has a group put back to wait run again once its wait passed, and answers it held so long. */
+    private CommandOutcome waiting(
+            final String group,
+            final List<Command> done,
+            final List<Command> unsent,
+            final Map<String, CommandOutcome.Created> created,
+            final java.time.Instant until,
+            final RuntimeException why) {
         LOG.info(
-                "Group {} of project {} waits for the tracker until {}: {}",
-                LogText.of(run.group()),
+                "Group {} of project {} waits until {}: {}",
+                LogText.of(group),
                 LogText.of(outbox.project()),
                 until,
-                cause(limited));
+                cause(why));
         waited.run();
-        after(answer, written);
         return new CommandOutcome.Held(
-                run.done(),
-                run.others(null),
-                "The tracker limited its calls; the save waits and is sent again after "
+                done,
+                unsent,
+                (why instanceof StoreException.RateLimited
+                                ? "The tracker limited its calls; "
+                                : "The project stayed busy; ")
+                        + (done.isEmpty() ? "the save" : "the rest of the save")
+                        + " waits and is sent again after "
                         + until.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
                         + ".",
                 true,
-                run.created(),
+                created,
                 until);
     }
 
+    /** Logs a failure nobody foresaw once, with the save's id, its class, words and frames. */
+    private void unforeseen(final String group, final Throwable why) {
+        final @Nullable Throwable unforeseen = CommandOutbox.Why.unforeseen(why);
+        if (unforeseen != null) {
+            UnforeseenLog.save(LOG, outbox.project(), group, unforeseen);
+        }
+    }
+
     /**
-     * The store's write of the commands given; a failure it throws instead of answering is that of
-     * its first command when refused before writing, and leaves every command unknown otherwise.
+     * The store's write of the commands given; a failure it throws instead of answering is the
+     * whole call's: every command is refused for it when it came before writing, and unknown
+     * otherwise. A run's group is refused at its first command, the others waiting behind it.
      */
-    private GroupWritten call(final Judgment judged, final List<Command> pending) {
+    private GroupWritten call(final Run run, final List<Command> pending) {
         try {
-            return store.write(judged, pending);
+            return store.write(run.judged(), pending);
         } catch (final RuntimeException failed) {
             final List<CommandWritten> each = new ArrayList<>();
             final boolean before = StoreException.refusedBeforeWriting(failed);
             for (final Command command : pending) {
                 if (!before) {
                     each.add(new CommandWritten.Unknown(command.id(), failed));
-                } else if (each.isEmpty()) {
+                } else if (each.isEmpty() || !run.ofRun()) {
                     each.add(new CommandWritten.Failed(command.id(), failed));
                 } else {
                     each.add(new CommandWritten.NotSent(command.id()));
@@ -2145,11 +2438,6 @@ final class CommandRunner implements CommandQueue {
             }
         }
         return null;
-    }
-
-    /** Whether a command may stand at the store in part or whole. */
-    private static boolean mayHaveWritten(final @Nullable CommandWritten each) {
-        return each instanceof CommandWritten.Unknown || each instanceof CommandWritten.Partly;
     }
 
     /** The board after a write: the one its answer carries, or the items written read again. */
@@ -2224,6 +2512,16 @@ final class CommandRunner implements CommandQueue {
             return store.readAfter(Set.copyOf(written));
         } catch (final RuntimeException unread) {
             LOG.warn("Reading the items written again failed: {}", cause(unread));
+            return null;
+        }
+    }
+
+    /** Reads afresh the items of commands that may stand; null when the read fails. */
+    private @Nullable Board lookedUp(final Set<String> items) {
+        try {
+            return store.lookUp(Set.copyOf(items));
+        } catch (final RuntimeException unread) {
+            LOG.warn("Looking up the items of a save in doubt failed: {}", cause(unread));
             return null;
         }
     }

@@ -737,9 +737,9 @@ class HeldSavesEndpointTest {
     }
 
     @Test
-    void aResendTheStoreStaysBusyForStaysOnTheBoardAsHeld() throws Exception {
-        // Harm: a resent save the store was too busy for waits queued, off the board, where the
-        // person can neither see nor drop it.
+    void aResendTheStoreStaysBusyForIsToldAsWaitingAndNeverAsHeld() throws Exception {
+        // Harm: a resent save the store was too busy for told as held, so the person sends it a
+        // second time though the planner sends it by itself, or told nowhere.
         keptRefused(outbox());
         writing = new StoreException.Busy("porelo-store");
 
@@ -747,11 +747,20 @@ class HeldSavesEndpointTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:Busy"));
 
-        final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
-        assertThat(ids(shown)).as("still on the board").containsExactly(WINDOW);
-        assertThat(shown.path(0).path("commands").path(0).path("state").asText())
-                .as("held, waiting for the person")
-                .isEqualTo("HELD");
+        assertThat(ids(held(changes.subscribe("alpha").firstFrame())))
+                .as("no more for the person to decide")
+                .isEmpty();
+        assertThat(HeldSaveLines.pending(given, current, java.util.Optional.empty()))
+                .as("shown on the board as a save that waits")
+                .singleElement()
+                .satisfies(
+                        waits -> {
+                            assertThat(waits.id()).isEqualTo(WINDOW);
+                            assertThat(waits.state())
+                                    .isEqualTo(
+                                            org.fuin.porelo.planner.app.answers.PendingSave
+                                                    .StateEnum.QUEUED);
+                        });
     }
 
     @Test

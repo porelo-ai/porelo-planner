@@ -216,6 +216,47 @@ class BatchesTest {
                 .containsExactly(Map.entry(ref, parts()));
     }
 
+    // Harm: a person changes why a closed issue was closed, is told it is saved, and the reason is
+    // written nowhere.
+    @Test
+    void aReasonAloneOfAClosedIssueIsWrittenOnceAsItsComment() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Rejected");
+        rig.tracker.asPerson(
+                ref,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.NOT_PLANNED;
+                });
+        final Writes.Reason reason = new Writes.Reason("Rejected", "Built elsewhere");
+        final Command.Write write =
+                new Command.Write(
+                        "reason",
+                        ref.value(),
+                        new Writes(
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(ref.value(), reason),
+                                Map.of()),
+                        Basis.none(),
+                        Recheck.none());
+
+        final Batch batch = only(plans(ref).plan(write));
+
+        assertThat(batch.commands())
+                .as("the comment with the reason alone")
+                .containsExactly(
+                        new AddComment(
+                                batch.commands().getFirst().id(),
+                                ref,
+                                ClosingComment.write(reason)));
+        rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        assertThat(plans(ref).plan(write).unchanged())
+                .as("sent again, it writes nothing")
+                .containsExactly("reason");
+    }
+
     // Harm: a worker write guarded on the whole issue conflicts with every unrelated change.
     @Test
     void aWorkerWriteIsOneFieldGuardedOnThatField() {

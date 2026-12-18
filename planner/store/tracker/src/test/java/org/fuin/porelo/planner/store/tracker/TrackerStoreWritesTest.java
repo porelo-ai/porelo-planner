@@ -397,6 +397,116 @@ class TrackerStoreWritesTest {
     }
 
     @Test
+    void aMoveTheLimitLeftUnsentBesideAWrittenOneKeepsTheTrackersWait() {
+        // Harm: the rest of a save partly written loses the wait, so nobody knows when it may be
+        // sent and it is given up.
+        final IssueRef other = boards.memory.seed("The other issue", "Idea");
+        store.board();
+        secondBatchAnswers(
+                unsent ->
+                        new BatchResult.NotWritten(
+                                unsent.batch(),
+                                null,
+                                new Failure.RateLimited(Duration.ofSeconds(30), "Too many.")));
+
+        final GroupWritten written =
+                save(move(TrackerBoards.ISSUE_ID, "Backlog"), move(idOf(other), "Backlog"));
+
+        assertThat(written.commands().get(0))
+                .as("the move sent")
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(written.commands().get(1))
+                .as("the move not sent")
+                .isInstanceOfSatisfying(
+                        CommandWritten.NotSent.class,
+                        unsent ->
+                                assertThat(unsent.why())
+                                        .as("why it was not sent")
+                                        .isInstanceOfSatisfying(
+                                                StoreException.RateLimited.class,
+                                                limit ->
+                                                        assertThat(limit.retryAfter())
+                                                                .as("the tracker's wait")
+                                                                .isEqualTo(
+                                                                        Duration.ofSeconds(30))));
+    }
+
+    @Test
+    void aRateLimitMetByTheRulesReadKeepsTheTrackersWait() {
+        // Harm: the wait is lost when the limit meets the read before the write, so the save is
+        // given up or sent into the limit again.
+        final IssueRef blocker = boards.memory.seed("The blocker", "Idea");
+        boards.memory.asPerson(
+                boards.issue, entry -> entry.blockedBy = new ArrayList<>(List.of(blocker)));
+        store.board();
+        boards.memory.failNextRead(
+                new Failure.RateLimited(Duration.ofSeconds(30), "Too many calls."));
+
+        assertThatThrownBy(() -> save(moveReadingBlockers(TrackerBoards.ISSUE_ID, "Backlog")))
+                .as("the save whose rules could not be read")
+                .isInstanceOfSatisfying(
+                        StoreException.RateLimited.class,
+                        refused ->
+                                assertThat(refused.retryAfter())
+                                        .as("the tracker's wait")
+                                        .isEqualTo(Duration.ofSeconds(30)));
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Idea");
+    }
+
+    @Test
+    void aRateLimitMetByTheCommentsReadKeepsTheTrackersWait() {
+        // Harm: a closing reason costs a read of the comments, and the limit met there loses its
+        // wait.
+        store.board();
+        boards.memory.failNextRead(
+                new Failure.RateLimited(Duration.ofSeconds(30), "Too many calls."));
+        final Command.Write reject =
+                new Command.Write(
+                        "reject",
+                        TrackerBoards.ISSUE_ID,
+                        new Writes(
+                                Map.of(TrackerBoards.ISSUE_ID, "Rejected"),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of(
+                                        TrackerBoards.ISSUE_ID,
+                                        new Writes.Reason("Rejected", "Not needed")),
+                                Map.of()),
+                        Basis.none(),
+                        Recheck.none());
+
+        assertThatThrownBy(() -> save(reject))
+                .as("the save whose comments could not be read")
+                .isInstanceOfSatisfying(
+                        StoreException.RateLimited.class,
+                        refused ->
+                                assertThat(refused.retryAfter())
+                                        .as("the tracker's wait")
+                                        .isEqualTo(Duration.ofSeconds(30)));
+    }
+
+    @Test
+    void aWrittenMoveWhoseAnswerCannotBeLaidOnTheBoardIsStillToldWritten() {
+        // Harm: the tracker wrote the move, but a fault of the planner's own after it tells the
+        // save as refused, and the caller sends it, or a new issue, a second time.
+        store.board();
+        boards.executeAnswered.set(
+                results -> {
+                    store.retire();
+                    return results;
+                });
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Backlog"));
+
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(written.board()).as("no board is answered").isNull();
+    }
+
+    @Test
     void aSaveDuringAWholeReadShowsAsSavedWhenTheReadLands() {
         // Harm: a whole read that began before a save lays the older issue over the saved one.
         store.board();

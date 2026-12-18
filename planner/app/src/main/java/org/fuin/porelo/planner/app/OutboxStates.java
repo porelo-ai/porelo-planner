@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.app.CommandOutbox.Try;
 import org.fuin.porelo.planner.app.CommandOutbox.Why;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
@@ -50,6 +51,21 @@ final class OutboxStates {
         final List<Try> sorted = new ArrayList<>(tries);
         sorted.sort(java.util.Comparator.comparing(Try::at));
         return List.copyOf(sorted);
+    }
+
+    /**
+     * The commands of a group each one cannot stand without, by its id: those the group names for
+     * it, else every one before it.
+     */
+    static Map<String, List<String>> needs(final CommandGroup group) {
+        final Map<String, List<String>> needs = new LinkedHashMap<>();
+        final List<String> before = new ArrayList<>();
+        for (final Command command : group.commands()) {
+            final @Nullable List<String> named = group.needs().get(command.id());
+            needs.put(command.id(), named == null ? List.copyOf(before) : named);
+            before.add(command.id());
+        }
+        return needs;
     }
 
     static Entry entry(
@@ -575,7 +591,11 @@ final class OutboxStates {
                                     entry.why().equals(Why.NONE) ? null : entry.why().failure(),
                                     entry.why().places(),
                                     entry.changes(),
-                                    entry.judged()));
+                                    entry.judged(),
+                                    entry.why().thrown(),
+                                    entry.state() == State.QUEUED
+                                            && entry.resumed()
+                                            && entry.waits()));
         }
         final List<Group> groups = new ArrayList<>();
         byGroup.forEach(

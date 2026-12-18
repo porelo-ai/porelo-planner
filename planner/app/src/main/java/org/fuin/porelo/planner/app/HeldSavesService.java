@@ -309,7 +309,7 @@ public class HeldSavesService {
                                             t.state() == CommandOutbox.State.REFUSED
                                                     || t.state() == CommandOutbox.State.HELD)
                             .findFirst();
-            if (stopped.isPresent()) {
+            if (stopped.isPresent() && HeldSaveLines.stopped(group)) {
                 final org.fuin.porelo.planner.core.work.@Nullable SaveFailure why =
                         stopped.get().why();
                 return new org.fuin.porelo.planner.app.answers.SaveState(
@@ -322,15 +322,12 @@ public class HeldSavesService {
                         null,
                         items);
             }
-            final boolean saving =
-                    group.commands().stream()
-                            .anyMatch(t -> t.state() == CommandOutbox.State.IN_FLIGHT);
             final boolean written =
                     group.commands().stream().allMatch(t -> t.state() == CommandOutbox.State.DONE);
             if (!written) {
                 return new org.fuin.porelo.planner.app.answers.SaveState(
                         id,
-                        saving
+                        HeldSaveLines.saving(group)
                                 ? org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING
                                 : org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED,
                         null,
@@ -468,11 +465,17 @@ public class HeldSavesService {
             "The tracker did not say whether the save was written; the planner sent it again on"
                     + " its own, and it was written.";
 
+    /** Fixed words for a held save that left on its own, with nothing of it left to write. */
+    static final String NOT_NEEDED =
+            "Nothing of the save was left to write: the board shows it already, or a later change"
+                    + " replaced it.";
+
     private static @Nullable String note(final CommandOutbox.Note note) {
         return switch (note) {
             case NONE -> null;
             case FOUND -> FOUND_WRITTEN;
             case RESENT -> SENT_AGAIN;
+            case NEEDLESS -> NOT_NEEDED;
         };
     }
 

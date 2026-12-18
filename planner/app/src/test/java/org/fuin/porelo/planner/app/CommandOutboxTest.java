@@ -621,11 +621,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":10", "\"format\":11");
+        edit("\"format\":11", "\"format\":12");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":11", "\"format\":10");
+        edit("\"format\":12", "\"format\":11");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
@@ -696,10 +696,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":10", "\"format\":10,\"extra\":1"),
-                        good.replace("\"format\":10", "\"format\":10,\"format\":10"),
+                        good.replace("\"format\":11", "\"format\":11,\"extra\":1"),
+                        good.replace("\"format\":11", "\"format\":11,\"format\":11"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":10", "\"format\":1"),
+                        good.replace("\"format\":11", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -745,13 +745,19 @@ class CommandOutboxTest {
         // Harm: free words of an exception, which may quote local paths or secrets, kept on disk.
         final CommandOutbox.Why other =
                 CommandOutbox.Why.of(new IllegalStateException("/home/someone/secret"));
-        assertThat(other).isEqualTo(new CommandOutbox.Why("NotOffered", "", ""));
+        assertThat(other)
+                .as("the failure's class and none of its words")
+                .isEqualTo(
+                        new CommandOutbox.Why(
+                                "NotOffered", "", "", List.of(), "IllegalStateException"));
         assertThat(
                         CommandOutbox.Why.of(
                                 new StoreException.Fault(
                                         "porelo-lib", new IllegalStateException("A rule broke."))))
                 .as("a fault of the planner's own, a kind the window is not told")
-                .isEqualTo(new CommandOutbox.Why("NotOffered", "", ""));
+                .isEqualTo(
+                        new CommandOutbox.Why(
+                                "NotOffered", "", "", List.of(), "IllegalStateException"));
         final CommandOutbox.Why changed =
                 CommandOutbox.Why.of(new StoreException.Changed(List.of("AA1")));
         assertThat(changed).isEqualTo(new CommandOutbox.Why("Changed", "AA1", ""));
@@ -1488,7 +1494,7 @@ class CommandOutboxTest {
         upgraded.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":10", "\"untold\":false");
+                .contains("\"format\":11", "\"untold\":false");
     }
 
     @Test
@@ -1672,7 +1678,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":10", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
+                .contains("\"format\":11", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -1913,10 +1919,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":10");
+        assertThat(text).as("written in the new form").contains("\"format\":11");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":10", "\"format\":2"),
+                        text.replace("\"format\":11", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -2112,7 +2118,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file()));
-        assertThat(former.get("format").asInt()).as("written in form 10").isEqualTo(10);
+        assertThat(former.get("format").asInt()).as("written in form 11").isEqualTo(11);
         former.put("format", 4);
         former.remove("recordsDue");
         planless(former);
@@ -2131,7 +2137,7 @@ class CommandOutboxTest {
         assertThat(again.waiting()).containsExactly("g1");
         final CommandOutbox.Document written =
                 WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
-        assertThat(written.format()).as("written in the new form").isEqualTo(10);
+        assertThat(written.format()).as("written in the new form").isEqualTo(11);
         assertThat(written.recordsDue()).as("with no record due").isEmpty();
         assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
     }
@@ -2230,7 +2236,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":10");
+                .contains("\"format\":11");
 
         for (final String forged : List.of(waited, refusedWaiting())) {
             Files.writeString(file(), forged);
@@ -2270,8 +2276,50 @@ class CommandOutboxTest {
                         });
     }
 
+    /** Takes a file back to form 10: nothing that tells how a save or a command ended by itself. */
+    static void formTen(final tools.jackson.databind.node.ObjectNode document) {
+        document.remove("ended");
+        final tools.jackson.databind.JsonNode written = document.get("written");
+        if (written != null) {
+            written.values()
+                    .forEach(
+                            each ->
+                                    ((tools.jackson.databind.node.ObjectNode) each)
+                                            .remove(
+                                                    List.of(
+                                                            "number", "caller", "why", "before",
+                                                            "after", "refused")));
+        }
+        document.get("entries")
+                .values()
+                .forEach(
+                        each -> {
+                            ((tools.jackson.databind.node.ObjectNode) each)
+                                    .remove(List.of("begun", "needs"));
+                            ((tools.jackson.databind.node.ObjectNode) each.get("why"))
+                                    .remove("thrown");
+                            final tools.jackson.databind.JsonNode tries = each.get("tries");
+                            if (tries != null) {
+                                tries.values()
+                                        .forEach(
+                                                tried -> {
+                                                    ((tools.jackson.databind.node.ObjectNode) tried)
+                                                            .remove(
+                                                                    List.of(
+                                                                            "lookedUp",
+                                                                            "matches",
+                                                                            "outcomes"));
+                                                    ((tools.jackson.databind.node.ObjectNode)
+                                                                    tried.get("why"))
+                                                            .remove("thrown");
+                                                });
+                            }
+                        });
+    }
+
     /** Takes a file back to form 8: no begin and no untold mark on its tries. */
     private static void begunless(final tools.jackson.databind.node.ObjectNode document) {
+        formTen(document);
         document.get("entries")
                 .values()
                 .forEach(
@@ -2444,7 +2492,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":10", "\"name\":true,\"plan\":false");
+                .contains("\"format\":11", "\"name\":true,\"plan\":false");
     }
 
     /** A file whose command is refused for the owner account and yet waits for the tracker. */

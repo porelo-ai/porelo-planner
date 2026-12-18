@@ -105,7 +105,8 @@ final class OutboxFile {
         }
         if (format.intValue() < 8 && !upgraded(tree, format.intValue())
                 || format.intValue() < 9 && !begunless(tree)
-                || format.intValue() < FORMAT && !noteless(tree)) {
+                || format.intValue() < 10 && !noteless(tree)
+                || format.intValue() < FORMAT && !unnumbered(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -299,6 +300,80 @@ final class OutboxFile {
         return true;
     }
 
+    /**
+     * Reads a file of form 10 or earlier as this form: no group that ended had a number, a caller,
+     * a reason or states, so the numbers begin after it; no reason named a failure's class; no
+     * command kept when it began, and each could not stand without every one of its group before
+     * it; no try was looked up or ended more commands than its own.
+     *
+     * @return false when the file holds what its form did not keep
+     */
+    static boolean unnumbered(final JsonNode tree) {
+        if (!(tree instanceof ObjectNode document) || document.has("ended")) {
+            return false;
+        }
+        document.put("ended", 0L);
+        for (final JsonNode each : document.get("written").values()) {
+            if (!(each instanceof ObjectNode saved) || saved.has("number")) {
+                return false;
+            }
+            saved.put("number", 0L);
+            saved.put("caller", "");
+            saved.set("why", WorkRecord.JSON.valueToTree(Why.NONE));
+            saved.putObject("before");
+            saved.putObject("after");
+            saved.putArray("refused");
+        }
+        final List<JsonNode> lists = new ArrayList<>();
+        lists.add(tree.get("entries"));
+        final JsonNode kept = tree.get("earlier");
+        if (kept != null && kept.isArray()) {
+            kept.values().forEach(each -> lists.add(each.get("entries")));
+        }
+        for (final JsonNode list : lists) {
+            if (list == null || !list.isArray()) {
+                return false;
+            }
+            final java.util.Map<JsonNode, List<JsonNode>> groups = new java.util.HashMap<>();
+            for (final JsonNode entry : list.values()) {
+                if (!(entry instanceof ObjectNode command)
+                        || command.has("begun")
+                        || command.has("needs")
+                        || !unthrown(command.get("why"))
+                        || command.get("group") == null
+                        || command.get("id") == null
+                        || command.get("tries") == null) {
+                    return false;
+                }
+                command.set("begun", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
+                final List<JsonNode> before =
+                        groups.computeIfAbsent(command.get("group"), id -> new ArrayList<>());
+                command.putArray("needs").addAll(before);
+                before.add(command.get("id"));
+                for (final JsonNode each : command.get("tries").values()) {
+                    if (!(each instanceof ObjectNode tried)
+                            || tried.has("lookedUp")
+                            || !unthrown(tried.get("why"))) {
+                        return false;
+                    }
+                    tried.put("lookedUp", false);
+                    tried.putArray("matches");
+                    tried.putObject("outcomes");
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Gives a reason of an earlier form no failure's class; false for one not of that form. */
+    private static boolean unthrown(final @Nullable JsonNode why) {
+        if (!(why instanceof ObjectNode reason) || reason.has("thrown")) {
+            return false;
+        }
+        reason.put("thrown", "");
+        return true;
+    }
+
     /** Gives each try of form 2 no forge's answer; false for tries not of that form. */
     static boolean answerless(final @Nullable JsonNode tries) {
         if (tries == null || !tries.isArray()) {
@@ -342,15 +417,17 @@ final class OutboxFile {
             order(each.entries(), ids, groups, false, each.source().repository());
         }
         marked(document.recordsDue(), document.entries());
-        saved(document.written());
+        saved(document.written(), document.ended(), document.source().repository());
     }
 
     /**
-     * Checks the groups kept written: each once, at most {@link CommandOutbox#MOST_WRITTEN}, its
+     * Checks the groups kept as ended: each once, at most {@link CommandOutbox#MOST_WRITTEN}, its
      * window a window's id or empty, its revision bounded, naming items as a store answers them and
-     * versions only of those items.
+     * versions only of those items, its number none given since, and the commands of a refused one
+     * its own.
      */
-    static void saved(final List<CommandOutbox.Saved> written) {
+    static void saved(
+            final List<CommandOutbox.Saved> written, final long ended, final String repository) {
         if (written.size() > CommandOutbox.MOST_WRITTEN) {
             throw new IllegalArgumentException("too many groups kept written");
         }
@@ -372,6 +449,26 @@ final class OutboxFile {
                     || !each.left().values().stream().allMatch(OutboxFile::item)) {
                 throw new IllegalArgumentException("a group kept written naming no item");
             }
+            if (each.number() < 0 || each.number() > ended) {
+                throw new IllegalArgumentException(
+                        "a group kept written with no number of its own");
+            }
+            if (!each.caller().isEmpty()) {
+                CommandGroup.task(each.caller());
+            }
+            if (each.stopped() ? !each.why().sound() : !each.refused().isEmpty()) {
+                throw new IllegalArgumentException("a reason out of place");
+            }
+            if (!each.before().keySet().stream().allMatch(OutboxFile::item)
+                    || !each.after().keySet().stream().allMatch(OutboxFile::item)) {
+                throw new IllegalArgumentException("a state of no item");
+            }
+            for (final Entry refused : each.refused()) {
+                if (!refused.group().equals(each.group()) || !refused.stopped()) {
+                    throw new IllegalArgumentException("a refused command of another group");
+                }
+            }
+            order(each.refused(), new HashSet<>(), new HashSet<>(), false, repository);
         }
     }
 
@@ -419,8 +516,9 @@ final class OutboxFile {
 
     /**
      * Checks the commands' groups: each whole and once, each command once, a command's changes of
-     * its kind, and the states in an order the outbox makes: the done first, then at most one
-     * begun, refused or held, then waiting ones, or held ones behind a refused or held one.
+     * its kind, and the states as the outbox makes them: a command that cannot stand without an
+     * earlier one of its group neither waits nor is begun once that one was refused or is held, and
+     * is begun only with it or after it stands.
      */
     static void order(
             final List<Entry> list,
@@ -429,7 +527,7 @@ final class OutboxFile {
             final boolean runs,
             final String repository) {
         String group = null;
-        State stop = null;
+        final java.util.Map<String, State> before = new java.util.HashMap<>();
         for (final Entry entry : list) {
             if (!ids.add(entry.id())) {
                 throw new IllegalArgumentException("a command twice");
@@ -439,7 +537,7 @@ final class OutboxFile {
                     throw new IllegalArgumentException("a group in two places");
                 }
                 group = entry.group();
-                stop = null;
+                before.clear();
             }
             final Command command = OutboxStates.command(entry);
             if (!entry.story().isEmpty()) {
@@ -465,6 +563,8 @@ final class OutboxFile {
                     .until(entry.notBefore())
                     .planned(entry.plan())
                     .queued(entry.window(), entry.behind())
+                    .begun(entry.begun())
+                    .needing(entry.needs())
                     .equals(entry)) {
                 throw new IllegalArgumentException("changes not of their kind");
             }
@@ -486,22 +586,29 @@ final class OutboxFile {
             if (!runs && (entry.state() == State.QUEUED || entry.state() == State.IN_FLIGHT)) {
                 throw new IllegalArgumentException("a kept command to run");
             }
-            final State state = entry.state();
-            if (stop == null) {
-                if (state != State.DONE) {
-                    stop = state;
-                }
-            } else if (stop == State.QUEUED || stop == State.IN_FLIGHT) {
-                // Commands begun together are begun one after another in their group's order.
-                if (state == State.QUEUED) {
-                    stop = State.QUEUED;
-                } else if (state != State.IN_FLIGHT || stop != State.IN_FLIGHT) {
+            for (final String need : entry.needs()) {
+                final @Nullable State on = before.get(need);
+                if (on == null ? runs : !follows(entry.state(), on)) {
                     throw new IllegalArgumentException("a state out of order");
                 }
-            } else if (state != State.HELD) {
-                throw new IllegalArgumentException("a state out of order");
             }
+            before.put(entry.id(), entry.state());
         }
+    }
+
+    /** Whether a command can stand in a state while one it cannot stand without is in another. */
+    private static boolean follows(final State state, final State on) {
+        return switch (state) {
+            case QUEUED -> on != State.REFUSED && on != State.HELD;
+            case IN_FLIGHT -> on == State.DONE || on == State.IN_FLIGHT;
+            case DONE -> on != State.QUEUED;
+            case REFUSED, HELD -> on != State.QUEUED;
+        };
+    }
+
+    /** The bytes a group kept as ended takes in the file. */
+    static int size(final CommandOutbox.Saved saved) {
+        return WorkRecord.JSON.writeValueAsString(saved).getBytes(StandardCharsets.UTF_8).length;
     }
 
     /**
@@ -511,7 +618,12 @@ final class OutboxFile {
      */
     static int worst(final Document document) {
         final Why longest =
-                new Why("ItemsDirectoryRefused", "😀".repeat(MOST_SUBJECT), "x".repeat(64));
+                new Why(
+                        "ItemsDirectoryRefused",
+                        "😀".repeat(MOST_SUBJECT),
+                        "x".repeat(64),
+                        List.of(),
+                        "x".repeat(128));
         // A backslash takes two bytes in the file, the most any character of a cleaned text takes.
         final Answer loudest =
                 new Answer(999, "\\".repeat(ForgeAnswer.MOST_BYTES), "a".repeat(128));
@@ -532,7 +644,8 @@ final class OutboxFile {
                                 held,
                                 document.earlier(),
                                 document.recordsDue(),
-                                document.written()))
+                                document.written(),
+                                document.ended()))
                 .length;
     }
 

@@ -118,20 +118,18 @@ final class HeldSettling {
                 if (now.isEmpty()) {
                     break;
                 }
+                final List<String> items =
+                        now.get().commands().stream()
+                                .map(CommandOutbox.Told::target)
+                                .distinct()
+                                .toList();
                 try {
                     if (UnknownOutcomes.judgeable(now.get()).isPresent()) {
                         // One whose write the tracker did not tell is kept written, so the person
                         // reads that the planner found it written.
-                        saves.landed(
-                                group,
-                                board.revision().value(),
-                                now.get().commands().stream()
-                                        .map(CommandOutbox.Told::target)
-                                        .distinct()
-                                        .toList(),
-                                now.get().tries());
+                        saves.landed(group, board.revision().value(), items, now.get().tries());
                     } else {
-                        saves.drop(group);
+                        saves.needless(group, board.revision().value(), items, now.get().tries());
                     }
                 } catch (final RuntimeException refused) {
                     // Taken by a resend, or the saves stop: the line stays shown as it is.
@@ -273,8 +271,15 @@ final class HeldSettling {
                 group.commands().stream()
                         .filter(told -> told.state() != CommandOutbox.State.DONE)
                         .toList();
+        final java.util.Set<String> freed =
+                group.commands().stream()
+                        .flatMap(told -> told.changes().issueStates().keySet().stream())
+                        .collect(java.util.stream.Collectors.toSet());
         return !open.isEmpty()
                 && open.stream()
-                        .allMatch(told -> HeldChanges.settled(told, board, Optional.of(readAt)));
+                        .allMatch(
+                                told ->
+                                        HeldChanges.settled(
+                                                told, board, Optional.of(readAt), freed));
     }
 }

@@ -1,12 +1,14 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
  * The commands one save makes, in the order they are written: issues first, a story's close after
- * them. A command refused stops the commands after it.
+ * them. A command refused stops the commands after it that cannot stand without it, and no other.
  *
  * @param id the group's own id
  * @param commands the commands, at least one, each with an id of its own
@@ -15,9 +17,16 @@ import java.util.regex.Pattern;
  *     window's: the store names it on what the group changed
  * @param window the window whose save queued the group, empty for an agent's or a run's: a later
  *     save of the same window is judged behind it on the items it writes
+ * @param needs by a command's id the commands before it that it cannot stand without; a command not
+ *     named here cannot stand without any one before it
  */
 public record CommandGroup(
-        String id, List<Command> commands, String story, String caller, String window) {
+        String id,
+        List<Command> commands,
+        String story,
+        String caller,
+        String window,
+        Map<String, List<String>> needs) {
 
     /** The most characters a window's id holds. */
     public static final int MOST_WINDOW = 64;
@@ -67,8 +76,27 @@ public record CommandGroup(
     }
 
     /**
+     * A save made by the caller and queued by the window given, each command of which cannot stand
+     * without every one before it.
+     *
+     * @param id the group's own id
+     * @param commands the commands
+     * @param story the story whose run saves the group, empty for a window's save
+     * @param caller the task whose call made the group, empty for the window's
+     * @param window the window whose save queued the group, empty for none
+     */
+    public CommandGroup(
+            final String id,
+            final List<Command> commands,
+            final String story,
+            final String caller,
+            final String window) {
+        this(id, commands, story, caller, window, Map.of());
+    }
+
+    /**
      * Refuses a blank id, an empty group, a command id named twice, a story id malformed, a caller
-     * that is no task's name and a window's id malformed.
+     * that is no task's name, a window's id malformed and a command that needs none before it.
      */
     public CommandGroup {
         if (!story.isEmpty()) {
@@ -88,7 +116,13 @@ public record CommandGroup(
             throw new IllegalArgumentException("A command group holds a command.");
         }
         final var ids = new HashSet<String>();
+        final var copied = new HashMap<String, List<String>>();
+        needs.forEach((command, before) -> copied.put(command, List.copyOf(before)));
+        needs = Map.copyOf(copied);
         for (final Command command : commands) {
+            if (!ids.containsAll(needs.getOrDefault(command.id(), List.of()))) {
+                throw new IllegalArgumentException("A command needs one that is not before it.");
+            }
             if (!ids.add(command.id())) {
                 throw new IllegalArgumentException("A command id is named twice in a group.");
             }
@@ -130,7 +164,17 @@ public record CommandGroup(
      * @return the group with that window
      */
     public CommandGroup from(final String named) {
-        return new CommandGroup(id, commands, story, caller, named);
+        return new CommandGroup(id, commands, story, caller, named, needs);
+    }
+
+    /**
+     * Answers the same group with what each command cannot stand without.
+     *
+     * @param named by a command's id the ids of the commands before it
+     * @return the group with those needs
+     */
+    public CommandGroup needing(final Map<String, List<String>> named) {
+        return new CommandGroup(id, commands, story, caller, window, named);
     }
 
     /**
@@ -140,6 +184,6 @@ public record CommandGroup(
      * @return the group with that caller
      */
     public CommandGroup by(final String named) {
-        return new CommandGroup(id, commands, story, named, window);
+        return new CommandGroup(id, commands, story, named, window, needs);
     }
 }

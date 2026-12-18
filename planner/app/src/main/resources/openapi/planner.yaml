@@ -2118,8 +2118,10 @@ paths:
       description: >-
         Answers a save's state by the save id a queued move's answer named, or by the `requestKey` its caller gave it; an
         id wins over a key of the same form: QUEUED while it waits in the project's
-        queue, SAVING while it is being written, SAVED with the revision it left once it is written whole, or HELD
-        with the reason, in the words `GET /projects/{project}/saves` carries, once it was refused or held for the person.
+        queue, SAVING while it is being written or a part of it is written and the rest waits for the tracker, SAVED with
+        the revision it left once it is written whole, or HELD with the reason, in the words
+        `GET /projects/{project}/saves` carries, once it was refused or held. One whose caller was told its refusal is
+        not among the held saves of `GET /projects/{project}/saves`: nothing of it waits for a decision.
         It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
         save is kept to be read, the newest 1000 of the project. For a save it does not hold the answer says which it
         is: NeverTaken (404), it surely never came and may be sent; NoLongerKept (410), it was taken and has left;
@@ -6359,9 +6361,9 @@ components:
             $ref: '#/components/schemas/HeldSave'
     SaveState:
       description: >-
-        Where a queued save stands: QUEUED while it waits, SAVING while it is being written, SAVED once written whole
-        with the revision it left, and a note when the planner itself ended it after the tracker told nothing, HELD
-        once it was refused or held for the person, with the reason.
+        Where a queued save stands: QUEUED while it waits whole, SAVING while it is being written or a part of it is
+        written and the rest waits, SAVED once written whole with the revision it left, and a note when the planner
+        itself ended it, HELD once it was refused or held for the person, with the reason.
       type: object
       required: [id, state, items]
       properties:
@@ -6387,16 +6389,20 @@ components:
           maxLength: 512
           description: >-
             Words for the person on how the planner itself ended the save after the tracker did not tell whether its
-            write stood: found written on the tracker, or sent again on its own and written. Present only when SAVED
-            and so ended; absent for a save written as it was sent, and for every other state.
+            write stood, or once nothing of it was left to write: found written on the tracker, sent again on its own
+            and written, or needless, since the board shows it already or a later change replaced it. Present only when
+            SAVED and so ended; absent for a save written as it was sent, and for every other state.
         items:
           type: array
-          description: The items the save writes, each once, in the order of its commands.
+          description: >-
+            The items the save writes, each once, in the order of its commands, a story whose priority it raised included;
+            of a save stopped part way on its call, those of which a write stands.
           items:
             type: string
     PendingSave:
       description: >-
-        A save of the project's queue not yet ended: QUEUED while it waits, SAVING while it is being written, with
+        A save of the project's queue not yet ended: QUEUED while it waits whole, SAVING while it is being written or a
+        part of it is written and the rest waits, with
         what it changes, in the lines `GET /projects/{project}/saves` carries, each naming its item as `target`.
       type: object
       required: [id, state, changes]

@@ -81,7 +81,34 @@ final class CommandGroups {
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
         commands.addAll(FreedBlockers.of(board, writes, group, commands.size(), ends));
-        return new CommandGroup(group, commands);
+        return new CommandGroup(group, commands).needing(needs(commands, board));
+    }
+
+    /**
+     * What each command of a save cannot stand without: an item's later command its earlier one, a
+     * story's the writes of the issues it holds, and the removal of a blocker the move that ended
+     * it. Any other two commands stand on their own, so one the tracker refuses ends alone.
+     */
+    private static Map<String, List<String>> needs(
+            final List<Command> commands, final Board board) {
+        final Map<String, List<String>> needs = new LinkedHashMap<>();
+        for (int at = 0; at < commands.size(); at++) {
+            final Command command = commands.get(at);
+            final Set<String> on = new LinkedHashSet<>(List.of(target(command)));
+            if (command instanceof Command.SetBlockers set) {
+                board.issue(set.issue()).ifPresent(issue -> on.addAll(issue.blockedBy()));
+                on.removeAll(set.blockedBy());
+            } else {
+                board.story(target(command)).ifPresent(story -> on.addAll(story.issues()));
+            }
+            needs.put(
+                    command.id(),
+                    commands.subList(0, at).stream()
+                            .filter(before -> on.contains(target(before)))
+                            .map(Command::id)
+                            .toList());
+        }
+        return needs;
     }
 
     /**
@@ -118,7 +145,8 @@ final class CommandGroups {
                         refused.refused(),
                         refused.cause().getMessage(),
                         store.board(),
-                        refused.cause());
+                        refused.cause(),
+                        false);
             }
             case CommandOutcome.Held held -> {
                 final Board board = store.board();
@@ -132,7 +160,8 @@ final class CommandGroups {
                         held.unsent().isEmpty() ? null : held.unsent().getFirst(),
                         held.why(),
                         board,
-                        null);
+                        null,
+                        held.until() != null);
             }
         };
     }
@@ -161,24 +190,33 @@ final class CommandGroups {
         }
 
         /**
-         * Answers the board after a create, only as the queue answered it: a create's retry is
-         * judged on no version of what it makes, so a read after it that failed would make it
-         * twice.
+         * Answers the board after a create, as the queue answered it or as the store holds it now.
+         * A create's retry is judged on no version of what it makes, so a board that cannot be read
+         * never answers as a failure that is tried again.
          *
+         * @param store the project's store
          * @return the board after the create
-         * @throws StoreException.PartlySaved when the queue answered no board: the item stands and
-         *     the window reads the board again rather than sending the create again
+         * @throws StoreException.PartlySaved when no board can be had: the item stands and the
+         *     window reads the board again rather than sending the create again
          */
-        Board afterCreate() {
-            if (board == null) {
-                throw new StoreException.PartlySaved(
-                        "",
-                        List.of(),
-                        made().item()
-                                + " was added, and the board after it could not be read; read the"
-                                + " board again.");
+        Board afterCreate(final PlanningStore store) {
+            if (board != null) {
+                return board;
             }
-            return board;
+            final CommandOutcome.Created stands = made();
+            try {
+                return store.board();
+            } catch (final RuntimeException unread) {
+                final StoreException.PartlySaved partly =
+                        new StoreException.PartlySaved(
+                                "",
+                                List.of(),
+                                stands.item()
+                                        + " was added, and the board after it could not be read;"
+                                        + " read the board again.");
+                partly.initCause(unread);
+                throw partly;
+            }
         }
 
         /**
@@ -293,8 +331,26 @@ final class CommandGroups {
         if (created.get(made.id()) instanceof CommandOutcome.Created one) {
             told.accept(one);
         }
+        if (created.containsKey(made.id()) && goesOn(outcome, made)) {
+            // The item stands and its caller is told so; what is missing of it is sent by the
+            // planner itself, or held for the person.
+            return new Written(null, created.get(made.id()));
+        }
         final CommandOutcome.Done done = done(outcome, store);
         return new Written(done.board(), done.created().get(made.id()));
+    }
+
+    /**
+     * Whether a group whose create made its item, and which is not written whole, needs nothing
+     * more of its caller: the planner sends the rest itself, or the create alone stopped part way
+     * after the item was made. A refusal of another command, as a story's raise, is the caller's.
+     */
+    private static boolean goesOn(final CommandOutcome outcome, final Command made) {
+        return switch (outcome) {
+            case CommandOutcome.Done _ -> false;
+            case CommandOutcome.Held held -> held.until() != null;
+            case CommandOutcome.Refused refused -> refused.refused().id().equals(made.id());
+        };
     }
 
     /**
@@ -315,14 +371,15 @@ final class CommandGroups {
      * The answer for a group written in part: the repositories that hold what was written, each
      * item that stands once, with the state it was moved to, and the repository not written. An
      * item one of whose commands stood is named saved once, and what of it the refused command
-     * would have written is named not saved.
+     * would have written is named not saved, or not saved yet when the planner sends it itself.
      */
     private static StoreException.PartlySaved partly(
             final List<Command> done,
             final @Nullable Command refused,
             final @Nullable String why,
             final Board board,
-            final @Nullable Throwable cause) {
+            final @Nullable Throwable cause,
+            final boolean waits) {
         final String failed = refused == null ? "" : target(refused);
         final Set<String> pushed = new LinkedHashSet<>();
         final Map<String, String> stand = new LinkedHashMap<>();
@@ -341,7 +398,7 @@ final class CommandGroups {
                         String.join(", ", stand.keySet())
                                 + " saved; "
                                 + notSaved(refused, failed, stand.keySet())
-                                + " not saved: "
+                                + (waits ? " not saved yet: " : " not saved: ")
                                 + why);
         if (cause != null) {
             partly.initCause(cause);

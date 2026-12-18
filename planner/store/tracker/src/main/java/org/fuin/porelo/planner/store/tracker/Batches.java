@@ -744,8 +744,10 @@ final class Batches {
                     FieldNames.PLAN,
                     plan.isEmpty() ? null : new FieldValue.Text(plan));
         }
-        final Writes.Reason reason =
-                issueState != null ? writes.issueReasons().get(id) : writes.storyReasons().get(id);
+        // The reason stands with whichever change names the item, so one given alone, for an item
+        // closed already, is written too.
+        final Writes.Reason ofIssue = writes.issueReasons().get(id);
+        final Writes.Reason reason = ofIssue != null ? ofIssue : writes.storyReasons().get(id);
         // A reason is written unless a comment keeps it already, so one a try before left out
         // is written now, and none is written twice.
         if (reason != null && !kept(held, reason)) {

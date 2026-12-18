@@ -63,6 +63,29 @@ final class HeldChanges {
      */
     static boolean settled(
             final CommandOutbox.Told told, final Board board, final Optional<Instant> readAt) {
+        return settled(told, board, readAt, java.util.Set.of());
+    }
+
+    /**
+     * Whether the board leaves a command nothing to write, as {@link #settled(CommandOutbox.Told,
+     * Board, Optional)} tells, for a command of a save whose moves ended the building of the issues
+     * given. Its setting of an issue's blockers, which only takes those issues away, is settled
+     * once the issue moved since and none of them blocks it any more, so a newer blocker stays.
+     *
+     * @param told the command with its changes
+     * @param board the board held now
+     * @param readAt when that board was read, or empty when the store tells no time
+     * @param freed the issues the command's own save moved
+     * @return true when nothing of it is left to write
+     */
+    static boolean settled(
+            final CommandOutbox.Told told,
+            final Board board,
+            final Optional<Instant> readAt,
+            final java.util.Set<String> freed) {
+        if (told.kind().equals("blockers")) {
+            return readAt.isPresent() && unblocked(told, board, freed);
+        }
         if (!java.util.Set.of("write", "fields").contains(told.kind())) {
             return false;
         }
@@ -70,6 +93,43 @@ final class HeldChanges {
         of.add(told);
         return !of.verdicts.isEmpty()
                 && of.verdicts.stream().noneMatch(v -> v == HeldValues.Verdict.OPEN);
+    }
+
+    /**
+     * Whether a setting of an issue's blockers has nothing left to do: they stand as it sets them,
+     * or the issue moved since and what it would still change is done or overtaken. Any blocker it
+     * does not name that still stands keeps it held, unless its own save only took others away.
+     */
+    private static boolean unblocked(
+            final CommandOutbox.Told told, final Board board, final java.util.Set<String> freed) {
+        final Issue issue = board.issue(told.target()).orElse(null);
+        if (issue == null) {
+            return false;
+        }
+        final java.util.Set<String> now = new java.util.HashSet<>(issue.blockedBy());
+        final java.util.Set<String> wanted = new java.util.HashSet<>(told.changes().ids());
+        if (now.equals(wanted)) {
+            return true;
+        }
+        final String judged = told.judged().get(issue.id());
+        if (judged == null || judged.equals(issue.version().value())) {
+            return false;
+        }
+        if (!freed.isEmpty() && freed.stream().noneMatch(wanted::contains)) {
+            return freed.stream().noneMatch(now::contains);
+        }
+        return wanted.containsAll(now)
+                && wanted.stream()
+                        .filter(each -> !now.contains(each))
+                        .allMatch(
+                                each ->
+                                        board.issue(each)
+                                                .filter(
+                                                        one ->
+                                                                board.workflow()
+                                                                        .closed()
+                                                                        .contains(one.state()))
+                                                .isPresent());
     }
 
     /**

@@ -49,12 +49,17 @@ import org.slf4j.LoggerFactory;
  *   <tr><td>{@code Written}, one of its commands Failed and none Done</td>
  *       <td>Failed, with the failure</td></tr>
  *   <tr><td>{@code Written}, one of its commands Unknown</td><td>Unknown</td></tr>
- *   <tr><td>{@code Written}, each of its commands NotSent</td><td>NotSent</td></tr>
+ *   <tr><td>{@code Written}, one of its commands NotSent after one Done</td>
+ *       <td>Partly, with what stopped the batch</td></tr>
+ *   <tr><td>{@code Written}, one of its commands NotSent and none Done</td>
+ *       <td>NotSent, a rate limit or a refused access that stopped the batch kept in
+ *       {@link Ran#failures()}</td></tr>
  *   <tr><td>{@code Written} without a result for one of its commands</td><td>Unknown</td></tr>
  *   <tr><td>{@code Conflict}</td><td>Conflict, the changed parts as places</td></tr>
  *   <tr><td>{@code NotWritten} naming one of its commands</td><td>Failed, with the failure</td></tr>
  *   <tr><td>{@code NotWritten} naming another or none</td>
- *       <td>NotSent, the failure kept in {@link Ran#failures()}</td></tr>
+ *       <td>NotSent, the failure kept in {@link Ran#failures()} when it names none or meets every
+ *       command alike</td></tr>
  *   <tr><td>the call throws a {@link TrackerException} whose failure comes before anything is
  *       sent: {@code RateLimited}, {@code CredentialRefused}, {@code NotFound},
  *       {@code NotSupported} or {@code Invalid}</td>
@@ -407,7 +412,15 @@ final class PlanRun {
         return switch (result) {
             case BatchResult.Written written -> {
                 written.issues().forEach(issue -> issues.put(issue.ref(), issue));
-                yield written(planned, written);
+                final Map<String, CommandWritten> each = written(planned, written);
+                final Failure stop = stop(written);
+                if (stop != null && ofEveryCall(stop)) {
+                    // What turned one command away turns away those not sent after it as well.
+                    each.values().stream()
+                            .filter(CommandWritten.NotSent.class::isInstance)
+                            .forEach(one -> failures.putIfAbsent(one.command(), stop));
+                }
+                yield each;
             }
             case BatchResult.Conflict conflict -> {
                 conflict.issues().forEach(issue -> issues.put(issue.ref(), issue));
@@ -424,7 +437,11 @@ final class PlanRun {
             case BatchResult.NotWritten refused -> {
                 final CommandId atFault = refused.command();
                 final String owner = atFault == null ? null : owner(planned, atFault);
-                final Map<String, CommandWritten> each = notSent(planned, refused.why(), failures);
+                // A refusal of one command is no reason of those beside it, which were not sent.
+                final Map<String, CommandWritten> each =
+                        owner == null || ofEveryCall(refused.why())
+                                ? notSent(planned, refused.why(), failures)
+                                : all(planned, CommandWritten.NotSent::new);
                 if (owner != null) {
                     each.put(
                             owner,
@@ -433,6 +450,28 @@ final class PlanRun {
                 yield each;
             }
         };
+    }
+
+    /** The failure a written batch stopped at, or null when none of its commands failed. */
+    private static @Nullable Failure stop(final BatchResult.Written written) {
+        for (final CommandResult result : written.commands()) {
+            switch (result) {
+                case CommandResult.Failed failed -> {
+                    return failed.why();
+                }
+                case CommandResult.Partly partly -> {
+                    return partly.why();
+                }
+                default -> {}
+            }
+        }
+        return null;
+    }
+
+    /** Whether a failure meets every call alike, whatever command met it first. */
+    private static boolean ofEveryCall(final Failure failure) {
+        return failure instanceof Failure.RateLimited
+                || failure instanceof Failure.CredentialRefused;
     }
 
     private static Map<String, CommandWritten> notSent(
@@ -494,6 +533,7 @@ final class PlanRun {
             final BatchResult.Written written) {
         boolean done = false;
         boolean sent = false;
+        boolean left = false;
         Failure failed = null;
         Failure partly = null;
         for (final CommandResult result : results) {
@@ -512,16 +552,31 @@ final class PlanRun {
                                     new Failure.Unreachable(
                                             "The tracker gave no answer for a command sent.")));
                 }
-                case CommandResult.NotSent ignored -> {}
+                case CommandResult.NotSent ignored -> left = true;
             }
         }
         if (partly != null) {
-            return new CommandWritten.Partly(id, new TrackerException(partly));
+            return new CommandWritten.Partly(
+                    id, new TrackerException(partly), created(id, planned, written));
         }
         if (failed != null) {
             return done
-                    ? new CommandWritten.Partly(id, new TrackerException(failed))
+                    ? new CommandWritten.Partly(
+                            id, new TrackerException(failed), created(id, planned, written))
                     : new CommandWritten.Failed(id, new TrackerException(failed));
+        }
+        if (left) {
+            // A step of it never left, so it is not whole, whatever stands before that step.
+            final Failure stop = stop(written);
+            return done
+                    ? new CommandWritten.Partly(
+                            id,
+                            stop != null
+                                    ? new TrackerException(stop)
+                                    : new IllegalStateException(
+                                            "The tracker left a step of the command unsent."),
+                            created(id, planned, written))
+                    : new CommandWritten.NotSent(id);
         }
         if (done) {
             return new CommandWritten.Done(id, created(id, planned, written));
@@ -686,7 +741,10 @@ final class PlanRun {
                                             + ".");
                     default -> new IllegalStateException("A batch of the command was not sent.");
                 };
-        return new CommandWritten.Partly(wrote.command(), why);
+        return new CommandWritten.Partly(
+                wrote.command(),
+                why,
+                wrote instanceof CommandWritten.Done done ? done.created() : null);
     }
 
     private static int rank(final CommandWritten written) {

@@ -287,6 +287,40 @@ class QueuedSavesTest {
     }
 
     @Test
+    void aFullOutboxKeepsWhatAWaitingSaveStandsOnAndTheWaitingSaveItself() {
+        // Harm: with the outbox full, the person's second move loses the versions their first one
+        // left, and is refused as changed by that move of their own.
+        final Tracker tracker = new Tracker();
+        final CommandOutbox outbox = outbox(tracker);
+        outbox.enqueue(sized("g1", SIZE, Basis.of(tracker.board), "w1"));
+        outbox.enqueue(sized("g2", SIZE, Basis.of(tracker.board), "w1"));
+        outbox.begin("g1/c");
+        outbox.done(
+                List.of("g1/c"),
+                Map.of(),
+                new CommandOutbox.Left("g1", "r1", Map.of("AA1", "left-by-g1")));
+        // Each takes near 100 KiB, so together they pass the file's bound several times.
+        final List<String> many =
+                java.util.stream.IntStream.range(0, 4000)
+                        .mapToObj(each -> "a-repository-of-a-name#" + (100000 + each))
+                        .toList();
+
+        for (int each = 0; each < 600; each++) {
+            outbox.keep("x" + each, "", "r" + each, many, Map.of());
+        }
+
+        assertThat(outbox.saved("x0")).as("an ended save made room").isEmpty();
+        assertThat(outbox.saved("x599")).as("the newest end").isPresent();
+        assertThat(outbox.saved("g1")).as("what the waiting save stands on").isPresent();
+        assertThat(outbox.waiting()).as("never one that waits").containsExactly("g2");
+        assertThat(outbox.rebase("g2")).as("put on what the first one left").isTrue();
+        assertThat(outbox.told("g2").getFirst().judged()).containsEntry("AA1", "left-by-g1");
+        outbox.close();
+        final CommandOutbox again = outbox(tracker);
+        assertThat(again.waiting()).as("a file that opens").containsExactly("g2");
+    }
+
+    @Test
     void anOutboxOfTheFormBeforeWindowsOpensWithNoWindow() throws IOException {
         // Harm: saves kept by the planner before the update lost or refused by the updated one.
         final Tracker tracker = new Tracker();
@@ -298,6 +332,7 @@ class QueuedSavesTest {
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file));
         former.put("format", 7);
+        CommandOutboxTest.formTen(former);
         former.remove("written");
         former.get("entries")
                 .values()
@@ -326,8 +361,9 @@ class QueuedSavesTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file));
-        assertThat(former.get("format").asInt()).as("written in form 10").isEqualTo(10);
+        assertThat(former.get("format").asInt()).as("written in form 11").isEqualTo(11);
         former.put("format", 9);
+        CommandOutboxTest.formTen(former);
         former.get("written")
                 .values()
                 .forEach(each -> ((tools.jackson.databind.node.ObjectNode) each).remove("note"));
@@ -342,7 +378,7 @@ class QueuedSavesTest {
         again.keep("g2", "", "r2", List.of("AA1"), Map.of());
         assertThat(Files.readString(file))
                 .as("written in the new form")
-                .contains("\"format\":10", "\"note\":\"NONE\"");
+                .contains("\"format\":11", "\"note\":\"NONE\"");
         again.close();
     }
 }

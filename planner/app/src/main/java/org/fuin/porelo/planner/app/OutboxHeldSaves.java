@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.RefusedEventResave;
@@ -20,35 +19,11 @@ final class OutboxHeldSaves implements HeldSaves {
 
     private static final Logger LOG = LoggerFactory.getLogger(OutboxHeldSaves.class);
 
-    /**
-     * The saves written on the call that the store stopped, which the outbox's file never held:
-     * kept in memory for the newest {@link CommandOutbox#MOST_WRITTEN}, as long as the project's
-     * outbox is open.
-     */
-    static final class StoppedOnCall {
-
-        /** Each save's end, by its id, the oldest first. */
-        private final Map<String, Stopped> ended = new LinkedHashMap<>();
-
-        synchronized void put(final String group, final Stopped stopped) {
-            ended.put(group, stopped);
-            while (ended.size() > CommandOutbox.MOST_WRITTEN) {
-                ended.remove(ended.keySet().iterator().next());
-            }
-        }
-
-        synchronized java.util.Optional<Stopped> get(final String group) {
-            return java.util.Optional.ofNullable(ended.get(group));
-        }
-    }
-
     private final CommandOutbox outbox;
 
     private final CommandRunner runner;
 
     private final RefusedEventResave runs;
-
-    private final StoppedOnCall stoppedOnCall;
 
     private final @Nullable KeptKeys keys;
 
@@ -62,29 +37,26 @@ final class OutboxHeldSaves implements HeldSaves {
      */
     OutboxHeldSaves(
             final CommandOutbox outbox, final CommandRunner runner, final RefusedEventResave runs) {
-        this(outbox, runner, runs, new StoppedOnCall(), null);
+        this(outbox, runner, runs, null);
     }
 
     /**
-     * Keeps the saves of one project's outbox, with the saves written on the call it stopped.
+     * Keeps the saves of one project's outbox, with the keys its callers gave them.
      *
      * @param outbox the project's outbox
      * @param runner the project's runner over that outbox, which sends a window's group again
      * @param runs the project's runs, through the adapter that takes a group saved again out of the
      *     outbox
-     * @param stoppedOnCall the project's saves written on the call that the store stopped
      * @param keys the keys callers gave the project's saves, or null for none
      */
     OutboxHeldSaves(
             final CommandOutbox outbox,
             final CommandRunner runner,
             final RefusedEventResave runs,
-            final StoppedOnCall stoppedOnCall,
             final @Nullable KeptKeys keys) {
         this.outbox = outbox;
         this.runner = runner;
         this.runs = runs;
-        this.stoppedOnCall = stoppedOnCall;
         this.keys = keys;
     }
 
@@ -99,11 +71,18 @@ final class OutboxHeldSaves implements HeldSaves {
             final String revision,
             final List<String> items,
             final @Nullable SaveFailure stopped) {
-        if (stopped != null) {
-            stoppedOnCall.put(group, new Stopped(stopped, items));
-            return true;
-        }
         try {
+            if (stopped != null) {
+                outbox.keepStopped(
+                        group,
+                        revision,
+                        items,
+                        new CommandOutbox.Why(
+                                stopped.name(),
+                                stopped.subject(),
+                                stopped.right() == null ? "" : stopped.right()));
+                return true;
+            }
             // Kept in the file as a group the runner wrote whole is, with no versions to judge by.
             outbox.keep(group, "", revision, items, Map.of());
             return true;
@@ -118,7 +97,9 @@ final class OutboxHeldSaves implements HeldSaves {
 
     @Override
     public java.util.Optional<Stopped> stopped(final String group) {
-        return stoppedOnCall.get(group);
+        return outbox.saved(group)
+                .filter(CommandOutbox.Saved::stopped)
+                .map(saved -> new Stopped(saved.why().failure(), saved.items()));
     }
 
     @Override
@@ -138,7 +119,7 @@ final class OutboxHeldSaves implements HeldSaves {
 
     @Override
     public java.util.Optional<CommandOutbox.Saved> written(final String group) {
-        return outbox.saved(group);
+        return outbox.saved(group).filter(saved -> !saved.stopped());
     }
 
     @Override
@@ -173,7 +154,16 @@ final class OutboxHeldSaves implements HeldSaves {
             final List<String> items,
             final List<CommandOutbox.Try> tries) {
         // Through the runner, so it never meets the group's run or a closing outbox.
-        runner.landed(group, revision, items, tries);
+        runner.landed(group, revision, items, tries, CommandOutbox.Note.FOUND);
+    }
+
+    @Override
+    public void needless(
+            final String group,
+            final String revision,
+            final List<String> items,
+            final List<CommandOutbox.Try> tries) {
+        runner.landed(group, revision, items, tries, CommandOutbox.Note.NEEDLESS);
     }
 
     @Override

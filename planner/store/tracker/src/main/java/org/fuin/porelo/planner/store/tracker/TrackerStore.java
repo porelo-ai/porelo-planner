@@ -736,6 +736,64 @@ public final class TrackerStore implements PlanningStore {
         return CallHold.outside(() -> itemRefreshed(id));
     }
 
+    /**
+     * Reads the items named again by name in one read, laid on the newest board held, so a save
+     * whose outcome the tracker did not tell is looked up as the tracker holds it now and never on
+     * the board read before it. An id that is no item of the board held, as the repository a create
+     * names, is passed over; with none left the board held is answered.
+     */
+    @Override
+    public Board lookUp(final Set<String> named) {
+        return CallHold.outside(
+                () -> {
+                    final Snapshot held = snapshot;
+                    if (held == null) {
+                        return board();
+                    }
+                    final Board shown = held.board();
+                    final List<String> items =
+                            named.stream()
+                                    .filter(
+                                            id ->
+                                                    held.items().containsKey(id)
+                                                            && (shown.story(id).isPresent()
+                                                                    || shown.issue(id).isPresent()))
+                                    .toList();
+                    if (items.isEmpty()) {
+                        return served(shown);
+                    }
+                    // A save asks this while it holds what others wait for, so it is never put off
+                    // behind them as a reader's call is. No lock is waited for within the turn.
+                    return served(
+                            guarded(
+                                            () ->
+                                                    parts.turns()
+                                                            .turn(
+                                                                    BoardTurns.Rank.SAVE,
+                                                                    () -> itemsRead(held, items)))
+                                    .board());
+                });
+    }
+
+    /** Reads items onto the board given, or once onto the newer one a save held meanwhile. */
+    private Snapshot itemsRead(final Snapshot held, final List<String> items) {
+        standsUnderFiles(held, items.getFirst());
+        final Snapshot fresh = itemRead(held, items);
+        if (fresh != null) {
+            return fresh;
+        }
+        final Snapshot newer = snapshot;
+        if (newer != null) {
+            standsUnderFiles(newer, items.getFirst());
+            final Snapshot again = itemRead(newer, items);
+            if (again != null) {
+                return again;
+            }
+        }
+        throw new StoreException.Unreadable(
+                config.own(), "the items saved could not be laid on the board held");
+    }
+
     private Board itemRefreshed(final String id) {
         return served(
                 guarded(
@@ -910,7 +968,19 @@ public final class TrackerStore implements PlanningStore {
 
     /** Reads one item by name onto a board, or answers null when another board is held now. */
     private @Nullable Snapshot itemRead(final Snapshot held, final String id) {
-        final Touched.Ids asked = itemIds(held, id);
+        return itemRead(held, List.of(id));
+    }
+
+    /** Reads items by name in one read onto a board, or answers null when another is held now. */
+    private @Nullable Snapshot itemRead(final Snapshot held, final List<String> ids) {
+        final Set<String> issues = new LinkedHashSet<>();
+        final Set<String> items = new LinkedHashSet<>();
+        for (final String id : ids) {
+            final Touched.Ids one = itemIds(held, id);
+            issues.addAll(one.issues());
+            items.addAll(one.items());
+        }
+        final Touched.Ids asked = new Touched.Ids(issues, items, Set.of(), Set.of());
         final long began = order.begin();
         try {
             final Snapshot fresh = merged(fetchWithChildren(held, asked), began);
@@ -1386,13 +1456,33 @@ public final class TrackerStore implements PlanningStore {
         return ids;
     }
 
+    /**
+     * Runs what a save reads before it writes: a rate limit met there refuses the save with the
+     * tracker's own wait, as one met by the write does, so it is sent again once the wait passed.
+     */
+    private <T> T read(final Supplier<T> reading) {
+        try {
+            return reading.get();
+        } catch (final org.fuin.porelo.issues.api.TrackerException e) {
+            if (e.failure() instanceof org.fuin.porelo.issues.api.Failure.RateLimited) {
+                throw writeRefused(config, e.failure());
+            }
+            throw e;
+        }
+    }
+
     /** Writes the commands as {@link #write} says, under the save's own lock. */
     private org.fuin.porelo.planner.store.GroupWritten writtenThrough(
             final TrackerBoardReader reader, final List<Command> commands) {
-        Planned first = planned(reader, commands);
+        Planned first = read(() -> planned(reader, commands));
         if (!first.seen().toRead().isEmpty()) {
-            confirmFilled(reader, first.held(), first.seen());
-            first = planned(reader, commands);
+            final Planned unconfirmed = first;
+            first =
+                    read(
+                            () -> {
+                                confirmFilled(reader, unconfirmed.held(), unconfirmed.seen());
+                                return planned(reader, commands);
+                            });
             if (!first.seen().toRead().isEmpty()) {
                 // Fail closed: a column or field is never written unguarded.
                 throw new StoreException.Changed(ids(first.seen(), first.seen().toRead()));
@@ -1402,12 +1492,16 @@ public final class TrackerStore implements PlanningStore {
         final ProjectConfig now = held.config();
         final Batches.Plan plan = first.plan();
         final SaveMark mark = beginSave();
+        StoreException.@Nullable RateLimited limited = null;
         try {
             // From here the batches may be sent: a fault of the planner's own in the run or after
             // it is no refusal before writing.
             final PlanRun.Ran ran =
                     told(now, new PlanRun(reader.tracker(), parts.within()).run(plan));
-            refuseLimited(now, ran);
+            limited = limited(now, ran);
+            if (limited != null) {
+                throw limited;
+            }
             // Read before the ids are told, so a made issue is named repository#number and laid
             // with its version. The read runs outside `holding`, which only marking unread and
             // laying the answer take after it, never around a call to the tracker.
@@ -1435,20 +1529,19 @@ public final class TrackerStore implements PlanningStore {
                                         new IllegalStateException(
                                                 "The plan left the command out")));
             }
-            final Board board =
+            final @Nullable Board board =
                     completed.issues().isEmpty()
                             ? held.board()
-                            : answered(
-                                    mark,
-                                    completed.issues(),
-                                    ran.made().keySet(),
-                                    now.workflow().states().getFirst());
+                            : laid(now, mark, completed.issues(), ran.made().keySet());
             return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
-        } catch (final StoreException refusal) {
-            throw refusal;
         } catch (final RuntimeException fault) {
-            // The batches were sent: a fault of the planner's own after them is no refusal before
-            // writing, so every command may stand; the board held stays, and no board is answered.
+            if (limited != null) {
+                // The one refusal that says nothing was sent: the limit kept every command back.
+                throw limited;
+            }
+            // The batches were sent: whatever fails after them, a refusal of its own kind too, is
+            // no refusal before writing, so every command may stand; the board held stays, and no
+            // board is answered.
             final StoreException.PartlySaved told =
                     new StoreException.PartlySaved(
                             now.own(),
@@ -1465,6 +1558,26 @@ public final class TrackerStore implements PlanningStore {
                                                             .Unknown(command.id(), told))
                             .toList(),
                     null);
+        }
+    }
+
+    /**
+     * Lays a write's answer on the board held, or answers no board when it cannot be laid: what the
+     * tracker wrote stands whatever becomes of the board, and the next look shows it.
+     */
+    private @Nullable Board laid(
+            final ProjectConfig now,
+            final SaveMark mark,
+            final List<org.fuin.porelo.issues.api.model.Issue> issues,
+            final Set<org.fuin.porelo.issues.api.model.IssueRef> made) {
+        try {
+            return answered(mark, issues, made, now.workflow().states().getFirst());
+        } catch (final RuntimeException unlaid) {
+            LOG.warn(
+                    "A save of project {} stands, but its answer could not be laid on the board: {}",
+                    now.own(),
+                    unlaid.getClass().getSimpleName());
+            return null;
         }
     }
 
@@ -1499,7 +1612,10 @@ public final class TrackerStore implements PlanningStore {
         final SaveMark mark = beginSave();
         final PlanRun.Ran ran =
                 told(held.config(), new PlanRun(reader.tracker(), parts.within()).run(plan));
-        refuseLimited(held.config(), ran);
+        final StoreException.RateLimited limited = limited(held.config(), ran);
+        if (limited != null) {
+            throw limited;
+        }
         // A refused access dropped the board held, and the next read is whole: nothing to lay on.
         final Board board =
                 ran.issues().isEmpty() || snapshot == null
@@ -1600,17 +1716,19 @@ public final class TrackerStore implements PlanningStore {
         return read;
     }
 
-    /** Refuses a run a rate limit kept from sending anything, with the tracker's wait. */
-    private static void refuseLimited(final ProjectConfig config, final PlanRun.Ran ran) {
+    /** The refusal of a run a rate limit kept from sending anything, or null for any other run. */
+    private static StoreException.@Nullable RateLimited limited(
+            final ProjectConfig config, final PlanRun.Ran ran) {
         final java.util.Optional<Duration> wait = ran.retryAfter();
         if (wait.isPresent()
                 && ran.commands().stream()
                         .allMatch(
                                 org.fuin.porelo.planner.store.CommandWritten.NotSent.class
                                         ::isInstance)) {
-            throw new StoreException.RateLimited(
+            return new StoreException.RateLimited(
                     config.own(), "the tracker limited its calls", wait.get());
         }
+        return null;
     }
 
     /** The scope of a repository of the project: its https address on the project's forge. */
@@ -1769,6 +1887,20 @@ public final class TrackerStore implements PlanningStore {
             final List<org.fuin.porelo.issues.api.model.Issue> answered,
             final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
             final org.fuin.porelo.planner.store.CommandWritten written) {
+        if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Partly partly
+                && partly.created() != null) {
+            // What stands of a create is named as a whole one's is, so nobody makes it again.
+            return told(
+                                    config,
+                                    answered,
+                                    made,
+                                    new org.fuin.porelo.planner.store.CommandWritten.Done(
+                                            partly.command(), partly.created()))
+                            instanceof org.fuin.porelo.planner.store.CommandWritten.Done named
+                    ? new org.fuin.porelo.planner.store.CommandWritten.Partly(
+                            partly.command(), partly.why(), named.created())
+                    : partly;
+        }
         if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Done done
                 && done.created() != null) {
             final CommandOutcome.Created created = done.created();
@@ -3102,18 +3234,32 @@ public final class TrackerStore implements PlanningStore {
             tokens.refused(now.forge());
         }
         final List<org.fuin.porelo.planner.store.CommandWritten> commands = new ArrayList<>();
+        // One failure of a whole call is told as one, whatever number of commands it ended.
+        final Map<Object, Throwable> told = new java.util.IdentityHashMap<>();
         for (final org.fuin.porelo.planner.store.CommandWritten each : ran.commands()) {
             commands.add(
                     switch (each) {
                         case org.fuin.porelo.planner.store.CommandWritten.Failed failed ->
                                 new org.fuin.porelo.planner.store.CommandWritten.Failed(
-                                        failed.command(), toldFailure(now, failed.why()));
+                                        failed.command(), toldOnce(now, failed.why(), told));
                         case org.fuin.porelo.planner.store.CommandWritten.Partly partly ->
                                 new org.fuin.porelo.planner.store.CommandWritten.Partly(
-                                        partly.command(), partlyTold(now, partly));
+                                        partly.command(),
+                                        partlyTold(now, partly, told),
+                                        partly.created());
                         case org.fuin.porelo.planner.store.CommandWritten.Unknown unknown ->
                                 new org.fuin.porelo.planner.store.CommandWritten.Unknown(
-                                        unknown.command(), unknownTold(now, unknown));
+                                        unknown.command(), unknownTold(now, unknown, told));
+                        case org.fuin.porelo.planner.store.CommandWritten.NotSent unsent
+                                when ran.failures().get(unsent.command())
+                                        instanceof org.fuin.porelo.issues.api.Failure why ->
+                                new org.fuin.porelo.planner.store.CommandWritten.NotSent(
+                                        unsent.command(),
+                                        toldOnce(
+                                                now,
+                                                new org.fuin.porelo.issues.api.TrackerException(
+                                                        why),
+                                                told));
                         default -> each;
                     });
         }
@@ -3127,7 +3273,8 @@ public final class TrackerStore implements PlanningStore {
      */
     private RuntimeException unknownTold(
             final ProjectConfig now,
-            final org.fuin.porelo.planner.store.CommandWritten.Unknown unknown) {
+            final org.fuin.porelo.planner.store.CommandWritten.Unknown unknown,
+            final Map<Object, Throwable> once) {
         final RuntimeException why = unknown.why();
         if (!(why instanceof StoreException) && !AccessRefusals.ofTracker(why)) {
             // A fault of the planner's own while the call was out: the tracker may have written,
@@ -3139,10 +3286,10 @@ public final class TrackerStore implements PlanningStore {
                             "the save failed while "
                                     + unknown.command()
                                     + " was out, and the tracker may have written it");
-            saved.initCause(withoutTokens(why));
+            saved.initCause(once.computeIfAbsent(why, fault -> withoutTokens(why)));
             return saved;
         }
-        final RuntimeException told = toldFailure(now, why);
+        final RuntimeException told = toldOnce(now, why, once);
         if (StoreException.refusedBeforeWriting(told)) {
             return told;
         }
@@ -3164,8 +3311,9 @@ public final class TrackerStore implements PlanningStore {
      */
     private RuntimeException partlyTold(
             final ProjectConfig now,
-            final org.fuin.porelo.planner.store.CommandWritten.Partly partly) {
-        final RuntimeException told = toldFailure(now, partly.why());
+            final org.fuin.porelo.planner.store.CommandWritten.Partly partly,
+            final Map<Object, Throwable> once) {
+        final RuntimeException told = toldOnce(now, partly.why(), once);
         final StoreException.PartlySaved saved =
                 new StoreException.PartlySaved(
                         now.own(),
@@ -3173,6 +3321,23 @@ public final class TrackerStore implements PlanningStore {
                         "the tracker wrote part of " + partly.command() + ": " + told.getMessage());
         saved.initCause(told);
         return saved;
+    }
+
+    /** A write's failure as the store tells it, one told before as the same one. */
+    private RuntimeException toldOnce(
+            final ProjectConfig now,
+            final RuntimeException why,
+            final Map<Object, Throwable> told) {
+        final Object failure =
+                why instanceof org.fuin.porelo.issues.api.TrackerException tracker
+                        ? tracker.failure()
+                        : why;
+        if (told.get(failure) instanceof RuntimeException before) {
+            return before;
+        }
+        final RuntimeException first = toldFailure(now, why);
+        told.put(failure, first);
+        return first;
     }
 
     /** A write's failure as the store tells it, in words free of the tokens the call carried. */
