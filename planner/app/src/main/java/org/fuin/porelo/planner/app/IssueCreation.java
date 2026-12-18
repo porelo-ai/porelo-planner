@@ -34,7 +34,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The creation of an issue with its requested placement: its checks, its save and the move into the
- * state asked, under the project's lock.
+ * state asked, in its turn among the project's saves.
  */
 @Service
 public class IssueCreation {

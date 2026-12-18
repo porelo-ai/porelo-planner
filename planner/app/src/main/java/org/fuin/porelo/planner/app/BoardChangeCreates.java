@@ -123,7 +123,7 @@ final class BoardChangeCreates {
                     .inTurn(
                             board -> names(board, trying),
                             gate ->
-                                    gate.alone(
+                                    gate.free(
                                             () -> {
                                                 seen.compareAndSet(null, Basis.of(store.board()));
                                                 return blockedOnce(

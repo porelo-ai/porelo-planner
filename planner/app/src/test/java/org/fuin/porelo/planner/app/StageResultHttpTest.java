@@ -713,7 +713,8 @@ class StageResultHttpTest {
                         () ->
                                 projects.work("project")
                                         .gate()
-                                        .alone(
+                                        .aloneAfter(
+                                                _ -> java.util.Set.of(),
                                                 () -> {
                                                     locked.countDown();
                                                     return awaited(free);
@@ -816,16 +817,13 @@ class StageResultHttpTest {
     }
 
     @Test
-    void aFreeIssueJoiningAStoryWhoseRunSavesIsRefusedAndSavedOnceTheSaveLanded() throws Exception {
-        // Harm: an issue taken into a story while the story's run writes it, so the run's save
-        // and the new membership overwrite each other; only the story joined names the run.
+    void aFreeIssueJoiningAStoryWhoseRunSavesIsWrittenBesideIt() throws Exception {
+        // Harm: an issue taken into a story is refused for a save of the story's run, which
+        // writes other parts and ends by itself; the run finds the story changed by its version.
         storyBesideFreeAndSubIssues();
         final String body = "{\"issues\":[{\"issue\":\"FF1\",\"story\":\"ST1\"}]}";
 
-        refusedWhileTheRunSaves(
-                () -> fieldsOfMany(body, 409),
-                () -> fieldsOfMany(body, 200),
-                () -> store.memberships.size());
+        writtenWhileTheRunSaves(() -> fieldsOfMany(body, 200), () -> store.memberships.size());
     }
 
     @Test
@@ -858,35 +856,6 @@ class StageResultHttpTest {
         store.add("FF1", "Backlog", null);
         store.setStoryIssues(store.board().revision(), "ST1", List.of("AA1", "AA2"));
         store.memberships.clear();
-    }
-
-    /**
-     * Orders ST1's analysis, holds the run's save of its task's start at the store, sends the call
-     * that must be refused as the work's and writes nothing, lets the save land and sends the call
-     * that then saves.
-     */
-    private void refusedWhileTheRunSaves(
-            final Call refusedCall,
-            final Call savedCall,
-            final java.util.function.IntSupplier writes)
-            throws Exception {
-        whileTheRunSaves(
-                () -> {
-                    final JsonNode refused = refusedCall.call();
-
-                    assertThat(refused.path("type").asString())
-                            .as("the call refused as the work's")
-                            .isEqualTo("urn:porelo-planner:WorkRunning");
-                    assertThat(refused.at("/parameters/story").asString())
-                            .as("the story named")
-                            .isEqualTo("ST1");
-                    assertThat(writes.getAsInt()).as("nothing written").isZero();
-                    return refused;
-                });
-
-        savedCall.call();
-
-        assertThat(writes.getAsInt()).as("the call saved once the save landed").isPositive();
     }
 
     /** Sends the call while the run's save of its task's start is held at the store. */

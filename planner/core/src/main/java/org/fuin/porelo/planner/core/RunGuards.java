@@ -71,6 +71,23 @@ final class RunGuards {
     }
 
     /**
+     * As {@link #owners}, with the run beside them whose save in flight writes one of the issues or
+     * stories or whose run owns one: its task may be about to start.
+     */
+    static MovePreview.Running atWork(final Snapshot snapshot) {
+        final MovePreview.Running started = owners(snapshot);
+        return (issues, stories) -> {
+            final List<MovePreview.Owned> owned = started.over(issues, stories);
+            final InFlight flying = inFlight(snapshot, issues, stories);
+            return !owned.isEmpty() || flying == null
+                    ? owned
+                    : List.of(
+                            new MovePreview.Owned(
+                                    flying.run().story(), flying.run().id(), List.of(), List.of()));
+        };
+    }
+
+    /**
      * The runs of the record that work an issue now: a run of a story holding it, or one whose
      * offer names it, with a task offered or started. A run whose tasks all ended or stopped holds
      * nothing, so its story's issues can be moved by hand again.

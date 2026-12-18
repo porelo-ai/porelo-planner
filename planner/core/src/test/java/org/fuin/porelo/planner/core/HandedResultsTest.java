@@ -1504,7 +1504,12 @@ class HandedResultsTest {
                                                                 .supplyAsync(
                                                                         () ->
                                                                                 f.run.gate()
-                                                                                        .alone(
+                                                                                        .aloneAfter(
+                                                                                                board ->
+                                                                                                        java
+                                                                                                                .util
+                                                                                                                .Set
+                                                                                                                .of(),
                                                                                                 () ->
                                                                                                         "answered"))
                                                                 .get(

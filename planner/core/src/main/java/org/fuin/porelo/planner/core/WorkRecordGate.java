@@ -27,8 +27,9 @@ import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Serializes the project's board writes with the runs' saves under the work record's lock, so that
- * a write which touches no run, or must not stand beside one, never lands between a run's marks.
+ * The ways a board write of a person or an agent is made beside the runs: most need only their turn
+ * among the saves and read the runs as the record was last written; a move, a correction and a save
+ * sent again are serialized with the runs' saves under the work record's lock.
  */
 public final class WorkRecordGate {
 
@@ -198,17 +199,6 @@ public final class WorkRecordGate {
     }
 
     /**
-     * Serializes a store write that touches no run, such as a new issue, with the runs' saves.
-     *
-     * @param save the write
-     * @param <T> what the write answers
-     * @return what the write answered
-     */
-    public <T> T alone(final Supplier<T> save) {
-        return record.locked(session -> save.get());
-    }
-
-    /**
      * Serializes a store write of the items named, such as a resent held save, with the runs'
      * saves, and runs it once no save in flight writes or owns one of them, a stage result's among
      * them: while one does it waits for that save to end, at most the record's own bound.
@@ -287,23 +277,26 @@ public final class WorkRecordGate {
     }
 
     /**
-     * Serializes a store write that touches no run but must not stand beside one, such as a new
-     * issue placed in a working state, with the runs' saves.
+     * Makes a save that must not stand beside a run, such as a new issue placed in a working state,
+     * as {@link #free} makes one.
      *
-     * @param save the write, given the runs the record holds under the lock
+     * @param save the write, given the runs as the record was last written
      * @param <T> what the write answers
      * @return what the write answered
      */
     public <T> T withRuns(final Function<Moves.Runs, T> save) {
-        return record.locked(session -> save.apply(RunGuards.held(run.read(session))));
+        return record.free(() -> save.apply(RunGuards.held(run.snapshot())));
     }
 
     /**
-     * Saves a new story under the record's lock: checks it against the board read under the lock
-     * first, then drops every run whose story is gone, so a story saved under a gone story's id
-     * never takes its run over and a refused story writes nothing.
+     * Saves a new story as {@link #free} makes a save: checks it against the board in its turn
+     * first, and writes it only once no run of a story that is gone is left, so a story saved under
+     * a gone story's id never takes its run over, also when the planner stops right after the save.
+     * The record is locked for dropping such a run alone, never while the store writes, and not at
+     * all when there is none; a story the check refuses drops nothing.
      *
-     * @param check checks the story against the board and answers what the save takes
+     * @param check checks the story against the board and answers what the save takes; asked again
+     *     when a run was dropped
      * @param save the write, given the board and what the check answered
      * @param <C> what the check answers
      * @param <T> what the write answers
@@ -311,30 +304,17 @@ public final class WorkRecordGate {
      * @throws WorkRefusal {@code WorkRunning} while a task of a gone story's run still works
      */
     public <C, T> T newStory(final Function<Board, C> check, final BiFunction<Board, C, T> save) {
-        return record.locked(
-                session -> {
-                    final Board board = store.board();
-                    final C checked = check.apply(board);
-                    final Snapshot snapshot = run.read(session);
-                    final Snapshot kept = RunSaves.withoutGoneRuns(snapshot, board);
-                    if (!kept.runs().equals(snapshot.runs())) {
-                        session.preflight(kept);
-                        session.write(kept);
-                    }
-                    return save.apply(board, checked);
-                });
+        return newStory(List.of(), check, save);
     }
 
     /**
      * Saves a new story over issues that stand on the board, as {@link #newStory(Function,
      * BiFunction)} saves one, and refuses it while a started task works one of those issues or a
-     * sub-issue of one: the task's results would land in a story it was not started for. The runs
-     * of gone stories are dropped from the work record only once the store's save stands, still
-     * under the record's lock, so a call the store refuses leaves the record as it was; the record
-     * is checked writable before the save.
+     * sub-issue of one: the task's results would land in a story it was not started for.
      *
      * @param issues the issues the new story takes
-     * @param check checks the story against the board and answers what the save takes
+     * @param check checks the story against the board and answers what the save takes; asked again
+     *     when a run was dropped
      * @param save the write, given the board and what the check answered
      * @param <C> what the check answers
      * @param <T> what the write answers
@@ -347,38 +327,63 @@ public final class WorkRecordGate {
             final Function<Board, C> check,
             final BiFunction<Board, C, T> save) {
         issues.forEach(Ids::issue);
-        return record.locked(
+        while (true) {
+            final List<T> saved =
+                    record.free(
+                            () -> {
+                                final Board board = store.board();
+                                final C checked = check.apply(board);
+                                final Snapshot snapshot = run.snapshot();
+                                for (final String issue : issues) {
+                                    RunGuards.refuseOwned(
+                                            snapshot,
+                                            RunGuards.withSubIssues(board, issue),
+                                            Set.of(),
+                                            issue);
+                                }
+                                return withoutGone(snapshot, board) == snapshot
+                                        ? List.of(save.apply(board, checked))
+                                        : List.of();
+                            });
+            if (!saved.isEmpty()) {
+                return saved.getFirst();
+            }
+            // The save's turn is given back first: whoever holds the record may wait for a save.
+            dropGone();
+        }
+    }
+
+    /** Drops the runs of the stories that are gone from the board. */
+    private void dropGone() {
+        record.locked(
                 session -> {
-                    final Board board = store.board();
-                    final C checked = check.apply(board);
                     final Snapshot snapshot = run.read(session);
-                    for (final String issue : issues) {
-                        RunGuards.refuseOwned(
-                                snapshot, RunGuards.withSubIssues(board, issue), Set.of(), issue);
-                    }
-                    final Snapshot kept = RunSaves.withoutGoneRuns(snapshot, board);
-                    final boolean dropped = !kept.runs().equals(snapshot.runs());
-                    if (dropped) {
+                    final Snapshot kept = withoutGone(snapshot, store.board());
+                    if (kept != snapshot) {
                         session.preflight(kept);
-                    }
-                    final T saved = save.apply(board, checked);
-                    if (dropped) {
                         session.write(kept);
                     }
-                    return saved;
+                    return Boolean.TRUE;
                 });
     }
 
+    /** The record without the runs of gone stories; the one given when there is none. */
+    private static Snapshot withoutGone(final Snapshot snapshot, final Board board) {
+        final Snapshot kept = RunSaves.withoutGoneRuns(snapshot, board);
+        return kept.runs().equals(snapshot.runs()) ? snapshot : kept;
+    }
+
     /**
-     * Saves a story's new issue list under the record's lock, refusing it while a started task
-     * works an issue it takes out or takes from another story, or one of its sub-issues: the task's
-     * results would no longer belong to the story it works for. The board is read, checked and
-     * compared with the list under the lock, so an issue hung in and started meanwhile is never
-     * taken out unseen, and a stale or wrong list is refused as such before any run is asked.
+     * Saves a story's new issue list as {@link #free} makes a save, refusing it while a started
+     * task works an issue it takes out or takes from another story, or one of its sub-issues: the
+     * task's results would no longer belong to the story it works for. The board is read, checked
+     * and compared with the list in the save's turn, and the runs read after it, so an issue hung
+     * in and started while the save waited is never taken out unseen, and a stale or wrong list is
+     * refused as such before any run is asked.
      *
      * @param story the story's id
      * @param issues the story's new issue list
-     * @param check checks the list against the board read under the lock
+     * @param check checks the list against the board as it stands in the save's turn
      * @param save the write, given that board
      * @param <T> what the write answers
      * @return what the write answered
@@ -391,8 +396,8 @@ public final class WorkRecordGate {
             final Function<Board, T> save) {
         Ids.story(story);
         issues.forEach(Ids::issue);
-        return record.locked(
-                session -> {
+        return record.free(
+                () -> {
                     final Board board = store.board();
                     check.accept(board);
                     final Set<String> owned = new HashSet<>();
@@ -410,7 +415,7 @@ public final class WorkRecordGate {
                             .flatMap(other -> other.issues().stream())
                             .filter(issue -> issues.contains(issue) && !before.contains(issue))
                             .forEach(issue -> owned.addAll(RunGuards.withSubIssues(board, issue)));
-                    RunGuards.refuseOwned(run.read(session), owned, Set.of());
+                    RunGuards.refuseOwned(run.snapshot(), owned, Set.of());
                     return save.apply(board);
                 });
     }
@@ -442,33 +447,22 @@ public final class WorkRecordGate {
     }
 
     /**
-     * Serializes a batch of issue writes that puts issues into stories as {@link
-     * #movingIssues(Function, BiFunction)} does, but refuses it at once while a save in flight
-     * writes or owns one of the issues or stories named, a stage result's among them. A started
-     * task with no save in flight does not refuse it. The items are named from the board read under
-     * the lock, so a change of membership or parent that landed before the lock is seen.
+     * Makes a batch of issue writes that puts issues into stories as {@link #free} makes a save. A
+     * save of a run that is written meanwhile does not refuse it: that run finds the story changed
+     * by its version. The runs it is given tell whether one works an issue that would leave its
+     * story, with a started task or by a save in flight.
      *
-     * @param items the issues and stories the batch writes, named from the board under the lock
-     * @param save the judging and the save, given the running work and the runs under the lock
+     * @param save the judging and the save, given the running work as the record was last written
      * @param <T> what the save answers
      * @return what the save answered
-     * @throws WorkRefusal {@code WorkRunning} while a save in flight writes or owns one of them
      */
-    public <T> T movingIssuesBeside(
-            final Function<Board, Items> items,
-            final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return record.locked(
-                session -> {
-                    final Items named = items.apply(store.board());
-                    RunGuards.refuseInFlight(
-                            run.read(session), named.issues(), named.stories(), null);
-                    return moves.moved(session, save);
-                });
+    public <T> T joining(final Function<MovePreview.Running, T> save) {
+        return record.free(() -> save.apply(RunGuards.atWork(run.snapshot())));
     }
 
     /**
-     * Serializes a change of who works an issue with the runs' saves, refused as a move of the
-     * issue is while a run with a started task owns it.
+     * Makes a change of who works an issue as {@link #free} makes a save, refused while a run with
+     * a started task owns the issue, as the record was last written.
      *
      * @param issue the issue's id
      * @param save the save
@@ -479,11 +473,10 @@ public final class WorkRecordGate {
      */
     public <T> T worker(final String issue, final Supplier<T> save) {
         Ids.issue(issue);
-        return record.locked(
-                session -> {
-                    final Snapshot snapshot = run.read(session);
-                    RunGuards.refuseOwned(
-                            snapshot, RunGuards.withSubIssues(store.board(), issue), Set.of());
+        return record.free(
+                () -> {
+                    final Set<String> owned = RunGuards.withSubIssues(store.board(), issue);
+                    RunGuards.refuseOwned(run.snapshot(), owned, Set.of());
                     return save.get();
                 });
     }
@@ -655,19 +648,5 @@ public final class WorkRecordGate {
                                                     asked.repository(),
                                                     preview.calls()))));
                 });
-    }
-
-    /**
-     * The items a write names, so that a save in flight of one of them refuses it.
-     *
-     * @param issues the issues the write writes, and the issues of the stories it writes
-     * @param stories the stories the write writes, and the stories that hold its issues
-     */
-    public record Items(Set<String> issues, Set<String> stories) {
-        /** Copies the sets. */
-        public Items {
-            issues = Set.copyOf(issues);
-            stories = Set.copyOf(stories);
-        }
     }
 }

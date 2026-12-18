@@ -81,23 +81,22 @@ class SavesThroughTheQueueTest {
         assertThat(past).as("the saves that reach a store past the project's queue").isEmpty();
     }
 
-    /** The gate's ways to the work record's lock that a save is written under. */
-    private static final Set<String> LOCKS =
+    /** The gate's ways a save is written through, under the work record's lock or beside it. */
+    private static final Set<String> WAYS =
             Set.of(
-                    "alone",
                     "aloneAfter",
                     "withRuns",
                     "newStory",
                     "storyIssues",
                     "movingIssues",
-                    "movingIssuesBeside",
+                    "joining",
                     "worker",
                     "correction",
                     "labels");
 
     @Test
-    void noSaveOnTheCallTakesTheLockWithoutItsTurn() {
-        // Harm: a save that takes the lock at once passes an earlier one of its issue that waits,
+    void noSaveOnTheCallIsWrittenWithoutItsTurn() {
+        // Harm: a save that is written at once passes an earlier one of its issue that waits,
         // which is then refused as changed or undoes it.
         final List<String> past = new ArrayList<>();
         final List<String> turns = new ArrayList<>();
@@ -118,7 +117,7 @@ class SavesThroughTheQueueTest {
                 final String name = type.getSimpleName() + "." + method.getName();
                 if (gate.contains("inTurn")) {
                     turns.add(name);
-                } else if (gate.stream().anyMatch(LOCKS::contains)) {
+                } else if (gate.stream().anyMatch(WAYS::contains)) {
                     past.add(name);
                 }
             }
@@ -126,13 +125,11 @@ class SavesThroughTheQueueTest {
 
         assertThat(turns).as("the saves that wait for their turn").hasSizeGreaterThan(15);
         assertThat(past)
-                .as("who takes the lock without a turn of its own")
+                .as("who writes without a turn of its own")
                 .containsExactlyInAnyOrder(
                         // Both run inside the turn of the item's and of the story's save.
                         "BoardChangeWrites.judge",
                         "BoardChangeWrites.storyWritten",
-                        // Runs inside the turn of the call that sets the fields of many.
-                        "FieldsOfManyService.joining",
                         // Queues its save, which gets its place then; nothing is written there.
                         "MoveService.queuedIssues",
                         // The worker, whose group has its own turn, asked for under the lock.

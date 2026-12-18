@@ -181,7 +181,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, creates",
                         "applyBoardChange",
-                        "WorkRecordGate.withRuns",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -196,7 +196,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, creates of every part in a story, each blocked by the first",
                         "applyBoardChange",
-                        "WorkRecordGate.alone WorkRecordGate.withRuns",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -235,7 +235,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, sizes of issues that join a story",
                         "applyBoardChange",
-                        "WorkRecordGate.alone WorkRecordGate.storyIssues",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -267,7 +267,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, at its target",
                         "applyBoardChange",
-                        "WorkRecordGate.alone WorkRecordGate.worker WorkRecordGate.storyIssues",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -286,7 +286,7 @@ final class WritePaths {
                 path(
                         "applyBoardChange, title, worker, blockers, story and state",
                         "applyBoardChange",
-                        "WorkRecordGate.worker WorkRecordGate.alone WorkRecordGate.storyIssues",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (final String id : frees(n)) {
@@ -304,7 +304,7 @@ final class WritePaths {
                 path(
                         "setFieldsOfMany",
                         "setFieldsOfMany",
-                        "WorkRecordGate.movingIssuesBeside",
+                        "",
                         (rig, n) -> {
                             final String body = sizes(frees(n));
                             return () -> rig.call("PUT", "/fields", List.of(), body);
@@ -313,7 +313,7 @@ final class WritePaths {
                 each(
                         "createIssue",
                         "createIssue",
-                        "WorkRecordGate.withRuns",
+                        "",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -329,7 +329,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues",
                         "createStory",
-                        "WorkRecordGate.newStory",
+                        "WorkRecordGate.dropGone",
                         (rig, n) -> {
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();
                             story(idea.putObject("story"));
@@ -348,7 +348,7 @@ final class WritePaths {
                 path(
                         "createStory, from issues",
                         "createStory",
-                        "WorkRecordGate.newStory",
+                        "WorkRecordGate.dropGone",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             story(body.putObject("story"));
@@ -360,7 +360,7 @@ final class WritePaths {
                 each(
                         "createIssue, its issue left out of the answer",
                         "createIssue",
-                        "WorkRecordGate.withRuns",
+                        "",
                         (rig, n) -> {
                             // As the GitHub adapter answers: the made issue is read by name.
                             rig.tracker.leaveMadeOut();
@@ -379,7 +379,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues left out of the answer",
                         "createStory",
-                        "WorkRecordGate.newStory",
+                        "WorkRecordGate.dropGone",
                         (rig, n) -> {
                             rig.tracker.leaveMadeOut();
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();
@@ -399,7 +399,7 @@ final class WritePaths {
                 path(
                         "setStoryIssues",
                         "setStoryIssues",
-                        "WorkRecordGate.storyIssues",
+                        "",
                         (rig, n) -> {
                             final String story = WritePathRig.story(9);
                             final List<String> issues = new ArrayList<>(rig.issuesOf(9));
@@ -420,13 +420,7 @@ final class WritePaths {
         all.add(item("setIssueText", "", "/issues/{id}/text", false, "\"title\":\"Another\""));
         all.add(item("setIssueFields", "", "/issues/{id}/fields", false, "\"size\":\"L\""));
         all.add(item("setPriority", "", "/stories/{id}/priority", true, "\"priority\":\"High\""));
-        all.add(
-                item(
-                        "setWorker",
-                        "WorkRecordGate.worker",
-                        "/issues/{id}/worker",
-                        false,
-                        "\"worker\":\"MANUAL\""));
+        all.add(item("setWorker", "", "/issues/{id}/worker", false, "\"worker\":\"MANUAL\""));
         all.add(
                 path(
                         "setBlockedBy",

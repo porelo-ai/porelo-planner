@@ -12,7 +12,6 @@ import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.core.FieldsOfMany;
 import org.fuin.porelo.planner.core.MovePreview;
 import org.fuin.porelo.planner.core.StoryRules;
-import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
@@ -34,9 +33,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Sets the priority, size or story of many issues and the priority of many stories in one save, a
- * whole use case: the project's lock, the core's judgment of each item by the rules its call alone
- * keeps, the store's write of what stands as one group of commands and the windows told of it. It
- * knows no HTTP; every refusal is the core's or the store's.
+ * whole use case: its turn among the saves, the core's judgment of each item by the rules its call
+ * alone keeps, the store's write of what stands as one group of commands and the windows told of
+ * it. It knows no HTTP; every refusal is the core's or the store's.
  */
 @Service
 public class FieldsOfManyService {
@@ -93,37 +92,20 @@ public class FieldsOfManyService {
                     .inTurn(
                             board -> names(board, issues, stories),
                             gate ->
-                                    issues.stream().anyMatch(ask -> ask.story() != null)
-                                            ? joining(gate, name, given.store(), issues, stories)
-                                            : gate.free(
-                                                    () ->
-                                                            saved(
-                                                                    name,
-                                                                    given.store(),
-                                                                    issues,
-                                                                    stories,
-                                                                    (of, held) -> List.of())));
+                                    gate.joining(
+                                            running ->
+                                                    saved(
+                                                            name,
+                                                            given.store(),
+                                                            issues,
+                                                            stories,
+                                                            running)));
         } catch (final UnsupportedOperationException e) {
             throw WorkRefusal.notOffered(
                     name, "This planner does not set the fields of many issues.");
         } finally {
             changes.saved(name);
         }
-    }
-
-    /** A call that puts issues into stories is judged beside the runs, under the record's lock. */
-    private BatchSaved joining(
-            final WorkRecordGate gate,
-            final String name,
-            final PlanningStore store,
-            final List<FieldsOfMany.IssueAsk> issues,
-            final List<FieldsOfMany.StoryAsk> stories) {
-        return gate.movingIssuesBeside(
-                board ->
-                        new WorkRecordGate.Items(
-                                issuesOf(board, issues, stories),
-                                storiesOf(board, issues, stories)),
-                (running, runs) -> saved(name, store, issues, stories, running));
     }
 
     /** What the call may write: the issues and stories asked, joined and raised. */
@@ -137,26 +119,9 @@ public class FieldsOfManyService {
     }
 
     /**
-     * The issues a save in flight must not write while the call writes: every issue asked and every
-     * issue of a story asked with its sub-issues at any depth, since a stage result's save is
-     * matched through its issues.
-     */
-    private static Set<String> issuesOf(
-            final Board board,
-            final List<FieldsOfMany.IssueAsk> issues,
-            final List<FieldsOfMany.StoryAsk> stories) {
-        final Set<String> items = new LinkedHashSet<>();
-        issues.forEach(ask -> items.add(ask.issue()));
-        for (final FieldsOfMany.StoryAsk ask : stories) {
-            items.addAll(StoryRules.issuesOf(board, ask.story()));
-        }
-        return items;
-    }
-
-    /**
-     * The stories a save in flight must not write while the call writes: every story asked, each
-     * story an issue joins and the stories that hold the asked issues now, through a parent at any
-     * depth too, which a raised priority or a change of membership writes.
+     * The stories the call may write: every story asked, each story an issue joins and the stories
+     * that hold the asked issues now, through a parent at any depth too, which a raised priority or
+     * a change of membership writes.
      */
     private static Set<String> storiesOf(
             final Board board,

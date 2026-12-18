@@ -37,8 +37,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * The edits of one story or issue by hand, each a whole use case: the project's lock, the check of
- * the versions seen and of core's rule, the store's write and the windows told of it.
+ * The edits of one story or issue by hand, each a whole use case: its turn among the saves, the
+ * check of the versions seen and of core's rule, the store's write and the windows told of it.
  */
 @Service
 public class ItemEditService {

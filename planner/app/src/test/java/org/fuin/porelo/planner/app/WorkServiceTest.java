@@ -1180,7 +1180,8 @@ class WorkServiceTest {
                                 () ->
                                         projects.work("project")
                                                 .gate()
-                                                .alone(
+                                                .aloneAfter(
+                                                        _ -> java.util.Set.of(),
                                                         () -> {
                                                             held.countDown();
                                                             try {

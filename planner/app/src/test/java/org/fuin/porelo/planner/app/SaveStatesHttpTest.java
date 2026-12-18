@@ -228,7 +228,8 @@ class SaveStatesHttpTest {
         projects.given("alpha")
                 .work()
                 .gate()
-                .alone(
+                .aloneAfter(
+                        _ -> java.util.Set.of(),
                         () -> {
                             try {
                                 saves.add(saveOf(move(first, "Review")));
@@ -298,7 +299,8 @@ class SaveStatesHttpTest {
         projects.given("alpha")
                 .work()
                 .gate()
-                .alone(
+                .aloneAfter(
+                        _ -> java.util.Set.of(),
                         () -> {
                             try {
                                 answers.add(move("AB1", "Building"));

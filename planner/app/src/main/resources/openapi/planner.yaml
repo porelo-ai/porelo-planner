@@ -623,8 +623,8 @@ paths:
         person within a day and holding no issue but those named, is taken, never made twice, an issue it already
         holds is not linked again, and it keeps the priority it holds. A story a person made, or one another request
         made, is never taken. A store that makes no story from issues that stand answers NotOffered before the body
-        is checked. A run whose story is gone is dropped once the new story stands, so a
-        refused call leaves the work record as it was; a gone story's run with a task still at work refuses the call,
+        is checked. A run whose story is gone is dropped before the new story is written, so the new story never
+        takes it over; a gone story's run with a task still at work refuses the call,
         as does a started task that works one of the issues named or a sub-issue of one (WorkRunning, naming that
         issue). A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
         65536 bytes. The changes stream announces the new board as it does after any
@@ -2815,10 +2815,10 @@ paths:
         names the stories raised in `raised`; a story that cannot be set refuses the issue instead. A story given a
         priority below the highest of its open issues as the call leaves them is refused (MoveNotAllowed, naming the
         issue), while a call that lowers the issues and their story together is saved. An issue given a story leaves
-        its old story and joins the new one, as setStoryIssues moves it. The answer names every item once, issues first, in the
-        order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others. The whole
-        call answers WorkRunning, naming the story and its tasks, and saves nothing when it puts an issue into a story
-        while a save of a run touches one of its items; without such an issue no running work refuses it. The JSON body
+        its old story and joins the new one, as setStoryIssues moves it, and is refused alone (WorkRunning) while a task
+        works it there or a save of its run is being written. The answer names every item once, issues first, in the
+        order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others, and no running
+        work refuses the whole call. The JSON body
         is at most 65536 bytes. The changes stream announces the new board as it does after any save.
       tags: [tracker]
       requestBody:
@@ -4329,8 +4329,7 @@ components:
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
         default directory, can no longer be used, as that response says. A call that writes a text also refuses a
         line it adds or changes that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that puts an issue into a
-        story also answers WorkRunning, naming the story and its tasks, while a run's save touches one of the two.
+        (TextNeedsConfirm, item and warnings, as the TextConflict response says).
         A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
         is written.
       content:

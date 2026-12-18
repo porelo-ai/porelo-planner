@@ -217,8 +217,7 @@ final class BoardChangeWrites {
                                         }
                                         return Boolean.TRUE;
                                     };
-                            // Who works an issue is judged beside the runs, the rest is not.
-                            return item.worker() == null ? gate.free(save) : gate.alone(save);
+                            return gate.free(save);
                         });
     }
 
@@ -488,7 +487,7 @@ final class BoardChangeWrites {
      * Writes a story once: the issues that join it and the priority they raise it to. An issue that
      * may not join is left out and the others go on: a try that wrote nothing is made again without
      * the issues its refusal names, and not at all when it names none. Each try takes the project's
-     * lock for itself.
+     * turn among the saves for itself.
      *
      * @param story the story's id
      * @param joining the issues that join it, in the call's order
@@ -514,13 +513,13 @@ final class BoardChangeWrites {
                                 .inTurn(
                                         board -> joined(board, story, trying),
                                         gate ->
-                                                gate.alone(
+                                                gate.free(
                                                         () ->
                                                                 storyWritten(
                                                                         story, trying, raises,
                                                                         refused)));
             } catch (final RuntimeException failure) {
-                // A lock not had or a queue that drains refuses the items, never the whole call.
+                // A turn not had or a queue that drains refuses the items, never the whole call.
                 return new StoryWritten(refused, Set.of(), Set.of(), failure);
             }
             final Throwable why = tried.again();

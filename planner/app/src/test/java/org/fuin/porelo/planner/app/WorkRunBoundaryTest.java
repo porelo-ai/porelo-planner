@@ -23,14 +23,13 @@ class WorkRunBoundaryTest {
     /** The board writes that touch no run's flow, or must not stand beside one. */
     private static final Set<String> BOARD_WRITES =
             Set.of(
-                    "alone",
                     "free",
                     "aloneAfter",
                     "withRuns",
                     "newStory",
                     "storyIssues",
                     "movingIssues",
-                    "movingIssuesBeside",
+                    "joining",
                     "worker",
                     "correctionPreview",
                     "correction",

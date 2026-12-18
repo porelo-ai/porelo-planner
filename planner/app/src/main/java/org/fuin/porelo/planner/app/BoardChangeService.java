@@ -33,8 +33,8 @@ import org.springframework.stereotype.Service;
 /**
  * Applies a board change of new and changed issues in one call, a whole use case. Every item is
  * judged on what needs no write before anything is written; then each is written through the
- * board's own use cases in {@link BoardService}, so each is judged by their rules under the
- * project's lock, and a refused item never stops the others, a failure of the store included. The
+ * board's own use cases in {@link BoardService}, so each is judged by their rules in its turn among
+ * the saves, and a refused item never stops the others, a failure of the store included. The
  * windows are told once the call ends. It knows no HTTP; an item's refusal is answered through
  * {@link BoardService.ItemProblems}.
  */

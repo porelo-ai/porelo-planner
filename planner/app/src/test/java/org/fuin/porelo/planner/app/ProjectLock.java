@@ -23,7 +23,12 @@ final class ProjectLock {
      */
     static boolean held(final Projects projects, final String project) {
         final FutureTask<Boolean> other =
-                new FutureTask<>(() -> projects.given(project).work().gate().alone(() -> true));
+                new FutureTask<>(
+                        () ->
+                                projects.given(project)
+                                        .work()
+                                        .gate()
+                                        .aloneAfter(_ -> java.util.Set.of(), () -> true));
         final Thread thread = new Thread(other, "project-lock-probe");
         thread.setDaemon(true);
         thread.start();

@@ -36,17 +36,17 @@ final class SavesSideBySideGoals {
                     StandingSave.Hold.BEFORE_ITS_CALL,
                     table(
                             besides(EDIT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
-                            besides(CREATE, GOES_ON, TURN, RECORD, RECORD, RECORD),
-                            besides(MOVE, GOES_ON, RECORD, RECORD, RECORD, RECORD),
+                            besides(CREATE, GOES_ON, TURN, GOES_ON, GOES_ON, GOES_ON),
+                            besides(MOVE, GOES_ON, GOES_ON, RECORD, RECORD, RECORD),
                             besides(STAGE_RESULT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
-                            besides(CORRECTION, GOES_ON, RECORD, RECORD, RECORD, RECORD)),
+                            besides(CORRECTION, GOES_ON, GOES_ON, RECORD, RECORD, RECORD)),
                     StandingSave.Hold.AT_ITS_CALL,
                     table(
                             besides(EDIT, CALL, CALL, CALL, CALL, CALL),
-                            besides(CREATE, CALL, TURN, RECORD, RECORD, RECORD),
-                            besides(MOVE, CALL, RECORD, RECORD, RECORD, RECORD),
+                            besides(CREATE, CALL, TURN, CALL, CALL, CALL),
+                            besides(MOVE, CALL, CALL, RECORD, RECORD, RECORD),
                             besides(STAGE_RESULT, CALL, CALL, CALL, CALL, CALL),
-                            besides(CORRECTION, CALL, RECORD, RECORD, RECORD, RECORD)));
+                            besides(CORRECTION, CALL, CALL, RECORD, RECORD, RECORD)));
 
     /**
      * What is written of a queued move and an edit of its issue sent after it, in that order, and
@@ -81,18 +81,8 @@ final class SavesSideBySideGoals {
                     "saveMoves, queued behind another of the same window",
                     "moveIssues",
                     "moveIssues, one the store cannot hold",
-                    "applyBoardChange, creates",
-                    "applyBoardChange, creates of every part in a story, each blocked by the first",
-                    "applyBoardChange, sizes of issues that join a story",
                     "applyBoardChange, size and state",
                     "applyBoardChange, title, worker, blockers, story and state",
-                    "createIssue (four: 4 calls)",
-                    "createStory, with new issues",
-                    "createStory, from issues",
-                    "createIssue, its issue left out of the answer (four: 4 calls)",
-                    "createStory, with new issues left out of the answer",
-                    "setStoryIssues",
-                    "setWorker (four: 4 calls)",
                     "saveCorrection, a priority (four: 4 calls)",
                     "saveCorrection, labels (four: 4 calls)",
                     "resendSave, of a call",
