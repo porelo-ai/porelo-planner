@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.StartRefusal;
@@ -105,15 +106,18 @@ public final class OfferStarts {
      *
      * @param snapshot the work record
      * @param board the board as it stands
+     * @param work the project's work rules
      * @return the offers to start, the runs that are over and the offers that went void
      */
     public static Waiting waiting(
-            final org.fuin.porelo.planner.core.work.Snapshot snapshot, final Board board) {
+            final org.fuin.porelo.planner.core.work.Snapshot snapshot,
+            final Board board,
+            final Work work) {
         final List<Candidate> candidates = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         final List<String> skipped = new ArrayList<>();
         final List<String> voided = new ArrayList<>();
-        final Set<String> agents = agentsOffered(board);
+        final Set<String> agents = agentsOffered(board, work);
         for (final org.fuin.porelo.planner.core.work.Run run : snapshot.runs().values()) {
             if (run.stopped()) {
                 ended.add(run.id());
@@ -126,12 +130,12 @@ public final class OfferStarts {
             if (run.halted()) {
                 continue;
             }
-            if (spent(run, board)) {
+            if (spent(run, board, work)) {
                 ended.add(run.id());
                 continue;
             }
             for (final org.fuin.porelo.planner.core.work.Offer offer : run.offers()) {
-                if (StartRule.waits(run, offer, board)) {
+                if (StartRule.waits(run, offer, board, work)) {
                     final Offered offered = new Offered(offer.id(), offer.arguments());
                     final String agent = offer.arguments().agent();
                     try {
@@ -160,7 +164,7 @@ public final class OfferStarts {
      * board does not show is no proof, so a story, an issue or a rule it lacks keeps the stock.
      */
     private static boolean spent(
-            final org.fuin.porelo.planner.core.work.Run run, final Board board) {
+            final org.fuin.porelo.planner.core.work.Run run, final Board board, final Work work) {
         if (run.pending() != null || !run.places().isEmpty() || !run.heldBack().isEmpty()) {
             return false;
         }
@@ -177,8 +181,8 @@ public final class OfferStarts {
                 return false;
             }
         }
-        final org.fuin.porelo.planner.store.WorkRule rule =
-                org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), board.work())
+        final org.fuin.porelo.planner.core.WorkRule rule =
+                org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), work)
                         .rules()
                         .get(run.to());
         if (rule == null) {
@@ -204,10 +208,10 @@ public final class OfferStarts {
     }
 
     /** Every agent a sound work rule offers for some risk. */
-    private static Set<String> agentsOffered(final Board board) {
+    private static Set<String> agentsOffered(final Board board, final Work work) {
         final Set<String> agents = new HashSet<>();
-        for (final Map.Entry<String, org.fuin.porelo.planner.store.WorkRule> rule :
-                org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), board.work())
+        for (final Map.Entry<String, org.fuin.porelo.planner.core.WorkRule> rule :
+                org.fuin.porelo.planner.core.WorkRules.check(board.workflow(), work)
                         .rules()
                         .entrySet()) {
             for (final org.fuin.porelo.planner.store.Risk risk :

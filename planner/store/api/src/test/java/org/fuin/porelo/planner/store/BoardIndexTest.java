@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.store;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** The board's index belongs to the board it was built for. */
@@ -30,7 +29,6 @@ class BoardIndexTest {
                 WORKFLOW,
                 List.of(story("ST1", List.of("AB1")), story("ST2", List.of("AB1"))),
                 issues,
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-planner")));
     }
 
@@ -81,7 +79,6 @@ class BoardIndexTest {
                         first.workflow(),
                         first.stories(),
                         held.with(1, issue("AB1.1", null)),
-                        first.work(),
                         first.repositories());
 
         final BoardIndex index = BoardIndex.of(second);

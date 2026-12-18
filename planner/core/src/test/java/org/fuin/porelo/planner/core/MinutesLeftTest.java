@@ -10,8 +10,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -80,14 +78,6 @@ class MinutesLeftTest {
                                         "Reading",
                                         "Reworking"),
                                 "Review");
-        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>();
-        rules.put("In analysis", rule(List.of("Idea", "Accepted"), "Analyzed", null, null));
-        rules.put("Under estimation", rule(List.of("Analyzed"), "Estimated", null, null));
-        rules.put("Implementing", rule(List.of("Backlog", "Rework"), "Review", "Reading", null));
-        rules.put(
-                "Reading",
-                rule(List.of("Implementing", "Reworking", "Review"), "Review", null, "Reworking"));
-        rules.put("Reworking", rule(List.of("Reading"), "Review", "Reading", null));
         issue("own#1", "Analyzed", "M", 30.0, null);
         issue("own#2", "Estimated", "S", 30.0, null);
         issue("own#3", "Review", "M", 30.0, null);
@@ -107,7 +97,6 @@ class MinutesLeftTest {
                                         null,
                                         true)),
                         List.copyOf(issues),
-                        new Work(rules, List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("own", "other")),
                         List.of(),
@@ -178,40 +167,9 @@ class MinutesLeftTest {
                                 null,
                                 true)),
                 List.copyOf(issues),
-                new Work(Map.of("Implementing", rule()), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("own", "other")),
                 List.of(),
                 null);
-    }
-
-    private static WorkRule rule(
-            final List<String> from,
-            final String done,
-            final @Nullable String then,
-            final @Nullable String blocked) {
-        return new WorkRule(
-                from,
-                done,
-                then,
-                blocked,
-                WorkRule.Per.REPOSITORY,
-                List.of("UNATTENDED"),
-                "Work on {story}",
-                Map.of("codex", "gpt"),
-                Roles.forRule(blocked, null));
-    }
-
-    private static WorkRule rule() {
-        return new WorkRule(
-                List.of("Backlog"),
-                "Review",
-                null,
-                null,
-                WorkRule.Per.STORY,
-                List.of("UNATTENDED"),
-                "Build {story}",
-                Map.of("codex", "gpt"),
-                Roles.forRule(null, null));
     }
 
     private Issue issue(

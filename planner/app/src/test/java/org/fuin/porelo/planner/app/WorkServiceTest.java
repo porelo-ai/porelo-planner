@@ -18,7 +18,9 @@ import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReportTaking;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -34,8 +36,6 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -56,7 +56,7 @@ class WorkServiceTest {
     @BeforeEach
     void serve() {
         store = new Store();
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         final var scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.execute(
@@ -1229,7 +1229,7 @@ class WorkServiceTest {
         changes.close();
         projects.forgetAll();
         final AnalysisStore stages = new AnalysisStore();
-        projects = new Projects((project, repository, branch) -> stages);
+        projects = new Projects(Openers.ruled(() -> stages, () -> stages.work));
         projects.put("project", "https://example.org/store.git", null);
         final var scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.execute(
@@ -1398,7 +1398,6 @@ class WorkServiceTest {
                                 before.workflow(),
                                 before.stories(),
                                 before.issues(),
-                                before.work(),
                                 before.repositories());
                 assertThat(catchThrowable(write::run))
                         .as("the core refused the write")
@@ -1411,6 +1410,9 @@ class WorkServiceTest {
     }
 
     private static final class AnalysisStore implements PlanningStore {
+        /** The project's work rules. */
+        private volatile Work work;
+
         private Board current;
         private final Map<String, String> states = new java.util.LinkedHashMap<>();
         private final List<StageResult> results = new ArrayList<>();
@@ -1430,8 +1432,8 @@ class WorkServiceTest {
                             "Analyze {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            WorkRule.Result.ANALYSIS,
-                            Roles.forRule(null, WorkRule.Result.ANALYSIS)),
+                            StageResult.Kind.ANALYSIS,
+                            Roles.forRule(null, StageResult.Kind.ANALYSIS)),
                     List.of("Backlog", "In analysis", "Analyzed", "Finished"),
                     "Backlog",
                     List.of("AA1"));
@@ -1444,6 +1446,7 @@ class WorkServiceTest {
                 final String from,
                 final List<String> ids) {
             ids.forEach(id -> states.put(id, from));
+            work = new Work(Map.of(working, rule), List.of());
             current =
                     new Board(
                             new Revision("r1"),
@@ -1451,7 +1454,6 @@ class WorkServiceTest {
                                     .marked(List.of(working), null),
                             List.of(new Story("ST1", "Story", from, "High", null, ids, "", null)),
                             issues(),
-                            new Work(Map.of(working, rule), List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }
@@ -1484,7 +1486,6 @@ class WorkServiceTest {
                             current.workflow(),
                             current.stories(),
                             issues(),
-                            current.work(),
                             current.repositories());
         }
 
@@ -1523,6 +1524,9 @@ class WorkServiceTest {
     }
 
     private static final class Store implements PlanningStore {
+        /** The project's work rules. */
+        private volatile Work work;
+
         private Board current;
         private int saves = 1;
 
@@ -1560,6 +1564,10 @@ class WorkServiceTest {
                             "Rework {issues}",
                             Map.of("codex", "model"),
                             Roles.forRule(null, null));
+            work =
+                    new Work(
+                            Map.of("Building", build, "Reading", read, "Reworking", rework),
+                            List.of());
             current =
                     new Board(
                             new Revision("r1"),
@@ -1587,9 +1595,6 @@ class WorkServiceTest {
                                     new Issue(
                                             "AA1", "alpha", "Issue", "Backlog", null, List.of(),
                                             null, null, "")),
-                            new Work(
-                                    Map.of("Building", build, "Reading", read, "Reworking", rework),
-                                    List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }
@@ -1638,7 +1643,6 @@ class WorkServiceTest {
                                             "",
                                             writes.workers().getOrDefault(old.id(), old.worker()),
                                             Risk.ORDINARY)),
-                            current.work(),
                             current.repositories());
             return current;
         }

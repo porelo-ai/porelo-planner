@@ -20,7 +20,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -48,7 +47,6 @@ class CommandGroupsTest {
                                     "",
                                     null)),
                     List.of(issue("AB01", "porelo-store"), issue("CD01", "porelo-other")),
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("porelo-store", "porelo-other")));
 
     private static final PlanningStore STORE =
@@ -101,7 +99,8 @@ class CommandGroupsTest {
                                 "ST1", version("ST1"),
                                 "EF01", version("EF01"))),
                 RECHECK,
-                BOARD);
+                BOARD,
+                Map.of());
     }
 
     private static final Recheck RECHECK =
@@ -171,7 +170,8 @@ class CommandGroupsTest {
                                 Map.of()),
                         new Basis(Map.of("AB01", version("AB01"))),
                         Recheck.none(),
-                        BOARD);
+                        BOARD,
+                        Map.of());
 
         assertThat(group.commands()).extracting(c -> write(c).target()).containsExactly("AB01");
     }

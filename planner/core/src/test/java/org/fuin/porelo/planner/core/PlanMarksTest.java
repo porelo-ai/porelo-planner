@@ -30,7 +30,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -137,8 +136,7 @@ class PlanMarksTest {
                                 List.of("AA1", "AA2", "AA3", "AA4", "AA5"),
                                 "",
                                 null)),
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+                List.of(issues));
     }
 
     private static Issue issue(final String id, final String state, final @Nullable String plan) {

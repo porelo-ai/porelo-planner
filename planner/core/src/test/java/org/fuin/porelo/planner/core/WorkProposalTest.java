@@ -11,11 +11,10 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -27,7 +26,7 @@ class WorkProposalTest {
     void eachRepositoryGetsItsOwnMainAndOnlyItsOpenSubIssues() {
         // Tasks in the wrong repository or for closed work can change unrelated code.
         final WorkProposal proposal =
-                WorkProposal.propose(board(WorkRule.Per.REPOSITORY), "ST1", "Building");
+                WorkProposal.propose(board(), rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
         assertThat(proposal.repositories())
                 .as("repository groups in story order")
                 .extracting(WorkProposal.Repository::repository)
@@ -67,7 +66,7 @@ class WorkProposalTest {
         assertThat(proposal.coordinator())
                 .as("no runtime coordinator is invented")
                 .isEqualTo("START");
-        assertThat(WorkProposal.propose(board(WorkRule.Per.REPOSITORY), "ST1", "Building"))
+        assertThat(WorkProposal.propose(board(), rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("identities survive recomputation at the same revision")
                 .isEqualTo(proposal);
     }
@@ -75,7 +74,7 @@ class WorkProposalTest {
     @Test
     void openChildrenRemainWorkWhenTheirNamedParentIsClosed() {
         // A closed parent's state must not silently discard an open sub-issue's work.
-        final Board original = board(WorkRule.Per.REPOSITORY);
+        final Board original = board();
         final Board board =
                 new Board(
                         original.revision(),
@@ -93,10 +92,11 @@ class WorkProposalTest {
                         List.of(
                                 issue("AA1", "alpha", "Closed parent", "Finished", null, ""),
                                 issue("AA1.1", "alpha", "Open child", "Backlog", "AA1", "")),
-                        original.work(),
                         original.repositories());
         final WorkProposal.Repository repository =
-                WorkProposal.propose(board, "ST1", "Building").repositories().getFirst();
+                WorkProposal.propose(board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building")
+                        .repositories()
+                        .getFirst();
         assertThat(repository.issues())
                 .as("only the open child remains in scope")
                 .containsExactly("AA1.1");
@@ -109,16 +109,16 @@ class WorkProposalTest {
     @Test
     void theMainProposalShowsTheRulesOrderWithinTheBriefBound() {
         // The operator must see the rule's instructions before accepting a participant.
-        final Board board = board(WorkRule.Per.STORY);
+        final Board board = board();
         assertThat(
-                        WorkProposal.propose(board, "ST1", "Building")
+                        WorkProposal.propose(board, rules(WorkRule.Per.STORY), "ST1", "Building")
                                 .repositories()
                                 .getFirst()
                                 .main()
                                 .brief())
                 .as("the proposed main carries the configured order")
-                .isEqualTo(board.work().rules().get("Building").order());
-        final WorkRule rule = board.work().rules().get("Building");
+                .isEqualTo(rules(WorkRule.Per.STORY).rules().get("Building").order());
+        final WorkRule rule = rules(WorkRule.Per.STORY).rules().get("Building");
         final WorkRule large =
                 new WorkRule(
                         rule.from(),
@@ -130,15 +130,8 @@ class WorkProposalTest {
                         "x".repeat(4001),
                         rule.models(),
                         Roles.forRule(null, null));
-        final Board oversized =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(Map.of("Building", large), List.of()),
-                        board.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(oversized, "ST1", "Building"))
+        final Work oversized = new Work(Map.of("Building", large), List.of());
+        assertThatThrownBy(() -> WorkProposal.propose(board, oversized, "ST1", "Building"))
                 .as("the main's brief has the same bound as helpers")
                 .isInstanceOf(WorkRefusal.class);
     }
@@ -146,7 +139,7 @@ class WorkProposalTest {
     @Test
     void aLongMultilineAcceptanceParagraphIsRefusedWithoutTakingTheStack() {
         // A repository paragraph must produce a bounded refusal instead of crashing the planner.
-        final Board original = board(WorkRule.Per.STORY);
+        final Board original = board();
         final Board board =
                 new Board(
                         original.revision(),
@@ -163,9 +156,11 @@ class WorkProposalTest {
                                 issue("AA1.1", "alpha", "Child", "Backlog", "AA1", ""),
                                 issue("BB1", "beta", "Other", "Backlog", null, ""),
                                 issue("CC1", "alpha", "Closed", "Finished", null, "")),
-                        original.work(),
                         original.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board, rules(WorkRule.Per.STORY), "ST1", "Building"))
                 .as("long multiline criteria are refused through the work contract")
                 .isInstanceOf(WorkRefusal.class);
     }
@@ -174,7 +169,7 @@ class WorkProposalTest {
     void storyWorkUsesTheRepositoryTheRuleNamesEvenWhenItHasNoIssuesThere() {
         // Picking an issue's repository for story work starts the main task in the wrong checkout.
         final WorkProposal proposal =
-                WorkProposal.propose(board(WorkRule.Per.STORY), "ST1", "Building");
+                WorkProposal.propose(board(), rules(WorkRule.Per.STORY), "ST1", "Building");
         assertThat(proposal.repositories()).as("one story task").hasSize(1);
         assertThat(proposal.repositories().getFirst().repository())
                 .as("the repository the rule names, not the project's own")
@@ -202,7 +197,8 @@ class WorkProposalTest {
                     }
                 };
         assertThat(
-                        WorkProposal.propose(board(WorkRule.Per.STORY), "ST1", "Building", runs)
+                        WorkProposal.propose(
+                                        board(), rules(WorkRule.Per.STORY), "ST1", "Building", runs)
                                 .coordinator())
                 .as("the coordinator supplied by the run")
                 .isEqualTo("TELL");
@@ -211,8 +207,11 @@ class WorkProposalTest {
     @Test
     void missingStoriesAndUnknownOrDisallowedTargetsCannotProduceWork() {
         // A missing or unsound rule must never authorize tasks.
-        final Board board = board(WorkRule.Per.STORY);
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST9", "Building"))
+        final Board board = board();
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board, rules(WorkRule.Per.STORY), "ST9", "Building"))
                 .as("an absent story")
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
@@ -220,7 +219,10 @@ class WorkProposalTest {
                                 assertThat(((WorkRefusal) error).name())
                                         .as("typed absence")
                                         .isEqualTo("NoSuchStory"));
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "secret target"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board, rules(WorkRule.Per.STORY), "ST1", "secret target"))
                 .as("unchecked target text is not echoed")
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
@@ -229,7 +231,10 @@ class WorkProposalTest {
                                         .as("fixed invalid settings detail")
                                         .containsOnlyKeys("detail")
                                         .doesNotContainValue("secret target"));
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Review"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board, rules(WorkRule.Per.STORY), "ST1", "Review"))
                 .as("a known waiting target has no rule")
                 .isInstanceOf(WorkRefusal.class);
         final Board wrongFrom =
@@ -247,9 +252,11 @@ class WorkProposalTest {
                                         "",
                                         null)),
                         board.issues(),
-                        board.work(),
                         board.repositories());
-        assertThat(offered(WorkProposal.propose(wrongFrom, "ST1", "Building")))
+        assertThat(
+                        offered(
+                                WorkProposal.propose(
+                                        wrongFrom, rules(WorkRule.Per.STORY), "ST1", "Building")))
                 .as("the story's own state is no bar: its issues standing in from are worked")
                 .isNotEmpty();
         final Board noIssues =
@@ -261,9 +268,11 @@ class WorkProposalTest {
                                         "ST1", "Story", "Review", "High", null, List.of(), "",
                                         null)),
                         board.issues(),
-                        board.work(),
                         board.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(noIssues, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        noIssues, rules(WorkRule.Per.STORY), "ST1", "Building"))
                 .as("a story without open issues is judged by its own state")
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
@@ -285,15 +294,8 @@ class WorkProposalTest {
                         "Build",
                         Map.of("agent", "model"),
                         Roles.forRule(null, null));
-        final Board unsound =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(Map.of("Building", bad), List.of()),
-                        board.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(unsound, "ST1", "Building"))
+        final Work unsound = new Work(Map.of("Building", bad), List.of());
+        assertThatThrownBy(() -> WorkProposal.propose(board, unsound, "ST1", "Building"))
                 .as("an unsound rule is never used")
                 .isInstanceOf(WorkRefusal.class);
     }
@@ -301,16 +303,18 @@ class WorkProposalTest {
     @Test
     void missingIssuesAndRepositoryWorkWithoutIssuesAreRefused() {
         // Silently omitting an issue would lose work the story requires.
-        final Board original = board(WorkRule.Per.REPOSITORY);
+        final Board original = board();
         final Board missing =
                 new Board(
                         original.revision(),
                         original.workflow(),
                         original.stories(),
                         List.of(),
-                        original.work(),
                         original.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(missing, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        missing, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("all story references must resolve")
                 .isInstanceOf(WorkRefusal.class);
         final Board empty =
@@ -322,21 +326,15 @@ class WorkProposalTest {
                                         "ST1", "Empty", "Backlog", "High", null, List.of(), "",
                                         null)),
                         List.of(),
-                        original.work(),
                         original.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(empty, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        empty, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("repository work needs a repository with open work")
                 .isInstanceOf(WorkRefusal.class);
-        final Board wholeStory =
-                new Board(
-                        empty.revision(),
-                        empty.workflow(),
-                        empty.stories(),
-                        empty.issues(),
-                        board(WorkRule.Per.STORY).work(),
-                        empty.repositories());
         assertThat(
-                        WorkProposal.propose(wholeStory, "ST1", "Building")
+                        WorkProposal.propose(empty, rules(WorkRule.Per.STORY), "ST1", "Building")
                                 .repositories()
                                 .getFirst()
                                 .repository())
@@ -347,7 +345,7 @@ class WorkProposalTest {
     @Test
     void aSubIssueTheStoryNamesWithoutItsParentIsWorkedAsAnIssueOfItsOwn() {
         // Skipped for having a parent outside the story, its work would silently go undone.
-        final Board original = board(WorkRule.Per.REPOSITORY);
+        final Board original = board();
         final Story story = original.stories().getFirst();
         final Board board =
                 new Board(
@@ -364,10 +362,10 @@ class WorkProposalTest {
                                         story.description(),
                                         null)),
                         original.issues(),
-                        original.work(),
                         original.repositories());
 
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
 
         assertThat(proposal.repositories())
                 .as("the sub-issue's repository works it")
@@ -381,9 +379,10 @@ class WorkProposalTest {
     @Test
     void aMixedStoryProposesOnlyItsAgentIssuesAndNamesThoseAPersonWorks() {
         // An agent's task over an issue a person works would change what that person is doing.
-        final Board board = ManualIssues.of(board(WorkRule.Per.REPOSITORY), "BB1");
+        final Board board = ManualIssues.of(board(), "BB1");
 
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
 
         assertThat(proposal.repositories())
                 .as("only the repository with an agent's issue gets a task")
@@ -401,9 +400,10 @@ class WorkProposalTest {
     @Test
     void aSubIssueIsLeftOutWithItsParentWhenAPersonWorksIt() {
         // A builder for a sub-issue of a person's issue would be an agent working that issue.
-        final Board board = ManualIssues.of(board(WorkRule.Per.REPOSITORY), "AA1");
+        final Board board = ManualIssues.of(board(), "AA1");
 
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
 
         assertThat(proposal.repositories())
                 .as("only the other repository's agent issue gets a task")
@@ -422,9 +422,9 @@ class WorkProposalTest {
     void aStoryWhoseOpenIssuesAPersonWorksAllProposesNoTask() {
         // Story-wide work over issues people work would hand them to an agent all the same.
         for (final WorkRule.Per per : WorkRule.Per.values()) {
-            final Board board = ManualIssues.of(board(per), "AA1", "BB1");
+            final Board board = ManualIssues.of(board(), "AA1", "BB1");
 
-            assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Building"))
+            assertThatThrownBy(() -> WorkProposal.propose(board, rules(per), "ST1", "Building"))
                     .as("no task for a story only people work, per " + per)
                     .isInstanceOf(WorkRefusal.class)
                     .hasMessageContaining("AA1")
@@ -440,7 +440,8 @@ class WorkProposalTest {
         // A story held in Idea by a person's issue would never start its agent's ready issue.
         final Board board = staggered(Worker.AGENT, Worker.MANUAL);
 
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
 
         assertThat(proposal.repositories())
                 .as("the agent's issue in Backlog gets its task")
@@ -454,7 +455,10 @@ class WorkProposalTest {
         // An agent's issue started from a state its rule does not allow skips the work before it.
         final Board board = staggered(Worker.MANUAL, Worker.AGENT);
 
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("the agent's issue in Idea is not ready for Building")
                 .isInstanceOf(WorkRefusal.class);
     }
@@ -464,10 +468,10 @@ class WorkProposalTest {
         // A main proposed the light choice of the small issue beside one that can do harm would
         // build the harmful change carelessly.
         final Board board =
-                risked(
-                        board(WorkRule.Per.REPOSITORY),
-                        Map.of("AA1", Risk.SMALL, "AA1.1", Risk.HARM, "BB1", Risk.SMALL));
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+                risked(board(), Map.of("AA1", Risk.SMALL, "AA1.1", Risk.HARM, "BB1", Risk.SMALL));
+        final WorkProposal proposal =
+                WorkProposal.propose(
+                        board, risked(rules(WorkRule.Per.REPOSITORY)), "ST1", "Building");
         final WorkProposal.Main alpha = proposal.repositories().getFirst().main();
         assertThat(List.of(alpha.agent(), alpha.model()))
                 .as("the main of a repository holding a harm issue takes harm's model")
@@ -491,7 +495,7 @@ class WorkProposalTest {
         // The window preselects the first offered agent ready on the machine; another order would
         // pass over the agent the rule prefers, or preselect one the rule does not offer.
         final WorkProposal.Main plain =
-                WorkProposal.propose(board(WorkRule.Per.REPOSITORY), "ST1", "Building")
+                WorkProposal.propose(board(), rules(WorkRule.Per.REPOSITORY), "ST1", "Building")
                         .repositories()
                         .getFirst()
                         .main();
@@ -501,10 +505,10 @@ class WorkProposalTest {
                         new WorkProposal.Offer("zeta", "large"),
                         new WorkProposal.Offer("alpha", "small"));
         final Board board =
-                risked(
-                        board(WorkRule.Per.REPOSITORY),
-                        Map.of("AA1", Risk.SMALL, "AA1.1", Risk.HARM, "BB1", Risk.SMALL));
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+                risked(board(), Map.of("AA1", Risk.SMALL, "AA1.1", Risk.HARM, "BB1", Risk.SMALL));
+        final WorkProposal proposal =
+                WorkProposal.propose(
+                        board, risked(rules(WorkRule.Per.REPOSITORY)), "ST1", "Building");
         assertThat(proposal.repositories().getFirst().main().offered())
                 .as("a harm issue's main offers harm's models, its proposed agent first")
                 .containsExactly(
@@ -518,7 +522,7 @@ class WorkProposalTest {
     @Test
     void aStoryOfNoOpenIssueIsProposedTheOrdinaryChoice() {
         // A story's own work with no issue to weigh must still get a choice, the ordinary one.
-        final Board original = risked(board(WorkRule.Per.STORY), Map.of());
+        final Board original = risked(board(), Map.of());
         final Board board =
                 new Board(
                         original.revision(),
@@ -528,19 +532,21 @@ class WorkProposalTest {
                                         "ST1", "Story", "Backlog", "High", null, List.of(), "",
                                         null)),
                         original.issues(),
-                        original.work(),
                         original.repositories());
         final WorkProposal.Main main =
-                WorkProposal.propose(board, "ST1", "Building").repositories().getFirst().main();
+                WorkProposal.propose(board, risked(rules(WorkRule.Per.STORY)), "ST1", "Building")
+                        .repositories()
+                        .getFirst()
+                        .main();
         assertThat(List.of(main.agent(), main.model(), main.basis()))
                 .as("the rule's own first model, named as ordinary")
                 .containsExactly("zeta", "large", "Building, risk ordinary");
         assertThat(main.effort()).as("the rule names no effort for ordinary").isNull();
     }
 
-    /** The board with its Building rule naming harm and small, and the issues given their risks. */
-    static Board risked(final Board board, final Map<String, Risk> risks) {
-        final WorkRule plain = board.work().rules().get("Building");
+    /** The rules with the one for Building naming harm and small. */
+    static Work risked(final Work work) {
+        final WorkRule plain = work.rules().get("Building");
         final Map<String, String> harm = new LinkedHashMap<>();
         harm.put("omega", "huge");
         harm.put("zeta", "large");
@@ -562,6 +568,11 @@ class WorkProposalTest {
                         null,
                         Roles.forRule(plain.blocked(), null),
                         plain.repository());
+        return new Work(Map.of("Building", rule), List.of());
+    }
+
+    /** The board with the issues given their risks. */
+    static Board risked(final Board board, final Map<String, Risk> risks) {
         return new Board(
                 board.revision(),
                 board.workflow(),
@@ -582,13 +593,12 @@ class WorkProposalTest {
                                                 i.worker(),
                                                 risks.getOrDefault(i.id(), i.risk())))
                         .toList(),
-                new Work(Map.of("Building", rule), List.of()),
                 board.repositories());
     }
 
     /** A story in Idea: AA1 in Backlog, BB1 in Idea, each with the worker given. */
     private static Board staggered(final Worker inBacklog, final Worker inIdea) {
-        final Board original = board(WorkRule.Per.REPOSITORY);
+        final Board original = board();
         return new Board(
                 original.revision(),
                 new Workflow(
@@ -631,23 +641,26 @@ class WorkProposalTest {
                                 "",
                                 inIdea,
                                 Risk.ORDINARY)),
-                original.work(),
                 original.repositories());
     }
 
     @Test
     void aStoryProposesOnlyItsLeastAdvancedIssuesTheRuleTakesFrom() {
         // An issue already read and in Review built again would be worked twice and moved back.
-        final Board board = with(board(WorkRule.Per.REPOSITORY), Map.of("BB1", "Review"));
-        assertThat(WorkProposal.propose(board, "ST1", "Building").repositories())
+        final Board board = with(board(), Map.of("BB1", "Review"));
+        assertThat(
+                        WorkProposal.propose(
+                                        board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building")
+                                .repositories())
                 .as("only the issues in Backlog are proposed")
                 .flatExtracting(WorkProposal.Repository::issues)
                 .containsExactly("AA1", "AA1.1");
         final Board allRead =
-                with(
-                        board(WorkRule.Per.REPOSITORY),
-                        Map.of("AA1", "Review", "AA1.1", "Review", "BB1", "Review"));
-        assertThatThrownBy(() -> WorkProposal.propose(allRead, "ST1", "Building"))
+                with(board(), Map.of("AA1", "Review", "AA1.1", "Review", "BB1", "Review"));
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        allRead, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("a story stated in Backlog whose issues all stand in Review builds none again")
                 .isInstanceOf(WorkRefusal.class);
     }
@@ -655,9 +668,15 @@ class WorkProposalTest {
     @Test
     void aProposalForNamedIssuesNamesThemAlone() {
         // Work proposed for issues the person did not move starts agents nobody asked for.
-        final Board board = board(WorkRule.Per.REPOSITORY);
+        final Board board = board();
         final WorkProposal proposal =
-                WorkProposal.propose(board, "ST1", "Building", story -> List.of(), List.of("BB1"));
+                WorkProposal.propose(
+                        board,
+                        rules(WorkRule.Per.REPOSITORY),
+                        "ST1",
+                        "Building",
+                        story -> List.of(),
+                        List.of("BB1"));
         assertThat(proposal.repositories())
                 .as("one repository, for the named issue alone")
                 .extracting(WorkProposal.Repository::repository, WorkProposal.Repository::issues)
@@ -705,10 +724,10 @@ class WorkProposalTest {
                         List.of(
                                 issue("AA1", "alpha", "Done", "Finished", null, ""),
                                 issue("AA2", "alpha", "Open", "Idea", null, "")),
-                        new Work(Map.of("Implementing", rule), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("project", "alpha")));
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Implementing"))
+        final Work work = new Work(Map.of("Implementing", rule), List.of());
+        assertThatThrownBy(() -> WorkProposal.propose(board, work, "ST1", "Implementing"))
                 .as("the refusal says where the open issue stands and where the rule takes from")
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
@@ -728,11 +747,15 @@ class WorkProposalTest {
         // Harm: a story whose blocked issue became free while another of its issues is built
         // cannot get its work into that working state again, as if the story had a state of its
         // own beside its issues.
-        final WorkProposal proposal = WorkProposal.propose(building("AA0"), "ST1", "Implementing");
+        final WorkProposal proposal =
+                WorkProposal.propose(building("AA0"), implementing(), "ST1", "Implementing");
         assertThat(offered(proposal))
                 .as("only the free issue in Backlog is offered, never the one being built")
                 .containsExactly("AA2");
-        assertThatThrownBy(() -> WorkProposal.propose(building("AA1"), "ST1", "Implementing"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        building("AA1"), implementing(), "ST1", "Implementing"))
                 .as("an issue whose blocker is not done is still not offered")
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
@@ -753,7 +776,10 @@ class WorkProposalTest {
         assertThatThrownBy(
                         () ->
                                 WorkProposal.propose(
-                                        building("AA1", "Review"), "ST1", "Implementing"))
+                                        building("AA1", "Review"),
+                                        implementing(),
+                                        "ST1",
+                                        "Implementing"))
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
                         error ->
@@ -776,8 +802,8 @@ class WorkProposalTest {
         return building(blocker, "Backlog");
     }
 
-    /** As {@link #building(String)}, with AA2 in {@code state}. */
-    private static Board building(final String blocker, final String state) {
+    /** The work rules of {@link #building}: a build from Backlog or Rework, per repository. */
+    private static Work implementing() {
         final WorkRule rule =
                 new WorkRule(
                         List.of("Backlog", "Rework"),
@@ -789,6 +815,11 @@ class WorkProposalTest {
                         "Build {story}; issues {issues}.",
                         Map.of("zeta", "large"),
                         Roles.forRule(null, null));
+        return new Work(Map.of("Implementing", rule), List.of());
+    }
+
+    /** As {@link #building(String)}, with AA2 in {@code state}. */
+    private static Board building(final String blocker, final String state) {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
@@ -825,7 +856,6 @@ class WorkProposalTest {
                                 null,
                                 null,
                                 "")),
-                new Work(Map.of("Implementing", rule), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
     }
 
@@ -833,7 +863,7 @@ class WorkProposalTest {
     void aNamedIssueListThatIsEmptyRepeatsOrNamesWhatTheRuleCannotWorkIsRefused() {
         // An issue started that is not the story's, not in a state the rule takes from, worked
         // by a person, or named twice would start work no one asked for or two agents on one.
-        final Board board = board(WorkRule.Per.REPOSITORY);
+        final Board board = board();
         final Map<String, Board> boards = new LinkedHashMap<>();
         final Map<String, List<String>> lists = new LinkedHashMap<>();
         lists.put("none", List.of());
@@ -854,6 +884,7 @@ class WorkProposalTest {
                             () ->
                                     WorkProposal.propose(
                                             boards.get(name),
+                                            rules(WorkRule.Per.REPOSITORY),
                                             "ST1",
                                             "Building",
                                             story -> List.of(),
@@ -867,8 +898,9 @@ class WorkProposalTest {
     void aRuleWhoseRoleReadsAnothersWorkIsNeverProposedByHand() {
         // Harm: a task at another task's work is ordered with no place to read, which Porelo
         // refuses or, worse, the planner serves as an order it cannot make.
-        final Board read = reading(with(board(WorkRule.Per.REPOSITORY), Map.of("BB1", "Review")));
-        final Map<String, WorkRule> rules = new LinkedHashMap<>(read.work().rules());
+        final Board board = reading(with(board(), Map.of("BB1", "Review")));
+        final Map<String, WorkRule> rules =
+                new LinkedHashMap<>(reading(rules(WorkRule.Per.REPOSITORY)).rules());
         final WorkRule reading = rules.get("Reading");
         rules.put(
                 "Reading",
@@ -882,18 +914,12 @@ class WorkProposalTest {
                         reading.order(),
                         reading.models(),
                         Roles.REVIEWER));
-        final Board board =
-                new Board(
-                        read.revision(),
-                        read.workflow(),
-                        read.stories(),
-                        read.issues(),
-                        new Work(rules, read.work().faults()),
-                        read.repositories());
+        final Work work = new Work(rules, List.of());
         assertThatThrownBy(
                         () ->
                                 WorkProposal.propose(
                                         board,
+                                        work,
                                         "ST1",
                                         "Reading",
                                         story -> List.of(),
@@ -906,9 +932,15 @@ class WorkProposalTest {
     @Test
     void aReadingIsProposedByHandForAnIssueInReviewWithItsOwnReader() {
         // An issue in Review that cannot be read again by hand can only be passed unread.
-        final Board board = reading(with(board(WorkRule.Per.REPOSITORY), Map.of("BB1", "Review")));
+        final Board board = reading(with(board(), Map.of("BB1", "Review")));
         final WorkProposal proposal =
-                WorkProposal.propose(board, "ST1", "Reading", story -> List.of(), List.of("BB1"));
+                WorkProposal.propose(
+                        board,
+                        reading(rules(WorkRule.Per.REPOSITORY)),
+                        "ST1",
+                        "Reading",
+                        story -> List.of(),
+                        List.of("BB1"));
         assertThat(proposal.repositories())
                 .as("one reading, of the named issue alone")
                 .extracting(WorkProposal.Repository::issues)
@@ -950,7 +982,6 @@ class WorkProposalTest {
                                                                 ? List.of(warnings.get(i.id()))
                                                                 : List.of()))
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -959,10 +990,8 @@ class WorkProposalTest {
         // A hand edit of a parent must not slip the issue into work under rules it escapes.
         final WorkProposal proposal =
                 WorkProposal.propose(
-                        warned(
-                                board(WorkRule.Per.REPOSITORY),
-                                Map.of("BB1", Warning.parentOutsideProject()),
-                                Map.of()),
+                        warned(board(), Map.of("BB1", Warning.parentOutsideProject()), Map.of()),
+                        rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building");
         assertThat(proposal.repositories())
@@ -984,9 +1013,10 @@ class WorkProposalTest {
         final WorkProposal proposal =
                 WorkProposal.propose(
                         warned(
-                                board(WorkRule.Per.REPOSITORY),
+                                board(),
                                 Map.of("AA1", Warning.stateOutsideWorkflow()),
                                 Map.of("AA1", "Parked")),
+                        rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building");
         assertThat(proposal.repositories())
@@ -1010,18 +1040,14 @@ class WorkProposalTest {
         // still names an open state; or an issue held for a warning that holds nothing.
         final WorkProposal closed =
                 WorkProposal.propose(
-                        warned(
-                                board(WorkRule.Per.REPOSITORY),
-                                Map.of("BB1", Warning.closedUnderOpenState()),
-                                Map.of()),
+                        warned(board(), Map.of("BB1", Warning.closedUnderOpenState()), Map.of()),
+                        rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building");
         final WorkProposal open =
                 WorkProposal.propose(
-                        warned(
-                                board(WorkRule.Per.REPOSITORY),
-                                Map.of("BB1", Warning.openUnderClosedState()),
-                                Map.of()),
+                        warned(board(), Map.of("BB1", Warning.openUnderClosedState()), Map.of()),
+                        rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building");
 
@@ -1042,13 +1068,14 @@ class WorkProposalTest {
         final WorkProposal proposal =
                 WorkProposal.propose(
                         warned(
-                                board(WorkRule.Per.REPOSITORY),
+                                board(),
                                 Map.of(
                                         "BB1",
                                         Warning.unknownWorker(),
                                         "AA1.1",
                                         Warning.unknownRisk()),
                                 Map.of()),
+                        rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building");
         assertThat(proposal.repositories())
@@ -1076,7 +1103,7 @@ class WorkProposalTest {
                                 WorkProposal.propose(
                                         waiting(
                                                 warned(
-                                                        board(WorkRule.Per.REPOSITORY),
+                                                        board(),
                                                         Map.of(
                                                                 "AA1",
                                                                 Warning.stateOutsideWorkflow()),
@@ -1084,6 +1111,7 @@ class WorkProposalTest {
                                                 "BB1",
                                                 List.of("AA1"),
                                                 List.of()),
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building"))
                 .as("the blocker held, its sub-issue under it, the blocked issue as waiting on it")
@@ -1099,10 +1127,8 @@ class WorkProposalTest {
         for (final Warning warning : HeldBoards.HAND_EDITS) {
             final WorkProposal proposal =
                     WorkProposal.propose(
-                            warned(
-                                    board(WorkRule.Per.REPOSITORY),
-                                    Map.of("BB1", warning),
-                                    Map.of()),
+                            warned(board(), Map.of("BB1", warning), Map.of()),
+                            rules(WorkRule.Per.REPOSITORY),
                             "ST1",
                             "Building");
             assertThat(proposal.repositories())
@@ -1122,10 +1148,8 @@ class WorkProposalTest {
         // A warning that touches nothing a work rule reads must not stop the work.
         final WorkProposal proposal =
                 WorkProposal.propose(
-                        warned(
-                                board(WorkRule.Per.REPOSITORY),
-                                Map.of("BB1", Warning.noPriority()),
-                                Map.of()),
+                        warned(board(), Map.of("BB1", Warning.noPriority()), Map.of()),
+                        rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building");
         assertThat(proposal.repositories())
@@ -1141,14 +1165,12 @@ class WorkProposalTest {
     void aStartNamingAHeldIssueIsRefusedWithItsWarning() {
         // A person's pick must not reach what the story's own work leaves out.
         final Board board =
-                warned(
-                        board(WorkRule.Per.REPOSITORY),
-                        Map.of("BB1", Warning.blockerOutsideProject()),
-                        Map.of());
+                warned(board(), Map.of("BB1", Warning.blockerOutsideProject()), Map.of());
         assertThatThrownBy(
                         () ->
                                 WorkProposal.propose(
                                         board,
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building",
                                         story -> List.of(),
@@ -1161,7 +1183,7 @@ class WorkProposalTest {
     @Test
     void aStoryHeldBackOffersNoneOfItsIssues() {
         // A story whose state is in doubt must not start work on any of its issues.
-        final Board plain = board(WorkRule.Per.REPOSITORY);
+        final Board plain = board();
         final Board board =
                 new Board(
                         plain.revision(),
@@ -1171,9 +1193,11 @@ class WorkProposalTest {
                                         .getFirst()
                                         .withWarnings(List.of(Warning.stateOutsideWorkflow()))),
                         plain.issues(),
-                        plain.work(),
                         plain.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("the story is held back")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessage("ST1: " + Warning.stateOutsideWorkflow().text());
@@ -1182,7 +1206,7 @@ class WorkProposalTest {
     @Test
     void anIdOnTwoIssuesIsHeldWithWordsNamingBothRepositories() {
         // One id naming two issues would start a task on whichever was found first.
-        final Board plain = board(WorkRule.Per.REPOSITORY);
+        final Board plain = board();
         final List<Issue> issues = new java.util.ArrayList<>();
         for (final Issue issue : plain.issues()) {
             issues.add(
@@ -1199,9 +1223,9 @@ class WorkProposalTest {
                         plain.workflow(),
                         plain.stories(),
                         issues,
-                        plain.work(),
                         plain.repositories());
-        final WorkProposal proposal = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(board, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
         assertThat(proposal.repositories())
                 .as("only the issues of one id each are worked")
                 .extracting(WorkProposal.Repository::repository, WorkProposal.Repository::issues)
@@ -1223,7 +1247,7 @@ class WorkProposalTest {
                 reading(
                         waiting(
                                 with(
-                                        board(WorkRule.Per.REPOSITORY),
+                                        board(),
                                         Map.of(
                                                 "AA1",
                                                 "Finished",
@@ -1251,10 +1275,15 @@ class WorkProposalTest {
                                         "",
                                         null)),
                         waits.issues(),
-                        waits.work(),
                         waits.repositories());
 
-        assertThatThrownBy(() -> WorkProposal.propose(review, "ST1", "Reading"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        review,
+                                        reading(rules(WorkRule.Per.REPOSITORY)),
+                                        "ST1",
+                                        "Reading"))
                 .as("the reading the story picks")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessageContaining("BB1 waits on other-org/elsewhere#7");
@@ -1263,7 +1292,7 @@ class WorkProposalTest {
     @Test
     void aStoryWhoseOtherIssuesAPersonWorksIsRefusedNamingTheHeldOne() {
         // Harm: the refusal names only the person's issues, hiding the wait that holds the rest.
-        Board board = waiting(board(WorkRule.Per.REPOSITORY), "BB1", List.of(), far(false));
+        Board board = waiting(board(), "BB1", List.of(), far(false));
         board =
                 new Board(
                         board.revision(),
@@ -1288,11 +1317,13 @@ class WorkProposalTest {
                                                                         .MANUAL,
                                                                 i.risk()))
                                 .toList(),
-                        board.work(),
                         board.repositories());
         final Board manual = board;
 
-        assertThatThrownBy(() -> WorkProposal.propose(manual, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        manual, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("nothing an agent may start")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessageContaining("BB1 waits on other-org/elsewhere#7");
@@ -1331,7 +1362,6 @@ class WorkProposalTest {
                                                         i.warnings(),
                                                         waitsOn))
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1351,10 +1381,10 @@ class WorkProposalTest {
     @Test
     void anIssueBlockedByAnOpenIssueOfTheBoardIsNotOfferedUntilItsBlockerCloses() {
         // Harm: an agent builds on work that is not there yet, its blocker still open beside it.
-        final Board blocked =
-                waiting(board(WorkRule.Per.REPOSITORY), "BB1", List.of("AA1"), List.of());
+        final Board blocked = waiting(board(), "BB1", List.of("AA1"), List.of());
 
-        final WorkProposal proposal = WorkProposal.propose(blocked, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(blocked, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
         assertThat(offered(proposal))
                 .as("the blocked issue held back, the rest offered")
                 .containsExactly("AA1", "AA1.1");
@@ -1367,6 +1397,7 @@ class WorkProposalTest {
                         offered(
                                 WorkProposal.propose(
                                         with(blocked, Map.of("AA1", "Finished")),
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building")))
                 .as("offered once its blocker closed")
@@ -1377,8 +1408,7 @@ class WorkProposalTest {
     void aBlockerInReviewOrClosedFreesTheIssueAndOneBackInReworkHoldsItAgain() {
         // Harm: an issue waits on a blocker its builder has finished until a person closes it, so
         // the story stalls; or a blocker sent back to rework is built on as if it were done.
-        final Board board =
-                reviewed(waiting(board(WorkRule.Per.REPOSITORY), "BB1", List.of("AA1"), List.of()));
+        final Board board = reviewed(waiting(board(), "BB1", List.of("AA1"), List.of()));
 
         for (final String state : List.of("Review", "Finished")) {
             assertThat(WorkProposal.openBlockers(with(board, Map.of("AA1", state)), issue(board)))
@@ -1393,7 +1423,10 @@ class WorkProposalTest {
         assertThat(
                         offered(
                                 WorkProposal.propose(
-                                        with(board, Map.of("AA1", "Review")), "ST1", "Building")))
+                                        with(board, Map.of("AA1", "Review")),
+                                        rules(WorkRule.Per.REPOSITORY),
+                                        "ST1",
+                                        "Building")))
                 .as("offered once its blocker stands in review")
                 .contains("BB1");
     }
@@ -1401,8 +1434,7 @@ class WorkProposalTest {
     @Test
     void aBlockerInReviewStillHoldsWhereTheWorkflowHasNoReviewState() {
         // Harm: a workflow that names no review state frees an issue by a state's name alone.
-        final Board board =
-                waiting(board(WorkRule.Per.REPOSITORY), "BB1", List.of("AA1"), List.of());
+        final Board board = waiting(board(), "BB1", List.of("AA1"), List.of());
 
         assertThat(WorkProposal.openBlockers(with(board, Map.of("AA1", "Review")), issue(board)))
                 .as("only a closed state counts without a review rule")
@@ -1417,21 +1449,30 @@ class WorkProposalTest {
     void aBlockerHoldsAnIssueBackOnlyFromTheBuildingWork() {
         // Harm: a blocked issue never gets its analysis or estimate, so its story stalls before it
         // can be built; or the building work starts on an issue whose blocker is not done.
-        final Board board =
-                analysing(
-                        reviewed(
-                                waiting(
-                                        board(WorkRule.Per.REPOSITORY),
-                                        "BB1",
-                                        List.of("AA1"),
-                                        List.of())));
+        final Board board = analysing(reviewed(waiting(board(), "BB1", List.of("AA1"), List.of())));
 
-        assertThat(WorkProposal.blockersHold(board, "Building")).as("the building work").isTrue();
-        assertThat(WorkProposal.blockersHold(board, "Analysing")).as("an analysis").isFalse();
-        assertThat(offered(WorkProposal.propose(board, "ST1", "Analysing")))
+        assertThat(
+                        WorkProposal.blockersHold(
+                                board, analysing(rules(WorkRule.Per.REPOSITORY)), "Building"))
+                .as("the building work")
+                .isTrue();
+        assertThat(
+                        WorkProposal.blockersHold(
+                                board, analysing(rules(WorkRule.Per.REPOSITORY)), "Analysing"))
+                .as("an analysis")
+                .isFalse();
+        assertThat(
+                        offered(
+                                WorkProposal.propose(
+                                        board,
+                                        analysing(rules(WorkRule.Per.REPOSITORY)),
+                                        "ST1",
+                                        "Analysing")))
                 .as("the analysis takes the blocked issue like any other")
                 .contains("BB1");
-        final WorkProposal building = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal building =
+                WorkProposal.propose(
+                        board, analysing(rules(WorkRule.Per.REPOSITORY)), "ST1", "Building");
         assertThat(offered(building))
                 .as("the building work offers the free issues")
                 .contains("AA1")
@@ -1444,6 +1485,7 @@ class WorkProposalTest {
                         () ->
                                 WorkProposal.propose(
                                         board,
+                                        analysing(rules(WorkRule.Per.REPOSITORY)),
                                         "ST1",
                                         "Building",
                                         story -> List.of(),
@@ -1456,19 +1498,45 @@ class WorkProposalTest {
     @Test
     void aBlockerHoldsUnderEveryRuleWhereNoBacklogStateTellsTheBuildingWork() {
         // Harm: a workflow that cannot tell its building work apart starts it over an open blocker.
-        final Board board =
-                analysing(
-                        waiting(board(WorkRule.Per.REPOSITORY), "BB1", List.of("AA1"), List.of()));
+        final Board board = analysing(waiting(board(), "BB1", List.of("AA1"), List.of()));
 
-        assertThat(WorkProposal.blockersHold(board, "Analysing")).isTrue();
-        assertThat(offered(WorkProposal.propose(board, "ST1", "Analysing")))
+        assertThat(
+                        WorkProposal.blockersHold(
+                                board, analysing(rules(WorkRule.Per.REPOSITORY)), "Analysing"))
+                .isTrue();
+        assertThat(
+                        offered(
+                                WorkProposal.propose(
+                                        board,
+                                        analysing(rules(WorkRule.Per.REPOSITORY)),
+                                        "ST1",
+                                        "Analysing")))
                 .as("held as today")
                 .doesNotContain("BB1");
     }
 
     /** The board with an analysis from Backlog, before Backlog, beside the building work. */
     private static Board analysing(final Board board) {
-        final Map<String, WorkRule> rules = new LinkedHashMap<>(board.work().rules());
+        final List<String> states = new ArrayList<>(board.workflow().states());
+        states.add(states.indexOf("Backlog"), "Analysing");
+        return new Board(
+                board.revision(),
+                new Workflow(
+                                states,
+                                board.workflow().phases(),
+                                board.workflow().closed(),
+                                board.workflow().measured())
+                        .marked(
+                                with(board.workflow().working(), "Analysing"),
+                                board.workflow().review()),
+                board.stories(),
+                board.issues(),
+                board.repositories());
+    }
+
+    /** The rules with one more, an analysis from Backlog. */
+    private static Work analysing(final Work work) {
+        final Map<String, WorkRule> rules = new LinkedHashMap<>(work.rules());
         rules.put(
                 "Analysing",
                 new WorkRule(
@@ -1481,22 +1549,9 @@ class WorkProposalTest {
                         "Analyze {story}; issues {issues}.",
                         Map.of("zeta", "large"),
                         Map.of(),
-                        WorkRule.Result.ANALYSIS,
-                        Roles.forRule(null, WorkRule.Result.ANALYSIS)));
-        final List<String> states = new ArrayList<>(board.workflow().states());
-        states.add(states.indexOf("Backlog"), "Analysing");
-        return new Board(
-                board.revision(),
-                new Workflow(
-                                states,
-                                board.workflow().phases(),
-                                board.workflow().closed(),
-                                board.workflow().measured())
-                        .marked(List.copyOf(rules.keySet()), board.workflow().review()),
-                board.stories(),
-                board.issues(),
-                new Work(rules, board.work().faults()),
-                board.repositories());
+                        StageResult.Kind.ANALYSIS,
+                        Roles.forRule(null, StageResult.Kind.ANALYSIS)));
+        return new Work(rules, work.faults());
     }
 
     /** The board with a workflow whose review state is Review, followed by Rework. */
@@ -1517,7 +1572,6 @@ class WorkProposalTest {
                         .marked(List.of("Building"), "Review"),
                 board.stories(),
                 board.issues(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1525,12 +1579,13 @@ class WorkProposalTest {
     void anIssueWaitingOutsideTheBoardIsOfferedOnlyWhileItsWaitIsDone() {
         // Harm: work starts on an issue whose blocker in another repository is open or unknown,
         // or a blocker reopened since the last board is taken as still done.
-        final Board board = board(WorkRule.Per.REPOSITORY);
+        final Board board = board();
 
         assertThat(
                         offered(
                                 WorkProposal.propose(
                                         waiting(board, "BB1", List.of(), far(true)),
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building")))
                 .as("a done wait")
@@ -1539,6 +1594,7 @@ class WorkProposalTest {
                         offered(
                                 WorkProposal.propose(
                                         waiting(board, "BB1", List.of(), far(false)),
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building")))
                 .as("the same wait open again on the next board")
@@ -1547,6 +1603,7 @@ class WorkProposalTest {
                         offered(
                                 WorkProposal.propose(
                                         waiting(board, "BB1", List.of(), far(null)),
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building")))
                 .as("a wait not read")
@@ -1559,6 +1616,7 @@ class WorkProposalTest {
                                                 "BB1",
                                                 List.of(),
                                                 List.of(Wait.unreadable())),
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building")))
                 .as("a wait on an issue not readable")
@@ -1568,13 +1626,16 @@ class WorkProposalTest {
     @Test
     void aStoryWhoseIssuesAllWaitIsRefusedNamingWhatEachWaitsOn() {
         // Harm: a refusal that names no wait leaves the person guessing why nothing starts.
-        Board board = board(WorkRule.Per.REPOSITORY);
+        Board board = board();
         board = waiting(board, "AA1", List.of("BB1"), List.of());
         board = waiting(board, "AA1.1", List.of(), far(false));
         board = waiting(board, "BB1", List.of(), List.of(Wait.unreadable()));
         final Board all = board;
 
-        assertThatThrownBy(() -> WorkProposal.propose(all, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        all, rules(WorkRule.Per.REPOSITORY), "ST1", "Building"))
                 .as("nothing offered")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessageContaining("AA1 waits on BB1")
@@ -1586,12 +1647,13 @@ class WorkProposalTest {
     void aWaitingIssueANamedListOrAReadingNamesIsRefused() {
         // Harm: a person's own list or a reading started by hand passes the hold, so an agent
         // works an issue whose blocker is not done.
-        final Board board = waiting(board(WorkRule.Per.REPOSITORY), "BB1", List.of(), far(false));
+        final Board board = waiting(board(), "BB1", List.of(), far(false));
 
         assertThatThrownBy(
                         () ->
                                 WorkProposal.propose(
                                         board,
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building",
                                         story -> List.of(),
@@ -1603,6 +1665,7 @@ class WorkProposalTest {
                         offered(
                                 WorkProposal.propose(
                                         board,
+                                        rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building",
                                         story -> List.of(),
@@ -1612,7 +1675,7 @@ class WorkProposalTest {
         final Board review =
                 reading(
                         waiting(
-                                with(board(WorkRule.Per.REPOSITORY), Map.of("BB1", "Review")),
+                                with(board(), Map.of("BB1", "Review")),
                                 "BB1",
                                 List.of(),
                                 far(false)));
@@ -1620,6 +1683,7 @@ class WorkProposalTest {
                         () ->
                                 WorkProposal.propose(
                                         review,
+                                        reading(rules(WorkRule.Per.REPOSITORY)),
                                         "ST1",
                                         "Reading",
                                         story -> List.of(),
@@ -1647,36 +1711,29 @@ class WorkProposalTest {
                                 story.description(),
                                 null)),
                 board.issues(),
-                board.work(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(repositories));
     }
 
-    /** The board with the Building rule naming the repository of its task per story. */
-    private static Board naming(final Board board, final @Nullable String repository) {
-        final WorkRule rule = board.work().rules().get("Building");
-        return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                board.issues(),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        rule.from(),
-                                        rule.done(),
-                                        rule.then(),
-                                        rule.blocked(),
-                                        rule.per(),
-                                        rule.modes(),
-                                        rule.order(),
-                                        rule.models(),
-                                        rule.risks(),
-                                        rule.result(),
-                                        rule.role(),
-                                        repository)),
-                        List.of()),
-                board.repositories());
+    /** The rules with the one for Building naming the repository of its task per story. */
+    private static Work naming(final Work work, final @Nullable String repository) {
+        final WorkRule rule = work.rules().get("Building");
+        return new Work(
+                Map.of(
+                        "Building",
+                        new WorkRule(
+                                rule.from(),
+                                rule.done(),
+                                rule.then(),
+                                rule.blocked(),
+                                rule.per(),
+                                rule.modes(),
+                                rule.order(),
+                                rule.models(),
+                                rule.risks(),
+                                rule.result(),
+                                rule.role(),
+                                repository)),
+                List.of());
     }
 
     @Test
@@ -1684,7 +1741,8 @@ class WorkProposalTest {
         // Porelo refuses a task in the own repository once the project names others, after the
         // person confirmed it.
         final WorkProposal proposal =
-                WorkProposal.propose(naming(board(WorkRule.Per.STORY), "beta"), "ST1", "Building");
+                WorkProposal.propose(
+                        board(), naming(rules(WorkRule.Per.STORY), "beta"), "ST1", "Building");
         assertThat(proposal.repositories())
                 .as("one task, in the repository the rule names")
                 .extracting(WorkProposal.Repository::repository)
@@ -1695,11 +1753,14 @@ class WorkProposalTest {
     void aStoryTaskWorksInTheOneRepositoryEveryOpenIssueLiesIn() {
         // Without a named repository the shared one is the only place the task can be meant for.
         final Board board =
-                storyOf(
-                        naming(board(WorkRule.Per.STORY), null),
-                        List.of("AA1", "AA1.1"),
-                        List.of("project", "alpha", "beta"));
-        assertThat(WorkProposal.propose(board, "ST1", "Building").repositories())
+                storyOf(board(), List.of("AA1", "AA1.1"), List.of("project", "alpha", "beta"));
+        assertThat(
+                        WorkProposal.propose(
+                                        board,
+                                        naming(rules(WorkRule.Per.STORY), null),
+                                        "ST1",
+                                        "Building")
+                                .repositories())
                 .as("the repository all open issues share")
                 .extracting(WorkProposal.Repository::repository)
                 .containsExactly("alpha");
@@ -1712,7 +1773,10 @@ class WorkProposalTest {
         assertThatThrownBy(
                         () ->
                                 WorkProposal.propose(
-                                        naming(board(WorkRule.Per.STORY), null), "ST1", "Building"))
+                                        board(),
+                                        naming(rules(WorkRule.Per.STORY), null),
+                                        "ST1",
+                                        "Building"))
                 .as("issues in two repositories and no repository in the rule")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessageContaining("repository")
@@ -1725,7 +1789,7 @@ class WorkProposalTest {
     @Test
     void anIssueOfTheOwnRepositoryIsHeldWhenTheProjectNamesOtherRepositories() {
         // A task in the own repository is refused by Porelo, so it must never be ordered.
-        final Board board = board(WorkRule.Per.REPOSITORY);
+        final Board board = board();
         final List<Issue> issues = new ArrayList<>(board.issues());
         issues.add(issue("PP1", "project", "In the own repository", "Backlog", null, ""));
         final Story story = board.stories().getFirst();
@@ -1746,9 +1810,9 @@ class WorkProposalTest {
                                         story.description(),
                                         null)),
                         issues,
-                        board.work(),
                         board.repositories());
-        final WorkProposal proposal = WorkProposal.propose(own, "ST1", "Building");
+        final WorkProposal proposal =
+                WorkProposal.propose(own, rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
         assertThat(proposal.repositories())
                 .as("no task in the own repository")
                 .extracting(WorkProposal.Repository::repository)
@@ -1770,7 +1834,7 @@ class WorkProposalTest {
         // A project of one repository has nowhere else to work.
         final List<Issue> issues = List.of(issue("PP1", "project", "Own", "Backlog", null, ""));
         for (final WorkRule.Per kind : WorkRule.Per.values()) {
-            final Board one = board(kind);
+            final Board one = board();
             final Board alone =
                     new Board(
                             one.revision(),
@@ -1786,10 +1850,9 @@ class WorkProposalTest {
                                             "",
                                             null)),
                             issues,
-                            one.work(),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("project")));
-            assertThat(WorkProposal.propose(alone, "ST1", "Building").repositories())
+            assertThat(WorkProposal.propose(alone, rules(kind), "ST1", "Building").repositories())
                     .as("the own repository for per " + kind)
                     .extracting(WorkProposal.Repository::repository)
                     .containsExactly("project");
@@ -1818,7 +1881,6 @@ class WorkProposalTest {
                                                 i.worker(),
                                                 i.risk()))
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1826,7 +1888,26 @@ class WorkProposalTest {
     static Board reading(final Board board) {
         final List<String> states = new java.util.ArrayList<>(board.workflow().states());
         states.add(states.indexOf("Review"), "Reading");
-        final Map<String, WorkRule> rules = new LinkedHashMap<>(board.work().rules());
+        return new Board(
+                board.revision(),
+                new Workflow(states, board.workflow().phases(), board.workflow().closed())
+                        .marked(
+                                with(board.workflow().working(), "Reading"),
+                                board.workflow().review()),
+                board.stories(),
+                board.issues(),
+                board.repositories());
+    }
+
+    private static List<String> with(final List<String> states, final String state) {
+        final List<String> all = new ArrayList<>(states);
+        all.add(state);
+        return all;
+    }
+
+    /** The rules with one more, which reads from Building and from Review. */
+    static Work reading(final Work work) {
+        final Map<String, WorkRule> rules = new LinkedHashMap<>(work.rules());
         rules.put(
                 "Reading",
                 new WorkRule(
@@ -1839,17 +1920,11 @@ class WorkProposalTest {
                         "Read {issues}",
                         Map.of("zeta", "large"),
                         Roles.forRule("Building", null)));
-        return new Board(
-                board.revision(),
-                new Workflow(states, board.workflow().phases(), board.workflow().closed())
-                        .marked(List.copyOf(rules.keySet()), board.workflow().review()),
-                board.stories(),
-                board.issues(),
-                new Work(rules, board.work().faults()),
-                board.repositories());
+        return new Work(rules, work.faults());
     }
 
-    static Board board(final WorkRule.Per per) {
+    /** The work rules of {@link #board()}: a build from Backlog, per story or per repository. */
+    static Work rules(final WorkRule.Per per) {
         final Map<String, String> models = new LinkedHashMap<>();
         models.put("zeta", "large");
         models.put("alpha", "small");
@@ -1867,6 +1942,10 @@ class WorkProposalTest {
                         null,
                         Roles.forRule(null, null),
                         per == WorkRule.Per.STORY ? "alpha" : null);
+        return new Work(Map.of("Building", rule), List.of());
+    }
+
+    static Board board() {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
@@ -1903,7 +1982,6 @@ class WorkProposalTest {
                         issue("AA1.3", "beta", "Wrong repository", "Backlog", "AA1", ""),
                         issue("BB1", "beta", "Other parent", "Backlog", null, ""),
                         issue("CC1", "alpha", "Closed parent", "Finished", null, "")),
-                new Work(Map.of("Building", rule), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("project", "alpha", "beta")));
     }

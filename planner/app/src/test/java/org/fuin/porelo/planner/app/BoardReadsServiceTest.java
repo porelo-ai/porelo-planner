@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.AgentReads;
@@ -14,7 +13,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,7 +80,6 @@ class BoardReadsServiceTest {
                         new Issue(
                                 "AA1", "alpha", "Issue", "Backlog", null, List.of(), null, null,
                                 text)),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("alpha")));
     }
 

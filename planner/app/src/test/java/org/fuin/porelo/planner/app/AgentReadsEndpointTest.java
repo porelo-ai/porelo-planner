@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextFormat;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -119,8 +118,7 @@ class AgentReadsEndpointTest {
                         issue("AB1", "Parent", "Backlog", "S", "High", null, PARENT_TEXT),
                         issue("AB1.1", "Child", "Review", null, null, "AB1", "Plain child."),
                         issue("AB2", "Second", "Backlog", "M", "Medium", null, ""),
-                        issue("AB3", "Loose", "Implementing", "S", "Low", null, TWICE_TEXT)),
-                new Work(Map.of(), List.of()));
+                        issue("AB3", "Loose", "Implementing", "S", "Low", null, TWICE_TEXT)));
     }
 
     private static Issue issue(
@@ -279,8 +277,7 @@ class AgentReadsEndpointTest {
                             new Revision("changed"),
                             before.workflow(),
                             before.stories(),
-                            before.issues(),
-                            before.work());
+                            before.issues());
             mvc.perform(
                             get(path)
                                     .param("after", after)
@@ -369,7 +366,7 @@ class AgentReadsEndpointTest {
         issues.add(issue("AB4", "other", "Second of one", "Review", "S", "High", null, ""));
         issues.add(issue("LO1", "porelo-store", "Matches", "Backlog", "S", "Low", null, ""));
         issues.add(issue("LO2", "other", "Matches nothing", "Review", "S", "High", null, ""));
-        return new Board(current.revision(), current.workflow(), stories, issues, current.work());
+        return new Board(current.revision(), current.workflow(), stories, issues);
     }
 
     private static List<String> ids(final JsonNode items) {
@@ -458,8 +455,7 @@ class AgentReadsEndpointTest {
         }
         for (int n = 1; n <= 205; n++)
             issues.add(issue("XY" + n, title, "Backlog", "S", "High", null, ""));
-        return new Board(
-                new Revision("large"), board().workflow(), stories, issues, board().work());
+        return new Board(new Revision("large"), board().workflow(), stories, issues);
     }
 
     @Test
@@ -548,8 +544,7 @@ class AgentReadsEndpointTest {
                                                                 "AB1", "Parent", "Backlog", "S",
                                                                 "High", null, body)
                                                         : item)
-                                .toList(),
-                        current.work());
+                                .toList());
         final JsonNode answer = json("/projects/alpha/issues/AB1/parts");
         assertThat(answer.path("sections").propertyNames())
                 .as("only the person's headings, without the named parts")
@@ -587,8 +582,7 @@ class AgentReadsEndpointTest {
                                                                     "AB1", "Parent", "Backlog", "S",
                                                                     "High", null, body)
                                                             : item)
-                                    .toList(),
-                            current.work());
+                                    .toList());
             final JsonNode answer = json("/projects/alpha/issues/AB1/parts");
             assertThat(answer.path("parts").path("plan").asString())
                     .as("the named parts stay readable")
@@ -721,8 +715,15 @@ class AgentReadsEndpointTest {
                         new Revision("beta@c1"),
                         board().workflow(),
                         List.of(),
-                        List.of(issue("AB1", "Beta", "Backlog", "S", "High", null, "Beta cache.")),
-                        board().work()));
+                        List.of(
+                                issue(
+                                        "AB1",
+                                        "Beta",
+                                        "Backlog",
+                                        "S",
+                                        "High",
+                                        null,
+                                        "Beta cache."))));
         final Projects isolated =
                 new Projects(
                         (project, repository, branch) ->
@@ -822,8 +823,7 @@ class AgentReadsEndpointTest {
                         new Revision("porelo-store@c2"),
                         before.workflow(),
                         before.stories(),
-                        updatedIssues,
-                        before.work()));
+                        updatedIssues));
         assertThat(splits.get())
                 .as("changing the board builds nothing until a search asks")
                 .isEqualTo(5);

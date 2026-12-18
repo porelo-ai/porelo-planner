@@ -13,12 +13,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.plan.Placement;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.work.Offered;
-import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
 
 class PlacedOffersTest {

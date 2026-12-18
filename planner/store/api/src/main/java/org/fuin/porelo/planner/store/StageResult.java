@@ -15,7 +15,38 @@ import org.jspecify.annotations.Nullable;
  * @param issues each issue's result, one per issue; none for a readiness check
  * @param verdicts each issue's verdict, one per issue, for a readiness check alone
  */
-public record StageResult(WorkRule.Result kind, List<ForIssue> issues, List<Verdict> verdicts) {
+public record StageResult(Kind kind, List<ForIssue> issues, List<Verdict> verdicts) {
+
+    /**
+     * What a stage hands back instead of pushing: a file of its result, which the planner saves
+     * through its store before the issue moves on.
+     */
+    public enum Kind {
+        /** An analysis: each issue's plan, size and what is still to be checked. */
+        ANALYSIS("analysis.json"),
+        /** An estimate: each issue's size and minutes. */
+        ESTIMATE("estimate.json"),
+        /**
+         * A readiness check: whether each issue names a plan, a size and its blockers; a ready
+         * issue moves to the rule's done state, one not ready back to the rule's one from state.
+         */
+        READINESS("readiness.json");
+
+        private final String file;
+
+        Kind(final String file) {
+            this.file = file;
+        }
+
+        /**
+         * Answers the plain name of the file the task writes its result to.
+         *
+         * @return the file's name, without a directory
+         */
+        public String file() {
+            return file;
+        }
+    }
 
     /** The sizes a stage may give; a dash means none was given and is no result. */
     public static final List<String> SIZES = List.of("XS", "S", "M", "L", "XL");
@@ -38,7 +69,7 @@ public record StageResult(WorkRule.Result kind, List<ForIssue> issues, List<Verd
     public StageResult {
         issues = List.copyOf(issues);
         verdicts = List.copyOf(verdicts);
-        final boolean readiness = kind == WorkRule.Result.READINESS;
+        final boolean readiness = kind == Kind.READINESS;
         if (readiness ? !issues.isEmpty() : !verdicts.isEmpty()) {
             throw new IllegalArgumentException(
                     readiness
@@ -53,7 +84,7 @@ public record StageResult(WorkRule.Result kind, List<ForIssue> issues, List<Verd
             if (!ids.add(issue.id())) {
                 throw new IllegalArgumentException("The result names " + issue.id() + " twice");
             }
-            if (kind == WorkRule.Result.ESTIMATE && issue.estimateMinutes() == null) {
+            if (kind == Kind.ESTIMATE && issue.estimateMinutes() == null) {
                 throw new IllegalArgumentException(
                         "The estimate of " + issue.id() + " names no minutes");
             }
@@ -71,7 +102,7 @@ public record StageResult(WorkRule.Result kind, List<ForIssue> issues, List<Verd
      * @param kind what the stage hands back
      * @param issues each issue's result, one per issue
      */
-    public StageResult(final WorkRule.Result kind, final List<ForIssue> issues) {
+    public StageResult(final Kind kind, final List<ForIssue> issues) {
         this(kind, issues, List.of());
     }
 

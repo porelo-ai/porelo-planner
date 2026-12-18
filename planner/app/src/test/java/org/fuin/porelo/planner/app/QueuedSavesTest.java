@@ -26,7 +26,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Written;
@@ -129,8 +128,7 @@ class QueuedSavesTest {
                 new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
                         .marked(List.of("Building"), "Review"),
                 List.of(),
-                List.of(issue("AA1", versions.get("AA1")), issue("AB2", versions.get("AB2"))),
-                new Work(Map.of(), List.of()));
+                List.of(issue("AA1", versions.get("AA1")), issue("AB2", versions.get("AB2"))));
     }
 
     private CommandOutbox outbox(final Tracker tracker) {

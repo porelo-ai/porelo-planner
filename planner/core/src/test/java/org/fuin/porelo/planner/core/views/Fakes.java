@@ -6,8 +6,10 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReviewOpen;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -16,10 +18,7 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -113,7 +112,6 @@ final class Fakes {
                 WORKFLOW,
                 stories,
                 issues,
-                new Work(Map.of("Implementing", RULE), List.of()),
                 ProjectRepository.named(List.of("own", "other")),
                 List.of(),
                 null);
@@ -140,7 +138,6 @@ final class Fakes {
                                 null,
                                 true)),
                 issues(),
-                new Work(Map.of("Implementing", RULE), List.of()),
                 ProjectRepository.named(List.of("own", "other")),
                 List.of(),
                 null);
@@ -284,7 +281,6 @@ final class Fakes {
                 WORKFLOW,
                 list2,
                 list,
-                new Work(Map.of("Implementing", RULE), List.of()),
                 ProjectRepository.named(List.of("own", "other")),
                 List.of(),
                 null);

@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -51,8 +50,7 @@ class DraftCheckTest {
                                 "",
                                 null),
                         new Story("ST2", "Two", "Backlog", "High", null, List.of("BB1"), "", null)),
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+                List.of(issues));
     }
 
     static Issue issue(

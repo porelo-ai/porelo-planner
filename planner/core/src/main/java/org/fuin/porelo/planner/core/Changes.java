@@ -79,13 +79,15 @@ public final class Changes {
      * @param reasons whether the board's store keeps a move's reason
      * @param held the saves the project keeps for the person, as the window is told them beside the
      *     board
+     * @param files what is read of the project's files beside the board, compared by equality
      */
     public record Frame(
             Board board,
             @Nullable Snapshot work,
             @Nullable String unread,
             boolean reasons,
-            List<?> held) {
+            List<?> held,
+            Object files) {
 
         /** Copies the held saves. */
         public Frame {
@@ -114,7 +116,14 @@ public final class Changes {
     /** The frame of a board, its held saves told against that same board. */
     private Frame frame(
             final Board board, final @Nullable Snapshot snapshot, final @Nullable String unread) {
-        return new Frame(board, snapshot, unread, store.keepsReasons(), held.apply(board));
+        final WorkRun run = work;
+        return new Frame(
+                board,
+                snapshot,
+                unread,
+                store.keepsReasons(),
+                held.apply(board),
+                run == null ? List.of() : run.filesRead());
     }
 
     /**
@@ -300,9 +309,10 @@ public final class Changes {
 
         /**
          * What makes a frame new: its revision, its work generation or why none was read, its
-         * faults, its repositories' warnings and its held saves, since a fault such as GitHub's
-         * spent rate limit, a warning a correction of a repository's labels lifts, or a held save
-         * dropped, comes and goes while the revision stays.
+         * faults, its repositories' warnings, its held saves and the files read beside the board,
+         * since a fault such as GitHub's spent rate limit, a warning a correction of a repository's
+         * labels lifts, or a held save dropped, comes and goes and a file beside the board is
+         * edited while the revision stays.
          */
         private static String identity(final Frame frame) {
             final Snapshot work = frame.work();
@@ -314,7 +324,9 @@ public final class Changes {
                     + "/"
                     + frame.board().repositoryWarnings()
                     + "/"
-                    + frame.held();
+                    + frame.held()
+                    + "/"
+                    + frame.files();
         }
 
         /**

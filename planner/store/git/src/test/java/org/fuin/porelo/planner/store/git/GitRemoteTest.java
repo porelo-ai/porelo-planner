@@ -117,7 +117,7 @@ class GitRemoteTest {
 
     @Test
     void aBranchAndTheDefaultBranchAreAnsweredTogether() throws Exception {
-        // Harm: the work rules read from the branch's commit instead of the default branch's, or
+        // Harm: a file that counts from the default branch read from the branch's commit, or
         // a branch the remote lacks answered by another's commit.
         final Path work = dir.resolve("work");
         git(work, "checkout", "--quiet", "-b", "feature");
@@ -143,6 +143,17 @@ class GitRemoteTest {
                 .as("a branch the remote lacks")
                 .isInstanceOf(GitFailure.class)
                 .hasMessageContaining("refs/heads/missing");
+    }
+
+    @Test
+    void aRemoteWithoutADefaultBranchStillAnswersTheBranchAsked() throws Exception {
+        // Harm: a project on a branch of its own is refused whole for a default branch only its
+        // work rules are read from.
+        git(served.resolve("store.git"), "symbolic-ref", "HEAD", "refs/heads/gone");
+
+        assertThat(remote(null).heads("store", url(), "main"))
+                .as("the branch's commit and no default branch")
+                .isEqualTo(new Remote.Heads(commit, null));
     }
 
     @Test

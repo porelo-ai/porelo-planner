@@ -91,6 +91,9 @@ final class BoardChanges {
      */
     private static boolean same(final Board before, final FrameAnswers.Answer answer) {
         final Board board = answer.board();
+        if (answer.filesChanged()) {
+            return false;
+        }
         final boolean rows =
                 laidOn(board.stories(), before.stories(), answer.stories())
                                 && laidOn(board.noStory(), before.noStory(), answer.noStory())
@@ -107,7 +110,6 @@ final class BoardChanges {
                 && Objects.equals(before.repositoryWarnings(), board.repositoryWarnings())
                 && Objects.equals(before.states(), board.states())
                 && Objects.equals(before.phases(), board.phases())
-                && Objects.equals(before.work(), board.work())
                 && Objects.equals(before.faults(), board.faults())
                 && Objects.equals(before.reasons(), board.reasons())
                 && Objects.equals(before.unlisted(), board.unlisted())
@@ -167,9 +169,10 @@ final class BoardChanges {
                 issues.removed(),
                 stories.order(),
                 issues.order(),
-                changed(before.states(), board.states()),
-                changed(before.phases(), board.phases()),
-                changed(before.work(), board.work()),
+                // Sent again unchanged when a file beside the board changed: the sign to read anew
+                // what the board does not carry, such as the work rules.
+                answer.filesChanged() ? board.states() : changed(before.states(), board.states()),
+                answer.filesChanged() ? board.phases() : changed(before.phases(), board.phases()),
                 changed(before.faults(), board.faults()),
                 changed(before.reasons(), board.reasons()),
                 changed(before.repositories(), board.repositories()),

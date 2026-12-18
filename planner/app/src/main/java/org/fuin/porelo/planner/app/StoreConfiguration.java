@@ -826,12 +826,13 @@ public class StoreConfiguration {
             // The same refusals as a real start, so the window can test them against the mock.
             final Projects mocked =
                     new Projects(
-                            (project, repository, branch) -> {
-                                checkedSource(project, repository, branch);
-                                // A board of its own, so a move in one project leaves another's
-                                // as it was.
-                                return mock.copy();
-                            },
+                            Projects.Opener.ruled(
+                                    (project, repository, branch) -> {
+                                        checkedSource(project, repository, branch);
+                                        // A board of its own, so a move in one project leaves
+                                        // another's as it was.
+                                        return new Projects.Opened(mock.copy(), mock::work);
+                                    }),
                             records);
             mocked.opensUnknown("https://example.org/porelo/porelo.git", "main");
             return mocked;
@@ -875,14 +876,18 @@ public class StoreConfiguration {
             final String host,
             final FeatureHolder features) {
         return new Projects(
-                (project, repository, branch) -> {
-                    final CloneUrl url = checkedSource(project, repository, branch);
-                    try {
-                        return git.open(project, url, branch);
-                    } catch (final IllegalArgumentException e) {
-                        throw notACloneUrl(project, String.valueOf(e.getMessage()));
-                    }
-                },
+                Projects.Opener.ruled(
+                        (project, repository, branch) -> {
+                            final CloneUrl url = checkedSource(project, repository, branch);
+                            try {
+                                final GitProjects.Beside opened =
+                                        git.openBeside(project, url, branch, WorkReader.FILE);
+                                return new Projects.Opened(
+                                        opened.store(), new FileRules(opened.file()));
+                            } catch (final IllegalArgumentException e) {
+                                throw notACloneUrl(project, String.valueOf(e.getMessage()));
+                            }
+                        }),
                 records,
                 new RunnerQueues(java.time.Clock.systemUTC(), limits),
                 velocities,

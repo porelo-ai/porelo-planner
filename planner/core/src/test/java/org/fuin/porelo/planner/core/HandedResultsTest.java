@@ -30,8 +30,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -624,7 +622,7 @@ class HandedResultsTest {
         assertThatThrownBy(
                         () ->
                                 StageOrder.staged(
-                                        board, board.work().rules().get(WORKING), WORKING, task))
+                                        board, f.store.work.rules().get(WORKING), WORKING, task))
                 .as("the stage is refused")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessage(
@@ -1351,6 +1349,7 @@ class HandedResultsTest {
         final WorkRun run =
                 new WorkRun(
                         store,
+                        store.rules,
                         record,
                         Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
                         told::add,
@@ -1388,7 +1387,6 @@ class HandedResultsTest {
                                             "**What must be true.** It works.",
                                             Worker.AGENT,
                                             Risk.ORDINARY)),
-                            board.work(),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("project", "alpha", "beta")));
         }
@@ -1537,6 +1535,13 @@ class HandedResultsTest {
     /** A store whose saves and saved results can be seen. */
     static final class ResultStore implements PlanningStore {
         Board current;
+
+        /** The project's work rules. */
+        Work work;
+
+        /** The holder of the project's work rules. */
+        final ProjectRules rules = () -> work;
+
         int saves;
         int attempts;
         final List<StageResult> results = new ArrayList<>();
@@ -1559,8 +1564,9 @@ class HandedResultsTest {
                             "Analyze {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            WorkRule.Result.ANALYSIS,
-                            Roles.forRule(null, WorkRule.Result.ANALYSIS));
+                            StageResult.Kind.ANALYSIS,
+                            Roles.forRule(null, StageResult.Kind.ANALYSIS));
+            work = new Work(Map.of(WORKING, analysis), List.of());
             current =
                     new Board(
                             new Revision("board@1"),
@@ -1592,7 +1598,6 @@ class HandedResultsTest {
                                             "**What must be true.** It works.",
                                             Worker.AGENT,
                                             Risk.ORDINARY)),
-                            new Work(Map.of(WORKING, analysis), List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }
@@ -1610,7 +1615,6 @@ class HandedResultsTest {
                             current.issues().stream()
                                     .map(i -> i.id().equals(id) ? change.apply(i) : i)
                                     .toList(),
-                            current.work(),
                             current.repositories());
         }
 

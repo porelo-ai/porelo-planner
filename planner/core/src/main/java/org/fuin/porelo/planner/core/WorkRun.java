@@ -41,10 +41,18 @@ public final class WorkRun implements RefusedEventResave {
     private final @Nullable PlanMarks marks;
     private final StartTakes takes;
     private final PlanReleases releases;
+    private final ProjectRules rules;
 
-    /** Supplies the store, durable record and time source without depending on Spring. */
-    public WorkRun(final PlanningStore store, final Record record, final Clock clock) {
-        this(store, record, clock, why -> {});
+    /**
+     * Supplies the store, the work rules, durable record and time source without depending on
+     * Spring.
+     */
+    public WorkRun(
+            final PlanningStore store,
+            final ProjectRules rules,
+            final Record record,
+            final Clock clock) {
+        this(store, rules, record, clock, why -> {});
     }
 
     /**
@@ -52,22 +60,25 @@ public final class WorkRun implements RefusedEventResave {
      * issue's next step could not be taken, once the run that says so is saved.
      *
      * @param store the planning store
+     * @param rules the project's work rules
      * @param record the durable work record
      * @param clock the time source
      * @param told takes one line per issue whose next step is unavailable
      */
     public WorkRun(
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final Clock clock,
             final java.util.function.Consumer<String> told) {
-        this(store, record, clock, told, new DirectQueue(store));
+        this(store, rules, record, clock, told, new DirectQueue(store));
     }
 
     /**
      * Supplies everything above and the queue a run's commands are written through.
      *
      * @param store the planning store
+     * @param rules the project's work rules
      * @param record the durable work record
      * @param clock the time source
      * @param told takes one line per issue whose next step is unavailable, and one per save whose
@@ -76,11 +87,12 @@ public final class WorkRun implements RefusedEventResave {
      */
     public WorkRun(
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final Clock clock,
             final java.util.function.Consumer<String> told,
             final CommandQueue queue) {
-        this(store, record, clock, told, queue, null);
+        this(store, rules, record, clock, told, queue, null);
     }
 
     /**
@@ -88,6 +100,7 @@ public final class WorkRun implements RefusedEventResave {
      * plan's events of what it changes.
      *
      * @param store the planning store
+     * @param rules the project's work rules
      * @param given the durable work record
      * @param clock the time source
      * @param told takes one line per issue whose next step is unavailable, and one per save whose
@@ -97,6 +110,7 @@ public final class WorkRun implements RefusedEventResave {
      */
     public WorkRun(
             final PlanningStore store,
+            final ProjectRules rules,
             final Record given,
             final Clock clock,
             final java.util.function.Consumer<String> told,
@@ -104,6 +118,7 @@ public final class WorkRun implements RefusedEventResave {
             final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan) {
         this(
                 store,
+                rules,
                 given,
                 clock,
                 told,
@@ -117,6 +132,7 @@ public final class WorkRun implements RefusedEventResave {
      * features, which a release takes and the project's plans are read for.
      *
      * @param store the planning store
+     * @param rules the project's work rules
      * @param given the durable work record
      * @param clock the time source
      * @param told takes one line per issue whose next step is unavailable, and one per save whose
@@ -127,12 +143,14 @@ public final class WorkRun implements RefusedEventResave {
      */
     public WorkRun(
             final PlanningStore store,
+            final ProjectRules rules,
             final Record given,
             final Clock clock,
             final java.util.function.Consumer<String> told,
             final CommandQueue queue,
             final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan,
             final org.fuin.porelo.planner.core.features.FeatureHolder.Place features) {
+        this.rules = rules;
         final PlanRecording recording =
                 plan == null ? null : new PlanRecording(given, plan, clock, store::board);
         final Record record = recording == null ? given : recording;
@@ -145,25 +163,27 @@ public final class WorkRun implements RefusedEventResave {
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.parts =
                 new RunParts(
-                        p -> new StartOrders(p, store, record, clock, told),
+                        p -> new StartOrders(p, store, rules, record, clock, told),
                         p -> new ReportIntake(p, store, record, clock, waiting),
-                        p -> new ReadingPlaces(p, store, record, told),
-                        p -> new RunSaves(p, store, record, told, queue));
+                        p -> new ReadingPlaces(p, store, rules, record, told),
+                        p -> new RunSaves(p, store, rules, record, told, queue));
         this.moveSaves = new MoveSaves(store, record, parts.saves);
         this.results = new StageResults(store, record, told, parts.saves);
-        this.choices = new ReadingChoices(store, record, parts.saves);
+        this.choices = new ReadingChoices(store, rules, record, parts.saves);
         this.gate = new WorkRecordGate(parts.saves, moveSaves, store, record);
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
         this.takes =
                 new StartTakes(
                         store,
+                        rules,
                         record,
                         queue,
                         record instanceof PlanRecording kept ? kept::host : null);
         this.releases =
                 new PlanReleases(
                         store,
+                        rules,
                         recording,
                         marks,
                         (story, to, decision, start) ->
@@ -190,6 +210,25 @@ public final class WorkRun implements RefusedEventResave {
 
     private static org.fuin.porelo.planner.store.Board noBoard() {
         throw new IllegalStateException("The project is not open.");
+    }
+
+    /**
+     * The project's work rules, which its runs are judged by.
+     *
+     * @return the rules
+     */
+    public ProjectRules rules() {
+        return rules;
+    }
+
+    /**
+     * What the runs read of the project's files beside the board, for whoever tells an answer made
+     * from it and must tell it again once a file changed; opaque, compared by equality alone.
+     *
+     * @return what was read
+     */
+    public Object filesRead() {
+        return rules.current();
     }
 
     /**
@@ -701,7 +740,7 @@ public final class WorkRun implements RefusedEventResave {
      * to start them, unchecked against the board: an author's rework at its kept place or a
      * reviewer there, or the building work of an issue its Start held back, following no end; never
      * an order's own offers, nor an end's. What the window is given is {@link #placeStarts(Run,
-     * Board)}; this answers at most as much, for a bound.
+     * Board, Work)}; this answers at most as much, for a bound.
      *
      * @param run the run
      * @return those offers, none for a stopped or halted run
@@ -718,10 +757,11 @@ public final class WorkRun implements RefusedEventResave {
      *
      * @param run the run
      * @param board the board as it stands
+     * @param work the project's work rules
      * @return those offers, none for a stopped or halted run
      */
-    public static List<Offered> placeStarts(final Run run, final Board board) {
-        return ReadingPlaces.placeStarts(run, board);
+    public static List<Offered> placeStarts(final Run run, final Board board, final Work work) {
+        return ReadingPlaces.placeStarts(run, board, work);
     }
 
     /**

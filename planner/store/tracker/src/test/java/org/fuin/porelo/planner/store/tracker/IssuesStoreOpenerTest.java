@@ -29,7 +29,6 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
@@ -82,7 +81,6 @@ class IssuesStoreOpenerTest {
                 "7",
                 ProjectRepository.named(List.of("example-project")),
                 WORKFLOW,
-                new Work(Map.of(), List.of()),
                 "c0ffee0",
                 states -> null,
                 "github",

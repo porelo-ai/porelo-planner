@@ -30,12 +30,7 @@ class RunReadsTest {
 
     private static Board with(final Board board, final List<Issue> issues) {
         return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                issues,
-                board.work(),
-                board.repositories());
+                board.revision(), board.workflow(), board.stories(), issues, board.repositories());
     }
 
     /** The board with an issue replaced. */

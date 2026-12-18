@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.issues.api.Access;
@@ -23,7 +22,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.tracker.IssuesStoreOpener;
 import org.fuin.porelo.wire.LimitFactors;
@@ -126,7 +124,6 @@ final class AdapterStart {
                         parts.group(3),
                         ProjectRepository.named(repositories),
                         workflow,
-                        new Work(Map.of(), List.of()),
                         "c0ffee0",
                         states -> states.isEmpty() ? null : states.getFirst(),
                         NAME,

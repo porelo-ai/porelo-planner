@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -14,7 +13,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -85,7 +83,6 @@ class ChangesTest {
                         new Workflow(List.of("Idea"), List.of(), List.of()),
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-lib")));
         store.board =
@@ -249,7 +246,6 @@ class ChangesTest {
                             before.workflow(),
                             before.stories(),
                             before.issues(),
-                            before.work(),
                             before.repositories());
 
             final var told =
@@ -493,7 +489,6 @@ class ChangesTest {
                         kept.workflow(),
                         kept.stories(),
                         kept.issues(),
-                        kept.work(),
                         kept.repositories(),
                         List.of("GitHub's rate limit is spent"));
         changes.poll();
@@ -510,6 +505,34 @@ class ChangesTest {
                 .contains(List.of());
     }
 
+    @Test
+    void workRulesEditedAtTheSameRevisionReachEachSubscriberOnce() throws Exception {
+        // Harm: the rules are no part of the board, so an edit of them alone reaches no window,
+        // which goes on offering starts by the rules the project had before.
+        final java.util.concurrent.atomic.AtomicReference<Work> rules =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        new Work(java.util.Map.of(), List.of()));
+        final Changes ruled =
+                new Changes(
+                        store,
+                        () -> {},
+                        new WorkRun(
+                                store,
+                                rules::get,
+                                new WorkRunSupport.Memory(),
+                                java.time.Clock.systemUTC()));
+        final Changes.Subscription one = ruled.subscribe();
+
+        rules.set(new Work(java.util.Map.of(), List.of("a rule at fault")));
+        ruled.poll();
+
+        assertThat(revision(one.next(NOW)))
+                .as("the same board, told for its rules")
+                .isEqualTo("r1");
+        ruled.poll();
+        assertThat(one.next(NOW)).as("told once").isEmpty();
+    }
+
     private static String revision(final Optional<Board> board) {
         assertThat(board).as("a board").isPresent();
         return board.orElseThrow().revision().value();
@@ -520,8 +543,7 @@ class ChangesTest {
                 new Revision(revision),
                 new Workflow(List.of("Idea"), List.of(), List.of()),
                 List.of(),
-                List.of(),
-                new Work(Map.of(), List.of()));
+                List.of());
     }
 
     private static void sleep(final long millis) {

@@ -21,8 +21,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
@@ -40,17 +38,6 @@ class RulesTest {
     }
 
     private static Board board(final List<Issue> issues, final List<Story> stories) {
-        final WorkRule work =
-                new WorkRule(
-                        List.of("Idea"),
-                        "Ready",
-                        null,
-                        null,
-                        WorkRule.Per.REPOSITORY,
-                        List.of("work"),
-                        "Work",
-                        Map.of("agent", "model"),
-                        Roles.forRule(null, null));
         return new Board(
                 new Revision("live"),
                 new Workflow(
@@ -60,7 +47,6 @@ class RulesTest {
                         .marked(List.of("Building"), null),
                 stories,
                 issues,
-                new Work(Map.of("Building", work), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("sample", "other")),
                 List.of(),
                 null,

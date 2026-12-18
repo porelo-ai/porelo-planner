@@ -195,7 +195,6 @@ class RuleReadsTest {
                                         held.description(),
                                         held.link())),
                         seenBoard.issues(),
-                        seenBoard.work(),
                         seenBoard.repositories());
 
         final View.Issues ofStory =

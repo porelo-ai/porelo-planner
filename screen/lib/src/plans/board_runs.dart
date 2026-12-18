@@ -39,6 +39,7 @@ class BoardRuns extends ChangeNotifier {
   PlannerSource? _bound;
   String _boundProject = '';
   ValueListenable<WorkRead?>? _told;
+  ValueListenable<WorkRules?>? _ruled;
   BoardSnapshot? _snapshot;
 
   /// What a stop or a start answered for a story, shown until the planner tells the runs again.
@@ -78,6 +79,22 @@ class BoardRuns extends ChangeNotifier {
   /// Why the planner cannot read its runs, in its words; null while it can.
   String? get unavailable => read?.unavailable;
 
+  /// The project's work rules as the planner answered them last; null while they are not known.
+  WorkRules? get rules => _rulesTold?.unread == null ? _rulesTold : null;
+
+  /// What the planner's last answer of the work rules was, a failed read among them.
+  WorkRules? get _rulesTold => identical(_bound, planner) && _boundProject == project ? _ruled?.value : null;
+
+  /// What the planner could not read beside the board, in words for the person, each by the key its line carries.
+  Map<String, String> get problems => {
+    if (unavailable case final why?)
+      'planning-runs-unavailable': planningShown('The planner cannot read its runs: $why', multiline: false),
+    if (_rulesTold?.unread case final why?)
+      'planning-rules-unread': planningShown('The planner cannot read the work rules: $why', multiline: false),
+    if (rules?.faults case final faults? when faults.isNotEmpty)
+      'planning-rules-faults': planningShown(faults.join('\n')),
+  };
+
   /// Whether the runs told are those of the board shown.
   bool get joined => known && board.snapshot != null && read!.revision == board.snapshot!.revision;
 
@@ -86,9 +103,11 @@ class BoardRuns extends ChangeNotifier {
 
   void _bind() {
     _told?.removeListener(_workTold);
+    _ruled?.removeListener(_changed);
     _bound = planner;
     _boundProject = project;
     _told = planner.watchWork(project)..addListener(_workTold);
+    _ruled = planner.watchRules(project)..addListener(_changed);
     _answered.clear();
     startWaits.clear();
     discussing = false;
@@ -131,6 +150,7 @@ class BoardRuns extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _told?.removeListener(_workTold);
+    _ruled?.removeListener(_changed);
     super.dispose();
   }
 
@@ -295,6 +315,7 @@ class BoardRuns extends ChangeNotifier {
       return 'the planning board is not live and complete';
     }
     if (board.snapshot!.revision.isEmpty) return 'the planning revision was not reported';
+    if (rules == null) return 'the work rules are not known yet';
     if (ProjectBoard.heldBy(story.warnings) case final words?) return words;
     final kind = board.state(story.state)?.kind;
     if (!{'WAITING', 'WORKING', 'REVIEW', 'CLOSED'}.contains(kind)) {

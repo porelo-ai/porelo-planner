@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
@@ -35,8 +37,6 @@ import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -50,6 +50,23 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The list of every plan of every project, read over the person's socket. */
 class PlanListHttpTest {
+
+    /** The project's work rules. */
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -135,7 +152,7 @@ class PlanListHttpTest {
                 };
         projects =
                 new Projects(
-                        (project, repository, branch) -> store,
+                        Openers.ruled(() -> store, () -> RULES),
                         records,
                         new RunnerQueues(),
                         Projects.Velocities.NONE,
@@ -617,20 +634,6 @@ class PlanListHttpTest {
                         .marked(List.of("Building"), "Review"),
                 List.of(story("ST1", "Story", "AA1"), story("ST2", "Other", "AA2")),
                 List.of(issue("AA1", "Parent", 60.0), issue("AA2", "Other", 30.0)),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        WorkRule.Per.REPOSITORY,
-                                        List.of("AGENT"),
-                                        "Build {story}: {issues}; {tasks}",
-                                        Map.of("codex", "model-a"),
-                                        Roles.forRule(null, null))),
-                        List.of()),
                 ProjectRepository.named(List.of("project", "alpha")));
     }
 

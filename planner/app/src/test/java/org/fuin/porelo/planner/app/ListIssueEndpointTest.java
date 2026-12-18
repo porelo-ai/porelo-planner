@@ -9,7 +9,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -17,7 +16,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.UnlistedIssue;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -68,7 +66,6 @@ class ListIssueEndpointTest {
                                 null,
                                 null,
                                 "")),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-lib")),
                 List.of(),
                 "porelo-ai",

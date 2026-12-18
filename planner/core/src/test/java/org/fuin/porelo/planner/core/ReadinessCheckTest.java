@@ -22,8 +22,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -157,7 +155,7 @@ class ReadinessCheckTest {
                 ids.stream().map(ReadinessCheckTest::ready).toArray(HandedResults.Entry[]::new);
         assertThat(
                         HandedResults.check(
-                                WorkRule.Result.READINESS, List.of("AA1", "AA2"), hand(entries)))
+                                StageResult.Kind.READINESS, List.of("AA1", "AA2"), hand(entries)))
                 .as("the check names the issue at fault")
                 .contains(fault);
         final Check f = new Check();
@@ -232,7 +230,7 @@ class ReadinessCheckTest {
     @MethodSource("unsound")
     void anUnsoundEntryIsRefusedNamingItsField(
             final String name, final HandedResults.Entry entry, final String fault) {
-        assertThat(HandedResults.check(WorkRule.Result.READINESS, List.of("AA1"), hand(entry)))
+        assertThat(HandedResults.check(StageResult.Kind.READINESS, List.of("AA1"), hand(entry)))
                 .as(name)
                 .contains(fault);
     }
@@ -245,7 +243,7 @@ class ReadinessCheckTest {
                         "AA1", "Plan.", "M", "One module.", null, null, null, true, null, null);
         assertThat(
                         HandedResults.check(
-                                WorkRule.Result.ANALYSIS,
+                                StageResult.Kind.ANALYSIS,
                                 List.of("AA1"),
                                 new HandedResults.HandIn(
                                         new HandedResults.File(
@@ -306,6 +304,7 @@ class ReadinessCheckTest {
         final WorkRun run =
                 new WorkRun(
                         stage.store,
+                        stage.store.rules,
                         stage.record,
                         Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
                         told::add);
@@ -322,8 +321,9 @@ class ReadinessCheckTest {
                             "Check {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            WorkRule.Result.READINESS,
-                            Roles.forRule(null, WorkRule.Result.READINESS));
+                            StageResult.Kind.READINESS,
+                            Roles.forRule(null, StageResult.Kind.READINESS));
+            stage.store.work = new Work(Map.of(WORKING, readiness), List.of());
             stage.store.current =
                     new Board(
                             new Revision("board@1"),
@@ -348,7 +348,6 @@ class ReadinessCheckTest {
                                     blocked(issue("BB1", "beta", BACK), "BB0"),
                                     issue("BB0", "beta", "Finished"),
                                     issue("AA4", "alpha", "Analyzed")),
-                            new Work(Map.of(WORKING, readiness), List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("project", "alpha", "beta")));
         }

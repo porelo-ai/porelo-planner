@@ -4,14 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +18,7 @@ class PrioritiesTest {
     void aPriorityOfAStoryHeldBackOrNamedTwiceIsRefusedWithItsWords() {
         // A priority written onto a story the store could not fully read builds on a hand edit,
         // and one written for an id naming two stories lands in whichever file is found.
-        final Board plain = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board plain = WorkProposalTest.board();
         final Story story = plain.stories().getFirst();
 
         final Board held = with(plain, List.of(story.withWarnings(List.of(Warning.wrongParent()))));
@@ -95,8 +92,7 @@ class PrioritiesTest {
                                                 null,
                                                 null,
                                                 "")
-                                        .withPriority("Highest")),
-                        new Work(Map.of(), List.of()));
+                                        .withPriority("Highest")));
 
         assertThatThrownBy(() -> Priorities.check(board, "ST1", "Low"))
                 .as("a story lowered below its open issue")
@@ -119,11 +115,6 @@ class PrioritiesTest {
 
     private static Board with(final Board board, final List<Story> stories) {
         return new Board(
-                board.revision(),
-                board.workflow(),
-                stories,
-                board.issues(),
-                board.work(),
-                board.repositories());
+                board.revision(), board.workflow(), stories, board.issues(), board.repositories());
     }
 }

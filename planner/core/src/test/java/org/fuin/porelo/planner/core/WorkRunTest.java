@@ -37,7 +37,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.junit.jupiter.api.Test;
 
@@ -231,7 +230,6 @@ class WorkRunTest extends WorkRunSupport {
                                         "",
                                         null)),
                         board.issues(),
-                        board.work(),
                         board.repositories());
         final var first = f.order().tasks().getFirst();
         final var second =
@@ -304,7 +302,7 @@ class WorkRunTest extends WorkRunSupport {
                 .extracting(o -> o.task().issues())
                 .containsExactly(List.of("AA1"));
         final int saves = f.store.saves;
-        final WorkRun restarted = new WorkRun(f.store, f.record, f.clock);
+        final WorkRun restarted = new WorkRun(f.store, f.store.rules, f.record, f.clock);
         assertThat(restarted.report("child-rework", start).tasks())
                 .as("retrying STARTED recovers the same still-valid follow-up")
                 .isEqualTo(first.tasks());
@@ -388,9 +386,8 @@ class WorkRunTest extends WorkRunSupport {
                             "workstation",
                             ended("Findings:\n1. blocking | - | - | Preserve data")));
         }
-        f.store.current =
-                NextStepTest.withRule(
-                        f.store.board(), "Reworking", NextStepTest.choices("Reading"));
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Reading"));
         final var waiting =
                 f.run.choose(
                         "ST1",
@@ -538,7 +535,6 @@ class WorkRunTest extends WorkRunSupport {
                                         "",
                                         null)),
                         board.issues(),
-                        board.work(),
                         board.repositories());
         final Order order = f.order();
         assertThat(order.tasks().stream().flatMap(t -> t.task().issues().stream()))
@@ -591,7 +587,6 @@ class WorkRunTest extends WorkRunSupport {
                         board.workflow(),
                         board.stories(),
                         issues,
-                        board.work(),
                         board.repositories());
         final Offered builder = f.order().tasks().getFirst();
         f.start(builder);
@@ -692,7 +687,6 @@ class WorkRunTest extends WorkRunSupport {
                         source.workflow(),
                         List.of(),
                         source.issues(),
-                        source.work(),
                         source.repositories());
 
         final Map<String, Run> atSave =
@@ -758,7 +752,6 @@ class WorkRunTest extends WorkRunSupport {
                                         "",
                                         null)),
                         board.issues(),
-                        board.work(),
                         board.repositories());
         f.start(f.order().tasks().getFirst());
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
@@ -799,7 +792,6 @@ class WorkRunTest extends WorkRunSupport {
                         source.workflow(),
                         List.of(),
                         source.issues(),
-                        source.work(),
                         source.repositories());
         final Snapshot before = f.record.value;
 
@@ -903,7 +895,6 @@ class WorkRunTest extends WorkRunSupport {
                         source.workflow(),
                         List.of(),
                         source.issues(),
-                        source.work(),
                         source.repositories());
         final Snapshot before = f.record.value;
 
@@ -1231,7 +1222,6 @@ class WorkRunTest extends WorkRunSupport {
                                                                         Version.of("edited"))
                                                                 : i)
                                         .toList(),
-                                board.work(),
                                 board.repositories()));
 
         assertThatThrownBy(
@@ -1383,16 +1373,8 @@ class WorkRunTest extends WorkRunSupport {
         // never where its review points are read.
         final Fixture f = new Fixture();
         Board board = f.store.board();
-        board =
-                NextStepTest.withRule(
-                        board,
-                        "Reading",
-                        rule(List.of("Building"), null, "Reworking", WorkRule.Per.STORY));
-        board =
-                NextStepTest.withRule(
-                        board,
-                        "Reworking",
-                        rule(List.of("Reading"), "Reading", null, WorkRule.Per.REPOSITORY));
+        board = board;
+        board = board;
         f.store.current = board;
         final Offered build = waiting(f);
         final Offered reader = f.run.report("task", landed(build, "work/built")).tasks().getFirst();
@@ -2196,11 +2178,9 @@ class WorkRunTest extends WorkRunSupport {
         // A rework given the rule's light first model for work that can do harm would rework it
         // carelessly.
         final Fixture f = stoppedOnFirstOfTwo();
-        f.store.current =
-                NextStepTest.risked(
-                        NextStepTest.withRule(
-                                f.store.board(), "Reworking", NextStepTest.risky("Reading")),
-                        Risk.HARM);
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.risky("Reading"));
+        f.store.current = NextStepTest.risked(f.store.board(), Risk.HARM);
         final WorkOrder.Task task =
                 f.run.choose(
                                 "ST1",
@@ -2234,11 +2214,9 @@ class WorkRunTest extends WorkRunSupport {
                             "workstation",
                             ended("Findings:\n1. blocking | - | - | Preserve data")));
         }
-        f.store.current =
-                NextStepTest.risked(
-                        NextStepTest.withRule(
-                                f.store.board(), "Reworking", NextStepTest.risky("Reading")),
-                        Risk.HARM);
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.risky("Reading"));
+        f.store.current = NextStepTest.risked(f.store.board(), Risk.HARM);
         final var waiting =
                 f.run.choose(
                         "ST1",
@@ -2333,7 +2311,7 @@ class WorkRunTest extends WorkRunSupport {
         // asking the person with no word of why, in the log or anywhere else.
         final Fixture f = reworkingThenReading();
         final List<String> told = new java.util.ArrayList<>();
-        final WorkRun run = new WorkRun(f.store, f.record, f.clock, told::add);
+        final WorkRun run = new WorkRun(f.store, f.store.rules, f.record, f.clock, told::add);
         final var rework =
                 run.choose(
                                 "ST1",
@@ -2407,6 +2385,7 @@ class WorkRunTest extends WorkRunSupport {
         final WorkRun run =
                 new WorkRun(
                         f.store,
+                        f.store.rules,
                         f.record,
                         f.clock,
                         why -> {
@@ -3050,7 +3029,6 @@ class WorkRunTest extends WorkRunSupport {
                         board.workflow(),
                         List.of(),
                         board.issues(),
-                        board.work(),
                         board.repositories());
 
         assertThat(java.util.Objects.requireNonNull(f.run.stop("ST1")).stopped())
@@ -3240,7 +3218,8 @@ class WorkRunTest extends WorkRunSupport {
     void aReadingByHandOfAnIssueWithNoKnownBuildIsRefusedAndRecordsNothing() {
         // A reader with no build to read reads whatever stands and passes it.
         final Fixture f = new Fixture();
-        f.store.current = handReadable(f.store.current, "Review");
+        f.store.work = handReadable(f.store.work);
+        f.store.current = moved(f.store.current, "AA1", "Review");
         final var before = f.record.value;
         assertThatThrownBy(f::handReading)
                 .as("no build of the issue is known")
@@ -3253,9 +3232,8 @@ class WorkRunTest extends WorkRunSupport {
     void anOrderIsRefusedWhileWorkAPersonsChoiceOfferedWaitsToStart() {
         // An order replacing the run drops the rework a person chose, and the work leaves unread.
         final Fixture f = blockedHandReading();
-        f.store.current =
-                NextStepTest.withRule(
-                        f.store.board(), "Reworking", NextStepTest.choices("Reading"));
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Reading"));
         final var rework =
                 f.run.choose(
                                 "ST1",
@@ -3310,8 +3288,9 @@ class WorkRunTest extends WorkRunSupport {
         // A choice lost to a task that cannot be made leaves the person nothing to choose again.
         final Fixture f = blockedHandReading();
         final Board blocked = f.store.board();
-        f.store.current =
-                NextStepTest.withRule(blocked, "Reworking", NextStepTest.choices("Backlog"));
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Backlog"));
+        f.store.current = blocked;
         final var lost =
                 f.run.choose(
                         "ST1",
@@ -3548,7 +3527,6 @@ class WorkRunTest extends WorkRunSupport {
                                         null,
                                         null,
                                         "")),
-                        before.work(),
                         before.repositories());
 
         assertThatThrownBy(() -> naming(f, f.passOver(failed, "AA1", "FAILED"), List.of("AA2")))
@@ -4029,7 +4007,6 @@ class WorkRunTest extends WorkRunSupport {
                                                         : story)
                                 .toList(),
                         before.issues(),
-                        before.work(),
                         before.repositories());
         final int saves = f.store.saves;
 

@@ -91,7 +91,7 @@ class PlanEventsTest {
                             "host-1");
             // Wired as the work service wires it, the recording kept so a test writes through it.
             recording = new PlanRecording(record, setup, f.clock, f.store::board);
-            run = new WorkRun(f.store, recording, f.clock, told::add, f.queue, null);
+            run = new WorkRun(f.store, f.store.rules, recording, f.clock, told::add, f.queue, null);
         }
 
         Plans plans() {
@@ -202,7 +202,6 @@ class PlanEventsTest {
                 board.issues().stream()
                         .map(each -> each.id().equals(issue) ? each.withState(state) : each)
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 

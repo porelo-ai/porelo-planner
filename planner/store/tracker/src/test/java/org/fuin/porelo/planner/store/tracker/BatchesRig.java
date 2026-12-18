@@ -20,7 +20,6 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -109,7 +108,6 @@ final class BatchesRig {
                 WORKFLOW,
                 stories,
                 issues,
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("memory", "other")));
     }
 

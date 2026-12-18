@@ -157,34 +157,37 @@ class WalkSeedTest {
                 mvc.perform(get("/projects/" + name + "/workflow"))
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.tracker.kind").value("local"))
+                        .andExpect(jsonPath("$.faults.length()").value(0));
+                mvc.perform(get("/projects/" + name + "/work/rules"))
+                        .andExpect(status().isOk())
                         .andExpect(jsonPath("$.faults.length()").value(0))
-                        .andExpect(jsonPath("$.work.length()").value(3))
-                        .andExpect(jsonPath("$.work[0].state").value("Implementing"))
-                        .andExpect(jsonPath("$.work[0].from", contains("Backlog")))
-                        .andExpect(jsonPath("$.work[0].then").value("Reading"))
-                        .andExpect(jsonPath("$.work[0].blocked").doesNotExist())
-                        .andExpect(jsonPath("$.work[0].modes", contains("UNATTENDED", "AGENT")))
+                        .andExpect(jsonPath("$.rules.length()").value(3))
+                        .andExpect(jsonPath("$.rules[0].state").value("Implementing"))
+                        .andExpect(jsonPath("$.rules[0].from", contains("Backlog")))
+                        .andExpect(jsonPath("$.rules[0].then").value("Reading"))
+                        .andExpect(jsonPath("$.rules[0].blocked").doesNotExist())
+                        .andExpect(jsonPath("$.rules[0].modes", contains("UNATTENDED", "AGENT")))
                         .andExpect(
-                                jsonPath("$.work[0].order").value("stub sleeps 300\nstub pushes"))
-                        .andExpect(jsonPath("$.work[1].state").value("Reading"))
+                                jsonPath("$.rules[0].order").value("stub sleeps 300\nstub pushes"))
+                        .andExpect(jsonPath("$.rules[1].state").value("Reading"))
                         .andExpect(
                                 jsonPath(
-                                        "$.work[1].from",
+                                        "$.rules[1].from",
                                         contains("Implementing", "Reworking", "Review")))
-                        .andExpect(jsonPath("$.work[1].then").doesNotExist())
-                        .andExpect(jsonPath("$.work[1].blocked").value("Reworking"))
-                        .andExpect(jsonPath("$.work[1].modes", contains("UNATTENDED")))
-                        .andExpect(jsonPath("$.work[1].order").value("stub sleeps 300"))
-                        .andExpect(jsonPath("$.work[2].state").value("Reworking"))
-                        .andExpect(jsonPath("$.work[2].from", contains("Reading")))
-                        .andExpect(jsonPath("$.work[2].then").value("Reading"))
-                        .andExpect(jsonPath("$.work[2].blocked").doesNotExist())
-                        .andExpect(jsonPath("$.work[2].modes", contains("UNATTENDED", "AGENT")))
+                        .andExpect(jsonPath("$.rules[1].then").doesNotExist())
+                        .andExpect(jsonPath("$.rules[1].blocked").value("Reworking"))
+                        .andExpect(jsonPath("$.rules[1].modes", contains("UNATTENDED")))
+                        .andExpect(jsonPath("$.rules[1].order").value("stub sleeps 300"))
+                        .andExpect(jsonPath("$.rules[2].state").value("Reworking"))
+                        .andExpect(jsonPath("$.rules[2].from", contains("Reading")))
+                        .andExpect(jsonPath("$.rules[2].then").value("Reading"))
+                        .andExpect(jsonPath("$.rules[2].blocked").doesNotExist())
+                        .andExpect(jsonPath("$.rules[2].modes", contains("UNATTENDED", "AGENT")))
                         .andExpect(
-                                jsonPath("$.work[2].order").value("stub sleeps 300\nstub pushes"))
-                        .andExpect(jsonPath("$.work[0].models.stub").value("stub-large"))
-                        .andExpect(jsonPath("$.work[1].models.stub").value("stub-large"))
-                        .andExpect(jsonPath("$.work[2].models.stub").value("stub-large"));
+                                jsonPath("$.rules[2].order").value("stub sleeps 300\nstub pushes"))
+                        .andExpect(jsonPath("$.rules[0].models.stub").value("stub-large"))
+                        .andExpect(jsonPath("$.rules[1].models.stub").value("stub-large"))
+                        .andExpect(jsonPath("$.rules[2].models.stub").value("stub-large"));
                 // The role is no part of the API's view of a rule, so it is read from the file the
                 // planner reads.
                 assertThat(

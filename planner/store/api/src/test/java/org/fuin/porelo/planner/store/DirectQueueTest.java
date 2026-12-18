@@ -20,8 +20,7 @@ class DirectQueueTest {
                 new Revision(revision),
                 new Workflow(List.of("Idea"), List.of(), List.of()),
                 List.of(),
-                List.of(),
-                new Work(Map.of(), List.of()));
+                List.of());
     }
 
     /** A store that records each call and its arguments, and can refuse one call. */
@@ -600,8 +599,7 @@ class DirectQueueTest {
                                 new Revision("held"),
                                 new Workflow(List.of("Backlog"), List.of(), List.of()),
                                 List.of(after),
-                                List.of(),
-                                new Work(Map.of(), List.of()));
+                                List.of());
                     }
 
                     @Override
@@ -703,8 +701,7 @@ class DirectQueueTest {
                                                     List.of(),
                                                     Version.of(entry.getValue())))
                             .toList(),
-                    List.of(),
-                    new Work(Map.of(), List.of()));
+                    List.of());
         }
 
         @Override
@@ -883,8 +880,7 @@ class DirectQueueTest {
                                     List.of(),
                                     List.of(),
                                     Version.of(issueVersion),
-                                    List.of())),
-                    new Work(Map.of(), List.of()));
+                                    List.of())));
         }
 
         @Override

@@ -130,10 +130,11 @@ class NativeStartIT {
                 assertThat(call(address, "GET", "/projects/alpha/workflow", null))
                         .as("the workflow" + log)
                         .startsWith("200 ")
-                        .contains(
-                                "\"kind\":\"WORKING\"",
-                                "\"kind\":\"CLOSED\"",
-                                "\"per\":\"repository\"");
+                        .contains("\"kind\":\"WORKING\"", "\"kind\":\"CLOSED\"");
+                assertThat(call(address, "GET", "/projects/alpha/work/rules", null))
+                        .as("the work rules" + log)
+                        .startsWith("200 ")
+                        .contains("\"per\":\"repository\"", "\"faults\":[]");
                 assertThat(call(address, "GET", "/projects/alpha/stories", null))
                         .as("the stories" + log)
                         .startsWith("200 ")

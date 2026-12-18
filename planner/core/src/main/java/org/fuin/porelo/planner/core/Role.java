@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store;
+package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
 import java.util.Collection;

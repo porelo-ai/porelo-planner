@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
@@ -381,7 +380,6 @@ class ChangesRegistryPaceTest {
                 new Workflow(List.of("Idea"), List.of(), List.of()),
                 List.of(),
                 List.of(),
-                new Work(Map.of(), List.of()),
                 List.of());
     }
 }

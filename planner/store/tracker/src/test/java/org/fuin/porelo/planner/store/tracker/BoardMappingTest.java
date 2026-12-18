@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -38,7 +37,6 @@ class BoardMappingTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("example-project", "example-lib")),
                     Map.of(),
                     Map.of());
@@ -184,7 +182,6 @@ class BoardMappingTest {
                 CONFIG.project(),
                 CONFIG.commit(),
                 RENAMED,
-                CONFIG.work(),
                 CONFIG.repositories(),
                 Map.of(),
                 options);
@@ -243,7 +240,6 @@ class BoardMappingTest {
                         CONFIG.project(),
                         CONFIG.commit(),
                         both,
-                        CONFIG.work(),
                         CONFIG.repositories(),
                         Map.of(),
                         options);

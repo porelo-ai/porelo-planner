@@ -97,12 +97,14 @@ class ProjectsFeaturesTest {
                 };
         projects =
                 new Projects(
-                        (project, repository, branch) -> {
-                            if (!reachable) {
-                                throw new StoreException.Unreachable(project, "marker");
-                            }
-                            return store;
-                        },
+                        Openers.ruled(
+                                () -> {
+                                    if (!reachable) {
+                                        throw new StoreException.Unreachable("project", "marker");
+                                    }
+                                    return store;
+                                },
+                                () -> PlanDraftHttpTest.RULES),
                         records,
                         new RunnerQueues(),
                         Projects.Velocities.NONE,

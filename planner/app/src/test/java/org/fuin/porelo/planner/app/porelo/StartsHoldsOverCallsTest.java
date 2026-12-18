@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
@@ -18,7 +19,6 @@ import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.Offered;
-import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
 
 /** How the holds Porelo lists are read, and that the planner starts nothing it did not read. */

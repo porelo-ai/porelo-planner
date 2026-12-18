@@ -38,7 +38,8 @@ final class RunCommands {
             final Writes writes,
             final Basis basis,
             final Recheck recheck,
-            final Board board) {
+            final Board board,
+            final java.util.Map<String, Set<String>> ends) {
         final Set<String> order = new LinkedHashSet<>();
         order.addAll(writes.issues().keySet());
         order.addAll(writes.workers().keySet());
@@ -57,7 +58,7 @@ final class RunCommands {
                             basis,
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
-        commands.addAll(FreedBlockers.of(board, writes, id, commands.size()));
+        commands.addAll(FreedBlockers.of(board, writes, id, commands.size(), ends));
         return new CommandGroup(id, commands, story);
     }
 }

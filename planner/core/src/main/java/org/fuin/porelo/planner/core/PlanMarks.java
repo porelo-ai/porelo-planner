@@ -286,7 +286,9 @@ final class PlanMarks {
                         writes,
                         Basis.of(board),
                         Recheck.none(),
-                        board);
+                        board,
+                        // A mark moves no issue, so it ends no building.
+                        java.util.Map.of());
         return switch (queue.submit(group)) {
             case CommandOutcome.Done done -> done.board();
             case CommandOutcome.Refused refused -> throw RunSaves.passedOn(refused.cause());

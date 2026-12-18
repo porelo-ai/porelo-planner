@@ -4,14 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -64,7 +62,6 @@ class NewIdeasFromIssuesTest {
                                             null,
                                             "")
                                     .withWarnings(List.of(Warning.stateOutsideWorkflow()))),
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("a", "o")),
                     List.of(),
                     "example-org");
@@ -166,7 +163,6 @@ class NewIdeasFromIssuesTest {
                                 story("ST1", "Held", "", "a#1")
                                         .withWarnings(List.of(Warning.unknownWorker()))),
                         BOARD.issues(),
-                        BOARD.work(),
                         BOARD.repositories(),
                         List.of(),
                         "example-org");
@@ -199,7 +195,6 @@ class NewIdeasFromIssuesTest {
                                 issue("a#2", "Backlog", null),
                                 issue("a#6", "Idea", null)
                                         .withWarnings(List.of(Warning.closedUnderOpenState()))),
-                        BOARD.work(),
                         BOARD.repositories(),
                         List.of(),
                         "example-org");

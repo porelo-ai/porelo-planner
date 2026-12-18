@@ -14,6 +14,9 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+
   final watches = <StreamController<BoardSnapshot>>[];
   int refreshes = 0;
 

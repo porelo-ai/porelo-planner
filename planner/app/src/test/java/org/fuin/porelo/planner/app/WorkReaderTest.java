@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.git;
+package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -6,10 +6,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.StageResult;
 import org.junit.jupiter.api.Test;
 
 class WorkReaderTest {
@@ -526,7 +527,7 @@ class WorkReaderTest {
                         """);
         assertThat(work.rules().get("In analysis").result())
                 .as("the analysis hands back its result")
-                .isEqualTo(WorkRule.Result.ANALYSIS);
+                .isEqualTo(StageResult.Kind.ANALYSIS);
         assertThat(work.rules()).as("the rule with an unknown result is dropped").hasSize(1);
         assertThat(work.faults())
                 .as("its fault named")
@@ -561,7 +562,7 @@ class WorkReaderTest {
         assertThat(WorkReader.read(rule.formatted("READINESS")).rules().get("Backlog check"))
                 .as("the readiness check")
                 .extracting(WorkRule::result)
-                .isEqualTo(WorkRule.Result.READINESS);
+                .isEqualTo(StageResult.Kind.READINESS);
         assertThat(WorkReader.read(rule.formatted("readiness")).rules())
                 .as("a lower-case kind is none")
                 .isEmpty();

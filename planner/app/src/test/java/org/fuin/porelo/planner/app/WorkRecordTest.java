@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.ReviewOpen;
@@ -31,6 +32,7 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -42,7 +44,6 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -207,7 +208,6 @@ class WorkRecordTest {
                         .marked(List.of("Reading"), null),
                 List.of(),
                 issues,
-                new org.fuin.porelo.planner.store.Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha", "beta")));
     }
 
@@ -1228,7 +1228,7 @@ class WorkRecordTest {
 
     /** A role as the work record writes it. */
     private static tools.jackson.databind.JsonNode role(
-            final org.fuin.porelo.planner.store.Role role) {
+            final org.fuin.porelo.planner.core.Role role) {
         return WorkRecord.JSON.valueToTree(role);
     }
 
@@ -1922,7 +1922,8 @@ class WorkRecordTest {
                     .as("the pending result, naming no save")
                     .isEmpty();
 
-            new WorkRun(new NoStore(), record, java.time.Clock.systemUTC()).repair();
+            new WorkRun(new NoStore(), ProjectRules.NONE, record, java.time.Clock.systemUTC())
+                    .repair();
 
             final Snapshot repaired = record.latest();
             assertThat(repaired.runs().get(run.story()).halted()).as("the run halted").isTrue();
@@ -3589,6 +3590,7 @@ class WorkRecordTest {
                                     throw new UnsupportedOperationException();
                                 }
                             },
+                            ProjectRules.NONE,
                             record,
                             java.time.Clock.systemUTC(),
                             why -> {})

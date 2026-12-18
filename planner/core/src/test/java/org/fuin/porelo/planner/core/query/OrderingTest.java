@@ -16,7 +16,6 @@ import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -308,7 +307,6 @@ class OrderingTest {
                         new Workflow(List.of("Backlog"), List.of(), List.of()),
                         List.of(),
                         issues,
-                        new Work(Map.of(), List.of()),
                         ProjectRepository.named(List.of("z")),
                         List.of(),
                         null);

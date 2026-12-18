@@ -10,11 +10,10 @@ import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
 /** The immutable choices proposed from one board, with no runtime or store changes. */
@@ -207,14 +206,19 @@ public record WorkProposal(
     }
 
     /** Proposes work without inventing running records. */
-    public static WorkProposal propose(final Board board, final String id, final String to) {
-        return propose(board, id, to, story -> List.of());
+    public static WorkProposal propose(
+            final Board board, final Work work, final String id, final String to) {
+        return propose(board, work, id, to, story -> List.of());
     }
 
     /** Proposes work using only the board and explicitly supplied coordinator knowledge. */
     public static WorkProposal propose(
-            final Board board, final String id, final String to, final RunningWork running) {
-        return propose(board, id, to, running, null);
+            final Board board,
+            final Work work,
+            final String id,
+            final String to,
+            final RunningWork running) {
+        return propose(board, work, id, to, running, null);
     }
 
     /**
@@ -222,6 +226,7 @@ public record WorkProposal(
      * open issues the rule takes from.
      *
      * @param board the board
+     * @param work the project's work rules
      * @param id the story
      * @param to the working state
      * @param running the run's activity
@@ -230,6 +235,7 @@ public record WorkProposal(
      */
     public static WorkProposal propose(
             final Board board,
+            final Work work,
             final String id,
             final String to,
             final RunningWork running,
@@ -237,11 +243,12 @@ public record WorkProposal(
         final Story story = story(board, id);
         // A story held back offers none of its issues.
         WorkRefusal.unlessFree(board, story.id(), story.state(), to);
-        final WorkRule rule = picked == null ? rule(board, story, to) : target(board, story, to);
+        final WorkRule rule =
+                picked == null ? rule(board, work, story, to) : target(board, work, story, to);
         bounded(story, to, rule.order());
         // An issue held back, by a warning or by a blocker not done, is offered on no path.
         final List<Held> held = new ArrayList<>();
-        final List<Issue> open = free(board, to, issues(board, story, to, held), held);
+        final List<Issue> open = free(board, work, to, issues(board, story, to, held), held);
         if (picked != null) {
             for (final Held each : held) {
                 if (picked.contains(each.issue())) {
@@ -421,8 +428,8 @@ public record WorkProposal(
      * judged from its issues, which {@link #propose} reads after it; only a story with no open
      * issue and nothing held, which has no issue to judge by, is judged by its own state.
      */
-    static WorkRule rule(final Board board, final Story story, final String to) {
-        final WorkRule rule = target(board, story, to);
+    static WorkRule rule(final Board board, final Work work, final Story story, final String to) {
+        final WorkRule rule = target(board, work, story, to);
         if (!rule.from().contains(story.state())) {
             final List<Held> held = new ArrayList<>();
             if (issues(board, story, to, held).isEmpty() && held.isEmpty()) {
@@ -440,18 +447,20 @@ public record WorkProposal(
      */
     static WorkRule rule(
             final Board board,
+            final Work work,
             final Story story,
             final String to,
             final @Nullable List<String> picked) {
-        return picked == null ? rule(board, story, to) : target(board, story, to);
+        return picked == null ? rule(board, work, story, to) : target(board, work, story, to);
     }
 
     /** The sound rule of the working state {@code to}, whatever the story's state. */
-    private static WorkRule target(final Board board, final Story story, final String to) {
+    private static WorkRule target(
+            final Board board, final Work work, final Story story, final String to) {
         if (!board.workflow().states().contains(to)) {
             throw WorkRefusal.invalidSettings();
         }
-        final WorkRule rule = WorkRules.check(board.workflow(), board.work()).rules().get(to);
+        final WorkRule rule = WorkRules.check(board.workflow(), work).rules().get(to);
         if (rule == null) {
             throw WorkRefusal.notAllowed(story.state(), to, "The target has no sound work rule.");
         }
@@ -581,12 +590,18 @@ public record WorkProposal(
      * blockers hold under every rule, as nothing tells the building rule apart.
      *
      * @param board the board
+     * @param work the project's work rules
      * @param to the working state
      * @return true when a blocker not done holds an issue back from that work
      */
-    public static boolean blockersHold(final Board board, final String to) {
-        final WorkRule rule = board.work().rules().get(to);
-        final java.util.Optional<StoryState> states = StoryState.of(board.workflow(), List.of());
+    public static boolean blockersHold(final Board board, final Work work, final String to) {
+        return blockersHoldIn(board.workflow(), work, to);
+    }
+
+    /** Whether blockers hold issues back, judged on the workflow alone. */
+    static boolean blockersHoldIn(final Workflow workflow, final Work work, final String to) {
+        final WorkRule rule = work.rules().get(to);
+        final java.util.Optional<StoryState> states = StoryState.of(workflow, List.of());
         if (rule == null || states.isEmpty()) {
             return true;
         }
@@ -672,10 +687,11 @@ public record WorkProposal(
      */
     static List<Issue> free(
             final Board board,
+            final Work work,
             final String to,
             final List<Issue> open,
             final @Nullable List<Held> held) {
-        final boolean blockers = blockersHold(board, to);
+        final boolean blockers = blockersHold(board, work, to);
         final String own =
                 board.repositories().size() > 1 ? board.repositories().getFirst().name() : null;
         final List<Issue> free = new ArrayList<>();

@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.git;
+package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,10 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRules;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

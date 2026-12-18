@@ -13,6 +13,9 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+
   int workflowReads = 0;
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async {
@@ -41,6 +44,9 @@ class _RefusedOnce extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+
   int watches = 0;
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async => _snapshot('workflow');
@@ -54,6 +60,9 @@ class _RefusedOnce extends Fake implements TrackerSource, PlannerSource {
 class _Faulty extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
 
   int watches = 0;
   @override
@@ -616,6 +625,9 @@ class _SlowCancellation extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+
   _SlowCancellation(this.source);
   final StreamController<BoardSnapshot> source;
   @override
@@ -625,6 +637,9 @@ class _SlowCancellation extends Fake implements TrackerSource, PlannerSource {
 class _SynchronousFailure extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
 
   _SynchronousFailure(this.failure);
   final Object failure;

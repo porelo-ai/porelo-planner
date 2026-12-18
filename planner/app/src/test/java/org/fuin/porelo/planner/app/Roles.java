@@ -1,10 +1,10 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.StageResult;
 import org.jspecify.annotations.Nullable;
 
 /** The roles the app's tests give their rules, as a project's work rules would define them. */
@@ -70,7 +70,7 @@ final class Roles {
      * @param result the rule's result, or null
      * @return the role
      */
-    static Role forRule(final @Nullable String blocked, final WorkRule.@Nullable Result result) {
+    static Role forRule(final @Nullable String blocked, final StageResult.@Nullable Kind result) {
         if (result != null) {
             return ANALYST;
         }

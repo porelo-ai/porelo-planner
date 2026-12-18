@@ -1,8 +1,8 @@
-package org.fuin.porelo.planner.store.git;
+package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.fuin.porelo.planner.store.Work;
+import org.fuin.porelo.planner.core.Work;
 import org.junit.jupiter.api.Test;
 
 /** The work rules' bounds of a new plan, and the faults a wrong one loads with. */

@@ -484,10 +484,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   BoardAction _onward(AttentionIssue issue, String verb) {
     final row = widget.row;
     final board = row.board;
-    final done = (board.snapshot?.work ?? const <WorkRule>[])
-        .where((rule) => rule.state == issue.state)
-        .firstOrNull
-        ?.done;
+    final done = board.runs.rules?.of(issue.state)?.done;
     final move = done == null || done.isEmpty ? null : movePlanningIssueAction(board, issue.id, issue.state, done);
     return BoardAction(
       id: 'story-work.onward/${issue.id}',

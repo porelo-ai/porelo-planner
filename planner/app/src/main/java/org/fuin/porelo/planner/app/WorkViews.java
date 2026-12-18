@@ -4,18 +4,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.fuin.porelo.planner.app.answers.Phase;
 import org.fuin.porelo.planner.app.answers.RuleBreach;
 import org.fuin.porelo.planner.app.answers.State;
 import org.fuin.porelo.planner.app.answers.Tracker;
 import org.fuin.porelo.planner.core.StoryRules;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRules;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
@@ -80,19 +81,36 @@ final class WorkViews {
         }
     }
 
+    /**
+     * What an answer says of a project's work beside its board: what Porelo tells of the tasks and
+     * the rules the work follows.
+     *
+     * @param held the held items of the project's tasks
+     * @param rules the project's work rules
+     */
+    record Beside(TaskHelds.Counts held, Work rules) {
+        /**
+         * What stands beside a project's board now.
+         *
+         * @param held the held items of the project's tasks
+         * @param run the project's runs, which know its rules
+         * @return both
+         */
+        static Beside of(final TaskHelds.Counts held, final WorkRun run) {
+            return new Beside(held, run.rules().current());
+        }
+    }
+
     /** The longest message of a failed look the contract lets through. */
     private static final int MESSAGE = 1000;
 
-    /** Maps the project's workflow, its work rules checked. */
+    /** Maps the project's workflow, which knows nothing of its work rules. */
     static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness) {
         final Workflow workflow = board.workflow();
-        final WorkRules.Checked checked = WorkRules.check(workflow, board.work());
-        final List<org.fuin.porelo.planner.app.answers.WorkRule> work = new ArrayList<>();
-        checked.rules().forEach((state, rule) -> work.add(rule(state, rule)));
         return new org.fuin.porelo.planner.app.answers.Workflow(
                 board.revision().value(),
                 freshness.confirmedAt() == null ? null : freshness.confirmedAt().toString(),
@@ -110,8 +128,7 @@ final class WorkViews {
                 workflow.phases().stream()
                         .map(phase -> new Phase(phase.name(), phase.states()))
                         .toList(),
-                work,
-                Stream.concat(board.faults().stream(), checked.faults().stream()).toList(),
+                board.faults(),
                 reasons);
     }
 
@@ -176,7 +193,6 @@ final class WorkViews {
                 board.repositoryWarnings().stream().map(WorkViews::repositoryWarning).toList(),
                 workflow.states(),
                 workflow.phases(),
-                workflow.work(),
                 workflow.faults(),
                 reasons,
                 stories,
@@ -192,6 +208,15 @@ final class WorkViews {
                 breach.item(),
                 RuleBreach.RuleEnum.fromValue(breach.rule().spelled()),
                 breach.words());
+    }
+
+    /** The sound work rules of a project and every fault, judged on its workflow. */
+    static org.fuin.porelo.planner.app.answers.WorkRules workRules(
+            final Workflow workflow, final Work work) {
+        final WorkRules.Checked checked = WorkRules.check(workflow, work);
+        final List<org.fuin.porelo.planner.app.answers.WorkRule> rules = new ArrayList<>();
+        checked.rules().forEach((state, rule) -> rules.add(rule(state, rule)));
+        return new org.fuin.porelo.planner.app.answers.WorkRules(rules, checked.faults());
     }
 
     static String kind(final Workflow workflow, final String state) {

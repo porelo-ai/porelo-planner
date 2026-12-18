@@ -11,10 +11,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** What a batch of moves would do and what it can do harm by, shown before anything is saved. */
@@ -32,9 +29,6 @@ class MovePreviewTest {
                     "Rejected");
 
     private static final List<String> CLOSED = List.of("Finished", "Rejected");
-
-    private static final Work WORK =
-            new Work(Map.of("Implementing", rule("Reading"), "Reading", rule(null)), List.of());
 
     private static final MovePreview.Running NOTHING_RUNS = (issues, stories) -> List.of();
 
@@ -60,7 +54,6 @@ class MovePreviewTest {
                             issue("PL2", OWN, "Backlog"),
                             issue("PL3", OWN, "Review"),
                             issue("PL4", OWN, "Backlog")),
-                    WORK,
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of(OWN, OTHER)));
 
     @Test
@@ -244,7 +237,6 @@ class MovePreviewTest {
                             issue("PL6", OWN, "Rejected"),
                             issue("PL7", OWN, "Review"),
                             issue("PL8", OWN, "Reading")),
-                    WORK,
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of(OWN)));
 
     @Test
@@ -336,19 +328,6 @@ class MovePreviewTest {
 
     private static Moves.Move issue(final String id, final String to) {
         return new Moves.Move(false, id, to);
-    }
-
-    private static WorkRule rule(final @Nullable String then) {
-        return new WorkRule(
-                List.of("Backlog"),
-                "Review",
-                then,
-                null,
-                WorkRule.Per.STORY,
-                List.of("UNATTENDED"),
-                "Build {story}",
-                Map.of("codex", "gpt"),
-                Roles.forRule(null, null));
     }
 
     private static Story story(final String id, final String state, final String... issues) {

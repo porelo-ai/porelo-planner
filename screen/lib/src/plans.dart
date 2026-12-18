@@ -7,6 +7,7 @@ export 'plans/plan_keys.dart';
 export 'plans/work_models.dart';
 export 'plans/project_work.dart';
 export 'plans/run_attention.dart';
+export 'plans/rules_watch.dart';
 export 'plans/story_work.dart';
 export 'plans/story_work_order.dart';
 export 'plans/ui/plan_keys_notice.dart';

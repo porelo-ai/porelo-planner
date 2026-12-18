@@ -8,13 +8,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +26,23 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The plan is read over the person's socket as the description answers it. */
 class PlanHttpTest {
+
+    /** The project's work rules. */
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PLANS = "/projects/project/plans";
@@ -99,20 +116,6 @@ class PlanHttpTest {
                                         org.fuin.porelo.planner.store.Risk.ORDINARY,
                                         30.0,
                                         null)),
-                        new Work(
-                                Map.of(
-                                        "Building",
-                                        new WorkRule(
-                                                List.of("Backlog"),
-                                                "Review",
-                                                null,
-                                                null,
-                                                WorkRule.Per.REPOSITORY,
-                                                List.of("AGENT"),
-                                                "Build {story}: {issues}; {tasks}",
-                                                Map.of("codex", "model-a"),
-                                                Roles.forRule(null, null))),
-                                List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("project", "alpha")));
         final PlanningStore store =
@@ -143,7 +146,7 @@ class PlanHttpTest {
                         return board;
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects(Openers.ruled(() -> store, () -> RULES));
         projects.put("project", "https://example.org/p/project.git", null);
         changes =
                 new ChangesRegistry(
@@ -372,7 +375,6 @@ class PlanHttpTest {
                                         "AA1",
                                         null,
                                         "")),
-                        board.work(),
                         board.repositories());
         json(start(), 200);
 
@@ -429,7 +431,6 @@ class PlanHttpTest {
                                         "AA1",
                                         java.net.URI.create("https://example.org/AA1.1"),
                                         "")),
-                        board.work(),
                         board.repositories());
         json(start(), 200);
 
@@ -873,7 +874,6 @@ class PlanHttpTest {
                             board.issues().stream()
                                     .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
                                     .toList(),
-                            board.work(),
                             board.repositories());
             final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
             final org.fuin.porelo.planner.core.work.Run run =

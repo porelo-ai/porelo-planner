@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.planner.core.work.Ended;
-import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
 /**

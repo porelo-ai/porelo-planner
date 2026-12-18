@@ -89,7 +89,6 @@ class WritesTest {
                         workflow,
                         List.of(),
                         List.of(closedUnder, openUnder, finished, plain),
-                        new Work(Map.of(), List.of()),
                         ProjectRepository.named(List.of("porelo")));
 
         final Writes landed =

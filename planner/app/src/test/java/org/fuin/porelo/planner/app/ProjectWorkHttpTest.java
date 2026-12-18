@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
@@ -28,8 +30,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -63,7 +63,7 @@ class ProjectWorkHttpTest {
     void serveTwoStoriesOverAFakeStore() {
         store = new Store();
         records = new WorkRecord(Map.of(), true);
-        projects = new Projects((project, repository, branch) -> store, records);
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work), records);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -218,15 +218,15 @@ class ProjectWorkHttpTest {
     @Test
     void aRunWhoseRoleMayStartOthersWantsNoKeyFromThePlansStock() throws Exception {
         store.build(
-                new org.fuin.porelo.planner.store.Role(
+                new org.fuin.porelo.planner.core.Role(
                         "lead",
-                        org.fuin.porelo.planner.store.Role.End.PUSHES_WORK,
-                        org.fuin.porelo.planner.store.Role.Workspace.OWN,
+                        org.fuin.porelo.planner.core.Role.End.PUSHES_WORK,
+                        org.fuin.porelo.planner.core.Role.Workspace.OWN,
                         false,
                         true,
                         List.of(
-                                org.fuin.porelo.planner.store.Role.Right.PUSH,
-                                org.fuin.porelo.planner.store.Role.Right.START)));
+                                org.fuin.porelo.planner.core.Role.Right.PUSH,
+                                org.fuin.porelo.planner.core.Role.Right.START)));
         order("ST1");
 
         assertThat(wantedOrNone(read(), "ST1"))
@@ -1096,6 +1096,9 @@ class ProjectWorkHttpTest {
             return true;
         }
 
+        /** The project's work rules. */
+        private volatile Work work;
+
         private Board current;
         private int saves = 1;
         private volatile boolean unreadable;
@@ -1106,7 +1109,7 @@ class ProjectWorkHttpTest {
         }
 
         /** Gives the one rule the role given, as a project whose rule names it would. */
-        void build(final org.fuin.porelo.planner.store.Role role) {
+        void build(final org.fuin.porelo.planner.core.Role role) {
             final WorkRule build =
                     new WorkRule(
                             List.of("Backlog"),
@@ -1118,6 +1121,7 @@ class ProjectWorkHttpTest {
                             "Build {story} {issues}",
                             Map.of("codex", "model"),
                             role);
+            work = new Work(Map.of("Building", build), List.of());
             current =
                     new Board(
                             new Revision("r1"),
@@ -1146,7 +1150,6 @@ class ProjectWorkHttpTest {
                                             "",
                                             null)),
                             List.of(issue("AA1", "Backlog"), issue("BB1", "Backlog")),
-                            new Work(Map.of("Building", build), List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }
@@ -1197,7 +1200,6 @@ class ProjectWorkHttpTest {
                                                                     Risk.ORDINARY)
                                                             : i)
                                     .toList(),
-                            current.work(),
                             current.repositories());
         }
 
@@ -1237,7 +1239,6 @@ class ProjectWorkHttpTest {
                             current.workflow(),
                             current.stories(),
                             issues,
-                            current.work(),
                             current.repositories());
             return current;
         }
@@ -1253,7 +1254,6 @@ class ProjectWorkHttpTest {
                             current.issues().stream()
                                     .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
                                     .toList(),
-                            current.work(),
                             current.repositories());
         }
 

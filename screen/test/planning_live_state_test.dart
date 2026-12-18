@@ -152,6 +152,44 @@ void main() {
     expect(board.pending.keys, ['S1']);
   });
 
+  // Harm: work is started by rules the planner has not answered, or the board is withheld for want of them.
+  testWidgets('no work is offered for a start while the work rules are not known, and the board stands', (
+    tester,
+  ) async {
+    final source = _Source();
+    final (boards, _) = await _show(tester, source);
+    final board = boards.selected!;
+    expect(board.runs.startUnavailable(board.stories.first), isNull);
+
+    final rules = source.rules.value;
+    source.rules.value = null;
+    await settle(tester);
+    expect(board.live, isTrue, reason: 'the board itself is whole');
+    expect(find.byKey(const Key('planning-card S1')), findsOneWidget);
+    expect(board.runs.startUnavailable(board.stories.first), 'the work rules are not known yet');
+
+    source.rules.value = rules;
+    await settle(tester);
+    expect(board.runs.startUnavailable(board.stories.first), isNull);
+  });
+
+  // Harm: a rule left out for a fault starts no work and nobody is told why.
+  testWidgets('the faults of the work rules are shown beside the board until they are mended', (tester) async {
+    final source = _Source();
+    await _show(tester, source);
+    const line = Key('planning-rules-faults');
+    expect(find.byKey(line), findsNothing);
+
+    source.rules.value = const WorkRules([], faults: ['stories/work.yml: Reading: no such role', 'A second\u202e one']);
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(line)).data, 'stories/work.yml: Reading: no such role\nA second one');
+    expect(find.byKey(const Key('planning-card S1')), findsOneWidget, reason: 'the board stands');
+
+    source.rules.value = const WorkRules([]);
+    await settle(tester);
+    expect(find.byKey(line), findsNothing);
+  });
+
   // Harm: a closed watch looks current and hides how to bring planning back to the planner's current state.
   testWidgets('an ended watch retains its board and its reload opens the watch anew', (tester) async {
     final source = _Source();

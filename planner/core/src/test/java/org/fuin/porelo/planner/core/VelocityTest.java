@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.core.TaskRecord.End;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -285,7 +284,6 @@ class VelocityTest {
                         WORKFLOW,
                         List.of(),
                         issues,
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("own", "other")));
         return java.util.Optional.ofNullable(
@@ -342,7 +340,6 @@ class VelocityTest {
                         WORKFLOW,
                         List.of(),
                         issues,
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(List.of("own")));
 
         assertThat(Velocity.samples(records, board).get("own").get("M")).hasSize(2);

@@ -120,10 +120,9 @@ public final class GitRemote implements Remote {
                 defaults = commit(parts[0]);
             }
         }
-        if (named == null || defaults == null) {
+        if (named == null) {
             throw new GitFailure(
-                    GitFailure.Kind.FAILED,
-                    "the remote of " + repository + " has no " + (named == null ? ref : "HEAD"));
+                    GitFailure.Kind.FAILED, "the remote of " + repository + " has no " + ref);
         }
         return new Heads(named, defaults);
     }

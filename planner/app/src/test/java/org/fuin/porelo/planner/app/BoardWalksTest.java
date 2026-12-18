@@ -55,7 +55,6 @@ class BoardWalksTest {
                             "app.WorkingIssues",
                             "finds the issues in work once per read of the project's work; a"
                                     + " frame takes them from its own walk"),
-                    entry("app.mock.MockSeed", "the mock board, built once from its seed"),
                     entry("app.mock.MockStore", "the mock store, which copies its board per save"),
                     entry("core.AgentReads", "the outline walks the board once per answer"),
                     entry("core.BoardChanges", "keys every issue's blockers once for circles"),

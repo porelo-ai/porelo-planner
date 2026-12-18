@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
@@ -134,7 +133,7 @@ final class StageResults {
                                     Set.copyOf(binding.issues()),
                                     Set.of(run.story()),
                                     null);
-                            final WorkRule.Result kind = binding.rule().result();
+                            final StageResult.Kind kind = binding.rule().result();
                             if (kind == null || !binding.role().handsBackResult()) {
                                 throw HandedResults.refused(
                                         "offer: The offer's task hands back no result.");
@@ -266,7 +265,7 @@ final class StageResults {
             final String offer,
             final String task,
             final NextStep.Binding binding,
-            final WorkRule.Result kind,
+            final StageResult.Kind kind,
             final HandedResults.HandIn handIn) {
         final StageResult result =
                 HandedResults.result(

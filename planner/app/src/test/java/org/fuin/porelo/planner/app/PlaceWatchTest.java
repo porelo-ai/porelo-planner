@@ -292,7 +292,7 @@ class PlaceWatchTest {
                                                 null,
                                                 null,
                                                 List.of(),
-                                                org.fuin.porelo.planner.store.Role.Workspace.OWN,
+                                                org.fuin.porelo.planner.core.Role.Workspace.OWN,
                                                 null,
                                                 2),
                                         record("box")),
@@ -1009,7 +1009,7 @@ class PlaceWatchTest {
                 null,
                 null,
                 List.of(),
-                org.fuin.porelo.planner.store.Role.Workspace.OWN,
+                org.fuin.porelo.planner.core.Role.Workspace.OWN,
                 null,
                 held);
     }
@@ -1025,7 +1025,7 @@ class PlaceWatchTest {
                 null,
                 null,
                 List.of(),
-                org.fuin.porelo.planner.store.Role.Workspace.OWN,
+                org.fuin.porelo.planner.core.Role.Workspace.OWN,
                 null,
                 null);
     }

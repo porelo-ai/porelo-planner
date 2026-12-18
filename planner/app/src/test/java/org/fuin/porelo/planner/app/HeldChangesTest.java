@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -74,8 +73,7 @@ class HeldChangesTest {
                                     List.of("AA1"),
                                     "",
                                     null)),
-                    List.of(issue("AA1", null), issue("AB2", "S")),
-                    new Work(Map.of(), List.of()));
+                    List.of(issue("AA1", null), issue("AB2", "S")));
 
     /** The command as the outbox tells it after keeping it, its changes as data. */
     private CommandOutbox.Told told(final Command command) {
@@ -137,8 +135,7 @@ class HeldChangesTest {
                                 held.minutes(),
                                 "High",
                                 held.warnings(),
-                                held.waitsOn())),
-                BOARD.work());
+                                held.waitsOn())));
     }
 
     private static Command.Write move(final String target, final Writes writes) {
@@ -204,8 +201,7 @@ class HeldChangesTest {
                         BOARD.revision(),
                         BOARD.workflow(),
                         BOARD.stories(),
-                        List.of(issue("AA1", null).withPlan(mark), issue("AB2", "S")),
-                        BOARD.work());
+                        List.of(issue("AA1", null).withPlan(mark), issue("AB2", "S")));
 
         assertThat(HeldChanges.of(told(move("AA1", Writes.plans(Map.of("AA1", mark)))), BOARD, AT))
                 .as("a mark beside a field read empty")
@@ -305,8 +301,7 @@ class HeldChangesTest {
                         BOARD.revision(),
                         BOARD.workflow(),
                         BOARD.stories(),
-                        List.of(issue("AA1", "S")),
-                        BOARD.work());
+                        List.of(issue("AA1", "S")));
 
         assertThat(HeldChanges.of(told(sizes), withSize, AT))
                 .as("read")
@@ -468,8 +463,7 @@ class HeldChangesTest {
                                         null,
                                         List.of(),
                                         List.of(),
-                                        List.of("team-blue", "security"))),
-                        BOARD.work());
+                                        List.of("team-blue", "security"))));
         final Command.SetText unlabel =
                 new Command.SetText(
                         "c1",
@@ -508,8 +502,7 @@ class HeldChangesTest {
                                         "",
                                         null,
                                         false)),
-                        BOARD.issues(),
-                        BOARD.work());
+                        BOARD.issues());
         final Command.SetStoryIssues issues =
                 new Command.SetStoryIssues(
                         "c1", "ST1", List.of("AA1", "AB2"), Basis.of(part), Recheck.none());

@@ -105,6 +105,6 @@ final class CallerMakers implements PlanMakers {
                 found = offer;
             }
         }
-        return found == null ? null : Maker.task(found.binding().role().name(), found.id());
+        return found == null ? null : Maker.task(found.binding().roleName(), found.id());
     }
 }

@@ -29,6 +29,7 @@ class PlannerWatches {
     required this.changed,
     required this.boardMoved,
     required this.passOn,
+    required this.filesTold,
   });
 
   /// The planner's project calls.
@@ -58,6 +59,9 @@ class PlannerWatches {
   /// Gives an event that is none of the board's to who takes it, with the connection it came on, its project, name and
   /// data; false when it does not follow the one before.
   final bool Function(Object origin, String project, String name, String data) passOn;
+
+  /// Called when the stream told a project's workflow, with a whole board or with a change that names it again.
+  final void Function(String project) filesTold;
 
   final Map<String, Set<PlannerWatch>> _byProject = {};
   final Set<PlannerWatch> _reconnecting = {};
@@ -526,6 +530,7 @@ class PlannerWatch {
         decoded = null;
       }
       var nextFrame = 0;
+      var filesTold = kind == 'board';
       if (kind == 'change') {
         // A change applies only to the board and frame it names; any other starts the stream again with a whole board.
         final merged = heldBoard == null || decoded is! Map<String, dynamic>
@@ -533,6 +538,7 @@ class PlannerWatch {
             : PlanningJson.merged(heldBoard!, frame, decoded);
         if (merged == null) return gap();
         nextFrame = (decoded as Map<String, dynamic>)['frame'] as int;
+        filesTold = decoded.containsKey('states');
         decoded = merged;
       }
       final BoardSnapshot snapshot;
@@ -545,6 +551,7 @@ class PlannerWatch {
       }
       final json = decoded as Map<String, dynamic>;
       boards++;
+      if (filesTold) watches.filesTold(project);
       heldBoard = json;
       frame = nextFrame;
       first?.cancel();

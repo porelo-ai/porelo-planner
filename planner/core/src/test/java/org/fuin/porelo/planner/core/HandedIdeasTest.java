@@ -39,7 +39,7 @@ class HandedIdeasTest {
 
     private final ReportTakingTest.Porelo porelo = new ReportTakingTest.Porelo();
 
-    private WorkRun run = new WorkRun(store, record, Clock.systemUTC());
+    private WorkRun run = new WorkRun(store, store.rules, record, Clock.systemUTC());
 
     /** One discussion, followed, whose task reported one idea. */
     private void reported() {
@@ -169,7 +169,7 @@ class HandedIdeasTest {
                                     List.of(), group.commands(), "The project stayed busy.")
                             : direct.submit(group);
                 };
-        run = new WorkRun(store, record, Clock.systemUTC(), why -> {}, queue);
+        run = new WorkRun(store, store.rules, record, Clock.systemUTC(), why -> {}, queue);
         reported();
 
         assertThat(take().unread()).as("the first idea is held, not taken").hasSize(1);
@@ -400,7 +400,6 @@ class HandedIdeasTest {
                         f.store.board().workflow(),
                         f.store.board().stories(),
                         bare.issues(),
-                        bare.work(),
                         bare.repositories(),
                         bare.faults());
         reported();
@@ -414,6 +413,9 @@ class HandedIdeasTest {
 
     /** A store that adds ideas as story numbers and can refuse a save before it. */
     private static final class Store implements PlanningStore {
+
+        /** The holder of the project's work rules. */
+        final ProjectRules rules = () -> WorkProposalTest.rules(WorkRule.Per.REPOSITORY);
 
         final Deque<RuntimeException> failures = new ArrayDeque<>();
 

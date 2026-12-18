@@ -27,7 +27,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -52,6 +51,7 @@ class PlacedDraftTest {
     private final WorkRun run =
             new WorkRun(
                     f.store,
+                    f.store.rules,
                     new PlannedRecord(f.record, codec, clock),
                     clock,
                     f.told::add,
@@ -60,7 +60,7 @@ class PlacedDraftTest {
                             codec,
                             new PlanSchedule(f.store::board, Map::of),
                             work -> Maker.PERSON,
-                            () -> PlanRules.of(f.store.current.work().plan()),
+                            () -> PlanRules.of(f.store.work.plan()),
                             new Supplier<>() {
 
                                 @Override
@@ -78,6 +78,12 @@ class PlacedDraftTest {
     private void board() {
         final Board source = f.store.current;
         final Workflow workflow = source.workflow();
+        f.store.work =
+                new Work(
+                        f.store.work.rules(),
+                        f.store.work.faults(),
+                        f.store.work.roles(),
+                        new Work.PlanBounds(12, 1000, Map.of("alpha", "Core", "beta", "Frontend")));
         f.store.current =
                 new Board(
                         source.revision(),
@@ -96,12 +102,6 @@ class PlacedDraftTest {
                                 issue("AA3", "alpha", 20.0),
                                 issue("BB1", "beta", 45.0, ALONE),
                                 issue(ALONE, "beta", 15.0)),
-                        new Work(
-                                source.work().rules(),
-                                source.work().faults(),
-                                source.work().roles(),
-                                new Work.PlanBounds(
-                                        12, 1000, Map.of("alpha", "Core", "beta", "Frontend"))),
                         ProjectRepository.named(List.of("project", "alpha", "beta")));
     }
 
@@ -240,7 +240,6 @@ class PlacedDraftTest {
                         source.workflow(),
                         source.stories(),
                         issues,
-                        source.work(),
                         source.repositories());
 
         final PlanReleases.Draft draft =

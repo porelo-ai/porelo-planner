@@ -12,14 +12,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -34,6 +34,23 @@ import tools.jackson.databind.JsonNode;
 
 /** The moves call as the window posts it: checked, saved through the store, refused by name. */
 class MovesEndpointTest {
+
+    /** The project's work rules. */
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.STORY,
+                                    List.of("AGENT"),
+                                    "Build it.",
+                                    Map.of("claude", "claude-opus-5-5"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
@@ -74,21 +91,7 @@ class MovesEndpointTest {
                                 List.of(),
                                 null,
                                 null,
-                                "")),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        WorkRule.Per.STORY,
-                                        List.of("AGENT"),
-                                        "Build it.",
-                                        Map.of("claude", "claude-opus-5-5"),
-                                        Roles.forRule(null, null))),
-                        List.of()));
+                                "")));
     }
 
     @BeforeEach
@@ -126,7 +129,7 @@ class MovesEndpointTest {
                         return keeps;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = new Projects(Openers.ruled(() -> store, () -> RULES));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -561,8 +564,7 @@ class MovesEndpointTest {
                                 own.minutes(),
                                 issue,
                                 List.of(),
-                                List.of())),
-                board.work());
+                                List.of())));
     }
 
     private static String saveOf(final ResultActions answer) throws Exception {

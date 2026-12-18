@@ -32,7 +32,6 @@ import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Tracker;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -508,7 +507,6 @@ class ProjectsQueueTest {
                                 null,
                                 null,
                                 "")),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store")));
     }
 
@@ -621,7 +619,6 @@ class ProjectsQueueTest {
                         new org.fuin.porelo.planner.store.Story(
                                 "ST1", "Story", "Finished", "High", null, List.of(), "", null)),
                 List.of(),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store")));
     }
 
@@ -1058,7 +1055,6 @@ class ProjectsQueueTest {
                 new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                 List.of(),
                 List.of(),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store")));
     }
 

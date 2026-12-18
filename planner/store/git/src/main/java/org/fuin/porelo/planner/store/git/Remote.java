@@ -23,9 +23,9 @@ public interface Remote {
      * A branch's commit and the remote's default branch's commit, the one its {@code HEAD} names.
      *
      * @param branch the branch's commit
-     * @param defaults the default branch's commit
+     * @param defaults the default branch's commit, or null when the remote names none
      */
-    record Heads(String branch, String defaults) {}
+    record Heads(String branch, @Nullable String defaults) {}
 
     /**
      * Asks a repository's remote for a branch's commit and its default branch's commit in one call,
@@ -34,7 +34,7 @@ public interface Remote {
      * @param repository the repository's name
      * @param url its clone URL
      * @param branch the branch
-     * @return both commit ids
+     * @return both commit ids, the default branch's null when the remote names none
      */
     default Heads heads(final String repository, final CloneUrl url, final String branch) {
         return new Heads(head(repository, url, branch), head(repository, url, null));
@@ -65,8 +65,8 @@ public interface Remote {
 
     /**
      * Fetches the remote's default branch into the planner's own clone, beside the branch the
-     * project is read from and without moving it: the work rules, and so what a task may do, count
-     * only from the default branch, where only a person lets a change in.
+     * project is read from and without moving it: a file that says what a task may do counts only
+     * from the default branch, where only a person lets a change in.
      *
      * @param repository the repository's name
      * @param url its clone URL

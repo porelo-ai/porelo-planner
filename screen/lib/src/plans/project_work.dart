@@ -8,6 +8,7 @@ import '../board/board_models.dart';
 import 'plan_keys.dart';
 import 'planner_source.dart';
 import 'board_runs.dart';
+import 'run_models.dart';
 import 'work_models.dart';
 
 /// One task a project's running work names: started by a run of the planner, found by the key its offer was started
@@ -264,7 +265,12 @@ String? workBasisOf(ProjectBoard board) {
   final (snapshot, read) = (board.snapshot, board.runs.read);
   if (snapshot == null || read == null) return null;
   final stories = [for (final MapEntry(:key, :value) in read.stories.entries) '$key\u0000${value.basis}']..sort();
-  return [for (final rule in snapshot.work) rule.basis, '', ?read.unavailable, ...stories].join('\n');
+  return [
+    for (final rule in board.runs.rules?.rules ?? const <WorkRule>[]) rule.basis,
+    '',
+    ?read.unavailable,
+    ...stories,
+  ].join('\n');
 }
 
 /// A project's running work, never polled: read once the board it follows, the shown project's, is live and again
@@ -291,6 +297,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   ProjectBoard? _board;
   BoardSnapshot? _snapshot;
   WorkRead? _readSeen;
+  WorkRules? _rulesSeen;
 
   /// The work part of the followed board the last read was made for; null before one.
   String? _basis;
@@ -333,10 +340,11 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
       _set(const ProjectWorkUnknown('The planning board is not live.'));
       return;
     }
-    final (snapshot, read) = (board.snapshot, board.runs.read);
-    if (identical(_snapshot, snapshot) && identical(_readSeen, read)) return;
+    final (snapshot, read, rules) = (board.snapshot, board.runs.read, board.runs.rules);
+    if (identical(_snapshot, snapshot) && identical(_readSeen, read) && identical(_rulesSeen, rules)) return;
     _snapshot = snapshot;
     _readSeen = read;
+    _rulesSeen = rules;
     final basis = workBasisOf(board);
     if (basis == null) return;
     if (basis == _basis) {

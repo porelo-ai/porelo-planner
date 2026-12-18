@@ -5,13 +5,11 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -26,7 +24,6 @@ class NewIdeasTest {
                     new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                     List.of(),
                     List.of(),
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("porelo-project", "porelo-other")));
 
     static NewIdeas.Story story() {
@@ -204,7 +201,6 @@ class NewIdeasTest {
                         BOARD.workflow(),
                         List.of(),
                         List.of(),
-                        BOARD.work(),
                         ProjectRepository.named(names));
         final List<NewIdeas.@Nullable Issue> issues = new ArrayList<>();
         for (int index = 0; index < 100; index++) {

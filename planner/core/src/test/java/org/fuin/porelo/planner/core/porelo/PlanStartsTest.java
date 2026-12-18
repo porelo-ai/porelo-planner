@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.Inputs;
@@ -20,7 +21,6 @@ import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
-import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
 
 /**

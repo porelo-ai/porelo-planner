@@ -23,7 +23,6 @@ import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +33,7 @@ import org.jspecify.annotations.Nullable;
 final class StartOrders {
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final Record record;
     private final Clock clock;
     private final java.util.function.Consumer<String> told;
@@ -44,11 +44,13 @@ final class StartOrders {
     StartOrders(
             final RunParts parts,
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final Clock clock,
             final java.util.function.Consumer<String> told) {
         this.parts = parts;
         this.store = store;
+        this.rules = rules;
         this.record = record;
         this.clock = clock;
         this.told = told;
@@ -77,9 +79,11 @@ final class StartOrders {
                     // An issue of no story is proposed for as a story of that one issue.
                     final Board board =
                             NoStoryRuns.with(store.board(), story, snapshot.runs().values());
+                    final Work work = rules.current();
                     allowed(board, snapshot, story, to, true);
                     return WorkProposal.propose(
                             board,
+                            work,
                             story,
                             to,
                             StartAcceptance.running(
@@ -117,11 +121,13 @@ final class StartOrders {
                                     NoStoryRuns.with(
                                             store.board(), storyId, snapshot.runs().values()),
                                     snapshot.runs().get(storyId));
+                    final Work work = rules.current();
                     final List<String> issues =
                             ordered(
                                     acceptance
                                             .accepted(
                                                     board,
+                                                    work,
                                                     storyId,
                                                     to,
                                                     decision,
@@ -133,8 +139,8 @@ final class StartOrders {
                                                                             snapshot, storyId,
                                                                             passOver)))
                                             .order());
-                    WorkOrder.findings(board, to, issues, decision.findings());
-                    return WorkOrder.reworkedFromOutside(board, to, issues);
+                    WorkOrder.findings(board, work, to, issues, decision.findings());
+                    return WorkOrder.reworkedFromOutside(board, work, to, issues);
                 });
     }
 
@@ -182,6 +188,7 @@ final class StartOrders {
                     // An issue of no story is ordered as a story of that one issue.
                     final Board read =
                             NoStoryRuns.with(store.board(), storyId, snapshot.runs().values());
+                    final Work work = rules.current();
                     Edits.unchanged(
                             read,
                             decision.seen(),
@@ -216,19 +223,21 @@ final class StartOrders {
                     }
                     replaced(storyId, earlier, start.replaces());
                     final StartAcceptance.Accepted accepted =
-                            acceptance.accepted(board, storyId, to, decision, again);
+                            acceptance.accepted(board, work, storyId, to, decision, again);
                     final WorkOrder order = accepted.order();
                     final WorkProposal proposal = accepted.proposal();
                     final WorkRule rule =
                             WorkProposal.rule(
                                     board,
+                                    work,
                                     WorkProposal.story(board, storyId),
                                     to,
                                     decision.issues());
                     // A rework from outside its reading works from the person's findings alone;
                     // findings judged on a board that has moved since are refused as that move.
                     final String findings =
-                            WorkOrder.findingsStill(board, to, ordered(order), decision.findings());
+                            WorkOrder.findingsStill(
+                                    board, work, to, ordered(order), decision.findings());
                     final Run old = snapshot.runs().get(storyId);
                     final int rounds =
                             decision.readingRounds() == null

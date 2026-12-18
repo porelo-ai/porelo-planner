@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.store.git;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.fuin.porelo.planner.store.Work;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -35,27 +34,5 @@ class GitStoreNativeTest {
         assertThat(PlannerFile.tracker("tracker: {kind: local}\n"))
                 .as("the tracker the planner file names")
                 .hasValue(new PlannerFile.Tracker("local", "", ""));
-    }
-
-    // Prevents a native planner from losing a project's work rules, so no task could be started.
-    @Test
-    void readsTheWorkRules() {
-        final Work work =
-                WorkReader.read(
-                        """
-                        roles:
-                          author: {end: push, workspace: own, rights: [push, reply]}
-                        work:
-                          Implementing:
-                            from: [Backlog]
-                            done: Review
-                            per: repository
-                            modes: [UNATTENDED]
-                            order: "Build {issues}."
-                            models: {claude-code: claude-opus-5-5}
-                            role: author
-                        """);
-        assertThat(work.faults()).as("the work rules read without a fault").isEmpty();
-        assertThat(work.rules().keySet()).as("the one rule").containsExactly("Implementing");
     }
 }

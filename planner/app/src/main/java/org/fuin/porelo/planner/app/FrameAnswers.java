@@ -50,6 +50,9 @@ final class FrameAnswers {
 
     private @Nullable Laid laid;
 
+    /** What was read of the project's files beside the board last mapped. */
+    private @Nullable Object files;
+
     /** The frames after the first mapped whole, not laid on the answer before. */
     private int wholeAgain;
 
@@ -65,12 +68,15 @@ final class FrameAnswers {
      * @param stories what its stories changed against the answer before's
      * @param noStory what its issues in no story changed against the answer before's
      * @param working the board's working issues, as {@link WorkingIssues} finds them
+     * @param filesChanged whether a project's file that stands beside the board reads otherwise
+     *     than for the answer before, which the window is told though no member differs
      */
     record Answer(
             org.fuin.porelo.planner.app.answers.Board board,
             @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Story> stories,
             @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Issue> noStory,
-            Set<String> working) {
+            Set<String> working,
+            boolean filesChanged) {
 
         /**
          * An answer with nothing told of its rows, which are compared with those sent.
@@ -78,12 +84,17 @@ final class FrameAnswers {
          * @param board the answer
          */
         Answer(final org.fuin.porelo.planner.app.answers.Board board) {
-            this(board, null, null, Set.of());
+            this(board, null, null, Set.of(), false);
         }
     }
 
-    /** Maps a board's answer, laid on the answer before when it can be. */
+    /**
+     * Maps a board's answer, laid on the answer before when it can be.
+     *
+     * @param beside what was read of the project's files beside the board, compared by equality
+     */
     Answer board(
+            final Object beside,
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
@@ -108,8 +119,14 @@ final class FrameAnswers {
         }
         final Laid mapped = next == null ? whole(board, inputs) : next;
         laid = mapped;
+        final @Nullable Object read = files;
+        files = beside;
         return new Answer(
-                mapped.answer(), mapped.storiesLaid(), mapped.noStoryLaid(), mapped.working());
+                mapped.answer(),
+                mapped.storiesLaid(),
+                mapped.noStoryLaid(),
+                mapped.working(),
+                before != null && !beside.equals(read));
     }
 
     /**
@@ -257,7 +274,6 @@ final class FrameAnswers {
                     || inputs.reasons() != this.inputs.reasons()
                     || !inputs.tracker().equals(this.inputs.tracker())
                     || !now.workflow().equals(board.workflow())
-                    || !now.work().equals(board.work())
                     || !now.repositories().equals(board.repositories())) {
                 return null;
             }

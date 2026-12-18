@@ -50,7 +50,11 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         final OfferStarts starts;
 
         Planner(final Fixture f, final Memory record) {
-            this(f, record, new WorkRun(f.store, record, f.clock, new ArrayList<String>()::add));
+            this(
+                    f,
+                    record,
+                    new WorkRun(
+                            f.store, f.store.rules, record, f.clock, new ArrayList<String>()::add));
         }
 
         Planner(final Fixture f, final Memory record, final WorkRun run) {
@@ -275,6 +279,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                 f.record,
                 new WorkRun(
                         f.store,
+                        f.store.rules,
                         new PlannedRecord(f.record, codec, f.clock),
                         f.clock,
                         f.told::add,
@@ -753,7 +758,6 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                 board.workflow(),
                 board.stories(),
                 board.issues().stream().filter(i -> !i.id().equals("AA1")).toList(),
-                board.work(),
                 board.repositories(),
                 List.of("Unreadable"));
     }

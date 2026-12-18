@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextFormat;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -133,7 +132,6 @@ class QueryEndpointTest {
                                 "own#900", "A story", "Backlog", "High", null, ids, "", null,
                                 true)),
                 list,
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("own")),
                 List.of(),
                 null);
@@ -495,7 +493,6 @@ class QueryEndpointTest {
                         current.workflow(),
                         List.of(closed),
                         current.issues(),
-                        current.work(),
                         current.repositories(),
                         List.of(),
                         null);

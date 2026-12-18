@@ -25,8 +25,7 @@ class PlanningStoreTest {
                                     List.of(),
                                     null,
                                     null,
-                                    "")),
-                    new Work(Map.of(), List.of()));
+                                    "")));
 
     private static final PlanningStore STORE =
             new PlanningStore() {

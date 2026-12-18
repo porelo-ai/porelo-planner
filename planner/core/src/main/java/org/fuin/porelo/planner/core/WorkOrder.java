@@ -16,9 +16,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -449,13 +447,14 @@ public record WorkOrder(
      * No reading's findings stand for such an issue, so only the person's can guide its rework.
      *
      * @param board the board as it stands
+     * @param work the project's work rules
      * @param to the working state
      * @param issues the issues of the start
      * @return those of them reworked from outside a reading, in their order
      */
     public static List<String> reworkedFromOutside(
-            final Board board, final String to, final List<String> issues) {
-        final Map<String, WorkRule> rules = board.work().rules();
+            final Board board, final Work work, final String to, final List<String> issues) {
+        final Map<String, WorkRule> rules = work.rules();
         final boolean rework = rules.values().stream().anyMatch(rule -> to.equals(rule.blocked()));
         if (!rework) {
             return List.of();
@@ -476,6 +475,7 @@ public record WorkOrder(
      * needs them, and any other start takes none.
      *
      * @param board the board as it stands
+     * @param work the project's work rules
      * @param to the working state
      * @param issues the issues of the start
      * @param findings the person's findings, or null
@@ -487,10 +487,11 @@ public record WorkOrder(
      */
     public static @Nullable String findings(
             final Board board,
+            final Work work,
             final String to,
             final List<String> issues,
             final @Nullable String findings) {
-        final List<String> outside = reworkedFromOutside(board, to, issues);
+        final List<String> outside = reworkedFromOutside(board, work, to, issues);
         if (outside.isEmpty()) {
             if (findings != null) {
                 throw WorkRefusal.invalidSettings();
@@ -534,6 +535,7 @@ public record WorkOrder(
      * mean that board moved, and are refused as the change of the start's issues they are.
      *
      * @param board the board as it stands under the lock
+     * @param work the project's work rules
      * @param to the working state
      * @param issues the issues of the order's tasks
      * @param findings the person's findings, or null
@@ -543,25 +545,31 @@ public record WorkOrder(
      */
     public static @Nullable String findingsStill(
             final Board board,
+            final Work work,
             final String to,
             final List<String> issues,
             final @Nullable String findings) {
-        if (findings != null && reworkedFromOutside(board, to, issues).isEmpty()) {
+        if (findings != null && reworkedFromOutside(board, work, to, issues).isEmpty()) {
             throw new org.fuin.porelo.planner.store.StoreException.Changed(
                     issues.stream().sorted().toList());
         }
-        return findings(board, to, issues, findings);
+        return findings(board, work, to, issues, findings);
     }
 
     /** Accepts a decision without inventing running records. */
     public static WorkOrder accept(
-            final Board board, final String id, final String to, final Decision decision) {
-        return accept(board, id, to, decision, story -> List.of());
+            final Board board,
+            final Work work,
+            final String id,
+            final String to,
+            final Decision decision) {
+        return accept(board, work, id, to, decision, story -> List.of());
     }
 
     /** Validates the decision and returns tasks using explicit read-only running-work input. */
     public static WorkOrder accept(
             final Board board,
+            final Work work,
             final String id,
             final String to,
             final Decision decision,
@@ -576,12 +584,12 @@ public record WorkOrder(
             throw WorkRefusal.workRunning(id, active);
         }
         final WorkProposal proposal =
-                WorkProposal.propose(board, id, to, running, decision.issues());
+                WorkProposal.propose(board, work, id, to, running, decision.issues());
         final Set<String> named = new java.util.LinkedHashSet<>();
         proposal.repositories().forEach(repository -> named.addAll(repository.issues()));
         Edits.unchanged(
                 board, decision.seen(), Targets.of(board, new Operation.OrderStoryWork(id, named)));
-        final WorkRule rule = WorkProposal.rule(board, story, to, decision.issues());
+        final WorkRule rule = WorkProposal.rule(board, work, story, to, decision.issues());
         if (!rule.modes().contains(decision.mode())) {
             throw refused(story, to, "The project does not allow that mode.");
         }

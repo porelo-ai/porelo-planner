@@ -55,6 +55,13 @@ public class StoryWorkController {
         return work.discussIdea(name, idea.idea(), idea.confirm(), idea.agent(), idea.model());
     }
 
+    /** Answers the project's sound work rules and what could not be read of them. */
+    @GetMapping("/projects/{project}/work/rules")
+    public org.fuin.porelo.planner.app.answers.WorkRules getWorkRules(
+            @PathVariable("project") final String project) {
+        return work.workRules(BoardController.name(project));
+    }
+
     /** Computes the proposal from one board without starting or recording work. */
     @PostMapping("/projects/{project}/stories/{story}/proposal")
     public StoryWorkProposal proposeStoryWork(

@@ -85,7 +85,6 @@ final class HeldBoards {
                 board.workflow(),
                 board.stories(),
                 issues,
-                board.work(),
                 repositories,
                 board.faults(),
                 board.owner(),

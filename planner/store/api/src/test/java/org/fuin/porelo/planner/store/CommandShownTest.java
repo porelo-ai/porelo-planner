@@ -124,7 +124,6 @@ class CommandShownTest {
                 workflow,
                 List.of(),
                 List.of(issue),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo")));
     }
 }

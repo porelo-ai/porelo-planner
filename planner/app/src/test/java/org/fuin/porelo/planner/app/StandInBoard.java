@@ -4,10 +4,11 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.store.Role;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
@@ -51,7 +52,6 @@ final class StandInBoard {
                 "7",
                 org.fuin.porelo.planner.store.ProjectRepository.named(REPOSITORIES),
                 WORKFLOW,
-                rules(),
                 "c0ffee0",
                 states -> {
                     for (final String state : WORKFLOW.states()) {
@@ -69,7 +69,7 @@ final class StandInBoard {
         final Map<String, WorkRule> rules = new LinkedHashMap<>();
         rules.put(
                 "In analysis",
-                rule(List.of("Backlog"), "Analyzed", null, null, WorkRule.Result.ANALYSIS));
+                rule(List.of("Backlog"), "Analyzed", null, null, StageResult.Kind.ANALYSIS));
         rules.put("Building", rule(List.of("Backlog"), "Review", "Reading", null, null));
         rules.put(
                 "Reading",
@@ -85,7 +85,7 @@ final class StandInBoard {
             final String done,
             final @Nullable String then,
             final @Nullable String blocked,
-            final WorkRule.@Nullable Result result) {
+            final StageResult.@Nullable Kind result) {
         return new WorkRule(
                 from,
                 done,

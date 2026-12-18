@@ -15,5 +15,3 @@ StoppedTask.task A move stops the run under the work record's lock, so its answe
 StoryTextRequest.plan The story's text has a part headed Plan; it names no plan of the planner.
 TextParts.plan The item's text has a part headed Plan; it names no plan of the planner.
 TrackerProblemParameters.tasks A write is refused as WorkRunning while a run's task works its target, and names the tasks.
-WorkRule The work rules still stand in the workflow as `work`; they name how an issue is worked, not a run of it.
-Workflow.work The work rules still stand in the workflow; they name how an issue is worked, not a run of it.

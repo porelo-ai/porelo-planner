@@ -9,7 +9,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -79,8 +78,7 @@ class StoryRulesTest {
                         new Revision("r1"),
                         workflow,
                         List.of(),
-                        List.of(issue("PL1", null, "Draft"), issue("PL2", null, "Idea")),
-                        new Work(Map.of(), List.of()));
+                        List.of(issue("PL1", null, "Draft"), issue("PL2", null, "Idea")));
         assertThat(spelled(StoryRules.of(board)))
                 .as("Draft is this workflow's first state, Idea its second")
                 .containsExactly("PL2 IssueInNoStory");
@@ -216,8 +214,7 @@ class StoryRulesTest {
                         List.of(story("ST1", "Low", "Review", "PL1", "PL2")),
                         List.of(
                                 issue("PL1", "High", "Review"),
-                                issue("PL2", "Highest", "Finished")),
-                        new Work(Map.of(), List.of()));
+                                issue("PL2", "Highest", "Finished")));
         assertThat(spelled(StoryRules.of(board)))
                 .as("with no rule PL1 in Review is open; PL2 is closed")
                 .containsExactly("ST1 StoryPriorityBelowIssue");
@@ -436,8 +433,7 @@ class StoryRulesTest {
                 new Workflow(STATES, List.of(), CLOSED, MEASURED)
                         .marked(List.of("Implementing", "Reworking"), "Review"),
                 stories,
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+                List.of(issues));
     }
 
     private static Story story(

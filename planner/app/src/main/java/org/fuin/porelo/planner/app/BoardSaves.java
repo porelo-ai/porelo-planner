@@ -49,9 +49,11 @@ final class BoardSaves {
             final Writes writes,
             final Basis seen,
             final Recheck recheck,
-            final Board board) {
+            final Board board,
+            final java.util.Map<String, java.util.Set<String>> ends) {
         return CommandGroups.saved(
-                queues.queue(name, store).submit(CommandGroups.of(writes, seen, recheck, board)),
+                queues.queue(name, store)
+                        .submit(CommandGroups.of(writes, seen, recheck, board, ends)),
                 store);
     }
 
@@ -69,9 +71,11 @@ final class BoardSaves {
             final Recheck recheck,
             final Board before,
             final Set<String> targets,
-            final Basis named) {
+            final Basis named,
+            final java.util.Map<String, java.util.Set<String>> ends) {
         return submitted(
-                queues, name, store, writes, seen, recheck, before, targets, named, Again.NOT);
+                queues, name, store, writes, seen, recheck, before, targets, named, ends,
+                Again.NOT);
     }
 
     /**
@@ -92,9 +96,10 @@ final class BoardSaves {
             final Board before,
             final Set<String> targets,
             final Basis named,
+            final java.util.Map<String, java.util.Set<String>> ends,
             final Again again) {
         final CommandQueue queue = queues.queue(name, store);
-        final CommandGroup group = CommandGroups.of(writes, seen, recheck, before);
+        final CommandGroup group = CommandGroups.of(writes, seen, recheck, before, ends);
         final CommandOutcome outcome = queue.submit(group);
         if (again != Again.NOT) {
             givenUpWhenChanged(queue, group.id(), outcome, again == Again.WHAT_DOES_NOT_STAND);

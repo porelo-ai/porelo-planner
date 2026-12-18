@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
@@ -359,11 +360,13 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             return OfferStarts.Next.DONE;
         }
         final OfferStarts rule = rule(project);
-        final Snapshot snapshot = projects.work(project).snapshot();
+        final WorkRun work = projects.work(project);
+        final Snapshot snapshot = work.snapshot();
         final Set<String> present = new HashSet<>();
         snapshot.runs().values().forEach(run -> present.add(run.id()));
         final OfferStarts.Waiting waiting =
-                OfferStarts.waiting(snapshot, projects.store(project).board());
+                OfferStarts.waiting(
+                        snapshot, projects.store(project).board(), work.rules().current());
         waiting.skipped()
                 .forEach(
                         line ->

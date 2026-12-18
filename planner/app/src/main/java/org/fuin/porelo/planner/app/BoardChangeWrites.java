@@ -305,7 +305,8 @@ final class BoardChangeWrites {
                                                                 writes,
                                                                 Basis.of(board),
                                                                 Rules.workerRecheck(issue, worker),
-                                                                board)
+                                                                board,
+                                                                Map.of())
                                                         .commands();
                                         final Command.Write write = (Command.Write) one.getFirst();
                                         steps.add(
@@ -731,7 +732,6 @@ final class BoardChangeWrites {
                 board.workflow(),
                 board.stories().stream().map(story).toList(),
                 board.issues().stream().map(issue).toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

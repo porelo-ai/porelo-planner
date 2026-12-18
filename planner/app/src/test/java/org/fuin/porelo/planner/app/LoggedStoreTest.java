@@ -11,7 +11,6 @@ import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -59,8 +58,7 @@ class LoggedStoreTest {
                     new Revision("r1"),
                     new Workflow(List.of("Idea"), List.of(), List.of()),
                     List.of(),
-                    List.of(),
-                    new Work(Map.of(), List.of()));
+                    List.of());
 
     @Test
     void everyEditReachesTheWrappedStore() {

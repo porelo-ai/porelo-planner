@@ -2,12 +2,13 @@ package org.fuin.porelo.planner.core.porelo;
 
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -50,10 +51,12 @@ public final class StartRule {
      * @param run the offer's run
      * @param offer the offer
      * @param board the board as it stands
+     * @param work the project's work rules
      * @return true where a start of it draws a key of the plan's stock
      */
-    public static boolean drawsFromRun(final Run run, final Offer offer, final Board board) {
-        return waits(run, offer, board)
+    public static boolean drawsFromRun(
+            final Run run, final Offer offer, final Board board, final Work work) {
+        return waits(run, offer, board, work)
                 && notOurs(new Offered(offer.id(), offer.arguments()), false) == null;
     }
 
@@ -64,9 +67,11 @@ public final class StartRule {
      * @param run the offer's run
      * @param offer the offer
      * @param board the board as it stands
+     * @param work the project's work rules
      * @return true where the offer waits for a start
      */
-    public static boolean waits(final Run run, final Offer offer, final Board board) {
+    public static boolean waits(
+            final Run run, final Offer offer, final Board board, final Work work) {
         if (run.stopped()
                 || run.halted()
                 || !offer.status().equals("OFFERED")
@@ -79,7 +84,7 @@ public final class StartRule {
                 WorkRun.placeStarts(run).stream()
                         .map(Offered::offer)
                         .collect(Collectors.toCollection(java.util.HashSet::new));
-        WorkRun.placeStarts(run, board).forEach(free -> waiting.remove(free.offer()));
+        WorkRun.placeStarts(run, board, work).forEach(free -> waiting.remove(free.offer()));
         return !waiting.contains(offer.id());
     }
 }

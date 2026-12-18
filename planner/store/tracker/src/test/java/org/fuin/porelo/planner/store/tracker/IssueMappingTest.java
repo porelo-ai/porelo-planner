@@ -16,7 +16,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.BodySections;
@@ -75,42 +74,17 @@ class IssueMappingTest {
                                     org.fuin.porelo.planner.store.Correction.MOVE,
                                     List.of("Idea", "Backlog")));
 
-    /** A work rule that enters Implementing alone, from Backlog. */
-    private static final Work BUILDING =
-            new Work(
-                    Map.of(
-                            "Implementing",
-                            new org.fuin.porelo.planner.store.WorkRule(
-                                    List.of("Backlog"),
-                                    "Finished",
-                                    null,
-                                    null,
-                                    org.fuin.porelo.planner.store.WorkRule.Per.STORY,
-                                    List.of("AGENT"),
-                                    "Build it.",
-                                    Map.of("claude", "claude-opus-5-5"),
-                                    Roles.AUTHOR)),
-                    List.of());
-
-    /**
-     * The project's config with the work rules given, its organization's field holding every
-     * priority GitHub can.
-     */
-    private static ProjectConfig working(final Work work) {
+    /** The project's config, its organization's field holding every priority GitHub can. */
+    private static ProjectConfig working() {
         return new ProjectConfig(
                         CONFIG.forge(),
                         CONFIG.project(),
                         CONFIG.commit(),
                         WORKFLOW,
-                        work,
                         CONFIG.repositories(),
                         Map.of(),
                         Map.of())
                 .withPriorities(PRIORITIES.choices());
-    }
-
-    private static IssueMapping.Mapped read(final Work work, final Item... items) {
-        return read(working(work), items);
     }
 
     private static IssueMapping.Mapped read(final ProjectConfig config, final Item... items) {
@@ -125,8 +99,8 @@ class IssueMappingTest {
         final Item story = new Item("example-project", 1).story().field(FieldNames.PRIORITY, "");
 
         final IssueMapping.Mapped lacking =
-                read(working(BUILDING).withPriorities(List.of("High", "Medium", "Low")), story);
-        final IssueMapping.Mapped none = read(working(BUILDING).withPriorities(List.of()), story);
+                read(working().withPriorities(List.of("High", "Medium", "Low")), story);
+        final IssueMapping.Mapped none = read(working().withPriorities(List.of()), story);
 
         assertThat(lacking.stories().getFirst().warnings())
                 .as("a field without Urgent offers no Highest")
@@ -147,7 +121,7 @@ class IssueMappingTest {
         // an issue's priority offered, which no write of the planner holds.
         final IssueMapping.Mapped mapped =
                 read(
-                        BUILDING,
+                        working(),
                         new Item("example-project", 1).story().field(FieldNames.PRIORITY, ""),
                         new Item("example-project", 2)
                                 .story()
@@ -171,11 +145,12 @@ class IssueMappingTest {
 
     @Test
     void anIssueOutsideTheWorkflowIsOfferedAMoveIntoAnOpenStateNoWorkAloneEnters() {
-        // Harm: a correction that closes an issue or starts work on it past the work rules.
+        // Harm: a correction that closes an issue or moves it into a working state as if work were
+        // under way.
         final Item somewhere = new Item("example-lib", 6).field(FieldNames.STATUS, "Somewhere");
         final Item elsewhere = new Item("example-lib", 7).field(FieldNames.STATUS, "Elsewhere");
 
-        final IssueMapping.Mapped mapped = read(BUILDING, somewhere, elsewhere);
+        final IssueMapping.Mapped mapped = read(working(), somewhere, elsewhere);
 
         final Warning offered =
                 Warning.stateOutsideWorkflow()
@@ -189,28 +164,6 @@ class IssueMappingTest {
                 .containsExactlyInAnyOrder(
                         Tuple.tuple("example-lib#6", List.of(offered)),
                         Tuple.tuple("example-lib#7", List.of(offered)));
-    }
-
-    @Test
-    void aFaultInTheWorkRulesLeavesEachCorrectionOffered() {
-        // Harm: one bad line in the work rules keeps the person from setting the board right.
-        final IssueMapping.Mapped mapped =
-                read(
-                        new Work(Map.of(), List.of("stories/work.yml: not YAML")),
-                        new Item("example-project", 1).story().field(FieldNames.PRIORITY, ""),
-                        new Item("example-lib", 6).field(FieldNames.STATUS, "Somewhere"));
-
-        assertThat(mapped.stories().getFirst().warnings())
-                .as("the story's priority")
-                .containsExactly(Warning.noPriority().offering(PRIORITIES));
-        assertThat(mapped.issues().getFirst().warnings())
-                .as("the issue's state, a working state still left out")
-                .containsExactly(
-                        Warning.stateOutsideWorkflow()
-                                .offering(
-                                        new org.fuin.porelo.planner.store.Correction(
-                                                org.fuin.porelo.planner.store.Correction.MOVE,
-                                                List.of("Idea", "Backlog"))));
     }
 
     private static final Workflow WORKFLOW =
@@ -234,7 +187,6 @@ class IssueMappingTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("example-project", "example-lib")),
                     Map.of(),
@@ -534,7 +486,6 @@ class IssueMappingTest {
                         new ProjectRef("example-org", 7),
                         "c0ffee0",
                         porelo,
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("example-project", "example-lib")),
                         Map.of(),
@@ -912,7 +863,6 @@ class IssueMappingTest {
                         WORKFLOW,
                         mapped.stories(),
                         mapped.issues(),
-                        new Work(Map.of(), List.of()),
                         CONFIG.repositories());
 
         assertThat(board.holdsWork("example-lib#1")).as("no work starts on it").isPresent();
@@ -1320,7 +1270,6 @@ class IssueMappingTest {
                                 new ProjectRef("example-org", 7),
                                 "c0ffee0",
                                 REVIEWED,
-                                new Work(Map.of(), List.of()),
                                 org.fuin.porelo.planner.store.ProjectRepository.named(
                                         List.of("example-project", "example-lib")),
                                 Map.of(),
@@ -1384,7 +1333,6 @@ class IssueMappingTest {
                                 new ProjectRef("example-org", 7),
                                 "c0ffee0",
                                 REVIEWED,
-                                BUILDING,
                                 org.fuin.porelo.planner.store.ProjectRepository.named(
                                         List.of("example-project", "example-lib")),
                                 Map.of(),
@@ -1454,7 +1402,6 @@ class IssueMappingTest {
                         new ProjectRef("example-org", 7),
                         "c0ffee0",
                         REVIEWED,
-                        BUILDING,
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("example-project", "example-lib")),
                         Map.of(),
@@ -1480,7 +1427,6 @@ class IssueMappingTest {
                         REVIEWED,
                         mapped.stories(),
                         mapped.issues(),
-                        BUILDING,
                         config.repositories(),
                         List.of());
 
@@ -1788,7 +1734,6 @@ class IssueMappingTest {
                                         WORKFLOW,
                                         mapped.stories(),
                                         mapped.issues(),
-                                        new Work(Map.of(), List.of()),
                                         CONFIG.repositories(),
                                         mapped.faults(),
                                         "example-org")

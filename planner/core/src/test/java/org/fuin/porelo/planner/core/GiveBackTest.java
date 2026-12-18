@@ -43,7 +43,6 @@ class GiveBackTest extends WorkRunSupport {
                 board.workflow(),
                 List.of(),
                 board.issues(),
-                board.work(),
                 board.repositories());
     }
 
@@ -284,7 +283,10 @@ class GiveBackTest extends WorkRunSupport {
         f.store.waitsNow = Map.of("AA2", List.of(waitOn(true)));
         f.run.freed();
         final Offered freed =
-                WorkRun.placeStarts(Objects.requireNonNull(f.run.work("ST1")), f.store.board())
+                WorkRun.placeStarts(
+                                Objects.requireNonNull(f.run.work("ST1")),
+                                f.store.board(),
+                                f.store.work)
                         .getFirst();
         final String from = state(f, "AA2");
         f.store.current = moved(f.store.current, "AA2", "Building");

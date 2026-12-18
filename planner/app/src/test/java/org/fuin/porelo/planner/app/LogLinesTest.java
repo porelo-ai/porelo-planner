@@ -11,14 +11,12 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -72,7 +70,6 @@ class LogLinesTest {
                                 null,
                                 null,
                                 "")),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")),
                 List.of("issues/AB02-Broken.md has no head\n" + FORGED));
     }

@@ -1177,7 +1177,9 @@ public final class WorkRecord implements AutoCloseable {
                                     BoardViews.issue(
                                             found,
                                             org.fuin.porelo.planner.core.MinutesLeft.of(board)),
-                                    WorkAnswers.knownWork(board, run, TaskHelds.Counts.NONE),
+                                    // Every start it may serve, a bound of what it answers.
+                                    WorkAnswers.knownWork(
+                                            run, each -> WorkAnswers.manual(board, each)),
                                     board.revision().value(),
                                     WorkAnswers.starts(offers, run.places()));
                     if (JSON.writeValueAsBytes(answer).length + 65536 > MOST_RECORD) {

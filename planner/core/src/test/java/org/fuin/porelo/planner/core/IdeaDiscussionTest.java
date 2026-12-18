@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.ProjectRepository;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.junit.jupiter.api.Test;
 
 class IdeaDiscussionTest {
@@ -20,7 +18,9 @@ class IdeaDiscussionTest {
         // An agent that misses a repository or the format writes an idea nobody can save.
         final IdeaDiscussion offer =
                 IdeaDiscussion.offer(
-                        WorkProposalTest.board(WorkRule.Per.REPOSITORY), "Let people tag stories");
+                        WorkProposalTest.board(),
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "Let people tag stories");
 
         assertThat(offer.prompt())
                 .as(
@@ -52,7 +52,9 @@ class IdeaDiscussionTest {
         // of its own, so the person's talk changes work.
         final IdeaDiscussion offer =
                 IdeaDiscussion.offer(
-                        WorkProposalTest.board(WorkRule.Per.REPOSITORY), "Let people tag stories");
+                        WorkProposalTest.board(),
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "Let people tag stories");
 
         final WorkOrder.Task task = offer.task();
 
@@ -63,20 +65,25 @@ class IdeaDiscussionTest {
                 .containsExactly(offer.agent(), offer.model(), offer.mode(), offer.prompt());
         assertThat(task.role().workspace())
                 .as("every repository, read only")
-                .isEqualTo(org.fuin.porelo.planner.store.Role.Workspace.ALL_REPOSITORIES);
+                .isEqualTo(org.fuin.porelo.planner.core.Role.Workspace.ALL_REPOSITORIES);
         assertThat(task.role().rights())
                 .as("only its report")
-                .containsExactly(org.fuin.porelo.planner.store.Role.Right.REPORT);
+                .containsExactly(org.fuin.porelo.planner.core.Role.Right.REPORT);
         assertThat(task.role().projectServices()).as("with the project's services").isTrue();
     }
 
     @Test
     void theAgentAndModelThePersonChoseAreTakenWhenTheRulesOfferTheAgent() {
         // Harm: the person's choice in the form is dropped, or a model of their own refused.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
 
         final IdeaDiscussion offer =
-                IdeaDiscussion.offer(board, "Let people tag stories", "alpha", "medium");
+                IdeaDiscussion.offer(
+                        board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "Let people tag stories",
+                        "alpha",
+                        "medium");
 
         assertThat(List.of(offer.agent(), offer.model()))
                 .as("the agent a rule offers with the person's own plain model name")
@@ -87,12 +94,16 @@ class IdeaDiscussionTest {
     @Test
     void anAgentNoRuleOffersIsRefusedBeforeAnythingIsOffered() {
         // Harm: a discussion started with an agent the project's work rules never allowed.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
 
         assertThatThrownBy(
                         () ->
                                 IdeaDiscussion.offer(
-                                        board, "Let people tag stories", "rogue", "large"))
+                                        board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                        "Let people tag stories",
+                                        "rogue",
+                                        "large"))
                 .as("refused as an invalid choice")
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
@@ -102,7 +113,7 @@ class IdeaDiscussionTest {
     @Test
     void withOnlyOneOfAgentAndModelTheRequestIsRefused() {
         // Harm: half a choice is dropped without a word, or an agent no rule offers is started.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
 
         for (final var half :
                 List.of(
@@ -112,7 +123,11 @@ class IdeaDiscussionTest {
             assertThatThrownBy(
                             () ->
                                     IdeaDiscussion.offer(
-                                            board, "Let people tag stories", half[0], half[1]))
+                                            board,
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                            "Let people tag stories",
+                                            half[0],
+                                            half[1]))
                     .as("refused as an invalid choice")
                     .isInstanceOfSatisfying(
                             WorkRefusal.class,
@@ -123,11 +138,20 @@ class IdeaDiscussionTest {
     @Test
     void aChosenAgentKeepsNeitherTheRulesEffortNorItsBasis() {
         // Harm: the chosen agent runs with another agent's effort and a basis that says rule.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
-        final IdeaDiscussion byRule = IdeaDiscussion.offer(board, "Let people tag stories");
+        final Board board = WorkProposalTest.board();
+        final IdeaDiscussion byRule =
+                IdeaDiscussion.offer(
+                        board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "Let people tag stories");
 
         final IdeaDiscussion chosen =
-                IdeaDiscussion.offer(board, "Let people tag stories", "alpha", "small");
+                IdeaDiscussion.offer(
+                        board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "Let people tag stories",
+                        "alpha",
+                        "small");
 
         assertThat(chosen.effort()).as("no effort of the rule's first choice").isNull();
         assertThat(chosen.basis())
@@ -140,7 +164,11 @@ class IdeaDiscussionTest {
     void theBriefNamesEachRepositoryBesideTheFolderTheTaskReadsItFrom() {
         // Harm: an agent sent to a folder that does not exist, or writing a name the planner
         // refuses, when a repository's folder is not its name.
-        final IdeaDiscussion offer = IdeaDiscussion.offer(namedApart(), "Let people tag stories");
+        final IdeaDiscussion offer =
+                IdeaDiscussion.offer(
+                        namedApart(),
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "Let people tag stories");
 
         assertThat(offer.prompt())
                 .as("the own repository read in the project's name, the other in its key")
@@ -153,7 +181,9 @@ class IdeaDiscussionTest {
     @Test
     void theIdeaFormatAllowsOnlyTheProjectsRepositoryNames() {
         // Harm: a discussion writes a repository the planner then refuses, and the idea is lost.
-        final IdeaDiscussion offer = IdeaDiscussion.offer(namedApart(), "An idea");
+        final IdeaDiscussion offer =
+                IdeaDiscussion.offer(
+                        namedApart(), WorkProposalTest.rules(WorkRule.Per.REPOSITORY), "An idea");
 
         assertThat(offer.prompt())
                 .as("the repository's names as the format's only values, the own one first")
@@ -176,13 +206,12 @@ class IdeaDiscussionTest {
 
     /** A project whose folders are not its repositories' names, as Porelo places them. */
     private static Board namedApart() {
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         return new Board(
                 board.revision(),
                 board.workflow(),
                 List.of(),
                 List.of(),
-                board.work(),
                 List.of(
                         new ProjectRepository("porelo-project", "porelo"),
                         new ProjectRepository("porelo-pi", "pi")));
@@ -192,7 +221,10 @@ class IdeaDiscussionTest {
     void wordsOfTheIdeaCannotCloseTheirQuote() {
         // Backticks in the person's words would otherwise end the quoted idea inside the brief.
         final IdeaDiscussion offer =
-                IdeaDiscussion.offer(WorkProposalTest.board(WorkRule.Per.REPOSITORY), "a ```` b");
+                IdeaDiscussion.offer(
+                        WorkProposalTest.board(),
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "a ```` b");
 
         assertThat(offer.prompt())
                 .as("the idea is fenced longer than any backtick run it holds")
@@ -201,19 +233,34 @@ class IdeaDiscussionTest {
 
     @Test
     void anEmptyOrTooLongIdeaIsRefused() {
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
 
-        assertThatThrownBy(() -> IdeaDiscussion.offer(board, " \n"))
+        assertThatThrownBy(
+                        () ->
+                                IdeaDiscussion.offer(
+                                        board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                        " \n"))
                 .as("a discussion starts from some words")
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
                         refusal -> assertThat(refusal.name()).isEqualTo("InvalidSettings"));
-        assertThatThrownBy(() -> IdeaDiscussion.offer(board, "x".repeat(4001)))
+        assertThatThrownBy(
+                        () ->
+                                IdeaDiscussion.offer(
+                                        board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                        "x".repeat(4001)))
                 .as("the first words are bounded as a comment is")
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
                         refusal -> assertThat(refusal.name()).isEqualTo("InvalidSettings"));
-        assertThat(IdeaDiscussion.offer(board, "😀".repeat(4000)).prompt())
+        assertThat(
+                        IdeaDiscussion.offer(
+                                        board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                        "😀".repeat(4000))
+                                .prompt())
                 .as("the bound counts characters, not UTF-16 units")
                 .contains("😀".repeat(4000));
     }
@@ -221,17 +268,10 @@ class IdeaDiscussionTest {
     @Test
     void aProjectWithoutASoundWorkRuleIsRefused() {
         // Without a rule there is no agent and model the project offers.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
-        final Board ruleless =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(Map.of(), List.of()),
-                        board.repositories());
+        final Board board = WorkProposalTest.board();
 
-        assertThatThrownBy(() -> IdeaDiscussion.offer(ruleless, "An idea"))
+        assertThatThrownBy(
+                        () -> IdeaDiscussion.offer(board, new Work(Map.of(), List.of()), "An idea"))
                 .as("no agent is offered when the project names none")
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
@@ -241,22 +281,15 @@ class IdeaDiscussionTest {
     @Test
     void aRuleWhoseFirstAgentHasNoUsableNameIsPassedOver() {
         // An overlong agent would reach Start, which refuses it after the person typed.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
-        final WorkRule sound = board.work().rules().get("Building");
+        final Board board = WorkProposalTest.board();
+        final WorkRule sound =
+                WorkProposalTest.rules(WorkRule.Per.REPOSITORY).rules().get("Building");
         final Map<String, WorkRule> rules = new LinkedHashMap<>();
         rules.put("Backlog", rule(sound, Map.of("a".repeat(129), "large")));
         rules.put("Building", sound);
 
         final IdeaDiscussion offer =
-                IdeaDiscussion.offer(
-                        new Board(
-                                board.revision(),
-                                board.workflow(),
-                                board.stories(),
-                                board.issues(),
-                                new Work(rules, List.of()),
-                                board.repositories()),
-                        "An idea");
+                IdeaDiscussion.offer(board, new Work(rules, List.of()), "An idea");
 
         assertThat(offer.agent()).as("the next rule's agent").isEqualTo("zeta");
     }
@@ -264,7 +297,7 @@ class IdeaDiscussionTest {
     @Test
     void aBriefOverItsBoundIsRefused() {
         // Start takes at most 64 KiB of brief; a longer one would fail in the window instead.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<ProjectRepository> many = new ArrayList<>(board.repositories());
         for (int i = 0; i < 700; i++) {
             many.add(ProjectRepository.named("r" + i + "-".repeat(90)));
@@ -278,8 +311,8 @@ class IdeaDiscussionTest {
                                                 board.workflow(),
                                                 board.stories(),
                                                 board.issues(),
-                                                board.work(),
                                                 many),
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "An idea"))
                 .as("a project of many repositories cannot be named in one brief")
                 .isInstanceOfSatisfying(
@@ -290,7 +323,7 @@ class IdeaDiscussionTest {
     @Test
     void aProjectNamingNoRepositoryIsRefused() {
         // An idea needs a repository for each of its issues; without one the agent cannot write it.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
 
         assertThatThrownBy(
                         () ->
@@ -300,8 +333,8 @@ class IdeaDiscussionTest {
                                                 board.workflow(),
                                                 List.of(),
                                                 List.of(),
-                                                board.work(),
                                                 List.of()),
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "An idea"))
                 .as("nothing to discuss the idea over")
                 .isInstanceOfSatisfying(

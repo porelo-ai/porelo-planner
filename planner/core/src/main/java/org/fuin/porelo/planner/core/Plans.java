@@ -641,9 +641,10 @@ public final class Plans {
      *
      * @param draft the draft
      * @param board the board to place it on
+     * @param work the project's work rules
      * @return the draft at its revision, with the bounds, placements and forecasts of that start
      */
-    Plan placedDraft(final Plan draft, final Board board) {
+    Plan placedDraft(final Plan draft, final Board board, final Work work) {
         final Instant now = clock.instant();
         final Plan started =
                 java.util.Objects.requireNonNull(
@@ -651,7 +652,7 @@ public final class Plans {
                                 draft,
                                 PlanDrafts.start(
                                                 draft,
-                                                PlanRules.of(board.work().plan()),
+                                                PlanRules.of(work.plan()),
                                                 Maker.PERSON,
                                                 null,
                                                 now)

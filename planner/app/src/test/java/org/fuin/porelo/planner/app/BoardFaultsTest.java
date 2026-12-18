@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -38,7 +37,6 @@ class BoardFaultsTest {
                                 List.of("Finished")),
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of("stories/work.yml is missing")),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")),
                         List.of("ST3: a reference names no issue, and is left out"));
@@ -52,10 +50,8 @@ class BoardFaultsTest {
                                                 java.time.Instant.parse("2026-12-09T09:00:00Z"),
                                                 null))
                                 .faults())
-                .as("the board's faults and the work rules' faults")
-                .containsExactly(
-                        "ST3: a reference names no issue, and is left out",
-                        "stories/work.yml is missing");
+                .as("the board's faults")
+                .containsExactly("ST3: a reference names no issue, and is left out");
     }
 
     @Test
@@ -95,7 +91,6 @@ class BoardFaultsTest {
                         workflow,
                         List.of(story),
                         List.of(accepted),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")),
                         List.of(),
@@ -129,7 +124,6 @@ class BoardFaultsTest {
                         workflow,
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store", "porelo-other")),
                         List.of(),
@@ -157,7 +151,6 @@ class BoardFaultsTest {
                         workflow,
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")));
 
@@ -212,7 +205,6 @@ class BoardFaultsTest {
                         workflow,
                         List.of(empty, low),
                         List.of(urgent, issue("porelo-store#2", null)),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")));
 
@@ -265,7 +257,6 @@ class BoardFaultsTest {
                         new Workflow(List.of("Idea"), List.of(), List.of()),
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-lib")));
         final Board board =
@@ -316,8 +307,7 @@ class BoardFaultsTest {
                         new Revision("r1"),
                         new Workflow(List.of("Idea"), List.of(), List.of()),
                         List.of(),
-                        List.of(),
-                        new Work(Map.of(), List.of()));
+                        List.of());
         final org.fuin.porelo.planner.store.LookFailure limited =
                 new org.fuin.porelo.planner.store.LookFailure(
                         org.fuin.porelo.planner.store.LookFailure.Kind.RATE_LIMITED,

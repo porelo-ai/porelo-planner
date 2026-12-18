@@ -10,7 +10,6 @@ neutral app.CallerMakers -> planner core.plan.PlanMakers
 neutral app.CallerMakers -> planner core.work.Offer
 neutral app.CallerMakers -> planner core.work.Run
 neutral app.CallerMakers -> planner core.work.Snapshot
-neutral app.CallerMakers -> planner store.Role
 neutral app.DurableFile -> planner app.WorkRecord
 neutral app.PageReads -> tracker core.AgentReads
 neutral app.PageReads -> tracker store.Board
@@ -80,7 +79,6 @@ tracker app.FieldsOfManyService -> planner core.WorkRecordGate
 tracker app.FieldsOfManyService -> planner core.WorkRun
 tracker app.FieldsOfManyService -> wiring app.Projects
 tracker app.FrameAnswers -> planner app.WorkViews
-tracker app.FrameAnswers -> planner store.Work
 tracker app.HeldSaveLines -> planner core.RefusedEventResave
 tracker app.HeldSaveLines -> planner core.work.SaveFailure
 tracker app.HeldSaves -> planner core.RefusedEventResave
@@ -121,10 +119,6 @@ tracker app.TrackerController -> wiring app.Projects
 tracker app.TrackerService -> wiring app.Projects
 tracker core.Changes -> planner core.WorkRun
 tracker core.Changes -> planner core.work.Snapshot
-tracker core.FreedBlockers -> planner core.WorkProposal
-tracker core.FreedBlockers -> planner core.WorkRules
-tracker core.FreedBlockers -> planner store.Role
-tracker core.FreedBlockers -> planner store.WorkRule
 tracker core.MoveSaves -> planner core.Draft
 tracker core.MoveSaves -> planner core.NextStep
 tracker core.MoveSaves -> planner core.ReadingCycle
@@ -140,14 +134,6 @@ tracker core.MoveSaves -> planner core.work.StoppedRun
 tracker core.MoveSaves -> planner core.work.StoppedTask
 tracker core.Rules -> planner core.WorkProposal
 tracker core.views.Lookup -> planner core.WorkProposal
-tracker store.Board -> planner store.Work
-tracker store.StageResult -> planner store.WorkRule
-tracker store.TrackedProject -> planner store.Work
-tracker store.git.GitProjects -> planner store.Work
-tracker store.git.ProjectFile -> planner store.Work
-tracker store.git.ProjectFile -> planner store.git.WorkReader
-tracker store.issues.BodySections -> planner store.WorkRule
 tracker store.local.LocalDirectoryStore -> planner store.StageMetrics
 tracker store.local.LocalDirectoryStores -> planner store.StageMetrics
-tracker store.tracker.ProjectConfig -> planner store.Work
 tracker store.tracker.TrackerStore -> planner store.StageMetrics

@@ -91,7 +91,6 @@ class BasisTest {
                                         null)
                                 .withVersion(storyVersion)),
                 List.of(issue),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-planner")));
     }
 

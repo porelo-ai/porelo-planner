@@ -9,8 +9,11 @@ import java.util.Map;
 import org.fuin.porelo.planner.app.WorkRecord;
 import org.fuin.porelo.planner.core.PlaceRead;
 import org.fuin.porelo.planner.core.ReviewOpen;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -19,9 +22,6 @@ import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 
 /**
  * The work record a mock project is given when the window's test asks for a reviewer: one pushed
@@ -58,12 +58,15 @@ public final class MockSeed {
      * @return the record, its story's reviewer offered at the issue's gate push
      * @throws IllegalStateException if the flow offers no reviewer there
      */
-    public static Snapshot of(final Board board) {
+    public static Snapshot of(final MockStore mock) {
+        final Board board = mock.board();
+        final Work reviewed = reviewed(mock.work());
         try (WorkRecord scratch = new WorkRecord(Map.of(), true)) {
             final WorkRun.Record record = scratch.open("mock-seed", "porelo-project", null);
             final WorkRun run =
                     new WorkRun(
-                            new MockStore(reviewed(board)),
+                            new MockStore(board),
+                            () -> reviewed,
                             record,
                             Clock.fixed(AT, ZoneOffset.UTC));
             final Offered build =
@@ -113,13 +116,14 @@ public final class MockSeed {
     }
 
     /**
-     * The board whose built work goes on to a reading rule whose role reads the work at its place.
+     * The work rules whose built work goes on to a reading rule whose role reads the work at its
+     * place.
      */
-    private static Board reviewed(final Board board) {
-        final Map<String, WorkRule> rules = new LinkedHashMap<>(board.work().rules());
+    private static Work reviewed(final Work work) {
+        final Map<String, WorkRule> rules = new LinkedHashMap<>(work.rules());
         final WorkRule built = rules.get(BUILT);
         final WorkRule reading = rules.get(REVIEWED);
-        final Role reviewer = board.work().roles().get(READS_AT_PLACE);
+        final Role reviewer = work.roles().get(READS_AT_PLACE);
         if (built == null || reading == null || reviewer == null) {
             throw new IllegalStateException(
                     "The mock board has no rule "
@@ -159,12 +163,6 @@ public final class MockSeed {
                         null,
                         reviewer,
                         reading.repository()));
-        return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                board.issues(),
-                new Work(rules, board.work().faults(), board.work().roles(), board.work().plan()),
-                board.repositories());
+        return new Work(rules, work.faults(), work.roles(), work.plan());
     }
 }

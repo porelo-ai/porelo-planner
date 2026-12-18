@@ -10,7 +10,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -31,8 +30,7 @@ class PlanFactsTest {
                 List.of(
                         new Story("ST1", "One", "Backlog", "High", null, List.of("DD1"), "", null),
                         new Story("ST2", "Two", "Backlog", "High", null, List.of("RR1"), "", null)),
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+                List.of(issues));
     }
 
     private static Issue issue(

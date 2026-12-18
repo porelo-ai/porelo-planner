@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.core;
 
 import java.time.Instant;
-import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
 /**

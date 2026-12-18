@@ -27,7 +27,14 @@ class ClaimedStartsTest extends WorkRunSupport {
         final WorkRun run;
 
         Other(final Fixture f) {
-            run = new WorkRun(f.store, record, f.clock, told::add, new HeldQueue(f.store));
+            run =
+                    new WorkRun(
+                            f.store,
+                            f.store.rules,
+                            record,
+                            f.clock,
+                            told::add,
+                            new HeldQueue(f.store));
         }
 
         Offered order(final Fixture f) {

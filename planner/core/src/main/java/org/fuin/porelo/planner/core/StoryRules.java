@@ -438,7 +438,6 @@ public final class StoryRules {
                                     return to == null ? issue : issue.withPriority(to);
                                 })
                         .toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),
@@ -465,7 +464,6 @@ public final class StoryRules {
                                     return to == null ? issue : issue.withState(to);
                                 })
                         .toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

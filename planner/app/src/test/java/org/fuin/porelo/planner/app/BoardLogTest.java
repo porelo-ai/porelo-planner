@@ -6,10 +6,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +54,6 @@ class BoardLogTest {
                 new Workflow(List.of("Idea"), List.of(), List.of()),
                 List.of(),
                 List.of(),
-                new Work(Map.of(), List.of()),
                 List.of(),
                 faults);
     }

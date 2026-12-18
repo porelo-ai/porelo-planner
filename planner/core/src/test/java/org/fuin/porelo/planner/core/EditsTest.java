@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -47,8 +46,7 @@ class EditsTest {
                             issue("AB2", null, List.of("AB3")),
                             issue("AB3", null, List.of("AB4")),
                             issue("AB4", null, List.of()),
-                            issue("AB5", null, List.of())),
-                    new Work(Map.of(), List.of()));
+                            issue("AB5", null, List.of())));
 
     private static final Fields SIZE = new Fields(Set.of(Fields.Field.SIZE), "M", null, null, null);
 
@@ -210,8 +208,7 @@ class EditsTest {
                         new Revision("r1"),
                         new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                         List.of(),
-                        issues,
-                        new Work(Map.of(), List.of()));
+                        issues);
 
         final Moves.Refused refused = refusal(() -> Edits.blockedBy(waiting, "AB1", blockers));
         assertThat(refused.name()).as("one more than GitHub takes").isEqualTo(Edits.REFUSED);
@@ -274,8 +271,7 @@ class EditsTest {
                                         "",
                                         null,
                                         false)),
-                        board.issues(),
-                        board.work());
+                        board.issues());
         assertThat(refusal(() -> Edits.storyIssues(partial, "ST1", List.of("AB1"))).name())
                 .as("a story whose issues the board does not all show")
                 .isEqualTo(Edits.REFUSED);
@@ -534,8 +530,7 @@ class EditsTest {
                         List.of(
                                 issue("AB1", null, List.of())
                                         .withWarnings(List.of(Warning.closedUnderOpenState())),
-                                issue("AB2", null, List.of())),
-                        new Work(Map.of(), List.of()));
+                                issue("AB2", null, List.of())));
 
         assertThat(closed.holdsWork("AB1")).as("its work is held").isPresent();
         Edits.fields(closed, "AB1", SIZE);
@@ -568,7 +563,6 @@ class EditsTest {
                                         .withWarnings(List.of(Warning.idTwice())),
                                 issue("AB2", null, List.of())
                                         .withWarnings(List.of(Warning.parentOutsideProject()))),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store", "porelo-other")));
         final String words =
@@ -662,7 +656,6 @@ class EditsTest {
                                         null,
                                         null,
                                         "")),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")),
                         List.of(),

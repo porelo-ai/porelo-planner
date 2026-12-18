@@ -6,7 +6,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
@@ -18,7 +17,6 @@ import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -54,7 +52,6 @@ class IdeaReportsTest {
                 new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                 List.of(),
                 List.of(),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-store", "porelo-other")));
     }

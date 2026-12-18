@@ -16,6 +16,7 @@ import 'plan_events.dart';
 import 'plan_read.dart';
 import 'planner_source.dart';
 import 'project_work.dart';
+import 'rules_watch.dart';
 import 'run_models.dart';
 import 'story_work_order.dart';
 import 'task_runs.dart';
@@ -26,6 +27,13 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
   /// Calls the planner over [connection].
   HttpPlannerSource(this.connection) {
     connection.events.take('work', _workTold);
+    // Read whether or not somebody listens yet, as the runs are kept from the first word on them.
+    connection.events.whenFilesTold((project) => unawaited(_rulesOf(project).read()));
+    connection.onClose(() {
+      for (final rules in _rules.values) {
+        rules.end();
+      }
+    });
   }
 
   /// The way to the planner.
@@ -70,6 +78,21 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
     told.value = now;
     return now != null;
   }
+
+  final _rules = <String, RulesWatch>{};
+
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => _rulesOf(project);
+
+  /// The rules of [project], read by `GET /projects/{project}/work/rules`, which answers no revision.
+  RulesWatch _rulesOf(String project) => _rules.putIfAbsent(
+    project,
+    () => RulesWatch(
+      () => _calls.read(project, const ['work', 'rules'], revision: false),
+      backoff: connection.backoff,
+      backoffMost: connection.backoffMost,
+    ),
+  );
 
   final Map<(String, String, String, String), StoryWorkProposal> _proposals = {};
 

@@ -18,10 +18,20 @@ class OfferStartsSpentTest {
         // done, as the run names no story the board holds.
         final Snapshot snapshot = new Snapshot(1, Map.of("AA1.1", run("AA1.1")));
 
-        assertThat(OfferStarts.waiting(snapshot, NextStepTest.board("Backlog", "Review")).ended())
+        assertThat(
+                        OfferStarts.waiting(
+                                        snapshot,
+                                        NextStepTest.board("Backlog", "Review"),
+                                        NextStepTest.rules())
+                                .ended())
                 .as("its issue in review: nothing left to start")
                 .containsExactly("run-AA1.1");
-        assertThat(OfferStarts.waiting(snapshot, NextStepTest.board("Backlog", "Backlog")).ended())
+        assertThat(
+                        OfferStarts.waiting(
+                                        snapshot,
+                                        NextStepTest.board("Backlog", "Backlog"),
+                                        NextStepTest.rules())
+                                .ended())
                 .as("its issue still in the backlog: its stock stays")
                 .isEmpty();
     }

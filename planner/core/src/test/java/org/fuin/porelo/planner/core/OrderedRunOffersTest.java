@@ -14,8 +14,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +59,7 @@ class OrderedRunOffersTest extends WorkRunSupport {
                             null,
                             "**What must be true.** Sleep."));
         }
+        f.store.work = new Work(rules, List.of());
         f.store.current =
                 new Board(
                         base.revision(),
@@ -79,7 +78,6 @@ class OrderedRunOffersTest extends WorkRunSupport {
                                         "",
                                         null)),
                         issues,
-                        new Work(rules, List.of()),
                         ProjectRepository.named(
                                 java.util.stream.Stream.concat(
                                                 java.util.stream.Stream.of("project"),
@@ -100,7 +98,9 @@ class OrderedRunOffersTest extends WorkRunSupport {
     }
 
     private static List<Offered> toStart(final Fixture f) {
-        return OfferStarts.waiting(f.run.snapshot(), f.store.board()).candidates().stream()
+        return OfferStarts.waiting(f.run.snapshot(), f.store.board(), f.store.work)
+                .candidates()
+                .stream()
                 .map(OfferStarts.Candidate::offered)
                 .toList();
     }
@@ -144,7 +144,7 @@ class OrderedRunOffersTest extends WorkRunSupport {
         board(f, List.of("alpha", "alpha", "alpha"), chain());
         final Board board = f.store.board();
 
-        final WorkRules.Checked checked = WorkRules.check(board.workflow(), board.work());
+        final WorkRules.Checked checked = WorkRules.check(board.workflow(), f.store.work);
 
         assertThat(checked.rules())
                 .as("the first rule leads on to work that reads nothing, so the planner drops it")
@@ -319,7 +319,7 @@ class OrderedRunOffersTest extends WorkRunSupport {
             final String blocked,
             final List<String> modes,
             final String order,
-            final org.fuin.porelo.planner.store.Role role) {
+            final org.fuin.porelo.planner.core.Role role) {
         return new WorkRule(
                 from,
                 "Review",

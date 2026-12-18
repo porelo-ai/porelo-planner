@@ -13,7 +13,6 @@ import java.util.Set;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
@@ -48,7 +47,6 @@ class ChangeLaidTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("example-project", "example-lib")),
                     Map.of(),
                     Map.of());

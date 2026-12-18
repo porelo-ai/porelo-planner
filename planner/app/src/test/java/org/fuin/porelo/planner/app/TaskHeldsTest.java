@@ -195,7 +195,7 @@ class TaskHeldsTest {
                 null,
                 null,
                 List.of(),
-                org.fuin.porelo.planner.store.Role.Workspace.OWN,
+                org.fuin.porelo.planner.core.Role.Workspace.OWN,
                 null,
                 held);
     }

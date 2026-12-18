@@ -142,7 +142,7 @@ class StoryWork extends ChangeNotifier {
   bool get needsFindings {
     // The planner's own judgment, on the board as it stood at the start, outweighs the screen's.
     if (findingsRefused != null) return true;
-    final work = board.snapshot?.work ?? const <WorkRule>[];
+    final work = board.runs.rules?.rules ?? const <WorkRule>[];
     if (!work.any((rule) => rule.blocked == to)) return false;
     final chosen = proposal == null ? issues : [for (final repository in proposal!.repositories) ...repository.issues];
     final story = board.stories.where((each) => each.id == this.story.id).firstOrNull ?? this.story;
@@ -1220,7 +1220,7 @@ class ReadingDecision extends ChangeNotifier {
 
   /// The Reworking rule this reading's rework would run under, or null when the board reports none.
   WorkRule? get reworking {
-    final work = row.board.snapshot?.work ?? const <WorkRule>[];
+    final work = row.board.runs.rules?.rules ?? const <WorkRule>[];
     final state = row.board.stories
         .where((story) => story.id == row.story.id)
         .expand((story) => story.issues)

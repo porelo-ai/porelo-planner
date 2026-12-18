@@ -48,6 +48,7 @@ class NoStoryReleaseTest {
     private final WorkRun run =
             new WorkRun(
                     f.store,
+                    f.store.rules,
                     new PlannedRecord(f.record, codec, clock),
                     clock,
                     told::add,
@@ -103,7 +104,6 @@ class NoStoryReleaseTest {
                                 .marked(workflow.working(), workflow.review()),
                         source.stories(),
                         issues,
-                        source.work(),
                         source.repositories());
     }
 
@@ -257,7 +257,6 @@ class NoStoryReleaseTest {
                                         story.description(),
                                         story.link())),
                         before.issues(),
-                        before.work(),
                         before.repositories());
         // The person hangs the issue into the story through the gate a story's issue list is
         // set through; no run owns it there, so nothing refuses it.
@@ -347,7 +346,6 @@ class NoStoryReleaseTest {
                         before.workflow(),
                         before.stories(),
                         before.issues().stream().filter(i -> !i.id().equals(ALONE)).toList(),
-                        before.work(),
                         before.repositories());
 
         run.gate().newStory(board -> "checked", (board, checked) -> checked);
@@ -385,7 +383,6 @@ class NoStoryReleaseTest {
                                         story.description(),
                                         story.link())),
                         before.issues(),
-                        before.work(),
                         before.repositories());
 
         final Boolean saved =

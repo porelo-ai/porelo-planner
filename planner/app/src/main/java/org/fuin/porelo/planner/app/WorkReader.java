@@ -1,4 +1,4 @@
-package org.fuin.porelo.planner.store.git;
+package org.fuin.porelo.planner.app;
 
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.StreamReadConstraints;
@@ -14,10 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.StageResult;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  * roles} and the rule per working state under {@code work}, each rule naming the role it offers. A
  * fault never throws, and a role Porelo would refuse at its {@code Start} never loads.
  */
-public final class WorkReader {
+final class WorkReader {
 
     /** The file the rules stand in, in the project's own repository. */
     public static final String FILE = "stories/work.yml";
@@ -528,14 +529,14 @@ public final class WorkReader {
         }
     }
 
-    private static WorkRule.@Nullable Result result(final @Nullable String result) throws Fault {
+    private static StageResult.@Nullable Kind result(final @Nullable String result) throws Fault {
         if (result == null) {
             return null;
         }
         return switch (result) {
-            case "ANALYSIS" -> WorkRule.Result.ANALYSIS;
-            case "ESTIMATE" -> WorkRule.Result.ESTIMATE;
-            case "READINESS" -> WorkRule.Result.READINESS;
+            case "ANALYSIS" -> StageResult.Kind.ANALYSIS;
+            case "ESTIMATE" -> StageResult.Kind.ESTIMATE;
+            case "READINESS" -> StageResult.Kind.READINESS;
             default ->
                     throw new Fault(
                             "result '" + result + "' is none of ANALYSIS, ESTIMATE and READINESS");

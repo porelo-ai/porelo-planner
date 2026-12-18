@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -18,7 +17,6 @@ import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -41,7 +39,6 @@ class TargetsTest {
                         story("ST2", List.of("AB1"), FROM_ISSUES.marker()),
                         story("ST3", List.of("AB3"), FROM_ISSUES.marker())),
                 List.of(issue("AB1"), issue("AB2"), issue("AB3"), issue("AB4")),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("sample")),
                 List.of(),
                 null,
@@ -134,7 +131,6 @@ class TargetsTest {
                                                         ? issue.withVersion(new Version("changed"))
                                                         : issue)
                                 .toList(),
-                        before.work(),
                         before.repositories(),
                         before.faults(),
                         before.owner(),
@@ -165,8 +161,7 @@ class TargetsTest {
     void aFirstStoryFromIssuesAttemptHasOnlyItsNamedIssuesAsTargets() {
         // Harm: a creation checks a story that does not exist and can never pass its basis check.
         final Board held = board();
-        final Board first =
-                new Board(held.revision(), held.workflow(), List.of(), held.issues(), held.work());
+        final Board first = new Board(held.revision(), held.workflow(), List.of(), held.issues());
         assertThat(Targets.of(first, new Operation.CreateStoryFromIssues(FROM_ISSUES)))
                 .as("no earlier story is invented")
                 .containsExactlyInAnyOrder("AB1", "AB2");
@@ -208,12 +203,7 @@ class TargetsTest {
         final Story twice =
                 story("ST1", List.of("AB1"), "").withWarnings(List.of(Warning.idTwice()));
         final Board duplicated =
-                new Board(
-                        held.revision(),
-                        held.workflow(),
-                        List.of(twice, twice),
-                        held.issues(),
-                        held.work());
+                new Board(held.revision(), held.workflow(), List.of(twice, twice), held.issues());
         for (final Board board : List.of(held, duplicated)) {
             final String story = board == held ? "ST9" : "ST1";
             final Operation edit = new Operation.SetStoryIssues(story, List.of("AB1"));
@@ -275,8 +265,7 @@ class TargetsTest {
                                         List.of(),
                                         "AB1",
                                         null,
-                                        "")),
-                        new Work(Map.of(), List.of()));
+                                        "")));
         final List<Moves.Move> moves = List.of(new Moves.Move(true, "ST1", "Finished", "Done."));
         final Moves.Planned planned = Moves.check(closed, moves, (id, s) -> false);
         assertThat(planned.issues()).as("no issue changes its state").isEmpty();

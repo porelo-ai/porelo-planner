@@ -1,0 +1,2 @@
+title: The planner reads a project's work rules apart from its board, so a project whose rules cannot be read still shows its board and only starts no work.
+type: changed

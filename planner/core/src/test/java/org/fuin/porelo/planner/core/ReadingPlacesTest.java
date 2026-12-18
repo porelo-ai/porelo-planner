@@ -24,11 +24,10 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Role;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.junit.jupiter.api.Test;
 
@@ -59,7 +58,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .isEmpty();
         f.store.waitsNow = Map.of("AA2", List.of(waitOn(true)));
         assertThat(f.run.freed()).as("AA2 offered once its wait is done").containsExactly("ST1");
-        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board()))
+        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board(), f.store.work))
                 .as("the building work of AA2 served")
                 .extracting(o -> o.task().issues())
                 .containsExactly(List.of("AA2"));
@@ -71,7 +70,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         // reading limit the person chose for it is lost once it is offered.
         final Fixture f = twoFree();
         final Board board = f.store.board();
-        final WorkProposal seen = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal seen = WorkProposal.propose(board, f.store.work, "ST1", "Building");
         f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
 
         final Order order =
@@ -122,7 +121,9 @@ class ReadingPlacesTest extends WorkRunSupport {
 
         assertThat(f.run.freed()).as("the offer taken back").containsExactly("ST1");
         final Run run = f.run.work("ST1");
-        assertThat(WorkRun.placeStarts(run, f.store.board())).as("nothing served").isEmpty();
+        assertThat(WorkRun.placeStarts(run, f.store.board(), f.store.work))
+                .as("nothing served")
+                .isEmpty();
         assertThat(run.heldBack()).as("both held").containsExactlyInAnyOrder("AA2", "AA3");
         assertThat(f.told)
                 .as("the failed read told once")
@@ -613,7 +614,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         // landing, ends the author's wait, so the points there never send the issue back.
         final Fixture f = new Fixture();
         noReading(f);
-        final Board noReading = f.store.current;
+        final Work noReading = f.store.work;
         final Offered build = waiting(f);
         assertThat(f.run.report("task", landed(build, "porelo/task")).tasks())
                 .as("no reader offered")
@@ -625,7 +626,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .containsExactly("AA1");
 
         final Fixture merged = new Fixture();
-        merged.store.current = noReading;
+        merged.store.work = noReading;
         merged.run.report("task", landed(waiting(merged), "main"));
         final ReviewOpen approved =
                 ((PlaceRead.Forwarded) forwarded("task", opened("v1", 0))).atGate();
@@ -1364,7 +1365,6 @@ class ReadingPlacesTest extends WorkRunSupport {
                                                                 Worker.MANUAL,
                                                                 i.risk()))
                                 .toList(),
-                        board.work(),
                         board.repositories());
         final int offers = f.run.work("ST1").offers().size();
         final int reads = f.store.boardReads;
@@ -1538,7 +1538,8 @@ class ReadingPlacesTest extends WorkRunSupport {
         waiting(f);
         f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
         final List<Offer> offers = f.run.work("ST1").offers();
-        final WorkRun restarted = new WorkRun(f.store, f.record, f.clock, f.told::add, f.queue);
+        final WorkRun restarted =
+                new WorkRun(f.store, f.store.rules, f.record, f.clock, f.told::add, f.queue);
         assertThat(
                         restarted.placeRead(
                                 "ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 2, 0, 0))))
@@ -1552,7 +1553,7 @@ class ReadingPlacesTest extends WorkRunSupport {
     void aRoleAProjectAddsIsOfferedStartedAndEndedByItsPartsAlone(final Role role) {
         // Harm: a role the planner's code does not name is refused, or runs as another role.
         final Fixture f = new Fixture();
-        f.store.current = reviewed(f.store.current, role);
+        f.store.work = reviewed(f.store.work, role);
         waiting(f);
         assertThat(
                         f.run.placeRead(
@@ -1583,7 +1584,7 @@ class ReadingPlacesTest extends WorkRunSupport {
     void aRoleThatReadsAnothersWorkNeverStartsUnderTheTaskThatBuiltIt(final Role role) {
         // Harm: four eyes: a task reports findings about, or rejects, its own push.
         final Fixture f = new Fixture();
-        f.store.current = reviewed(f.store.current, role);
+        f.store.work = reviewed(f.store.work, role);
         waiting(f);
         f.run.placeRead("ST1", "AA1", atTask(at(COMMIT, ReviewOpen.Decision.OPEN, 0, 0)));
         final Offer offer = f.run.work("ST1").offers().getLast();
@@ -1653,7 +1654,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         // Harm: work waiting at its place under a reviewer rule is silently never reviewed when
         // Porelo names no head there.
         final Fixture f = new Fixture();
-        f.store.current = reviewed(f.store.current);
+        f.store.work = reviewed(f.store.work);
         waiting(f);
         final int offers = f.run.work("ST1").offers().size();
 
@@ -1800,7 +1801,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                         at(COMMIT, ReviewOpen.Decision.APPROVED, 1, 0),
                         at(COMMIT, ReviewOpen.Decision.APPROVED, 0, 1))) {
             final Fixture f = new Fixture();
-            f.store.current = reviewed(f.store.current);
+            f.store.work = reviewed(f.store.work);
             waiting(f);
             f.run.placeRead("ST1", "AA1", atTask(approved));
             assertThat(f.store.board().issue("AA1").orElseThrow().state())
@@ -1902,7 +1903,6 @@ class ReadingPlacesTest extends WorkRunSupport {
                                                                                 .getFirst())))
                                         .toList(),
                                 b.issues(),
-                                b.work(),
                                 b.repositories()));
         bars.put("a person's", b -> ManualIssues.of(b, "AA1"));
         bars.put("no longer the story's", WorkRunTest::withoutStoryIssues);
@@ -1961,7 +1961,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         // work, or the person not told which commits differ.
         final String other = "89abcdef0123456789abcdef0123456789abcdef";
         final Fixture closed = new Fixture();
-        closed.store.current = reviewed(closed.store.current);
+        closed.store.work = reviewed(closed.store.work);
         waiting(closed);
         closed.run.placeRead("ST1", "AA1", atTask(at(COMMIT, ReviewOpen.Decision.OPEN, 0, 1)));
         assertThat(
@@ -1994,7 +1994,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         }
 
         final Fixture unread = new Fixture();
-        unread.store.current = reviewed(unread.store.current);
+        unread.store.work = reviewed(unread.store.work);
         waiting(unread);
         unread.run.placeRead("ST1", "AA1", atTask(at(COMMIT, ReviewOpen.Decision.OPEN, 0, 1)));
         unread.run.placeRead("ST1", "AA1", atTask(at(COMMIT, ReviewOpen.Decision.MERGED, 0, 0)));
@@ -2266,13 +2266,13 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 "Work {story}: {issues}; {tasks}",
                                 Map.of("codex", "model"),
                                 Map.of(),
-                                WorkRule.Result.ANALYSIS,
-                                Roles.forRule(null, WorkRule.Result.ANALYSIS)))) {
+                                StageResult.Kind.ANALYSIS,
+                                Roles.forRule(null, StageResult.Kind.ANALYSIS)))) {
             final Fixture f = new Fixture();
             noReading(f);
             waiting(f);
-            f.store.current = NextStepTest.withRule(f.store.board(), "Building", changed);
-            assertThat(WorkRules.check(f.store.board().workflow(), f.store.board().work()).rules())
+            f.store.work = NextStepTest.withRule(f.store.work, "Building", changed);
+            assertThat(WorkRules.check(f.store.board().workflow(), f.store.work).rules())
                     .as("the changed rule is sound")
                     .containsKey("Building");
             final int offers = f.run.work("ST1").offers().size();
@@ -2312,12 +2312,11 @@ class ReadingPlacesTest extends WorkRunSupport {
                                         null),
                         board.stories(),
                         board.issues(),
-                        board.work(),
                         board.repositories());
         for (final String state : List.of("Building", "Review", "Reworking")) {
-            board =
+            f.store.work =
                     NextStepTest.withRule(
-                            board,
+                            f.store.work,
                             state,
                             new WorkRule(
                                     List.of(state.equals("Reworking") ? "Reading" : "Backlog"),
@@ -2332,10 +2331,10 @@ class ReadingPlacesTest extends WorkRunSupport {
                                             state.equals("Review") ? "Reworking" : null, null)));
         }
         f.store.current = board;
-        assertThat(WorkRules.check(f.store.board().workflow(), f.store.board().work()).rules())
+        assertThat(WorkRules.check(f.store.board().workflow(), f.store.work).rules())
                 .as("Review's blocked work takes from Reading alone; the building rule is sound")
                 .containsKeys("Building", "Review", "Reworking");
-        assertThat(f.store.board().work().rules().get("Reworking").from()).doesNotContain("Review");
+        assertThat(f.store.work.rules().get("Reworking").from()).doesNotContain("Review");
         final int offers = f.run.work("ST1").offers().size();
 
         assertThat(
@@ -2411,7 +2410,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .isEqualTo(RunPlace.gate(null, "task"));
 
         final Fixture reviewed = new Fixture();
-        reviewed.store.current = reviewed(reviewed.store.current);
+        reviewed.store.work = reviewed(reviewed.store.work);
         waiting(reviewed);
         reviewed.run.placeRead(
                 "ST1", "AA1", forwarded("task", answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
@@ -2426,10 +2425,10 @@ class ReadingPlacesTest extends WorkRunSupport {
         // the building rule while the state the issue waits in names its own rework.
         final Fixture f = new Fixture();
         waiting(f);
-        final WorkRule building = f.store.board().work().rules().get("Building");
-        f.store.current =
+        final WorkRule building = f.store.work.rules().get("Building");
+        f.store.work =
                 NextStepTest.withRule(
-                        f.store.board(),
+                        f.store.work,
                         "Building",
                         new WorkRule(
                                 building.from(),
@@ -2443,7 +2442,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 building.risks(),
                                 building.result(),
                                 building.role()));
-        assertThat(WorkRules.check(f.store.board().workflow(), f.store.board().work()).rules())
+        assertThat(WorkRules.check(f.store.board().workflow(), f.store.work).rules())
                 .as("the changed building rule is sound and still pushes work")
                 .containsKey("Building");
 
@@ -2511,10 +2510,10 @@ class ReadingPlacesTest extends WorkRunSupport {
         // author's task name at the author's kept place, to work points it cannot push.
         final Fixture f = new Fixture();
         waiting(f);
-        final WorkRule reworking = f.store.board().work().rules().get("Reworking");
-        f.store.current =
+        final WorkRule reworking = f.store.work.rules().get("Reworking");
+        f.store.work =
                 NextStepTest.withRule(
-                        f.store.board(),
+                        f.store.work,
                         "Reworking",
                         new WorkRule(
                                 reworking.from(),
@@ -2526,7 +2525,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 reworking.order(),
                                 reworking.models(),
                                 reworking.risks(),
-                                WorkRule.Result.ANALYSIS,
+                                StageResult.Kind.ANALYSIS,
                                 Roles.ANALYST));
         final int offers = f.run.work("ST1").offers().size();
 
@@ -2849,12 +2848,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                         ""));
         f.store.current =
                 new Board(
-                        board.revision(),
-                        board.workflow(),
-                        stories,
-                        issues,
-                        board.work(),
-                        board.repositories());
+                        board.revision(), board.workflow(), stories, issues, board.repositories());
         final Offered other =
                 f.run.order(
                                 "ST2",
@@ -2926,7 +2920,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         assertThat(f.run.freed()).as("AA2 offered in its story's run").containsExactly("ST1");
 
         final Run run = f.run.work("ST1");
-        final List<Offered> starts = WorkRun.placeStarts(run, f.store.board());
+        final List<Offered> starts = WorkRun.placeStarts(run, f.store.board(), f.store.work);
         assertThat(starts).as("one start served").hasSize(1);
         final WorkOrder.Task task = starts.getFirst().task();
         assertThat(List.of(task.issues(), Roles.duty(task), task.again()))
@@ -2964,11 +2958,11 @@ class ReadingPlacesTest extends WorkRunSupport {
         f.store.current = moved(f.store.current, "AA1", "Review");
         f.run.freed();
         f.store.current = moved(f.store.current, "AA1", "Reworking");
-        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board()))
+        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board(), f.store.work))
                 .as("not served once AA1 went back to rework")
                 .isEmpty();
         f.store.current = moved(f.store.current, "AA1", "Finished");
-        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board()))
+        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board(), f.store.work))
                 .as("served again once AA1 is done again")
                 .extracting(o -> o.task().issues())
                 .containsExactly(List.of("AA2"));
@@ -2996,10 +2990,10 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 i -> i.withWarnings(List.of(Warning.parentOutsideProject()))));
         boards.forEach(
                 (why, board) ->
-                        assertThat(WorkRun.placeStarts(f.run.work("ST1"), board))
+                        assertThat(WorkRun.placeStarts(f.run.work("ST1"), board, f.store.work))
                                 .as("not served once %s", why)
                                 .isEmpty());
-        assertThat(WorkRun.placeStarts(f.run.work("ST1"), free)).hasSize(1);
+        assertThat(WorkRun.placeStarts(f.run.work("ST1"), free, f.store.work)).hasSize(1);
     }
 
     @Test
@@ -3076,9 +3070,9 @@ class ReadingPlacesTest extends WorkRunSupport {
         // or is built with a model chosen for a lighter risk.
         final Fixture f = heldBack();
         final WorkRule building = NextStepTest.rule("Building");
-        f.store.current =
+        f.store.work =
                 NextStepTest.withRule(
-                        f.store.current,
+                        f.store.work,
                         "Building",
                         new WorkRule(
                                 building.from(),
@@ -3103,7 +3097,9 @@ class ReadingPlacesTest extends WorkRunSupport {
 
         assertThat(f.run.freed()).containsExactly("ST1");
         final WorkOrder.Task task =
-                WorkRun.placeStarts(f.run.work("ST1"), f.store.board()).getFirst().task();
+                WorkRun.placeStarts(f.run.work("ST1"), f.store.board(), f.store.work)
+                        .getFirst()
+                        .task();
         assertThat(List.of(task.model(), String.valueOf(task.effort())))
                 .as("harm's model and effort")
                 .containsExactly("careful", "max");
@@ -3134,8 +3130,8 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 Map.of(),
-                                WorkRule.Result.ESTIMATE,
-                                Roles.forRule(null, WorkRule.Result.ESTIMATE)),
+                                StageResult.Kind.ESTIMATE,
+                                Roles.forRule(null, StageResult.Kind.ESTIMATE)),
                         "a reading",
                         new WorkRule(
                                 building.from(),
@@ -3150,12 +3146,9 @@ class ReadingPlacesTest extends WorkRunSupport {
         final Board free = moved(f.store.current, "AA1", "Finished");
         others.forEach(
                 (what, rule) -> {
-                    f.store.current = NextStepTest.withRule(free, "Building", rule);
-                    assertThat(
-                                    WorkRules.check(
-                                                    f.store.current.workflow(),
-                                                    f.store.current.work())
-                                            .rules())
+                    f.store.work = NextStepTest.withRule(f.store.work, "Building", rule);
+                    f.store.current = free;
+                    assertThat(WorkRules.check(f.store.current.workflow(), f.store.work).rules())
                             .as("%s is a sound rule", what)
                             .containsKey("Building");
                     assertThat(f.run.freed()).as("nothing freed under %s", what).isEmpty();
@@ -3189,7 +3182,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .containsExactly("AA2", "AA3");
         f.store.current = moved(f.store.current, "AA1", "Review");
         f.run.freed();
-        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board()))
+        assertThat(WorkRun.placeStarts(f.run.work("ST1"), f.store.board(), f.store.work))
                 .extracting(o -> o.task().issues().getFirst())
                 .containsExactlyInAnyOrder("AA2", "AA3");
     }
@@ -3219,7 +3212,7 @@ class ReadingPlacesTest extends WorkRunSupport {
 
         assertThat(f.run.freed()).containsExactly("ST1");
         final Run run = f.run.work("ST1");
-        assertThat(WorkRun.placeStarts(run, f.store.board()))
+        assertThat(WorkRun.placeStarts(run, f.store.board(), f.store.work))
                 .extracting(o -> o.task().issues().getFirst())
                 .as("AA2 offered")
                 .containsExactly("AA2");
@@ -3235,7 +3228,8 @@ class ReadingPlacesTest extends WorkRunSupport {
         f.order();
         f.store.current = moved(f.store.current, "AA1", "Review");
         f.run.freed();
-        final Offered first = WorkRun.placeStarts(f.run.work("ST1"), f.store.board()).getFirst();
+        final Offered first =
+                WorkRun.placeStarts(f.run.work("ST1"), f.store.board(), f.store.work).getFirst();
 
         f.store.current = moved(f.store.current, "AA1", "Backlog");
         assertThat(f.run.freed()).as("taken back").containsExactly("ST1");
@@ -3252,7 +3246,8 @@ class ReadingPlacesTest extends WorkRunSupport {
         person.store.current = moved(person.store.current, "AA1", "Review");
         person.run.freed();
         final Offered offered =
-                WorkRun.placeStarts(person.run.work("ST1"), person.store.board()).getFirst();
+                WorkRun.placeStarts(person.run.work("ST1"), person.store.board(), person.store.work)
+                        .getFirst();
         person.store.current =
                 changed(
                         person.store.current,
@@ -3272,7 +3267,9 @@ class ReadingPlacesTest extends WorkRunSupport {
                         "AA2",
                         i -> i.withWorkerAndRisk(Worker.AGENT, i.risk()));
         person.run.freed();
-        assertThat(WorkRun.placeStarts(person.run.work("ST1"), person.store.board()))
+        assertThat(
+                        WorkRun.placeStarts(
+                                person.run.work("ST1"), person.store.board(), person.store.work))
                 .extracting(Offered::offer)
                 .as("offered anew under a new id once free again")
                 .hasSize(1)
@@ -3312,25 +3309,11 @@ class ReadingPlacesTest extends WorkRunSupport {
                         alpha.workflow(),
                         alpha.stories(),
                         alpha.issues(),
-                        alpha.work(),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("project", "alpha", "beta")));
-        f.store.current =
+        f.store.work =
                 NextStepTest.withRule(
-                        changed(
-                                both,
-                                "AA2",
-                                i ->
-                                        new Issue(
-                                                i.id(),
-                                                "beta",
-                                                i.title(),
-                                                i.state(),
-                                                i.size(),
-                                                i.blockedBy(),
-                                                i.parent(),
-                                                i.link(),
-                                                i.text())),
+                        f.store.work,
                         "Building",
                         new WorkRule(
                                 building.from(),
@@ -3342,6 +3325,21 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 Roles.forRule(building.blocked(), null)));
+        f.store.current =
+                changed(
+                        both,
+                        "AA2",
+                        i ->
+                                new Issue(
+                                        i.id(),
+                                        "beta",
+                                        i.title(),
+                                        i.state(),
+                                        i.size(),
+                                        i.blockedBy(),
+                                        i.parent(),
+                                        i.link(),
+                                        i.text()));
         f.order();
         assertThat(f.run.work("ST1").repositories())
                 .extracting(WorkProposal.Repository::repository)
@@ -3356,7 +3354,8 @@ class ReadingPlacesTest extends WorkRunSupport {
                         r ->
                                 assertThat(List.of(r.repository(), r.issues()))
                                         .containsExactly("beta", List.of("AA2")));
-        final WorkOrder.Task task = WorkRun.placeStarts(run, f.store.board()).getFirst().task();
+        final WorkOrder.Task task =
+                WorkRun.placeStarts(run, f.store.board(), f.store.work).getFirst().task();
         assertThat(List.of(task.repository(), task.mode()))
                 .as("built in beta in the run's mode, not the rule's first")
                 .containsExactly("beta", "AGENT");

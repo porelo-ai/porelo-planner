@@ -44,6 +44,7 @@ class MissingHomeserverTest {
     private final WorkRun run =
             new WorkRun(
                     f.store,
+                    f.store.rules,
                     record,
                     f.clock,
                     f.told::add,
@@ -263,6 +264,7 @@ class MissingHomeserverTest {
         final FakePlanCodec codec = new FakePlanCodec();
         return new WorkRun(
                 g.store,
+                g.store.rules,
                 new PlannedRecord(g.record, codec, g.clock),
                 g.clock,
                 g.told::add,

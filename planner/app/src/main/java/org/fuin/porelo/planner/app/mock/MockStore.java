@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
@@ -19,7 +22,6 @@ import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -28,8 +30,6 @@ import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Tracker;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -170,7 +170,7 @@ public final class MockStore implements PlanningStore {
             String order,
             Map<String, String> models,
             @Nullable Map<String, RiskFile> risks,
-            WorkRule.@Nullable Result result,
+            StageResult.@Nullable Kind result,
             String role,
             @Nullable String repository) {}
 
@@ -201,6 +201,9 @@ public final class MockStore implements PlanningStore {
 
     private final Board initial;
 
+    /** The project's work rules, which stand beside the board and no save changes. */
+    private final Work work;
+
     private volatile Board current;
 
     // Guarded by this store's monitor, as every change of the board is.
@@ -222,8 +225,28 @@ public final class MockStore implements PlanningStore {
      * @param board the board a reset restores
      */
     public MockStore(final Board board) {
+        this(board, new Work(Map.of(), List.of()));
+    }
+
+    /**
+     * Makes a store serving a board until it is changed or reset, and the project's work rules.
+     *
+     * @param board the board a reset restores
+     * @param work the project's work rules
+     */
+    public MockStore(final Board board, final Work work) {
         this.initial = board;
+        this.work = work;
         this.current = board;
+    }
+
+    /**
+     * The project's work rules.
+     *
+     * @return the rules, the same for as long as the store is served
+     */
+    public Work work() {
+        return work;
     }
 
     /**
@@ -233,7 +256,7 @@ public final class MockStore implements PlanningStore {
      * @return the new store
      */
     public MockStore copy() {
-        return new MockStore(initial);
+        return new MockStore(initial, work);
     }
 
     /**
@@ -248,20 +271,21 @@ public final class MockStore implements PlanningStore {
                 throw new IllegalStateException(
                         "The mock board " + BOARD + " is not on the class path");
             }
-            return new MockStore(read(in));
+            return read(in);
         } catch (final IOException e) {
             throw new UncheckedIOException("The mock board " + BOARD + " could not be read", e);
         }
     }
 
     /**
-     * Reads a board in the shape of {@code mock/board.json}.
+     * Reads a board and its work rules in the shape of {@code mock/board.json}.
      *
      * @param in the board's JSON
+     * @return a store serving both
      * @return the board
      * @throws IllegalStateException if the JSON does not hold a sound board
      */
-    static Board read(final InputStream in) {
+    static MockStore read(final InputStream in) {
         final BoardFile file;
         try {
             file = MAPPER.readValue(in, BoardFile.class);
@@ -276,29 +300,35 @@ public final class MockStore implements PlanningStore {
         final Work work = new Work(rules, file.faults(), roles);
         final org.fuin.porelo.planner.store.Correction move =
                 org.fuin.porelo.planner.store.Correction.ofState(file.workflow());
-        return new Board(
-                new Revision(file.revision()),
-                file.workflow(),
-                file.stories().stream()
-                        .map(
-                                story ->
-                                        story.story(
-                                                file.workflow(),
-                                                file.labels().getOrDefault(story.id(), List.of())))
-                        .toList(),
-                file.issues().stream()
-                        .map(
-                                issue ->
-                                        labelled(
-                                                        issue,
+        final Board board =
+                new Board(
+                        new Revision(file.revision()),
+                        file.workflow(),
+                        file.stories().stream()
+                                .map(
+                                        story ->
+                                                story.story(
+                                                        file.workflow(),
                                                         file.labels()
                                                                 .getOrDefault(
-                                                                        issue.id(), List.of()))
-                                                .withWarnings(offering(issue.warnings(), move)))
-                        .toList(),
-                work,
-                // The mock board knows no project.yml, so each repository's folder is its name.
-                org.fuin.porelo.planner.store.ProjectRepository.named(file.repositories()));
+                                                                        story.id(), List.of())))
+                                .toList(),
+                        file.issues().stream()
+                                .map(
+                                        issue ->
+                                                labelled(
+                                                                issue,
+                                                                file.labels()
+                                                                        .getOrDefault(
+                                                                                issue.id(),
+                                                                                List.of()))
+                                                        .withWarnings(
+                                                                offering(issue.warnings(), move)))
+                                .toList(),
+                        // The mock board knows no project.yml, so each repository's folder is its
+                        // name.
+                        org.fuin.porelo.planner.store.ProjectRepository.named(file.repositories()));
+        return new MockStore(board, work);
     }
 
     /** The issue carrying its labels, its version taken over them too. */
@@ -606,7 +636,6 @@ public final class MockStore implements PlanningStore {
                         board.workflow(),
                         board.stories(),
                         issues,
-                        board.work(),
                         board.repositories(),
                         board.faults());
         current = saved(sized, new Writes(states, Map.of()));
@@ -937,7 +966,6 @@ public final class MockStore implements PlanningStore {
                 board.workflow(),
                 stories,
                 issues,
-                board.work(),
                 board.repositories(),
                 board.faults());
     }
@@ -1127,7 +1155,6 @@ public final class MockStore implements PlanningStore {
                         board.workflow(),
                         stories,
                         issues,
-                        board.work(),
                         board.repositories(),
                         board.faults());
         return new NewIdea.Added(id, ids, current);
@@ -1311,7 +1338,6 @@ public final class MockStore implements PlanningStore {
                         board.workflow(),
                         stories,
                         issues,
-                        board.work(),
                         board.repositories(),
                         board.faults());
         saves++;

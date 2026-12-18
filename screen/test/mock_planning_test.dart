@@ -286,7 +286,10 @@ void main() {
     final source = MockPlanningSource();
     addTearDown(source.end);
 
-    final rules = (await source.planningWorkflow('demo')).work;
+    final watching = source.watchStories('demo').listen((_) {});
+    addTearDown(watching.cancel);
+    await pumpEventQueue();
+    final rules = source.watchRules('demo').value!.rules;
 
     expect(rules.map((rule) => rule.state), [
       'In analysis',
@@ -322,7 +325,7 @@ void main() {
     await pumpEventQueue();
 
     expect(board.snapshot?.revision, 'changed', reason: 'the pushed board is shown');
-    expect(board.snapshot?.work.firstWhere((rule) => rule.state == 'Reworking').models, {
+    expect(board.runs.rules?.of('Reworking')?.models, {
       'codex': 'changed-model',
     }, reason: 'the pushed board brings its own rules, as a planner\'s does');
   });

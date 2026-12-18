@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StageResult;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -319,7 +318,7 @@ public final class HandedResults {
      *     empty when the hand-in is sound
      */
     public static List<String> check(
-            final WorkRule.Result kind, final List<String> issues, final HandIn handIn) {
+            final StageResult.Kind kind, final List<String> issues, final HandIn handIn) {
         final List<String> faults = new ArrayList<>(handIn.shape());
         final File file = handIn.result();
         final String missing = handIn.missing();
@@ -375,11 +374,11 @@ public final class HandedResults {
     }
 
     private static void entry(
-            final WorkRule.Result kind,
+            final StageResult.Kind kind,
             final Entry entry,
             final String at,
             final List<String> faults) {
-        if (kind == WorkRule.Result.READINESS) {
+        if (kind == StageResult.Kind.READINESS) {
             readiness(entry, at, faults);
             return;
         }
@@ -388,7 +387,7 @@ public final class HandedResults {
         }
         final String plan = entry.plan();
         if (plan == null) {
-            if (kind == WorkRule.Result.ANALYSIS) {
+            if (kind == StageResult.Kind.ANALYSIS) {
                 faults.add(at + ".plan: An analysis needs a plan.");
             }
         } else {
@@ -408,10 +407,10 @@ public final class HandedResults {
             line(why, at + ".sizeWhy", "why it has its size", MOST_LINE, faults);
         }
         final Long minutes = entry.estimateMinutes();
-        if (kind == WorkRule.Result.ANALYSIS && minutes != null) {
+        if (kind == StageResult.Kind.ANALYSIS && minutes != null) {
             faults.add(at + ".estimateMinutes: An analysis gives no estimate.");
         }
-        if (kind == WorkRule.Result.ESTIMATE
+        if (kind == StageResult.Kind.ESTIMATE
                 && (minutes == null || minutes < 1 || minutes > StageResult.MOST_MINUTES)) {
             faults.add(
                     at
@@ -604,12 +603,12 @@ public final class HandedResults {
      * @throws IllegalArgumentException when the store could not save it as it stands
      */
     static StageResult result(
-            final WorkRule.Result kind,
+            final StageResult.Kind kind,
             final String from,
             final String to,
             final String back,
             final File file) {
-        if (kind == WorkRule.Result.READINESS) {
+        if (kind == StageResult.Kind.READINESS) {
             final List<StageResult.Verdict> verdicts = new ArrayList<>();
             for (final Entry entry : java.util.Objects.requireNonNull(file.issues())) {
                 final Entry e = java.util.Objects.requireNonNull(entry);

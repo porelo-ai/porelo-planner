@@ -23,7 +23,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -112,7 +111,6 @@ class BoardChangeEndpointTest {
                         .marked(List.of(), "Review"),
                 List.copyOf(stories),
                 List.copyOf(issues.values()),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store")));
     }
 
@@ -274,7 +272,6 @@ class BoardChangeEndpointTest {
                                                                     ? issues.get(id)
                                                                     : issue)
                                             .toList(),
-                                    after.work(),
                                     after.repositories());
                         }
                         return board();

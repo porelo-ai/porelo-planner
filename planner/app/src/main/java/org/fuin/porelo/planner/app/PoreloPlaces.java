@@ -2,8 +2,8 @@ package org.fuin.porelo.planner.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.function.BiFunction;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
-import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
 /**

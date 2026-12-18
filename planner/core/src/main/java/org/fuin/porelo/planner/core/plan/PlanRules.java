@@ -54,7 +54,7 @@ public record PlanRules(int hours, long tokens, Map<String, String> owners) {
      * @param plan the work rules' {@code plan}, or null when they name none
      * @return the rules
      */
-    public static PlanRules of(final org.fuin.porelo.planner.store.Work.@Nullable PlanBounds plan) {
+    public static PlanRules of(final org.fuin.porelo.planner.core.Work.@Nullable PlanBounds plan) {
         return plan == null ? DEFAULT : new PlanRules(plan.hours(), plan.tokens(), plan.owners());
     }
 

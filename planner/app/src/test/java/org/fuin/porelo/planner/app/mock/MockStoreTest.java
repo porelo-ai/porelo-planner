@@ -14,18 +14,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.fuin.porelo.planner.core.MovePreview;
 import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
@@ -96,8 +95,7 @@ class MockStoreTest {
                                                 true,
                                                 time,
                                                 List.of())),
-                                List.of(),
-                                source.work()));
+                                List.of()));
         assertThat(release.finishedStories(java.time.LocalDate.of(2026, 1, 2)))
                 .as("mock results never include reopened or rejected stories")
                 .containsExactly(
@@ -162,6 +160,7 @@ class MockStoreTest {
         final org.fuin.porelo.planner.core.WorkOrder order =
                 org.fuin.porelo.planner.core.WorkOrder.accept(
                         board,
+                        store.work(),
                         "ST14",
                         "In analysis",
                         new org.fuin.porelo.planner.core.WorkOrder.Decision(
@@ -180,17 +179,16 @@ class MockStoreTest {
         assertThat(main.prompt())
                 .as("the stage's instructions")
                 .contains("analysis.json", "push nothing");
-        assertThat(board.work().rules().get("Under estimation").result())
+        assertThat(MockStore.fromClassPath().work().rules().get("Under estimation").result())
                 .as("the estimation hands back its result too")
-                .isEqualTo(WorkRule.Result.ESTIMATE);
+                .isEqualTo(StageResult.Kind.ESTIMATE);
     }
 
     @Test
     void theMockBoardDefinesTheDocumentationsRolesAndItsRulesNameThem() {
         // Harm: the window's planning tests never see a role the project adds, or a judgment
         // among its rights, so the screen is held to role words the planner no longer serves.
-        final Board board = MockStore.fromClassPath().board();
-        final Map<String, Role> roles = board.work().roles();
+        final Map<String, Role> roles = MockStore.fromClassPath().work().roles();
 
         assertThat(roles.keySet())
                 .as("the roles the mock board defines")
@@ -213,7 +211,7 @@ class MockStoreTest {
                 .as("every role sound, as Start would take it")
                 .allSatisfy(role -> assertThat(role.broken()).as(role.name()).isEmpty());
         assertThat(
-                        board.work().rules().entrySet().stream()
+                        MockStore.fromClassPath().work().rules().entrySet().stream()
                                 .map(rule -> rule.getKey() + "=" + rule.getValue().role().name())
                                 .toList())
                 .as("the role each rule names")
@@ -503,7 +501,7 @@ class MockStoreTest {
         final String why = "Not ready: it lacks a plan. None.";
         final StageResult back =
                 new StageResult(
-                        WorkRule.Result.READINESS,
+                        StageResult.Kind.READINESS,
                         List.of(),
                         List.of(
                                 new StageResult.Verdict("B542", "Backlog", "Estimated", why),
@@ -545,7 +543,7 @@ class MockStoreTest {
         final Board after =
                 store.saveResult(
                         new StageResult(
-                                WorkRule.Result.ESTIMATE,
+                                StageResult.Kind.ESTIMATE,
                                 List.of(
                                         new StageResult.ForIssue(
                                                 "B542",
@@ -568,7 +566,7 @@ class MockStoreTest {
 
     private static StageResult result(final String from) {
         return new StageResult(
-                WorkRule.Result.ANALYSIS,
+                StageResult.Kind.ANALYSIS,
                 List.of(
                         new StageResult.ForIssue(
                                 "B542",
@@ -620,25 +618,7 @@ class MockStoreTest {
                         List.of(
                                 mockIssue("PL5", "Rejected"),
                                 mockIssue("PL6", "Rejected"),
-                                mockIssue("PL7", "Review")),
-                        new org.fuin.porelo.planner.store.Work(
-                                Map.of(
-                                        "Building",
-                                        new WorkRule(
-                                                List.of("Backlog"),
-                                                "Review",
-                                                null,
-                                                null,
-                                                WorkRule.Per.STORY,
-                                                List.of("UNATTENDED"),
-                                                "Build {story}",
-                                                Map.of("codex", "gpt"),
-                                                MockStore.fromClassPath()
-                                                        .board()
-                                                        .work()
-                                                        .roles()
-                                                        .get("author"))),
-                                List.of()));
+                                mockIssue("PL7", "Review")));
         final MockStore mock = new MockStore(board);
         final List<Moves.Move> moves =
                 List.of(
@@ -1061,8 +1041,7 @@ class MockStoreTest {
                                                         item.id().equals(original.id())
                                                                 ? shaped
                                                                 : item)
-                                        .toList(),
-                                initial.work()));
+                                        .toList()));
         final TextEdit edit =
                 new TextEdit(
                         TextEdit.Kind.ISSUE,
@@ -1207,7 +1186,7 @@ class MockStoreTest {
                                     "\"faults\": [],",
                                     "\"faults\": [\"stories/work.yml: Building is no rule\"],");
         }
-        final Board faulty =
+        final MockStore faulty =
                 MockStore.read(
                         new java.io.ByteArrayInputStream(
                                 json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -1215,9 +1194,9 @@ class MockStoreTest {
         assertThat(faulty.work().faults()).as("the fault read").hasSize(1);
         assertThat(
                         java.util.stream.Stream.concat(
-                                        faulty.stories().stream()
+                                        faulty.board().stories().stream()
                                                 .flatMap(s -> s.warnings().stream()),
-                                        faulty.issues().stream()
+                                        faulty.board().issues().stream()
                                                 .flatMap(i -> i.warnings().stream()))
                                 .map(org.fuin.porelo.planner.store.Warning::correction)
                                 .filter(java.util.Objects::nonNull)
@@ -1227,7 +1206,8 @@ class MockStoreTest {
                 .allSatisfy(
                         correction ->
                                 assertThat(correction.choices())
-                                        .doesNotContainAnyElementsOf(faulty.workflow().working()));
+                                        .doesNotContainAnyElementsOf(
+                                                faulty.board().workflow().working()));
     }
 
     @Test
@@ -1240,7 +1220,10 @@ class MockStoreTest {
                         .filter(
                                 state ->
                                         !board.workflow().closed().contains(state)
-                                                && !board.work().rules().containsKey(state))
+                                                && !MockStore.fromClassPath()
+                                                        .work()
+                                                        .rules()
+                                                        .containsKey(state))
                         .toList();
         final java.util.Map<String, org.fuin.porelo.planner.store.Correction> offered =
                 new java.util.TreeMap<>();

@@ -955,7 +955,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => _works.putIfAbsent(project, () => ValueNotifier(null));
 
+  final _rules = <String, ValueNotifier<WorkRules?>>{};
+
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => _rules.putIfAbsent(project, () => ValueNotifier(null));
+
   void _tell(String project, Map<String, dynamic> board) {
+    (watchRules(project) as ValueNotifier<WorkRules?>).value = WorkRules.from(workRules(board));
     if (!workHeld) (watchWork(project) as ValueNotifier<WorkRead?>).value = workTold(project, board);
   }
 
@@ -1811,7 +1817,6 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     return BoardSnapshot.from({
       'states': current['states'],
       'phases': current['phases'],
-      'work': current['work'] ?? <dynamic>[],
       'faults': current['faults'] ?? <dynamic>[],
       'reasons': current['reasons'] ?? false,
       'tracker': ?current['tracker'],
@@ -1819,6 +1824,12 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       'pendingSaves': current['pendingSaves'] ?? <dynamic>[],
     });
   }
+
+  /// The work rules of [board] as the planner answers them beside it (getWorkRules), without a fault.
+  static Map<String, dynamic> workRules(Map<String, dynamic> board) => {
+    'rules': board['work'] ?? <dynamic>[],
+    'faults': <dynamic>[],
+  };
 
   @override
   Stream<BoardSnapshot> watchStories(String project) {

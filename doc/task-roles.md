@@ -153,7 +153,8 @@ work:
 
 The planner reads `stories/work.yml` only from the default branch of the planning repository, even when the project
 names another branch. A role changed on any other branch, a task's branch among them, changes nothing a task may do
-until a person lets the change onto the default branch. That is why the file needs no signature.
+until a person lets the change onto the default branch. That is why the file needs no signature. While the default
+branch cannot be read, the planner names that as a fault of the work rules and starts no work; the board stays.
 
 ## Four eyes
 

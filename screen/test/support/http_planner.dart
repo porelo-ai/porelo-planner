@@ -38,7 +38,12 @@ Map<String, dynamic> workflowAnswer(String revision) => {
       'states': ['Building', 'Finished'],
     },
   ],
-  'work': [
+  'faults': ['a fault'],
+};
+
+/// The planner's answer of the project's work rules: one for Building with [order].
+Map<String, dynamic> workRulesAnswer({String order = 'Build it.', List<String> faults = const []}) => {
+  'rules': [
     {
       'state': 'Building',
       'from': ['Backlog'],
@@ -47,11 +52,11 @@ Map<String, dynamic> workflowAnswer(String revision) => {
       'blocked': null,
       'per': 'story',
       'modes': ['AGENT'],
-      'order': 'Build it.',
+      'order': order,
       'models': <String, dynamic>{},
     },
   ],
-  'faults': ['a fault'],
+  'faults': faults,
 };
 
 Map<String, dynamic> issueAnswer(String id, String state) => {
@@ -181,6 +186,7 @@ class HttpPlanner {
   /// The planner's own answer to [route], a method and a path.
   HttpReply answer(String route) => switch (route) {
     'GET /projects/demo/workflow' => HttpReply(200, workflowAnswer(workflowRevision)),
+    'GET /projects/demo/work/rules' => HttpReply(200, workRulesAnswer()),
     'GET /projects/demo/stories' => HttpReply(200, storiesAnswer(storiesRevision)),
     'GET /projects/demo/stories/ST1' => HttpReply(200, {
       'revision': 'r1',
@@ -281,7 +287,6 @@ Map<String, Object?> boardDocument(
 Map<String, Object?> shownOf(BoardSnapshot snapshot) => {
   'revision': snapshot.revision,
   'faults': snapshot.faults,
-  'work': [for (final rule in snapshot.work) '${rule.state}:${rule.order}'],
   'states': [for (final state in snapshot.states) state.name],
   'repositories': snapshot.repositories,
   'stories': [

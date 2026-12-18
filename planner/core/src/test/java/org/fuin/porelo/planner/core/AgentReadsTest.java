@@ -15,7 +15,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -474,8 +473,7 @@ class AgentReadsTest {
                         new Revision("r1"),
                         WORKFLOW,
                         List.of(story),
-                        List.of(issue("AB1", "Alpha", "Backlog", "S", "High", "!gamma beta")),
-                        new Work(Map.of(), List.of()));
+                        List.of(issue("AB1", "Alpha", "Backlog", "S", "High", "!gamma beta")));
         assertThat(AgentReads.search(board, List.of("alpha", "beta"), LINES).matches())
                 .as("one word in the title, one in a text that cannot be split")
                 .extracting(AgentReads.Match::id, AgentReads.Match::found)
@@ -509,13 +507,7 @@ class AgentReadsTest {
         for (int i = 1; i <= 201; i++) {
             issues.add(issue("AB" + i, "Common", "Backlog", "S", "High", ""));
         }
-        final Board many =
-                new Board(
-                        new Revision("r1"),
-                        WORKFLOW,
-                        List.of(),
-                        issues,
-                        new Work(Map.of(), List.of()));
+        final Board many = new Board(new Revision("r1"), WORKFLOW, List.of(), issues);
         assertThat(AgentReads.searchAll(many, List.of("common"), LINES))
                 .as("paging can still reach matches beyond the legacy first two hundred")
                 .hasSize(201);
@@ -531,8 +523,7 @@ class AgentReadsTest {
                                                 new Revision("r1"),
                                                 WORKFLOW,
                                                 List.of(),
-                                                issues.subList(0, 200),
-                                                new Work(Map.of(), List.of())),
+                                                issues.subList(0, 200)),
                                         List.of("common"),
                                         LINES)
                                 .more())
@@ -541,12 +532,7 @@ class AgentReadsTest {
     }
 
     private static Board board(final List<Story> stories, final Issue... issues) {
-        return new Board(
-                new Revision("r1"),
-                WORKFLOW,
-                stories,
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+        return new Board(new Revision("r1"), WORKFLOW, stories, List.of(issues));
     }
 
     private static Story story(

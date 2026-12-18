@@ -12,7 +12,6 @@ import '../vault_unlock_offer.dart';
 import 'board_columns.dart';
 import 'board_filter_menu.dart';
 import 'board_freshness.dart';
-import 'board_marks.dart';
 import 'board_problems.dart';
 import 'board_settings.dart';
 import 'board_summary.dart';
@@ -128,11 +127,8 @@ class _BoardPageState extends State<BoardPage> {
                             child: const Text('Certify again'),
                           ),
                         ),
-                      if (board.runs.unavailable case final why?)
-                        FailureLine(
-                          planningLine('The planner cannot read its runs: $why'),
-                          textKey: const Key('planning-runs-unavailable'),
-                        ),
+                      for (final MapEntry(:key, :value) in board.runs.problems.entries)
+                        FailureLine(value, textKey: Key(key)),
                       if (board.problem case final problem?)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: Space.small),

@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -1181,14 +1180,14 @@ public final class BodySections {
      * @return the body with the result
      * @throws IllegalArgumentException as {@link #with(Part, String)}
      */
-    public BodySections withResult(final WorkRule.Result kind, final StageResult.ForIssue result) {
+    public BodySections withResult(final StageResult.Kind kind, final StageResult.ForIssue result) {
         BodySections body = with(Part.WHY_THIS_SIZE, result.sizeWhy());
         final String plan = result.plan();
         if (plan != null) {
             body = body.with(Part.PLAN, plan);
         }
         // Only an analysis says what is still to be checked; an estimate leaves it as it stands.
-        if (kind == WorkRule.Result.ANALYSIS) {
+        if (kind == StageResult.Kind.ANALYSIS) {
             body =
                     result.toBeChecked().isEmpty()
                             ? body.without(Part.TO_BE_CHECKED)

@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -92,8 +91,7 @@ class TrackerIdsHttpTest {
                                 List.of(),
                                 null,
                                 null,
-                                "Proposed by Porelo task `t1`.\n\n## What must be true\n\nOne.\n\nTwo.\n")),
-                new Work(Map.of(), List.of()));
+                                "Proposed by Porelo task `t1`.\n\n## What must be true\n\nOne.\n\nTwo.\n")));
     }
 
     @BeforeEach

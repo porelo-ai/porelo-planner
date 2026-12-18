@@ -176,7 +176,6 @@ final class ReadDependencies implements Dependencies {
                 held.workflow(),
                 stories,
                 issues,
-                held.work(),
                 held.repositories(),
                 held.faults(),
                 held.owner(),

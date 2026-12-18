@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -201,14 +200,14 @@ class BodySectionsTest {
         assertThat(
                         BodySections.read(BODY)
                                 .withResult(
-                                        WorkRule.Result.ANALYSIS, analysis(List.of("Measure it.")))
+                                        StageResult.Kind.ANALYSIS, analysis(List.of("Measure it.")))
                                 .text())
                 .as("the body with the result in it, every other byte as it was")
                 .isEqualTo(ANALYZED);
         assertThat(
                         BodySections.read(BODY.replace("\n", "\r\n"))
                                 .withResult(
-                                        WorkRule.Result.ANALYSIS, analysis(List.of("Measure it.")))
+                                        StageResult.Kind.ANALYSIS, analysis(List.of("Measure it.")))
                                 .text())
                 .as("a body GitHub keeps with CRLF keeps them in every line")
                 .isEqualTo(ANALYZED.replace("\n", "\r\n"));
@@ -311,13 +310,13 @@ class BodySectionsTest {
         // Harm: an estimate dropping the checks an analysis left open, so they read as done.
         assertThat(
                         BodySections.read(BODY)
-                                .withResult(WorkRule.Result.ESTIMATE, analysis(List.of()))
+                                .withResult(StageResult.Kind.ESTIMATE, analysis(List.of()))
                                 .part(BodySections.Part.TO_BE_CHECKED))
                 .as("the open checks after an estimate")
                 .contains("- Old check.");
         assertThat(
                         BodySections.read(BODY)
-                                .withResult(WorkRule.Result.ANALYSIS, analysis(List.of()))
+                                .withResult(StageResult.Kind.ANALYSIS, analysis(List.of()))
                                 .text())
                 .as("an analysis that finds nothing left to check removes the section")
                 .doesNotContain("## To be checked")
@@ -333,7 +332,7 @@ class BodySectionsTest {
 
         assertThat(
                         BodySections.read(sparse)
-                                .withResult(WorkRule.Result.ANALYSIS, analysis(List.of()))
+                                .withResult(StageResult.Kind.ANALYSIS, analysis(List.of()))
                                 .text())
                 .as("each part in its place")
                 .isEqualTo(
@@ -476,7 +475,7 @@ class BodySectionsTest {
             assertThatThrownBy(
                             () ->
                                     read.withResult(
-                                            WorkRule.Result.ANALYSIS, analysis(List.of("Check."))))
+                                            StageResult.Kind.ANALYSIS, analysis(List.of("Check."))))
                     .as("a result written into %s", each.getKey())
                     .isInstanceOf(BodySections.Ambiguous.class);
             assertThatThrownBy(() -> read.without(BodySections.Part.TO_BE_CHECKED))
@@ -630,7 +629,7 @@ class BodySectionsTest {
                 BodySections.read(
                         "Covers.\n\n<!-- `example\n## Plan\n` -->\n\n## Acceptance\n\n- A\n");
         assertThat(body.ambiguity()).as("a heading inside a real HTML comment").isPresent();
-        assertThatThrownBy(() -> body.withResult(WorkRule.Result.ANALYSIS, analysis(List.of())))
+        assertThatThrownBy(() -> body.withResult(StageResult.Kind.ANALYSIS, analysis(List.of())))
                 .as("a result must not overwrite a heading hidden in a real comment")
                 .isInstanceOf(BodySections.Ambiguous.class);
     }
@@ -643,7 +642,8 @@ class BodySectionsTest {
                 .as("the heading after code")
                 .contains("- Old.");
         final BodySections written =
-                body.withResult(WorkRule.Result.ANALYSIS, result("- New.", List.of("Measure it.")));
+                body.withResult(
+                        StageResult.Kind.ANALYSIS, result("- New.", List.of("Measure it.")));
         assertThat(written.part(BodySections.Part.PLAN))
                 .as("the stage result's plan")
                 .contains("- New.");

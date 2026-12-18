@@ -3,10 +3,11 @@ package org.fuin.porelo.planner.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
+import java.util.Set;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
@@ -72,6 +73,34 @@ public final class WorkRules {
     }
 
     /**
+     * Where building ends: for each state the building rule works in, the rule's {@code then} and
+     * {@code done}.
+     *
+     * @param workflow the board's workflow
+     * @param work the project's work rules
+     * @return the states building ends in by the state it is done in, empty without such a rule
+     */
+    public static Map<String, Set<String>> buildingEnds(final Workflow workflow, final Work work) {
+        final Map<String, Set<String>> ends = new LinkedHashMap<>();
+        check(workflow, work)
+                .rules()
+                .forEach(
+                        (state, rule) -> {
+                            if (rule.result() == null
+                                    && rule.role().pushesWork()
+                                    && WorkProposal.blockersHoldIn(workflow, work, state)) {
+                                final Set<String> led = new LinkedHashSet<>();
+                                led.add(rule.done());
+                                if (rule.then() != null) {
+                                    led.add(rule.then());
+                                }
+                                ends.put(state, Set.copyOf(led));
+                            }
+                        });
+        return ends;
+    }
+
+    /**
      * The faults a rule has on its own: its states unknown, or its own state not marked working.
      */
     private static List<String> own(
@@ -129,7 +158,7 @@ public final class WorkRules {
                                             + rule.role().end().words()));
         }
         // An issue not ready goes back where it came from, so there is one place, open and idle.
-        if (rule.result() == WorkRule.Result.READINESS) {
+        if (rule.result() == StageResult.Kind.READINESS) {
             if (rule.from().size() != 1) {
                 faults.add(at + "a readiness check names exactly one from state");
             } else if (workflow.closed().contains(rule.from().getFirst())
@@ -152,7 +181,7 @@ public final class WorkRules {
         if (workflow.working().contains(rule.done())) {
             faults.add(at + "done '" + rule.done() + "' is a working state");
         }
-        if (rule.result() == WorkRule.Result.READINESS
+        if (rule.result() == StageResult.Kind.READINESS
                 && workflow.working().contains(rule.from().getFirst())) {
             faults.add(at + "from '" + rule.from().getFirst() + "' is a working state");
         }

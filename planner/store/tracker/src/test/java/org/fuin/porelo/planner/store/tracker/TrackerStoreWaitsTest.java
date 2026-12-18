@@ -15,7 +15,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
@@ -43,7 +42,6 @@ class TrackerStoreWaitsTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("example-lib")),
                     Map.of(),
                     Map.of());
@@ -109,7 +107,6 @@ class TrackerStoreWaitsTest {
                         WORKFLOW,
                         List.of(),
                         List.of(issue),
-                        new Work(Map.of(), List.of()),
                         CONFIG.repositories()),
                 Map.of("example-lib#3", item),
                 CONFIG,

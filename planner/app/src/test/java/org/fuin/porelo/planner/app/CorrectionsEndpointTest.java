@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Correction;
 import org.fuin.porelo.planner.store.Issue;
@@ -19,8 +21,6 @@ import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.AfterEach;
@@ -33,6 +33,23 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** A warning's correction as the window reads, previews and confirms it. */
 class CorrectionsEndpointTest {
+
+    /** The project's work rules. */
+    private Work work =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.STORY,
+                                    List.of("AGENT"),
+                                    "Build it.",
+                                    Map.of("claude", "claude-opus-5-5"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
@@ -91,21 +108,7 @@ class CorrectionsEndpointTest {
                                 List.of(),
                                 null,
                                 null,
-                                "")),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        WorkRule.Per.STORY,
-                                        List.of("AGENT"),
-                                        "Build it.",
-                                        Map.of("claude", "claude-opus-5-5"),
-                                        Roles.forRule(null, null))),
-                        List.of()));
+                                "")));
     }
 
     @BeforeEach
@@ -162,7 +165,6 @@ class CorrectionsEndpointTest {
                                         current.workflow(),
                                         current.stories(),
                                         current.issues(),
-                                        current.work(),
                                         current.repositories());
                         return current;
                     }
@@ -183,7 +185,7 @@ class CorrectionsEndpointTest {
                         return current;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = new Projects(Openers.ruled(() -> store, () -> work));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -328,7 +330,6 @@ class CorrectionsEndpointTest {
                                                                         List.of(
                                                                                 "Backlog",
                                                                                 "Review")))))),
-                        plain.work(),
                         plain.repositories());
         post(
                         "corrections/preview",
@@ -439,20 +440,12 @@ class CorrectionsEndpointTest {
     @Test
     void aFaultInTheWorkRulesRefusesNoPreviewOfACorrection() throws Exception {
         // Harm: one bad line in the work rules keeps the person from setting an item right.
-        final Board read = current;
         final String sound =
                 post("corrections/preview", asked("Review") + "}")
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
-        current =
-                new Board(
-                        read.revision(),
-                        read.workflow(),
-                        read.stories(),
-                        read.issues(),
-                        new Work(Map.of(), List.of("stories/work.yml: not YAML")),
-                        read.repositories());
+        work = new Work(Map.of(), List.of("stories/work.yml: not YAML"));
 
         assertThat(
                         post("corrections/preview", asked("Review") + "}")

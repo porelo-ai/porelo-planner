@@ -48,7 +48,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TopicLabels;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.BodySections;
@@ -898,7 +897,7 @@ class BatchesTest {
                         60,
                         List.of(),
                         List.of());
-        final StageResult result = new StageResult(WorkRule.Result.ESTIMATE, List.of(given));
+        final StageResult result = new StageResult(StageResult.Kind.ESTIMATE, List.of(given));
         final StageEntry entry =
                 new StageEntry("k1", "plan", "ok", "agent", null, null, 12.5, 0, Map.of());
         final BatchesRig.Plans plans = plans(ref);
@@ -930,7 +929,7 @@ class BatchesTest {
         final StageResult.Verdict verdict =
                 new StageResult.Verdict(ref.value(), "Doing", "Backlog", "It names no plan");
         final StageResult result =
-                new StageResult(WorkRule.Result.READINESS, List.of(), List.of(verdict));
+                new StageResult(StageResult.Kind.READINESS, List.of(), List.of(verdict));
 
         final Batch batch = only(plans(ref).planResult(result, null));
 

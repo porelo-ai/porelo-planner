@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanMakers;
@@ -19,8 +21,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +39,23 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The plan's events are read since a revision, each with its maker and reason. */
 class PlanEventsHttpTest {
+
+    /** The project's work rules. */
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -81,7 +98,7 @@ class PlanEventsHttpTest {
         states.put("AA2", "Backlog");
         states.put("AA3", "Backlog");
         board = board();
-        projects = new Projects((project, repository, branch) -> store());
+        projects = new Projects(Openers.ruled(() -> store(), () -> RULES));
         projects.put("project", "https://example.org/p/project.git", null);
         serve();
     }
@@ -207,20 +224,6 @@ class PlanEventsHttpTest {
                                 "Description",
                                 null)),
                 issues,
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        WorkRule.Per.REPOSITORY,
-                                        List.of("AGENT"),
-                                        "Build {story}: {issues}; {tasks}",
-                                        Map.of("codex", "model-a"),
-                                        Roles.forRule(null, null))),
-                        List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
     }
 
@@ -263,7 +266,7 @@ class PlanEventsHttpTest {
         changes.close();
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         final WorkRecord first = new WorkRecord(environment, false);
-        projects = new Projects((project, repository, branch) -> store(), first);
+        projects = new Projects(Openers.ruled(() -> store(), () -> RULES), first);
         projects.put("project", "https://example.org/p/project.git", null);
         serve();
         released("ST1");
@@ -284,7 +287,7 @@ class PlanEventsHttpTest {
 
         final WorkRecord second = new WorkRecord(environment, false);
         try {
-            projects = new Projects((project, repository, branch) -> store(), second);
+            projects = new Projects(Openers.ruled(() -> store(), () -> RULES), second);
             projects.put("project", "https://example.org/p/project.git", null);
             serve();
             List<JsonNode> moved = List.of();

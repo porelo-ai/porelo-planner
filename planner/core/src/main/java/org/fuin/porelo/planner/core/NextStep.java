@@ -10,9 +10,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -53,6 +51,15 @@ public final class NextStep {
          */
         public Role role() {
             return rule.role();
+        }
+
+        /**
+         * Answers the name of the offer's role, for a reader that needs no more of the rule.
+         *
+         * @return the role's name
+         */
+        public String roleName() {
+            return role().name();
         }
 
         /**
@@ -250,12 +257,13 @@ public final class NextStep {
      */
     public static Result after(
             final Board board,
+            final Work work,
             final Binding binding,
             final WorkEnds.Judgment judgment,
             final Map<String, Progress> previous,
             final String comment,
             final Build ended) {
-        return after(board, binding, judgment, previous, comment, true, "", null, ended);
+        return after(board, work, binding, judgment, previous, comment, true, "", null, ended);
     }
 
     /**
@@ -264,6 +272,7 @@ public final class NextStep {
      */
     public static Result resume(
             final Board board,
+            final Work work,
             final Binding binding,
             final Map<String, Progress> previous,
             final String comment,
@@ -280,11 +289,21 @@ public final class NextStep {
                                                 .findings())
                         : new WorkEnds.Done();
         return after(
-                board, binding, judgment, previous, comment, false, operatorWords, rework, ended);
+                board,
+                work,
+                binding,
+                judgment,
+                previous,
+                comment,
+                false,
+                operatorWords,
+                rework,
+                ended);
     }
 
     private static Result after(
             final Board board,
+            final Work work,
             final Binding binding,
             final WorkEnds.Judgment judgment,
             final Map<String, Progress> previous,
@@ -391,8 +410,7 @@ public final class NextStep {
                                 + " leads, is no state of the workflow");
                 continue;
             }
-            final WorkRule next =
-                    WorkRules.check(board.workflow(), board.work()).rules().get(target);
+            final WorkRule next = WorkRules.check(board.workflow(), work).rules().get(target);
             final boolean working =
                     board.workflow().working().contains(target)
                             || target.equals(binding.rule().then())
@@ -421,7 +439,7 @@ public final class NextStep {
                         "the rule " + target + " takes no work from " + issue.state());
                 continue;
             }
-            if (waitsForChildren(board, issue, target)) {
+            if (waitsForChildren(board, work, issue, target)) {
                 deferred.add(id);
                 continue;
             }
@@ -486,6 +504,7 @@ public final class NextStep {
      * waiting for its children, gets none here.
      *
      * @param board the board as it stands
+     * @param work the project's work rules
      * @param binding the build's binding
      * @param previous the run's progress
      * @param comment the run's comment
@@ -494,6 +513,7 @@ public final class NextStep {
      */
     public static Result landed(
             final Board board,
+            final Work work,
             final Binding binding,
             final Map<String, Progress> previous,
             final String comment,
@@ -502,7 +522,7 @@ public final class NextStep {
         final List<Planned> tasks = new ArrayList<>();
         final Map<String, String> unavailable = new LinkedHashMap<>();
         final String target = successState(binding.rule());
-        final WorkRule next = WorkRules.check(board.workflow(), board.work()).rules().get(target);
+        final WorkRule next = WorkRules.check(board.workflow(), work).rules().get(target);
         final boolean owned = owns(board, binding);
         // As at a build's end, a reading the build's state leads to must have a sound rule.
         final boolean reading =
@@ -806,8 +826,8 @@ public final class NextStep {
 
     /** Holds a parent until its open children have participated in the same transition. */
     public static boolean waitsForChildren(
-            final Board board, final Issue issue, final String target) {
-        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), board.work()).rules();
+            final Board board, final Work work, final Issue issue, final String target) {
+        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), work).rules();
         final WorkRule source = rules.get(issue.state());
         for (final Issue child : BoardIndex.of(board).children(issue.id())) {
             if (!issue.repository().equals(child.repository())

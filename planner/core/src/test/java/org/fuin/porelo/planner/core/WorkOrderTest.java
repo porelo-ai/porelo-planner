@@ -16,11 +16,10 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -30,17 +29,21 @@ class WorkOrderTest {
     @Test
     void acceptingDefaultsOnlyReturnsTasksAndLeavesTheBoardAndRevisionAlone() {
         // Preparing work must neither move a story nor create a run without the window.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final Board before =
                 new Board(
                         board.revision(),
                         board.workflow(),
                         board.stories(),
                         board.issues(),
-                        board.work(),
                         board.repositories());
         final WorkOrder order =
-                WorkOrder.accept(board, "ST1", "Building", decision(board, null, null, null, null));
+                WorkOrder.accept(
+                        board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                        "ST1",
+                        "Building",
+                        decision(board, null, null, null, null));
         assertThat(order.tasks())
                 .as("two mains and one open builder")
                 .extracting(Roles::duty)
@@ -81,15 +84,11 @@ class WorkOrderTest {
     void anAnalysisIsGivenEachIssuesTextAndAskedForItsResultAlone() {
         final WorkOrder order =
                 WorkOrder.accept(
-                        analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY)),
+                        WorkProposalTest.board(),
+                        analysis(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                         "ST1",
                         "Building",
-                        decision(
-                                analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY)),
-                                null,
-                                null,
-                                null,
-                                null));
+                        decision(WorkProposalTest.board(), null, null, null, null));
         final WorkOrder.Task main = order.tasks().getFirst();
         assertThat(main.result()).as("the analysis's result file").isEqualTo("analysis.json");
         assertThat(main.given())
@@ -120,15 +119,11 @@ class WorkOrderTest {
     void workThatPushesIsGivenNoFileAndAskedForNoResult() {
         final WorkOrder order =
                 WorkOrder.accept(
-                        WorkProposalTest.board(WorkRule.Per.REPOSITORY),
+                        WorkProposalTest.board(),
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building",
-                        decision(
-                                WorkProposalTest.board(WorkRule.Per.REPOSITORY),
-                                null,
-                                null,
-                                null,
-                                null));
+                        decision(WorkProposalTest.board(), null, null, null, null));
         assertThat(order.tasks())
                 .as("no task of a build hands back a result or is given a file")
                 .allSatisfy(
@@ -145,19 +140,17 @@ class WorkOrderTest {
     // task owns, for a stage of a project a tracker keeps, and from being handed any for another.
     @Test
     void aStageOfATrackedProjectNamesEveryIssueItOwnsWithTheOwnerAndTheStagesPhase() {
-        for (final WorkRule.Result result :
-                java.util.Arrays.asList(null, WorkRule.Result.ANALYSIS)) {
+        for (final StageResult.Kind result :
+                java.util.Arrays.asList(null, StageResult.Kind.ANALYSIS)) {
             final List<WorkOrder.Task> tasks =
                     WorkOrder.accept(
-                                    tracked("Example-Org", result, true),
+                                    tracked("Example-Org", true),
+                                    handingBack(
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                            result),
                                     "project#1",
                                     "Building",
-                                    decision(
-                                            tracked("Example-Org", result, true),
-                                            null,
-                                            null,
-                                            null,
-                                            null))
+                                    decision(tracked("Example-Org", true), null, null, null, null))
                             .tasks();
             assertThat(tasks)
                     .as(
@@ -187,11 +180,12 @@ class WorkOrderTest {
         }
         assertThat(
                         WorkOrder.accept(
-                                        tracked("Example-Org", null, false),
+                                        tracked("Example-Org", false),
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "project#1",
                                         "Building",
                                         decision(
-                                                tracked("Example-Org", null, false),
+                                                tracked("Example-Org", false),
                                                 null,
                                                 null,
                                                 null,
@@ -204,10 +198,11 @@ class WorkOrderTest {
                 .containsExactly("Building");
         assertThat(
                         WorkOrder.accept(
-                                        tracked(null, null, true),
+                                        tracked(null, true),
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "project#1",
                                         "Building",
-                                        decision(tracked(null, null, true), null, null, null, null))
+                                        decision(tracked(null, true), null, null, null, null))
                                 .tasks())
                 .as("a project no tracker keeps names no parameters")
                 .extracting(WorkOrder.Task::parameters)
@@ -219,8 +214,9 @@ class WorkOrderTest {
     // never told of.
     @Test
     void aTaskOwningMoreIssuesThanStartTakesOfOneParameterIsRefusedNotCut() {
-        final Board board = tracked("Example-Org", null, true);
-        final WorkRule rule = board.work().rules().get("Building");
+        final Board board = tracked("Example-Org", true);
+        final WorkRule rule =
+                WorkProposalTest.rules(WorkRule.Per.REPOSITORY).rules().get("Building");
         final List<String> owned = new ArrayList<>();
         for (int i = 1; i <= 17; i++) {
             owned.add("alpha#" + i);
@@ -257,8 +253,9 @@ class WorkOrderTest {
     // issue.
     @Test
     void aDiscussionNamesNoParametersEvenOnATrackedProject() {
-        final Board board = tracked("Example-Org", null, true);
-        final WorkRule rule = board.work().rules().get("Building");
+        final Board board = tracked("Example-Org", true);
+        final WorkRule rule =
+                WorkProposalTest.rules(WorkRule.Per.REPOSITORY).rules().get("Building");
         final WorkOrder.Task discussion =
                 new WorkOrder.Task(
                         "alpha",
@@ -331,26 +328,18 @@ class WorkOrderTest {
     void everyTaskAsksForScreeningWhetherItIsGivenFilesOrNot() {
         final WorkOrder order =
                 WorkOrder.accept(
-                        analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY)),
+                        WorkProposalTest.board(),
+                        analysis(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                         "ST1",
                         "Building",
-                        decision(
-                                analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY)),
-                                null,
-                                null,
-                                null,
-                                null));
+                        decision(WorkProposalTest.board(), null, null, null, null));
         final WorkOrder plain =
                 WorkOrder.accept(
-                        WorkProposalTest.board(WorkRule.Per.REPOSITORY),
+                        WorkProposalTest.board(),
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building",
-                        decision(
-                                WorkProposalTest.board(WorkRule.Per.REPOSITORY),
-                                null,
-                                null,
-                                null,
-                                null));
+                        decision(WorkProposalTest.board(), null, null, null, null));
         assertThat(order.tasks())
                 .as("a stage given files")
                 .allSatisfy(
@@ -368,12 +357,7 @@ class WorkOrderTest {
     }
 
     /** A board a tracker of the owner given keeps, or none when it is null. */
-    private static Board tracked(
-            final @Nullable String owner,
-            final WorkRule.@Nullable Result result,
-            final boolean phased) {
-        final WorkRule rule =
-                WorkProposalTest.board(WorkRule.Per.REPOSITORY).work().rules().get("Building");
+    private static Board tracked(final @Nullable String owner, final boolean phased) {
         return new Board(
                 new Revision("board@1"),
                 new Workflow(
@@ -402,22 +386,6 @@ class WorkOrderTest {
                                 "alpha#3", "alpha", "Child", "Backlog", "alpha#2", "Keep it."),
                         WorkProposalTest.issue(
                                 "alpha#4", "alpha", "Other", "Backlog", null, "Other holds.")),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        rule.from(),
-                                        rule.done(),
-                                        rule.then(),
-                                        rule.blocked(),
-                                        rule.per(),
-                                        rule.modes(),
-                                        rule.order(),
-                                        rule.models(),
-                                        rule.risks(),
-                                        result,
-                                        Roles.forRule(rule.blocked(), result))),
-                        List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")),
                 List.of(),
                 owner);
@@ -426,7 +394,7 @@ class WorkOrderTest {
     // Prevents a task that reads half an issue: a text over the bound refuses the start.
     @Test
     void anIssueTextOverTheBoundRefusesTheStage() {
-        final Board board = analysis(WorkProposalTest.board(WorkRule.Per.REPOSITORY));
+        final Board board = WorkProposalTest.board();
         final List<Issue> issues = new ArrayList<>();
         for (final Issue issue : board.issues()) {
             issues.add(
@@ -446,12 +414,12 @@ class WorkOrderTest {
                         board.workflow(),
                         board.stories(),
                         issues,
-                        board.work(),
                         board.repositories());
         assertThatThrownBy(
                         () ->
                                 WorkOrder.accept(
                                         large,
+                                        analysis(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                                         "ST1",
                                         "Building",
                                         decision(large, null, null, null, null)))
@@ -460,31 +428,30 @@ class WorkOrderTest {
                 .hasMessageContaining("AA1");
     }
 
-    /** The board with its Building rule handing back an analysis instead of pushing. */
-    static Board analysis(final Board board) {
-        final WorkRule rule = board.work().rules().get("Building");
-        return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                board.issues(),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        rule.from(),
-                                        rule.done(),
-                                        rule.then(),
-                                        rule.blocked(),
-                                        rule.per(),
-                                        rule.modes(),
-                                        rule.order(),
-                                        rule.models(),
-                                        rule.risks(),
-                                        WorkRule.Result.ANALYSIS,
-                                        Roles.forRule(rule.blocked(), WorkRule.Result.ANALYSIS))),
-                        List.of()),
-                board.repositories());
+    /** The rules with the one for Building handing back an analysis instead of pushing. */
+    static Work analysis(final Work work) {
+        return handingBack(work, StageResult.Kind.ANALYSIS);
+    }
+
+    /** The rules with the one for Building handing back the result given, or pushing without. */
+    private static Work handingBack(final Work work, final StageResult.@Nullable Kind result) {
+        final WorkRule rule = work.rules().get("Building");
+        return new Work(
+                Map.of(
+                        "Building",
+                        new WorkRule(
+                                rule.from(),
+                                rule.done(),
+                                rule.then(),
+                                rule.blocked(),
+                                rule.per(),
+                                rule.modes(),
+                                rule.order(),
+                                rule.models(),
+                                rule.risks(),
+                                result,
+                                Roles.forRule(rule.blocked(), result))),
+                List.of());
     }
 
     @Test
@@ -492,15 +459,11 @@ class WorkOrderTest {
         // Grouping story work must not send builders into a checkout that lacks their sub-issue.
         final WorkOrder order =
                 WorkOrder.accept(
-                        WorkProposalTest.board(WorkRule.Per.STORY),
+                        WorkProposalTest.board(),
+                        WorkProposalTest.rules(WorkRule.Per.STORY),
                         "ST1",
                         "Building",
-                        decision(
-                                WorkProposalTest.board(WorkRule.Per.STORY),
-                                null,
-                                null,
-                                null,
-                                null));
+                        decision(WorkProposalTest.board(), null, null, null, null));
         assertThat(order.tasks().getFirst().repository())
                 .as("story main uses the repository the rule names")
                 .isEqualTo("alpha");
@@ -515,14 +478,20 @@ class WorkOrderTest {
     @Test
     void droppingAHelperGivesItsBriefToTheMainAndChangingUsesOnlyAnOfferedPair() {
         // Dropped work must not vanish and replacement work needs an explicit reviewed choice.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building")
+                        .repositories();
         final List<WorkProposal.Repository> dropped =
                 changed(proposed, sub -> sub(sub, "DROP", sub.agent(), sub.model()));
         final WorkOrder order =
                 WorkOrder.accept(
                         board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building",
                         decision(
@@ -543,6 +512,7 @@ class WorkOrderTest {
         final WorkOrder replacement =
                 WorkOrder.accept(
                         board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building",
                         decision(board, replaced, "Use the other model.", null, null));
@@ -560,13 +530,14 @@ class WorkOrderTest {
     @Test
     void aDecisionOverAChangedStoryIsRefusedBeforeRecordedRunningWork() {
         // Harm: a repeated or outdated acceptance authorizes duplicate work.
-        final Board board = WorkProposalTest.board(WorkRule.Per.STORY);
+        final Board board = WorkProposalTest.board();
         final WorkProposal.RunningWork running =
                 story -> List.of("recorded-main", "recorded-builder");
         assertThatThrownBy(
                         () ->
                                 WorkOrder.accept(
                                         board,
+                                        WorkProposalTest.rules(WorkRule.Per.STORY),
                                         "ST1",
                                         "Building",
                                         new WorkOrder.Decision(
@@ -588,6 +559,7 @@ class WorkOrderTest {
                         () ->
                                 WorkOrder.accept(
                                         board,
+                                        WorkProposalTest.rules(WorkRule.Per.STORY),
                                         "ST1",
                                         "Building",
                                         decision(board, null, null, null, null),
@@ -606,9 +578,14 @@ class WorkOrderTest {
     @Test
     void immutableProposalFactsCannotBeChangedThroughTheBody() {
         // Echoed proposal fields must not become unreviewed prompt or identity input.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building")
+                        .repositories();
         final WorkProposal.Repository repo = proposed.getFirst();
         final WorkProposal.Main main = repo.main();
         for (final WorkProposal.Main forged :
@@ -714,6 +691,7 @@ class WorkOrderTest {
                             () ->
                                     WorkOrder.accept(
                                             board,
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                             "ST1",
                                             "Building",
                                             decision(
@@ -741,9 +719,14 @@ class WorkOrderTest {
     @Test
     void everyRepositoryAndAssignmentMustBeChosenExactlyOnce() {
         // Missing, duplicate or added participants would lose work or authorize extra tasks.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building")
+                        .repositories();
         final WorkProposal.Repository repo = proposed.getFirst();
         refused(board, List.of(), "");
         refused(board, List.of(repo, repo), "");
@@ -776,9 +759,14 @@ class WorkOrderTest {
     @Test
     void unknownChoicesAndUnreviewedOrUnofferedReplacementsAreRefused() {
         // Changing a worker without review or beyond the rule bypasses the operator's decision.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building")
+                        .repositories();
         for (final String choice : List.of("CHANGE", "DROP")) {
             refused(
                     board,
@@ -795,6 +783,7 @@ class WorkOrderTest {
                         () ->
                                 WorkOrder.accept(
                                         board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building",
                                         new WorkOrder.Decision(
@@ -811,12 +800,18 @@ class WorkOrderTest {
     @Test
     void anyPlainModelOfAnOfferedAgentIsTakenAndCarriedIntoTheOrder() {
         // Prevents a person who needs another model of an offered agent from starting the work.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building")
+                        .repositories();
         final WorkOrder order =
                 WorkOrder.accept(
                         board,
+                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                         "ST1",
                         "Building",
                         decision(
@@ -839,9 +834,14 @@ class WorkOrderTest {
     void anAgentTheRuleDoesNotNameOrAModelThatIsNoPlainNameIsRefused() {
         // Prevents an agent the rule never allowed, or a model name no Start can carry, from
         // reaching a task.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building")
+                        .repositories();
         refused(board, withMain(proposed, "unknown", "large"), "");
         refused(board, changed(proposed, sub -> sub(sub, "CHANGE", "unknown", "large")), "Chosen.");
         for (final String unsound :
@@ -857,13 +857,14 @@ class WorkOrderTest {
     @Test
     void limitsAreBoundedIntegersForDistinctProposedIssues() {
         // Invalid limits can bypass the reading stop or keep work running indefinitely.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         for (final Number invalid :
                 List.<Number>of(0, -1, 11, new BigDecimal("1.5"), 2.0, Double.NaN)) {
             assertThatThrownBy(
                             () ->
                                     WorkOrder.accept(
                                             board,
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                             "ST1",
                                             "Building",
                                             decision(board, null, null, invalid, null)))
@@ -873,6 +874,7 @@ class WorkOrderTest {
                             () ->
                                     WorkOrder.accept(
                                             board,
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                             "ST1",
                                             "Building",
                                             decision(
@@ -893,6 +895,7 @@ class WorkOrderTest {
                             () ->
                                     WorkOrder.accept(
                                             board,
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                             "ST1",
                                             "Building",
                                             decision(board, null, null, null, invalid)))
@@ -903,6 +906,7 @@ class WorkOrderTest {
                         () ->
                                 WorkOrder.accept(
                                         board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building",
                                         decision(board, null, "x".repeat(4001), null, null)))
@@ -911,6 +915,7 @@ class WorkOrderTest {
         assertThat(
                         WorkOrder.accept(
                                 board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                 "ST1",
                                 "Building",
                                 decision(
@@ -926,9 +931,14 @@ class WorkOrderTest {
     @Test
     void inlinePlaceholdersKeepEveryOccurrenceOfIssueTextInsideItsFence() {
         // An inline order suffix must not expose repository instructions as trusted prompt text.
-        final Board board = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board board = WorkProposalTest.board();
         final String prompt =
-                WorkOrder.accept(board, "ST1", "Building", decision(board, null, null, null, null))
+                WorkOrder.accept(
+                                board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                "ST1",
+                                "Building",
+                                decision(board, null, null, null, null))
                         .tasks()
                         .getFirst()
                         .prompt();
@@ -958,7 +968,7 @@ class WorkOrderTest {
     @Test
     void repositoryTextIsFencedAndCannotIntroduceMorePlaceholderExpansion() {
         // Issue text must not impersonate an order or expand placeholders into unrelated work.
-        final Board original = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board original = WorkProposalTest.board();
         final List<Issue> issues = new ArrayList<>(original.issues());
         issues.set(
                 0,
@@ -975,11 +985,11 @@ class WorkOrderTest {
                         original.workflow(),
                         original.stories(),
                         issues,
-                        original.work(),
                         original.repositories());
         final String prompt =
                 WorkOrder.accept(
                                 board,
+                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                 "ST1",
                                 "Building",
                                 decision(board, null, "Operator instruction", null, null))
@@ -1001,7 +1011,7 @@ class WorkOrderTest {
     @Test
     void oversizedBriefsAndUtf8PromptsAreRefusedWithoutTruncation() {
         // Truncation could silently remove acceptance criteria or instructions.
-        final Board original = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board original = WorkProposalTest.board();
         final List<Issue> issues = new ArrayList<>(original.issues());
         issues.set(
                 0, WorkProposalTest.issue("AA1", "alpha", "x".repeat(4001), "Backlog", null, ""));
@@ -1011,12 +1021,18 @@ class WorkOrderTest {
                         original.workflow(),
                         original.stories(),
                         issues,
-                        original.work(),
                         original.repositories());
-        assertThatThrownBy(() -> WorkProposal.propose(largeBrief, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        largeBrief,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                        "ST1",
+                                        "Building"))
                 .as("a brief cannot exceed the bound")
                 .isInstanceOf(WorkRefusal.class);
-        final WorkRule rule = original.work().rules().get("Building");
+        final WorkRule rule =
+                WorkProposalTest.rules(WorkRule.Per.REPOSITORY).rules().get("Building");
         final WorkRule large =
                 new WorkRule(
                         rule.from(),
@@ -1028,6 +1044,7 @@ class WorkOrderTest {
                         "Complete each issue.",
                         rule.models(),
                         Roles.forRule(null, null));
+        final Work longOrder = new Work(Map.of("Building", large), List.of());
         final List<Issue> manyIssues = new ArrayList<>();
         for (int index = 1; index <= 12; index++) {
             manyIssues.add(
@@ -1049,10 +1066,9 @@ class WorkOrderTest {
                                         "",
                                         null)),
                         manyIssues,
-                        new Work(Map.of("Building", large), List.of()),
                         original.repositories());
         assertThat(
-                        WorkProposal.propose(largePrompt, "ST1", "Building")
+                        WorkProposal.propose(largePrompt, longOrder, "ST1", "Building")
                                 .repositories()
                                 .getFirst()
                                 .issues())
@@ -1065,6 +1081,7 @@ class WorkOrderTest {
                         () ->
                                 WorkOrder.accept(
                                         largePrompt,
+                                        longOrder,
                                         "ST1",
                                         "Building",
                                         decision(largePrompt, null, null, null, null)))
@@ -1084,11 +1101,15 @@ class WorkOrderTest {
         // A window choosing the rule's light model for work that can do harm would bypass harm's
         // choice; an effort lost on the way would start it without the care the rule names.
         final Board board =
-                WorkProposalTest.risked(
-                        WorkProposalTest.board(WorkRule.Per.REPOSITORY),
-                        Map.of("AA1.1", Risk.HARM));
+                WorkProposalTest.risked(WorkProposalTest.board(), Map.of("AA1.1", Risk.HARM));
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(
+                                board,
+                                WorkProposalTest.risked(
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
+                                "ST1",
+                                "Building")
+                        .repositories();
         final WorkProposal.Repository first = proposed.getFirst();
         final WorkProposal.Main main = first.main();
         refused(
@@ -1106,6 +1127,7 @@ class WorkOrderTest {
         final WorkOrder order =
                 WorkOrder.accept(
                         board,
+                        WorkProposalTest.risked(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                         "ST1",
                         "Building",
                         decision(
@@ -1143,10 +1165,11 @@ class WorkOrderTest {
         // window said it starts none.
         final Board board = harmBoard();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(board, harmRules(), "ST1", "Building").repositories();
         assertThat(
                         WorkOrder.accept(
                                         board,
+                                        harmRules(),
                                         "ST1",
                                         "Building",
                                         decision(
@@ -1163,6 +1186,7 @@ class WorkOrderTest {
         assertThat(
                         WorkOrder.accept(
                                         board,
+                                        harmRules(),
                                         "ST1",
                                         "Building",
                                         decision(
@@ -1183,12 +1207,13 @@ class WorkOrderTest {
         // A name reaching the window's Start unchecked.
         final Board board = harmBoard();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(board, harmRules(), "ST1", "Building").repositories();
         for (final String unsound :
                 List.of("", "  ", "high\nlow", "high ", "x".repeat(WorkRule.LONGEST + 1))) {
-            refused(board, mainEffort(proposed, unsound), "");
+            refused(board, harmRules(), mainEffort(proposed, unsound), "");
             refused(
                     board,
+                    harmRules(),
                     changed(proposed, sub -> effort(sub, "CHANGE", unsound)),
                     "Another effort.");
         }
@@ -1200,8 +1225,8 @@ class WorkOrderTest {
         // or with one nobody chose for it.
         final Board board = harmBoard();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
-        refused(board, changed(proposed, sub -> effort(sub, "KEEP", "low")), "");
+                WorkProposal.propose(board, harmRules(), "ST1", "Building").repositories();
+        refused(board, harmRules(), changed(proposed, sub -> effort(sub, "KEEP", "low")), "");
         assertThat(builder(board, changed(proposed, sub -> effort(sub, "KEEP", null)), ""))
                 .as("a kept helper sent back without an effort starts with the offer's")
                 .extracting(WorkOrder.Task::effort)
@@ -1225,7 +1250,7 @@ class WorkOrderTest {
         // A caller's words standing as the rule's reason for a model and effort.
         final Board board = harmBoard();
         final List<WorkProposal.Repository> proposed =
-                WorkProposal.propose(board, "ST1", "Building").repositories();
+                WorkProposal.propose(board, harmRules(), "ST1", "Building").repositories();
         final WorkProposal.Repository first = proposed.getFirst();
         final WorkProposal.Main main = first.main();
         final List<WorkProposal.Repository> forged =
@@ -1260,7 +1285,11 @@ class WorkOrderTest {
                         proposed.get(1));
         final WorkOrder order =
                 WorkOrder.accept(
-                        board, "ST1", "Building", decision(board, forged, null, null, null));
+                        board,
+                        harmRules(),
+                        "ST1",
+                        "Building",
+                        decision(board, forged, null, null, null));
         assertThat(order.repositories().getFirst().main().basis())
                 .as("the accepted main names the rule's choice")
                 .isEqualTo(main.basis());
@@ -1277,15 +1306,22 @@ class WorkOrderTest {
                 .isEqualTo("low");
     }
 
+    private static Work harmRules() {
+        return WorkProposalTest.risked(WorkProposalTest.rules(WorkRule.Per.REPOSITORY));
+    }
+
     private static Board harmBoard() {
-        return WorkProposalTest.risked(
-                WorkProposalTest.board(WorkRule.Per.REPOSITORY), Map.of("AA1.1", Risk.HARM));
+        return WorkProposalTest.risked(WorkProposalTest.board(), Map.of("AA1.1", Risk.HARM));
     }
 
     private static WorkOrder.Task builder(
             final Board board, final List<WorkProposal.Repository> repos, final String comment) {
         return WorkOrder.accept(
-                        board, "ST1", "Building", decision(board, repos, comment, null, null))
+                        board,
+                        harmRules(),
+                        "ST1",
+                        "Building",
+                        decision(board, repos, comment, null, null))
                 .tasks()
                 .stream()
                 .filter(task -> Roles.duty(task).equals("BUILDER"))
@@ -1392,10 +1428,19 @@ class WorkOrderTest {
 
     private static void refused(
             final Board board, final List<WorkProposal.Repository> repos, final String comment) {
+        refused(board, WorkProposalTest.rules(WorkRule.Per.REPOSITORY), repos, comment);
+    }
+
+    private static void refused(
+            final Board board,
+            final Work work,
+            final List<WorkProposal.Repository> repos,
+            final String comment) {
         assertThatThrownBy(
                         () ->
                                 WorkOrder.accept(
                                         board,
+                                        work,
                                         "ST1",
                                         "Building",
                                         decision(board, repos, comment, null, null)))
@@ -1411,7 +1456,7 @@ class WorkOrderTest {
     @Test
     void aStartOfAnIdNamingTwoStoriesIsRefusedWithWordsSayingSo() {
         // "No such story" for a story on the board twice sends the person looking for one.
-        final Board plain = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+        final Board plain = WorkProposalTest.board();
         final Story story =
                 plain.stories()
                         .getFirst()
@@ -1422,11 +1467,16 @@ class WorkOrderTest {
                         plain.workflow(),
                         List.of(story, story),
                         plain.issues(),
-                        plain.work(),
                         plain.repositories());
         final String words =
                 "ST1 names two stories; it can be neither worked nor moved until one id is changed.";
-        assertThatThrownBy(() -> WorkProposal.propose(board, "ST1", "Building"))
+        assertThatThrownBy(
+                        () ->
+                                WorkProposal.propose(
+                                        board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                        "ST1",
+                                        "Building"))
                 .as("the proposal")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessage(words)
@@ -1438,6 +1488,7 @@ class WorkOrderTest {
                         () ->
                                 WorkOrder.accept(
                                         board,
+                                        WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building",
                                         decision(board, null, null, null, null)))

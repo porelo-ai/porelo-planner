@@ -1,10 +1,12 @@
-package org.fuin.porelo.planner.store;
+package org.fuin.porelo.planner.core;
 
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StageResult.Kind;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,7 +39,7 @@ public record WorkRule(
         String order,
         Map<String, String> models,
         Map<Risk, ForRisk> risks,
-        @Nullable Result result,
+        @Nullable Kind result,
         Role role,
         @Nullable String repository) {
 
@@ -122,40 +124,9 @@ public record WorkRule(
             final String order,
             final Map<String, String> models,
             final Map<Risk, ForRisk> risks,
-            final @Nullable Result result,
+            final @Nullable Kind result,
             final Role role) {
         this(from, done, then, blocked, per, modes, order, models, risks, result, role, null);
-    }
-
-    /**
-     * What a stage hands back instead of pushing: a file of its result, which the planner saves
-     * through its store before the issue moves on.
-     */
-    public enum Result {
-        /** An analysis: each issue's plan, size and what is still to be checked. */
-        ANALYSIS("analysis.json"),
-        /** An estimate: each issue's size and minutes. */
-        ESTIMATE("estimate.json"),
-        /**
-         * A readiness check: whether each issue names a plan, a size and its blockers; a ready
-         * issue moves to the rule's done state, one not ready back to the rule's one from state.
-         */
-        READINESS("readiness.json");
-
-        private final String file;
-
-        Result(final String file) {
-            this.file = file;
-        }
-
-        /**
-         * Answers the plain name of the file the task writes its result to.
-         *
-         * @return the file's name, without a directory
-         */
-        public String file() {
-            return file;
-        }
     }
 
     /** Whether one task runs for the whole story or one for each of its repositories. */

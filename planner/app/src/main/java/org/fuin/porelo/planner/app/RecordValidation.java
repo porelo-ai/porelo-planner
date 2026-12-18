@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.StageOrder;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -23,8 +24,8 @@ import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -110,7 +111,7 @@ final class RecordValidation {
                                 }
                                 // The parts Start is handed are the rule's role's, and a role
                                 // the work rules would not load is none a record may hold.
-                                final org.fuin.porelo.planner.store.Role role =
+                                final org.fuin.porelo.planner.core.Role role =
                                         offer.arguments().role();
                                 if (role == null
                                         || !role.equals(offer.binding().role())
@@ -390,7 +391,7 @@ final class RecordValidation {
         final String result = task.result();
         final boolean stage =
                 result != null
-                        && java.util.Arrays.stream(WorkRule.Result.values())
+                        && java.util.Arrays.stream(StageResult.Kind.values())
                                 .anyMatch(kind -> kind.file().equals(result));
         if (result != null && (task.discussion() || !stage || task.reading())) {
             return false;

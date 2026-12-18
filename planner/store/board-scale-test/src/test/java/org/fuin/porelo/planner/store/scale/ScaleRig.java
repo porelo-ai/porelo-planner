@@ -28,7 +28,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -80,7 +79,6 @@ final class ScaleRig implements AutoCloseable {
                         "1",
                         ProjectRepository.named(List.of(REPOSITORY)),
                         WORKFLOW,
-                        new Work(Map.of(), List.of()),
                         "c0ffee0",
                         states -> states.isEmpty() ? null : states.getFirst(),
                         "fake",
@@ -91,7 +89,6 @@ final class ScaleRig implements AutoCloseable {
                         new ProjectRef(ORG, 1),
                         "c0ffee0",
                         WORKFLOW,
-                        project.work(),
                         project.repositories(),
                         Map.of(),
                         Map.of());

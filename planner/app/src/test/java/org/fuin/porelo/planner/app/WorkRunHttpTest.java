@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -21,8 +23,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -44,7 +44,7 @@ class WorkRunHttpTest {
     @BeforeEach
     void serveARealRunOverAFakeStore() {
         store = new Store();
-        projects = new Projects((p, r, b) -> store);
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -79,7 +79,7 @@ class WorkRunHttpTest {
         final WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
         durable.add(records);
-        projects = new Projects((p, r, b) -> store, records);
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work), records);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -414,7 +414,6 @@ class WorkRunHttpTest {
                                         "",
                                         null)),
                         List.of(manual, agents),
-                        store.board().work(),
                         org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
         final Snapshot none = new Snapshot(0, Map.of());
 
@@ -1350,7 +1349,6 @@ class WorkRunHttpTest {
                                         old.text(),
                                         old.worker(),
                                         old.risk())),
-                        board.work(),
                         board.repositories());
         final var refused =
                 call(
@@ -1532,6 +1530,9 @@ class WorkRunHttpTest {
     }
 
     private static final class Store implements PlanningStore {
+        /** The project's work rules. */
+        private volatile Work work;
+
         private Board current;
         private int saves = 1;
         private boolean unreachable;
@@ -1551,9 +1552,8 @@ class WorkRunHttpTest {
         /** Stands AA1 in Review, where the Reworking rule also takes work from. */
         private void reviewed() {
             final Issue old = current.issues().getFirst();
-            final WorkRule rework = current.work().rules().get("Reworking");
-            final Map<String, WorkRule> rules =
-                    new java.util.LinkedHashMap<>(current.work().rules());
+            final WorkRule rework = work.rules().get("Reworking");
+            final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(work.rules());
             rules.put(
                     "Reworking",
                     new WorkRule(
@@ -1566,6 +1566,7 @@ class WorkRunHttpTest {
                             rework.order(),
                             rework.models(),
                             rework.role()));
+            work = new Work(rules, List.of());
             current =
                     new Board(
                             current.revision(),
@@ -1591,7 +1592,6 @@ class WorkRunHttpTest {
                                             null,
                                             null,
                                             "")),
-                            new Work(rules, List.of()),
                             current.repositories());
         }
 
@@ -1621,7 +1621,6 @@ class WorkRunHttpTest {
                                     new Issue(
                                             "BB1", "beta", "Issue", "Review", null, List.of(), null,
                                             null, "")),
-                            current.work(),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("home", "alpha", "beta")));
         }
@@ -1639,7 +1638,6 @@ class WorkRunHttpTest {
                             current.workflow(),
                             current.stories(),
                             current.issues(),
-                            current.work(),
                             current.repositories());
             return current;
         }
@@ -1678,6 +1676,10 @@ class WorkRunHttpTest {
                             "Rework {issues}",
                             Map.of("codex", "model"),
                             Roles.forRule(null, null));
+            work =
+                    new Work(
+                            Map.of("Building", build, "Reading", read, "Reworking", rework),
+                            List.of());
             current =
                     new Board(
                             new Revision("r1"),
@@ -1705,9 +1707,6 @@ class WorkRunHttpTest {
                                     new Issue(
                                             "AA1", "alpha", "Issue", "Backlog", null, List.of(),
                                             null, null, "")),
-                            new Work(
-                                    Map.of("Building", build, "Reading", read, "Reworking", rework),
-                                    List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }
@@ -1735,7 +1734,6 @@ class WorkRunHttpTest {
                                     new Issue(
                                             "AA2", "alpha", "Issue", "Backlog", null, List.of(),
                                             null, null, "")),
-                            current.work(),
                             current.repositories());
         }
 
@@ -1783,7 +1781,6 @@ class WorkRunHttpTest {
                                                                             issue.worker()),
                                                             Risk.ORDINARY))
                                     .toList(),
-                            current.work(),
                             current.repositories());
             return current;
         }
@@ -1850,7 +1847,6 @@ class WorkRunHttpTest {
                                             "",
                                             writes.workers().getOrDefault(old.id(), old.worker()),
                                             Risk.ORDINARY)),
-                            current.work(),
                             current.repositories());
             return current;
         }

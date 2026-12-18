@@ -40,7 +40,7 @@ public record Maker(Kind kind, @Nullable String role, @Nullable String task) {
                 || kind != Kind.TASK && (role != null || task != null)) {
             throw new IllegalArgumentException("Only a task maker names its role and offer");
         }
-        if (role != null && !org.fuin.porelo.planner.store.Role.sound(role)) {
+        if (role != null && !org.fuin.porelo.planner.core.Role.sound(role)) {
             throw new IllegalArgumentException("A task maker's role is not a role's name");
         }
     }

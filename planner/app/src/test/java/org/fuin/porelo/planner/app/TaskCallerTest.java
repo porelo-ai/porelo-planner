@@ -22,7 +22,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Tracker;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -99,8 +98,7 @@ class TaskCallerTest {
                                 List.of("Finished"))
                         .marked(List.of("Implementing"), null),
                 List.of(),
-                issues,
-                new Work(Map.of(), List.of()));
+                issues);
     }
 
     @BeforeEach

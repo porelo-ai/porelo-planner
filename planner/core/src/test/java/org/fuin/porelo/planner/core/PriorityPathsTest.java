@@ -12,7 +12,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +30,6 @@ class PriorityPathsTest {
                         issue("AB1", "Idea", "Low"),
                         issue("AB2", "Idea", "High"),
                         issue("AB3", "Finished", "High")),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("a")));
     }
 
@@ -89,7 +87,6 @@ class PriorityPathsTest {
                                         "",
                                         null)),
                         base.issues(),
-                        base.work(),
                         base.repositories());
 
         assertThat(Edits.raisedByNewIssue(breached, "ST1", "Medium", null))

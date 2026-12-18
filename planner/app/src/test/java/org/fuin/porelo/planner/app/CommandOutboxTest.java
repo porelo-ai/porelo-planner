@@ -30,7 +30,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -125,8 +124,7 @@ class CommandOutboxTest {
                 new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
                         .marked(List.of("Building"), "Review"),
                 List.of(),
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+                List.of(issues));
     }
 
     private static final Board BEFORE =

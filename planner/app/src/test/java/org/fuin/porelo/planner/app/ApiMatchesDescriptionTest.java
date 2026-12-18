@@ -103,6 +103,7 @@ class ApiMatchesDescriptionTest {
                     Map.entry("State", org.fuin.porelo.planner.app.answers.State.class),
                     Map.entry("Phase", org.fuin.porelo.planner.app.answers.Phase.class),
                     Map.entry("WorkRule", org.fuin.porelo.planner.app.answers.WorkRule.class),
+                    Map.entry("WorkRules", org.fuin.porelo.planner.app.answers.WorkRules.class),
                     Map.entry("StoryList", org.fuin.porelo.planner.app.answers.StoryList.class),
                     Map.entry("StoryReply", org.fuin.porelo.planner.app.answers.StoryReply.class),
                     Map.entry("Story", org.fuin.porelo.planner.app.answers.Story.class),
@@ -1207,7 +1208,7 @@ class ApiMatchesDescriptionTest {
                     .isEqualTo("#/components/schemas/Seen");
             return;
         }
-        if (raw == org.fuin.porelo.planner.store.Role.class) {
+        if (raw == org.fuin.porelo.planner.core.Role.class) {
             // A role sent back is read by its name alone and taken from the work rules.
             assertThat(field.at("/allOf/0/$ref").asText())
                     .as("%s refers to the role's schema", name)

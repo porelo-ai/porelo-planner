@@ -53,7 +53,11 @@ final class MeasureRig implements AutoCloseable {
         final WorkRecord records = tree.records(state);
         tracker = new StandInTracker(clock, StandInBoard.WORKFLOW.states(), () -> false);
         StandInBoard.fill(tracker);
-        projects = new Projects((name, repository, branch) -> open(factor), records, tree.queues());
+        projects =
+                new Projects(
+                        Openers.ruled(() -> open(factor), StandInBoard::rules),
+                        records,
+                        tree.queues());
         final ChangesRegistry changes =
                 new ChangesRegistry(
                         projects,

@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.acceptance.growth.Growth;
@@ -21,7 +20,6 @@ import org.fuin.porelo.planner.store.ItemList;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -93,7 +91,7 @@ class ChangeFrameGrowthTest {
             }
             all.add(new Story(story, "Story " + at, "Idea", "High", null, children, "", null));
         }
-        return new Board(new Revision("r-0"), WORKFLOW, all, issues, new Work(Map.of(), List.of()));
+        return new Board(new Revision("r-0"), WORKFLOW, all, issues);
     }
 
     /**
@@ -113,7 +111,6 @@ class ChangeFrameGrowthTest {
                 before.workflow(),
                 before.stories(),
                 issues.with(middle, moved),
-                before.work(),
                 before.repositories(),
                 before.faults(),
                 before.owner(),

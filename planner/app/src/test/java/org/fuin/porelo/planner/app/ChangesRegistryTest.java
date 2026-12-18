@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -774,7 +773,6 @@ class ChangesRegistryTest {
                 new Revision(revision),
                 new Workflow(List.of("Idea"), List.of(), List.of()),
                 List.of(),
-                List.of(),
-                new Work(Map.of(), List.of()));
+                List.of());
     }
 }

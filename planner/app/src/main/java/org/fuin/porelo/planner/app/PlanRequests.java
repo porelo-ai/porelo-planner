@@ -13,10 +13,12 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.ResultTaking;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -27,8 +29,6 @@ import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
@@ -879,7 +879,7 @@ public final class PlanRequests {
             return null;
         }
         final String value = RequestBodies.text(node, name);
-        if (!org.fuin.porelo.planner.store.WorkRule.sound(value)) {
+        if (!org.fuin.porelo.planner.core.WorkRule.sound(value)) {
             throw WorkRefusal.invalidSettings();
         }
         return value;

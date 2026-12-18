@@ -1,17 +1,12 @@
 package org.fuin.porelo.planner.core;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The workflow and the work rules the planner carries for a project that keeps no files of its own,
@@ -66,8 +61,6 @@ final class Carried {
                             "Reworking"),
                     "Review");
 
-    static final Work WORK = new Work(rules(), List.of());
-
     private Carried() {}
 
     /** The rule a story of the carried workflow takes its state by. */
@@ -75,70 +68,8 @@ final class Carried {
         return StoryState.of(WORKFLOW, List.of("Rejected")).orElseThrow();
     }
 
-    /** A board of the carried workflow with the work rules given. */
-    static Board board(final Work work, final List<Story> stories, final List<Issue> issues) {
-        return new Board(new Revision("r1"), WORKFLOW, stories, issues, work);
-    }
-
-    private static Map<String, WorkRule> rules() {
-        final Map<String, WorkRule> rules = new LinkedHashMap<>();
-        rules.put(
-                "In analysis",
-                stage(List.of("New", "Accepted"), "Analyzed", WorkRule.Result.ANALYSIS));
-        rules.put(
-                "Under estimation",
-                stage(List.of("Analyzed"), "Estimated", WorkRule.Result.ESTIMATE));
-        rules.put(
-                "Backlog check", stage(List.of("Estimated"), "Backlog", WorkRule.Result.READINESS));
-        rules.put("Implementing", rule(List.of("Backlog"), "Reading", null, null, Roles.AUTHOR));
-        rules.put(
-                "Reading",
-                rule(
-                        List.of("Implementing", "Reworking", "Review"),
-                        null,
-                        "Reworking",
-                        null,
-                        Roles.READER));
-        rules.put(
-                "Reworking",
-                rule(List.of("Reading", "Review"), "Reading", null, null, Roles.AUTHOR));
-        return rules;
-    }
-
-    private static WorkRule stage(
-            final List<String> from, final String done, final WorkRule.Result result) {
-        return rule(from, done, null, null, null, result, Roles.ANALYST);
-    }
-
-    private static WorkRule rule(
-            final List<String> from,
-            final @Nullable String then,
-            final @Nullable String blocked,
-            final WorkRule.@Nullable Result result,
-            final Role role) {
-        return rule(from, "Review", then, blocked, null, result, role);
-    }
-
-    private static WorkRule rule(
-            final List<String> from,
-            final String done,
-            final @Nullable String then,
-            final @Nullable String blocked,
-            final @Nullable String repository,
-            final WorkRule.@Nullable Result result,
-            final Role role) {
-        return new WorkRule(
-                from,
-                done,
-                then,
-                blocked,
-                WorkRule.Per.REPOSITORY,
-                List.of("UNATTENDED"),
-                "Work on {issues} of {story}",
-                Map.of("codex", "gpt"),
-                Map.of(),
-                result,
-                role,
-                repository);
+    /** A board of the carried workflow . */
+    static Board board(final List<Story> stories, final List<Issue> issues) {
+        return new Board(new Revision("r1"), WORKFLOW, stories, issues);
     }
 }

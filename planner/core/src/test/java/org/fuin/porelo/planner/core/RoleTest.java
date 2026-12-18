@@ -1,14 +1,14 @@
-package org.fuin.porelo.planner.store;
+package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.planner.store.Role.Broken;
-import org.fuin.porelo.planner.store.Role.End;
-import org.fuin.porelo.planner.store.Role.Right;
-import org.fuin.porelo.planner.store.Role.Workspace;
+import org.fuin.porelo.planner.core.Role.Broken;
+import org.fuin.porelo.planner.core.Role.End;
+import org.fuin.porelo.planner.core.Role.Right;
+import org.fuin.porelo.planner.core.Role.Workspace;
 import org.junit.jupiter.api.Test;
 
 /** A role answers what a task of it does by its parts, and names every rule it breaks. */

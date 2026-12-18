@@ -13,8 +13,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -28,27 +26,19 @@ class MovesTest {
 
     private static final List<String> CLOSED = List.of("Finished", "Rejected");
 
-    /** Building and Reading are entered only by work, as the work rules name them. */
-    private static final Work WORK =
-            new Work(
-                    Map.of(
-                            "Building", rule("Reading"),
-                            "Reading", rule(null)),
-                    List.of());
-
     /** The work record holds no run of this planner. */
     private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
     /** The work record holds a run of ST1, as it keeps one run per story. */
     private static final Moves.Runs ST1_RUNS = (issue, stories) -> stories.contains("ST1");
 
-    private final Board board = board(WORK);
+    private final Board board = board();
 
-    private static Board board(final Work work) {
-        return board(work, "Backlog");
+    private static Board board() {
+        return board("Backlog");
     }
 
-    private static Board board(final Work work, final String first) {
+    private static Board board(final String first) {
         return new Board(
                 new Revision("r1"),
                 new Workflow(STATES, List.of(), CLOSED)
@@ -65,8 +55,7 @@ class MovesTest {
                         issue("PL4.1", "Backlog", "PL4"),
                         issue("PL4.2", "Finished", "PL4"),
                         issue("PL5", "Finished", null),
-                        issue("PL5.1", "Finished", "PL5")),
-                work);
+                        issue("PL5.1", "Finished", "PL5")));
     }
 
     @Test
@@ -95,8 +84,7 @@ class MovesTest {
                             new Revision("r1"),
                             board.workflow(),
                             List.of(story("ST1", pair[0], "PL5")),
-                            List.of(issue("PL5", pair[0], null)),
-                            WORK);
+                            List.of(issue("PL5", pair[0], null)));
             final Moves.Refused refused = refused(closed, List.of(story("ST1", pair[1])));
             assertThat(refused.name()).as("%s to %s", pair[0], pair[1]).isEqualTo("MoveNotAllowed");
         }
@@ -124,8 +112,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Finished", "PL5")),
-                        List.of(issue("PL5", "Finished", null)),
-                        WORK);
+                        List.of(issue("PL5", "Finished", null)));
         final Moves.Planned planned = Moves.check(closed, List.of(story("ST1", "Idea")), NO_RUNS);
         assertThat(planned.stories()).containsExactly(entry("ST1", "Idea"));
         assertThat(planned.issues()).as("its issues stay closed").isEmpty();
@@ -139,8 +126,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Finished", "PL5")),
-                        List.of(issue("PL5", "Finished", null)),
-                        WORK);
+                        List.of(issue("PL5", "Finished", null)));
         assertThat(refused(closed, List.of(story("ST1", "Backlog"))).name())
                 .as("a reopen into a later waiting state")
                 .isEqualTo("MoveNotAllowed");
@@ -155,8 +141,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow().marked(List.of("Idea"), "Review"),
                         List.of(story("ST1", "Finished", "PL5"), storyOf("ST2", "Backlog")),
-                        List.of(issue("PL5", "Finished", null)),
-                        new Work(Map.of("Idea", rule(null)), List.of()));
+                        List.of(issue("PL5", "Finished", null)));
         final Moves.Planned planned = Moves.check(working, List.of(story("ST1", "Idea")), NO_RUNS);
         assertThat(planned.stories()).containsExactly(entry("ST1", "Idea"));
         assertThat(planned.issues()).as("its issues stay closed").isEmpty();
@@ -198,8 +183,7 @@ class MovesTest {
                         List.of(
                                 issue("PL1", "Estimated", null),
                                 issue("PL1.1", "New", "PL1"),
-                                issue("PL2", "Review", null)),
-                        new Work(Map.of("Backlog check", rule(null)), List.of()));
+                                issue("PL2", "Review", null)));
         final Moves.Planned planned =
                 Moves.check(estimated, List.of(story("ST1", "Backlog")), NO_RUNS);
         assertThat(planned.stories()).containsExactly(entry("ST1", "Backlog"));
@@ -228,8 +212,7 @@ class MovesTest {
                                         Map.of("Backlog", "Accept"))
                                 .marked(List.of("Building", "Reading"), "Review"),
                         List.of(story("ST1", "Idea", "PL9")),
-                        List.of(issue("PL9", "Rejected", null), issue("PL9.1", "Idea", "PL9")),
-                        WORK);
+                        List.of(issue("PL9", "Rejected", null), issue("PL9.1", "Idea", "PL9")));
         final Moves.Planned planned = Moves.check(own, List.of(story("ST1", "Backlog")), NO_RUNS);
         assertThat(planned.stories())
                 .as("the story's own state")
@@ -256,8 +239,7 @@ class MovesTest {
                         List.of(
                                 issue("PL1", "Idea", null),
                                 issue("PL2", "Idea", null)
-                                        .withWarnings(List.of(Warning.stateOutsideWorkflow()))),
-                        WORK);
+                                        .withWarnings(List.of(Warning.stateOutsideWorkflow()))));
         assertThat(refused(held, List.of(story("ST1", "Backlog"))).name())
                 .as("refused, nothing moved")
                 .isEqualTo("MoveNotAllowed");
@@ -290,8 +272,7 @@ class MovesTest {
                         List.of(
                                 issue("PL1", "Idea", null),
                                 issue("PL1.1", "Idea", "PL1"),
-                                issue("PL3", "Review", null)),
-                        WORK);
+                                issue("PL3", "Review", null)));
         final Moves.Planned planned =
                 Moves.check(
                         boxed, List.of(story("ST1", "Backlog"), story("ST2", "Backlog")), NO_RUNS);
@@ -330,8 +311,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Backlog", "PL1", "XX9", "PL2")),
-                        List.of(issue("PL1", "Backlog", null), issue("PL2", "Review", null)),
-                        WORK);
+                        List.of(issue("PL1", "Backlog", null), issue("PL2", "Review", null)));
         assertThat(Moves.check(missing, List.of(story("ST1", "Rejected")), NO_RUNS).issues())
                 .as("only the issues the board holds")
                 .containsOnlyKeys("PL1", "PL2");
@@ -345,8 +325,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Backlog", "XX9")),
-                        List.of(issue("PL1", "Backlog", null)),
-                        WORK);
+                        List.of(issue("PL1", "Backlog", null)));
         final Moves.Planned planned =
                 Moves.check(elsewhere, List.of(story("ST1", "Rejected")), NO_RUNS);
         assertThat(planned.stories()).containsExactly(entry("ST1", "Rejected"));
@@ -367,7 +346,7 @@ class MovesTest {
         assertThat(Moves.check(board, List.of(issue("PL1", "Building")), NO_RUNS).issues())
                 .as("into the working state, with no run of its story")
                 .containsExactly(entry("PL1", "Building"));
-        final Board building = board(WORK, "Building");
+        final Board building = board("Building");
         assertThat(Moves.check(building, List.of(issue("PL1", "Reading")), NO_RUNS).issues())
                 .as("on to the next working state")
                 .containsExactly(entry("PL1", "Reading"));
@@ -407,7 +386,7 @@ class MovesTest {
         assertThat(Moves.check(manual, List.of(issue("PL1", "Building")), NO_RUNS).issues())
                 .as("into the working state")
                 .containsExactly(entry("PL1", "Building"));
-        final Board building = ManualIssues.of(board(WORK, "Building"), "PL1");
+        final Board building = ManualIssues.of(board("Building"), "PL1");
         assertThat(Moves.check(building, List.of(issue("PL1", "Reading")), NO_RUNS).issues())
                 .as("on to the next working state")
                 .containsExactly(entry("PL1", "Reading"));
@@ -526,7 +505,7 @@ class MovesTest {
     private static Board withIssue(final Board on, final Issue added) {
         final List<Issue> issues = new java.util.ArrayList<>(on.issues());
         issues.add(added);
-        return new Board(on.revision(), on.workflow(), on.stories(), issues, on.work());
+        return new Board(on.revision(), on.workflow(), on.stories(), issues);
     }
 
     @Test
@@ -564,31 +543,6 @@ class MovesTest {
     }
 
     @Test
-    void aMoveOnABoardWhoseWorkRulesCannotBeReadIsPlanned() {
-        // Harm: one bad line in the work rules keeps the person from moving any issue.
-        final Board faulty =
-                Carried.board(
-                        new Work(Map.of(), List.of("stories/work.yml: not YAML")),
-                        List.of(story("ST1", "Review", "PL1")),
-                        List.of(issue("PL1", "Review", null), issue("PL2", "Backlog", null)));
-
-        assertThat(Moves.check(faulty, List.of(issue("PL2", "Review")), NO_RUNS).issues())
-                .as("an issue's own move")
-                .containsExactly(entry("PL2", "Review"));
-        assertThat(Moves.check(faulty, List.of(story("ST1", "Finished")), NO_RUNS).issues())
-                .as("a finished story takes the issues in review along")
-                .containsExactly(entry("PL1", "Finished"));
-        assertThat(
-                        refused(
-                                        faulty,
-                                        List.of(issue("PL2", "Implementing")),
-                                        (issue, stories) -> true)
-                                .name())
-                .as("a working state stays one while its rule cannot be read")
-                .isEqualTo("EnteredOnlyByWork");
-    }
-
-    @Test
     void aStoryAlreadyInItsTargetWritesNoCloseOfItsOwn() {
         // Harm: a close sent twice, which a cut-off between the two writes leaves half done.
         final Board closed =
@@ -596,8 +550,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST3", "Rejected", "PL3")),
-                        List.of(issue("PL3", "Review", null)),
-                        WORK);
+                        List.of(issue("PL3", "Review", null)));
         final Moves.Planned planned =
                 Moves.check(closed, List.of(story("ST3", "Rejected")), NO_RUNS);
         assertThat(planned.issues()).containsExactly(entry("PL3", "Rejected"));
@@ -632,8 +585,7 @@ class MovesTest {
                                 issue("PL1", "Review", null),
                                 issue("PL1.1", "Review", "PL1"),
                                 issue("PL2", "Rejected", null),
-                                issue("PL5", "Finished", null)),
-                        WORK);
+                                issue("PL5", "Finished", null)));
         final Moves.Planned planned =
                 Moves.check(ready, List.of(story("ST1", "Finished")), NO_RUNS);
         assertThat(planned.issues())
@@ -673,8 +625,7 @@ class MovesTest {
                         List.of(
                                 story("ST1", "Review", "PL1"),
                                 story("ST2", "Backlog", "PL1", "PL2")),
-                        List.of(issue("PL1", "Review", null), issue("PL2", "Backlog", null)),
-                        WORK);
+                        List.of(issue("PL1", "Review", null), issue("PL2", "Backlog", null)));
         final MovePreview preview =
                 Moves.preview(
                         shared,
@@ -707,8 +658,7 @@ class MovesTest {
                         List.of(
                                 story("ST1", "Review", "PL1", "PL2"),
                                 story("ST2", "Backlog", "PL1")),
-                        List.of(issue("PL1", "Backlog", null), issue("PL2", "Review", null)),
-                        WORK);
+                        List.of(issue("PL1", "Backlog", null), issue("PL2", "Review", null)));
         for (final List<Moves.Move> batch :
                 List.of(
                         List.of(issue("PL1", "Review"), story("ST1", "Finished")),
@@ -731,8 +681,7 @@ class MovesTest {
                         List.of(
                                 issue("PL1", "Rejected", null),
                                 issue("PL1.1", "Review", "PL1"),
-                                issue("PL2", "Review", null)),
-                        WORK);
+                                issue("PL2", "Review", null)));
         final Moves.Refused refused = refused(rejected, List.of(story("ST1", "Finished")));
         assertThat(refused.parameters())
                 .as("the story's move is refused")
@@ -751,8 +700,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Review", "PL1")),
-                        List.of(issue("PL1", "Review", null), issue("PL1.1", "Review", "PL1")),
-                        WORK);
+                        List.of(issue("PL1", "Review", null), issue("PL1.1", "Review", "PL1")));
         final Moves.Refused refused =
                 refused(review, List.of(story("ST1", "Finished"), issue("PL1", "Rejected")));
         assertThat(refused.parameters().get("reason"))
@@ -768,8 +716,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Review", "PL1", "PL2")),
-                        List.of(issue("PL1", "Review", null), issue("PL2", "Review", null)),
-                        WORK);
+                        List.of(issue("PL1", "Review", null), issue("PL2", "Review", null)));
         final Moves.Refused refused =
                 refused(ready, List.of(story("ST1", "Finished"), issue("PL2", "Backlog")));
         assertThat(refused.parameters().get("reason"))
@@ -785,8 +732,7 @@ class MovesTest {
                         new Revision("r1"),
                         board.workflow(),
                         List.of(story("ST1", "Review", "PL1")),
-                        List.of(issue("PL1", "Review", null), issue("PL1.1", "Backlog", "PL1")),
-                        WORK);
+                        List.of(issue("PL1", "Review", null), issue("PL1.1", "Backlog", "PL1")));
         assertThatThrownBy(() -> Moves.check(nested, List.of(story("ST1", "Finished")), NO_RUNS))
                 .as("the sub-issue keeps the story open")
                 .isInstanceOf(Moves.Refused.class)
@@ -972,7 +918,6 @@ class MovesTest {
                 board.workflow(),
                 stories,
                 issues,
-                board.work(),
                 board.repositories(),
                 List.of(),
                 null);
@@ -1012,7 +957,6 @@ class MovesTest {
                         .marked(List.of("Building", "Reading"), "Review"),
                 List.of(story),
                 List.of(issues),
-                WORK,
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-planner", "porelo")));
     }
@@ -1220,8 +1164,7 @@ class MovesTest {
                 List.of(warning == null ? low : low.withWarnings(List.of(warning))),
                 List.of(
                         issue("PL1", "Review", null).withPriority("Highest"),
-                        issue("PL2", "Backlog", null).withPriority("Low")),
-                new Work(Map.of(), List.of()));
+                        issue("PL2", "Backlog", null).withPriority("Low")));
     }
 
     @Test
@@ -1236,8 +1179,7 @@ class MovesTest {
                             reviewed(null).stories(),
                             List.of(
                                     issue("PL1", from, null).withPriority("Highest"),
-                                    issue("PL2", "Backlog", null).withPriority("Low")),
-                            reviewed(null).work());
+                                    issue("PL2", "Backlog", null).withPriority("Low")));
 
             final Moves.Planned planned =
                     Moves.check(closed, List.of(issue("PL1", "Backlog")), NO_RUNS);
@@ -1280,7 +1222,6 @@ class MovesTest {
         // saved, or one taken until now is refused.
         final Board board =
                 Carried.board(
-                        Carried.WORK,
                         List.of(story("ST1", "Backlog", "PL1"), story("ST3", "Review", "PL3")),
                         List.of(issue("PL1", "Backlog", null), issue("PL3", "Review", null)));
         // Of each target: an issue by itself, the same under a run of its story, a story in Backlog
@@ -1349,19 +1290,6 @@ class MovesTest {
 
     private static Moves.Move issue(final String id, final String to) {
         return new Moves.Move(false, id, to);
-    }
-
-    private static WorkRule rule(final @Nullable String then) {
-        return new WorkRule(
-                List.of("Backlog"),
-                "Review",
-                then,
-                null,
-                WorkRule.Per.STORY,
-                List.of("UNATTENDED"),
-                "Build {story}",
-                Map.of("codex", "gpt"),
-                Roles.forRule(null, null));
     }
 
     private static Story story(final String id, final String state, final String... issues) {

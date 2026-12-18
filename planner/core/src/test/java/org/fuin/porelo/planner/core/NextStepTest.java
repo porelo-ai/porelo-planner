@@ -9,10 +9,9 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +32,7 @@ class NextStepTest {
         final Board board = board("Building", "Building");
         final NextStep.Binding main = binding(List.of("AA1"), "MAIN", "Building");
         final NextStep.Result next =
-                NextStep.after(board, main, new WorkEnds.Done(), Map.of(), "", BUILT);
+                NextStep.after(board, rules(), main, new WorkEnds.Done(), Map.of(), "", BUILT);
         assertThat(next.writes().issues())
                 .as("the parent waits for its participating child")
                 .isEmpty();
@@ -50,6 +49,7 @@ class NextStepTest {
         final var stopped =
                 NextStep.after(
                         board("Reading", "Reading"),
+                        rules(),
                         binding,
                         new WorkEnds.Read(List.of(BLOCKING)),
                         Map.of("AA1", NextStep.Progress.start(2)),
@@ -77,7 +77,8 @@ class NextStepTest {
         final var chosen = new NextStep.Settings("AGENT", "codex", "model");
         final var resumed =
                 NextStep.resume(
-                        withRule(board("Reading", "Reworking"), "Reworking", choices("Reading")),
+                        board("Reading", "Reworking"),
+                        withRule(rules(), "Reworking", choices("Reading")),
                         binding,
                         Map.of(
                                 "AA1",
@@ -111,11 +112,11 @@ class NextStepTest {
     void aBlockedStateWhoseRuleTakesNoWorkFromTheReadingIsNotEntered() {
         // Work entering a state other than its rule's own then without that state's from would
         // start a rework from where the rules say no work starts.
-        final Board board =
-                withRule(board("Reading", "Finished"), "Reworking", choices("Building"));
+        final Board board = board("Reading", "Finished");
         final NextStep.Result next =
                 NextStep.resume(
                         board,
+                        withRule(rules(), "Reworking", choices("Building")),
                         binding(List.of("AA1"), "READER", "Reading"),
                         Map.of(
                                 "AA1",
@@ -143,11 +144,11 @@ class NextStepTest {
     @Test
     void aTaskThePlannerStartsByItselfTakesTheRulesFirstModeAndModel() {
         // A reader refused for the build's mode would leave finished work with no reading at all.
-        final Board board =
-                withRule(board("Building", "Finished"), "Reading", readingChoices("Building"));
+        final Board board = board("Building", "Finished");
         final NextStep.Result next =
                 NextStep.after(
                         board,
+                        withRule(rules(), "Reading", readingChoices("Building")),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -168,6 +169,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.after(
                         board,
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -188,6 +190,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.after(
                         board("Building", "Finished"),
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -208,6 +211,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.landed(
                         board("Reading", "Finished"),
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
@@ -223,6 +227,7 @@ class NextStepTest {
         assertThat(
                         NextStep.landed(
                                         board("Review", "Finished"),
+                                        rules(),
                                         binding(List.of("AA1"), "MAIN", "Building"),
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
@@ -238,6 +243,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.after(
                         board("Building", "Finished"),
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -255,6 +261,7 @@ class NextStepTest {
         final var result =
                 NextStep.after(
                         board("Reading", "Reworking"),
+                        rules(),
                         binding(List.of("AA1"), "READER", "Reading"),
                         new WorkEnds.Read(List.of()),
                         Map.of("AA1", NextStep.Progress.start(2)),
@@ -278,6 +285,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.resume(
                         board,
+                        rules(),
                         binding(List.of("AA1"), "READER", "Reading"),
                         Map.of(
                                 "AA1",
@@ -307,20 +315,12 @@ class NextStepTest {
     @Test
     void anUnbuildableFollowUpKeepsTheEndAndNeedsTheOperator() {
         // Prevents a malformed next rule from losing an accepted task end or launching work.
-        final Board source = board("Building", "Review");
-        final Board board =
-                new Board(
-                        source.revision(),
-                        source.workflow(),
-                        source.stories(),
-                        source.issues(),
-                        new Work(
-                                Map.of("Building", source.work().rules().get("Building")),
-                                List.of()),
-                        source.repositories());
+        final Board board = board("Building", "Review");
+        final Work unsound = new Work(Map.of("Building", rule("Building")), List.of());
         final NextStep.Result next =
                 NextStep.after(
                         board,
+                        unsound,
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -361,7 +361,6 @@ class NextStepTest {
                                         "AA1",
                                         null,
                                         "")),
-                        original.work(),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("alpha", "beta")));
         final WorkRule rule =
@@ -378,6 +377,7 @@ class NextStepTest {
         final var result =
                 NextStep.after(
                         board,
+                        rules(),
                         new NextStep.Binding(
                                 "ST1", "alpha", List.of("AA1"), false, "Reading", "AGENT", rule),
                         new WorkEnds.Read(List.of()),
@@ -405,11 +405,11 @@ class NextStepTest {
                         source.workflow(),
                         List.of(story),
                         source.issues(),
-                        source.work(),
                         source.repositories());
         final NextStep.Result next =
                 NextStep.after(
                         board,
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -421,7 +421,7 @@ class NextStepTest {
                 .isTrue();
     }
 
-    static java.util.stream.Stream<org.fuin.porelo.planner.store.Role> rolesThatRead() {
+    static java.util.stream.Stream<Role> rolesThatRead() {
         return java.util.stream.Stream.of(
                 Roles.READER, Roles.REVIEWER, Roles.TESTER, Roles.SCREENER);
     }
@@ -429,13 +429,16 @@ class NextStepTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.MethodSource("rolesThatRead")
     void anIssueAPersonWorksByHandIsOfferedNoRoleAndItsStepIsRecordedAsMadeByHand(
-            final org.fuin.porelo.planner.store.Role role) {
+            final org.fuin.porelo.planner.core.Role role) {
         // Harm: a role's task is put on a person's work, or the person is held to a role's order.
         final WorkRule reading = rule("Reading");
-        final Board board =
-                ManualIssues.of(
+        final Board board = ManualIssues.of(board("Building", "Finished"), "AA1");
+
+        final NextStep.Result next =
+                NextStep.after(
+                        board,
                         withRule(
-                                board("Building", "Finished"),
+                                rules(),
                                 "Reading",
                                 new WorkRule(
                                         reading.from(),
@@ -447,11 +450,6 @@ class NextStepTest {
                                         reading.order(),
                                         reading.models(),
                                         role)),
-                        "AA1");
-
-        final NextStep.Result next =
-                NextStep.after(
-                        board,
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -478,6 +476,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.after(
                         board,
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -518,11 +517,11 @@ class NextStepTest {
                         board.workflow(),
                         board.stories(),
                         board.issues().stream().filter(i -> !i.id().equals("AA1")).toList(),
-                        board.work(),
                         board.repositories());
         assertThat(
                         NextStep.landed(
                                         withoutIssue,
+                                        rules(),
                                         binding(List.of("AA1"), "MAIN", "Building"),
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
@@ -532,16 +531,10 @@ class NextStepTest {
                                 .reason())
                 .as("an issue gone from the board asks the person")
                 .isEqualTo("NEXT_STEP_UNAVAILABLE");
-        final Board withoutReading =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(Map.of("Building", rule("Building")), List.of()),
-                        board.repositories());
+        final Work withoutReading = new Work(Map.of("Building", rule("Building")), List.of());
         assertThat(
                         NextStep.landed(
+                                        board,
                                         withoutReading,
                                         binding(List.of("AA1"), "MAIN", "Building"),
                                         Map.of("AA1", NextStep.Progress.start(2)),
@@ -555,6 +548,7 @@ class NextStepTest {
         assertThat(
                         NextStep.landed(
                                         board("Review", "Finished"),
+                                        rules(),
                                         binding(List.of("AA1"), "MAIN", "Building"),
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
@@ -572,6 +566,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.landed(
                         board("Reading", "Finished"),
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
@@ -597,13 +592,11 @@ class NextStepTest {
     @Test
     void aReadingStartedByItselfForAHarmIssueTakesTheRulesModelAndEffortForHarm() {
         // Work that can do harm read by the rule's light default would pass a careless reading.
-        final Board board =
-                risked(
-                        withRule(board("Building", "Finished"), "Reading", risky("Building")),
-                        Risk.HARM);
+        final Board board = risked(board("Building", "Finished"), Risk.HARM);
         final NextStep.Planned planned =
                 NextStep.after(
                                 board,
+                                withRule(rules(), "Reading", risky("Building")),
                                 binding(List.of("AA1"), "MAIN", "Building"),
                                 new WorkEnds.Done(),
                                 Map.of(),
@@ -624,10 +617,11 @@ class NextStepTest {
     @Test
     void aReadingForAnIssueThatNamesNoRiskTakesTheOrdinaryChoice() {
         // An issue that names no risk worked by harm's choice would spend care where none is asked.
-        final Board board = withRule(board("Building", "Finished"), "Reading", risky("Building"));
+        final Board board = board("Building", "Finished");
         final NextStep.Planned planned =
                 NextStep.after(
                                 board,
+                                withRule(rules(), "Reading", risky("Building")),
                                 binding(List.of("AA1"), "MAIN", "Building"),
                                 new WorkEnds.Done(),
                                 Map.of(),
@@ -663,8 +657,8 @@ class NextStepTest {
                         plain.order(),
                         plain.models(),
                         plain.risks(),
-                        WorkRule.Result.ESTIMATE,
-                        Roles.forRule(plain.blocked(), WorkRule.Result.ESTIMATE));
+                        StageResult.Kind.ESTIMATE,
+                        Roles.forRule(plain.blocked(), StageResult.Kind.ESTIMATE));
         final WorkOrder.Task task =
                 NextStep.task(board, "ST1", issue, "Reworking", estimate, null, "", "", BUILT)
                         .task();
@@ -695,8 +689,8 @@ class NextStepTest {
                         plain.order(),
                         plain.models(),
                         plain.risks(),
-                        WorkRule.Result.ANALYSIS,
-                        Roles.forRule(plain.blocked(), WorkRule.Result.ANALYSIS));
+                        StageResult.Kind.ANALYSIS,
+                        Roles.forRule(plain.blocked(), StageResult.Kind.ANALYSIS));
         final String prompt =
                 NextStep.task(board, "ST1", issue, "Reworking", analysis, null, "", "", BUILT)
                         .task()
@@ -801,7 +795,6 @@ class NextStepTest {
                                                         risk)
                                                 : i)
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -837,17 +830,11 @@ class NextStepTest {
                 Roles.AUTHOR);
     }
 
-    /** The board with one state's rule replaced. */
-    static Board withRule(final Board board, final String state, final WorkRule rule) {
-        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(board.work().rules());
+    /** The rules with one state's rule replaced. */
+    static Work withRule(final Work work, final String state, final WorkRule rule) {
+        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(work.rules());
         rules.put(state, rule);
-        return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                board.issues(),
-                new Work(rules, board.work().faults()),
-                board.repositories());
+        return new Work(rules, work.faults());
     }
 
     static NextStep.Binding binding(
@@ -888,7 +875,6 @@ class NextStepTest {
                                                         List.of(Warning.parentOutsideProject()))
                                                 : issue)
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -911,6 +897,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.after(
                         heldBoard("Building", "Review"),
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         new WorkEnds.Done(),
                         Map.of(),
@@ -929,6 +916,7 @@ class NextStepTest {
         final NextStep.Result next =
                 NextStep.landed(
                         heldBoard("Reading", "Finished"),
+                        rules(),
                         binding(List.of("AA1"), "MAIN", "Building"),
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
@@ -937,6 +925,19 @@ class NextStepTest {
         assertThat(next.unavailable())
                 .as("the person reads why")
                 .containsExactly(Map.entry("AA1", "AA1: " + Warning.parentOutsideProject().text()));
+    }
+
+    /** The work rules of {@link #board}: a build, its reading and a rework. */
+    static Work rules() {
+        return new Work(
+                Map.of(
+                        "Building",
+                        rule("Building"),
+                        "Reading",
+                        rule("Reading"),
+                        "Reworking",
+                        rule("Reworking")),
+                List.of());
     }
 
     static Board board(final String parent, final String child) {
@@ -968,15 +969,6 @@ class NextStepTest {
                         new Issue(
                                 "AA1.1", "alpha", "Child", child, null, List.of(), "AA1", null,
                                 "")),
-                new Work(
-                        Map.of(
-                                "Building",
-                                rule("Building"),
-                                "Reading",
-                                rule("Reading"),
-                                "Reworking",
-                                rule("Reworking")),
-                        List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
     }
 }

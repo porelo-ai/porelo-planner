@@ -31,7 +31,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -165,8 +164,7 @@ class HeldSettlingTest {
                 states.entrySet().stream()
                         .sorted(Map.Entry.comparingByKey())
                         .map(each -> issue(each.getKey(), each.getValue(), worker))
-                        .toList(),
-                new Work(Map.of(), List.of()));
+                        .toList());
     }
 
     /** The command as the outbox keeps it, with its changes and the versions it was judged on. */

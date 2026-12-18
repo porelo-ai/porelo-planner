@@ -30,7 +30,6 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.Written;
@@ -159,8 +158,7 @@ class HeldSavesEndpointTest {
                 new Revision(revision),
                 new Workflow(List.of("Backlog", "Finished"), List.of(), List.of("Finished")),
                 List.of(new Story("ST1", "A story", "Backlog", "High", null, List.of(), "", null)),
-                List.of(),
-                new Work(Map.of(), List.of()));
+                List.of());
     }
 
     /** The board of a revision with an issue no held save names, held in the title given. */
@@ -180,8 +178,7 @@ class HeldSavesEndpointTest {
                                 List.of(),
                                 null,
                                 null,
-                                "")),
-                base.work());
+                                "")));
     }
 
     private static CommandOutbox.Told told(
@@ -1227,8 +1224,7 @@ class HeldSavesEndpointTest {
                                         List.of(),
                                         null,
                                         null,
-                                        "")),
-                        base.work());
+                                        "")));
         saves.kept.add(stated(WINDOW, "Backlog", null));
         saves.kept.add(stated(STILL, "Backlog", "Low"));
         final Changes.Subscription window = changes.subscribe("alpha");

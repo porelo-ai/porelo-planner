@@ -45,7 +45,6 @@ final class ManualIssues {
                                                         i.risk())
                                                 : i)
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 }

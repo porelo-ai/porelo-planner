@@ -26,6 +26,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.app.answers.Board;
 import org.fuin.porelo.planner.core.Changes;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
@@ -35,7 +36,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
@@ -618,6 +618,53 @@ class EventsStreamTest {
         }
     }
 
+    /** The board's event carries no work rule, so an edit of them is told by the workflow. */
+    @Test
+    void workRulesEditedAloneReachTheWindowAsAChangeNamingTheWorkflowAgain() throws Exception {
+        // Harm: the window reads the work rules only when a board's event names the workflow, so
+        // an edit of them alone leaves it starting work by the rules from before.
+        final AtomicReference<org.fuin.porelo.planner.store.Board> current =
+                new AtomicReference<>(oneIssue("r1", "Ready"));
+        final AtomicReference<Work> rules = new AtomicReference<>(new Work(Map.of(), List.of()));
+        final Projects projects =
+                new Projects(
+                        Openers.ruled(
+                                () ->
+                                        new PlanningStore() {
+                                            /** Answers the board held by this in-memory store. */
+                                            @Override
+                                            public org.fuin.porelo.planner.store.Board board() {
+                                                return current.get();
+                                            }
+
+                                            /** Keeps the current board on refresh. */
+                                            @Override
+                                            public org.fuin.porelo.planner.store.Board refresh() {
+                                                return board();
+                                            }
+                                        },
+                                rules::get));
+        try (ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        Duration.ofMillis(300),
+                        Executors.newSingleThreadScheduledExecutor())) {
+            final MockMvc mvc = streams(projects, changes, Duration.ofMillis(500));
+            final MockHttpServletResponse events =
+                    mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
+            within(() -> boards(events) >= 1, "the first board", events);
+
+            rules.set(new Work(Map.of(), List.of("a rule at fault")));
+            within(() -> boards(events) >= 2, "the edit of the rules", events);
+
+            final String told = content(events);
+            assertThat(told.substring(told.indexOf("event:change")))
+                    .as("the same revision with its states and phases named again, no rule told")
+                    .contains("id:r1\n", "\"states\":[", "\"phases\":[")
+                    .doesNotContain("\"work\":", "a rule at fault");
+        }
+    }
+
     /** The planner's own polls that change nothing tell the window nothing. */
     @Test
     void aPollThatChangesNothingSendsNoDone() throws Exception {
@@ -832,7 +879,6 @@ class EventsStreamTest {
                 List.of(
                         "states",
                         "phases",
-                        "work",
                         "faults",
                         "repositories",
                         "repositoryWarnings",
@@ -850,7 +896,6 @@ class EventsStreamTest {
                 List.of(
                         "states",
                         "phases",
-                        "work",
                         "faults",
                         "repositories",
                         "repositoryWarnings",
@@ -873,8 +918,7 @@ class EventsStreamTest {
                 new Workflow(List.of("Ready", "Review", "Done"), List.of(), List.of("Done"))
                         .marked(List.of(), "Review"),
                 stories,
-                issues,
-                new Work(Map.of(), List.of()));
+                issues);
     }
 
     private static org.fuin.porelo.planner.store.Board oneIssue(

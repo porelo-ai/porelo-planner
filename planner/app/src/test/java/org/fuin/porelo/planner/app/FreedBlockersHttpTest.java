@@ -9,13 +9,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +28,23 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** A blocker's links removed by the window's and an agent's moves that end its building. */
 class FreedBlockersHttpTest {
+
+    /** The project's work rules. */
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build it.",
+                                    Map.of("claude", "claude-opus-5-5"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
@@ -77,21 +94,7 @@ class FreedBlockersHttpTest {
                                                 null,
                                                 null,
                                                 ""))
-                        .toList(),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        WorkRule.Per.REPOSITORY,
-                                        List.of("AGENT"),
-                                        "Build it.",
-                                        Map.of("claude", "claude-opus-5-5"),
-                                        Roles.forRule(null, null))),
-                        List.of()));
+                        .toList());
     }
 
     @BeforeEach
@@ -129,7 +132,7 @@ class FreedBlockersHttpTest {
                         return board();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = new Projects(Openers.ruled(() -> store, () -> RULES));
         changes =
                 new ChangesRegistry(
                         projects,

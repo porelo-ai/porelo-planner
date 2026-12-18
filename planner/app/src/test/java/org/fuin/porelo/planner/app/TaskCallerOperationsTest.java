@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.AfterEach;
@@ -81,7 +80,6 @@ class TaskCallerOperationsTest {
                         .marked(List.of("Implementing"), null),
                 List.copyOf(stories),
                 List.copyOf(issues.values()),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")));
     }
 

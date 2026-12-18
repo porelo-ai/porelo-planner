@@ -4,11 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -23,7 +21,6 @@ class NewIssuesTest {
                     new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                     List.of(),
                     List.of(),
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("porelo-store", "porelo-other")));
 

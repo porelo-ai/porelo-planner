@@ -117,7 +117,6 @@ class RepositoryWarningTest {
                         WORKFLOW,
                         List.of(),
                         List.of(),
-                        new Work(java.util.Map.of(), List.of()),
                         ProjectRepository.named(List.of("porelo-lib")));
         final RepositoryWarning one = warning(List.of("tests"), List.of(), List.of()).offered();
 

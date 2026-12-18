@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -51,6 +52,17 @@ public final class WorkRecordGate {
         this.moves = moves;
         this.store = store;
         this.record = record;
+    }
+
+    /**
+     * Where the building of an issue ends under the project's work rules as they stand now, for a
+     * save beside the runs that moves issues.
+     *
+     * @param board the board the save is judged on
+     * @return by each building state, the states a move to which frees what the issue blocks
+     */
+    public Map<String, Set<String>> buildingEnds(final Board board) {
+        return run.buildingEnds(board);
     }
 
     /**
@@ -457,7 +469,8 @@ public final class WorkRecordGate {
                                             preview.writes(),
                                             basis,
                                             Recheck.none(),
-                                            board)));
+                                            board,
+                                            run.buildingEnds(board))));
                 });
     }
 

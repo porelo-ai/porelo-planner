@@ -42,8 +42,14 @@ class ProjectFileTest {
 
         private int fetches;
 
+        /** Why the remote's default branch cannot be fetched, or null while it can. */
+        private @Nullable GitFailure noDefault;
+
         /** How often the remote was asked for a head, each a call that asks the login. */
         private int heads;
+
+        /** The default branch's commit, or null while it is the one commit served. */
+        private @Nullable String defaults;
 
         @Override
         public String head(
@@ -56,7 +62,8 @@ class ProjectFileTest {
         @Override
         public Heads heads(final String repository, final CloneUrl url, final String branch) {
             heads++;
-            return new Heads(commit, commit);
+            return new Heads(
+                    commit, noDefault != null ? null : defaults == null ? commit : defaults);
         }
 
         @Override
@@ -70,7 +77,10 @@ class ProjectFileTest {
         /** The one commit served is also the default branch's. */
         @Override
         public String fetchDefault(final String repository, final CloneUrl url) {
-            return commit;
+            if (noDefault != null) {
+                throw noDefault;
+            }
+            return defaults == null ? commit : defaults;
         }
 
         @Override
@@ -491,7 +501,8 @@ class ProjectFileTest {
                 java.util.Objects.requireNonNull(
                         ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked());
         final ProjectFile.Again again =
-                new ProjectFile.Again(remote, () -> () -> {}, HTTPS_OWN, null, 10, first);
+                new ProjectFile.Again(
+                        remote, () -> () -> {}, HTTPS_OWN, null, 10, null, first, null);
         remote.commit = "c2";
         put(remote, "c2", broken);
         assertThatThrownBy(again::current)
@@ -509,7 +520,8 @@ class ProjectFileTest {
                 java.util.Objects.requireNonNull(
                         ProjectFile.read(remote, HTTPS_OWN, "main", 10).tracked());
         final ProjectFile.Again again =
-                new ProjectFile.Again(remote, () -> () -> {}, HTTPS_OWN, "main", 10, first);
+                new ProjectFile.Again(
+                        remote, () -> () -> {}, HTTPS_OWN, "main", 10, WORK, first, null);
         again.current();
         remote.heads = 0;
 
@@ -528,7 +540,7 @@ class ProjectFileTest {
                 java.util.Objects.requireNonNull(
                         ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked());
         final ProjectFile.Again again =
-                new ProjectFile.Again(remote, lock, HTTPS_OWN, null, 10, first);
+                new ProjectFile.Again(remote, lock, HTTPS_OWN, null, 10, null, first, null);
         final int fetchesAtOpening = remote.fetches;
 
         assertThat(again.current()).as("the head where it was").isSameAs(first);
@@ -556,24 +568,6 @@ class ProjectFileTest {
                 .hasSize(14)
                 .contains("Backlog check")
                 .doesNotContain("Rework");
-        assertThat(again.current().work().faults())
-                .as("the work rules the planner carries, at a head without stories/work.yml")
-                .isEmpty();
-        assertThat(again.current().work().rules())
-                .as("the working states the carried rules start")
-                .containsKeys(
-                        "In analysis",
-                        "Under estimation",
-                        "Backlog check",
-                        "Implementing",
-                        "Reading",
-                        "Reworking");
-        assertThat(again.current().work().rules().get("Implementing").from())
-                .as("building starts only from Backlog")
-                .containsExactly("Backlog");
-        assertThat(again.current().work().rules().get("Reworking").from())
-                .as("a rework follows a reading or the person's review")
-                .containsExactly("Reading", "Review");
         assertThat(
                         org.fuin.porelo.planner.core.StoryState.of(
                                         again.current().workflow(), java.util.List.of("Rejected"))
@@ -675,9 +669,90 @@ class ProjectFileTest {
         final org.fuin.porelo.planner.store.TrackedProject project =
                 ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked();
         assertThat(project).as("a tracker named").isNotNull();
-        assertThat(project.work().faults()).as("the rules' own fault").isNotEmpty();
+        assertThat(project.toString())
+                .as("the tracked project, which carries no work rule and so no fault of one")
+                .doesNotContain("work.yml");
         assertThat(project.workflow().working()).as("the marks").contains("Implementing");
         assertThat(project.workflow().review()).as("the review state").isEqualTo("Review");
+    }
+
+    /** The path of the file the planner reads beside the project's own. */
+    private static final String WORK = "stories/work.yml";
+
+    private static ProjectFile.Again again(final Files remote) {
+        final ProjectFile.Opened opened = ProjectFile.read(remote, HTTPS_OWN, "main", 10, WORK);
+        return new ProjectFile.Again(
+                remote,
+                () -> () -> {},
+                HTTPS_OWN,
+                "main",
+                10,
+                WORK,
+                java.util.Objects.requireNonNull(opened.tracked()),
+                opened.beside());
+    }
+
+    private static DefaultFile beside(final ProjectFile.Again again) {
+        return java.util.Objects.requireNonNull(again.beside());
+    }
+
+    @Test
+    void aFileEditedOnTheDefaultBranchAloneIsReadAnewAndTheProjectIsKept() throws Exception {
+        // Harm: work rules edited on the default branch never reach a project opened on another,
+        // or the edit has every item of its board read again.
+        final Files remote = tracked(TRACKED);
+        remote.defaults = "d1";
+        remote.files.put("porelo-project@d1:" + WORK, "work: {}");
+        final ProjectFile.Again again = again(remote);
+        final org.fuin.porelo.planner.store.TrackedProject first = again.current();
+        assertThat(beside(again).text()).as("the file as opened").isEqualTo("work: {}");
+        remote.defaults = "d2";
+        remote.files.put("porelo-project@d2:" + WORK, "work: {Implementing: {}}");
+
+        assertThat(again.current()).as("the project, whose own files stand").isSameAs(first);
+        assertThat(beside(again).text())
+                .as("the file as the default branch holds it now")
+                .isEqualTo("work: {Implementing: {}}");
+    }
+
+    @Test
+    void aDefaultBranchLostAndFoundAgainIsToldAndReadAgain() throws Exception {
+        // Harm: a default branch that cannot be read stops every look at the board and every save,
+        // or its file stays unread after the branch is back.
+        final Files remote = tracked(TRACKED);
+        remote.files.put("porelo-project@c1:" + WORK, "work: {}");
+        final ProjectFile.Again again = again(remote);
+        remote.noDefault =
+                new GitFailure(GitFailure.Kind.FAILED, "the remote names no default branch");
+
+        assertThat(again.current().workflow().working())
+                .as("the project while the branch is gone")
+                .contains("Implementing");
+        assertThat(beside(again).failure())
+                .as("why the file is not known")
+                .isEqualTo("the remote names no default branch");
+        assertThat(beside(again).text()).as("no text of an earlier read").isNull();
+
+        remote.noDefault = null;
+        again.current();
+
+        assertThat(beside(again).text()).as("the file once the branch is back").isNotNull();
+        assertThat(beside(again).failure()).as("no failure any more").isNull();
+    }
+
+    @Test
+    void aDefaultBranchThatCannotBeFetchedRefusesNoProject() throws Exception {
+        // Harm: a project on another branch cannot be opened, its board hidden, because only the
+        // branch its work rules count from is missing.
+        final Files remote = tracked(TRACKED);
+        remote.noDefault =
+                new GitFailure(GitFailure.Kind.FAILED, "the remote names no default branch");
+
+        final org.fuin.porelo.planner.store.TrackedProject project =
+                ProjectFile.read(remote, HTTPS_OWN, "main", 10, WORK).tracked();
+
+        assertThat(project).as("the project with its tracker").isNotNull();
+        assertThat(project.workflow().working()).as("its workflow").contains("Implementing");
     }
 
     @Test

@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.List;
 import org.fuin.porelo.planner.core.TaskRecord.End;
 import org.fuin.porelo.planner.core.work.Ended;
-import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 

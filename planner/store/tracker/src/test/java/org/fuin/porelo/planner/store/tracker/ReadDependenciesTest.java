@@ -20,7 +20,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.junit.jupiter.api.Test;
 
 /** The rules see the board as one read of the tracker shows the items it read. */
@@ -39,7 +38,6 @@ class ReadDependenciesTest {
                 BatchesRig.WORKFLOW,
                 stories,
                 List.of(issues),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("memory")));
     }
 
@@ -212,7 +210,6 @@ class ReadDependenciesTest {
                         BatchesRig.WORKFLOW,
                         List.of(heldStory),
                         List.of(heldIssue),
-                        new Work(Map.of(), List.of()),
                         ProjectRepository.named(List.of("example-project", "example-lib")));
 
         assertThatCode(() -> read(held, seen, issue))

@@ -268,7 +268,6 @@ public final class IssuesStoreOpener implements TrackedStores {
                 ref,
                 project.filesCommit(),
                 project.workflow(),
-                project.work(),
                 project.repositories(),
                 Map.of(),
                 Map.of());

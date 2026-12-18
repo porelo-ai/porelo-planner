@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
@@ -17,7 +16,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -53,7 +51,6 @@ class RefreshItemEndpointTest {
                 current.workflow(),
                 current.stories(),
                 List.of(),
-                current.work(),
                 current.repositories(),
                 List.of(),
                 "porelo-ai",
@@ -90,7 +87,6 @@ class RefreshItemEndpointTest {
                                 null,
                                 null,
                                 "")),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-lib")),
                 List.of(),
                 "porelo-ai",

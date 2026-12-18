@@ -12,14 +12,14 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -36,6 +36,23 @@ import tools.jackson.databind.json.JsonMapper;
  * running plan of its own over the person's socket, as the description answers it.
  */
 class PlanDraftHttpTest {
+
+    /** The project's work rules. */
+    static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PLANS = "/projects/project/plans";
@@ -74,20 +91,6 @@ class PlanDraftHttpTest {
                         issue("AA4", null),
                         issue("AA5", 20.0),
                         issue("NS1", 15.0)),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        WorkRule.Per.REPOSITORY,
-                                        List.of("AGENT"),
-                                        "Build {story}: {issues}; {tasks}",
-                                        Map.of("codex", "model-a"),
-                                        Roles.forRule(null, null))),
-                        List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
     }
 
@@ -126,7 +129,7 @@ class PlanDraftHttpTest {
                 };
         projects =
                 new Projects(
-                        (project, repository, branch) -> store,
+                        Openers.ruled(() -> store, () -> RULES),
                         new WorkRecord(Map.of(), true),
                         new RunnerQueues(),
                         Projects.Velocities.NONE,
@@ -625,7 +628,6 @@ class PlanDraftHttpTest {
                                             : moved.withPlan(text.isEmpty() ? null : text);
                                 })
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 

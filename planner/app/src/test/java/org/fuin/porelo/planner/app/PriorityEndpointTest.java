@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -73,8 +72,7 @@ class PriorityEndpointTest {
                                 null,
                                 "",
                                 Worker.AGENT,
-                                Risk.ORDINARY)),
-                new Work(Map.of(), List.of()));
+                                Risk.ORDINARY)));
     }
 
     @BeforeEach
@@ -241,7 +239,6 @@ class PriorityEndpointTest {
                         current.workflow(),
                         current.stories(),
                         current.issues().stream().map(issue -> issue.withPriority("High")).toList(),
-                        current.work(),
                         current.repositories());
 
         priority("ST1", "{\"priority\": \"Low\", \"seen\": " + Seens.of(current) + "}")

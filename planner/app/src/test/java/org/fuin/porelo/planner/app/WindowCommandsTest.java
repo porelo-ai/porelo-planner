@@ -29,7 +29,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -96,7 +95,6 @@ class WindowCommandsTest {
                                 "",
                                 null)),
                 issues,
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store", "porelo-other")));
     }
 

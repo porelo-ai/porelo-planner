@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -160,7 +159,6 @@ class TrackerStoreTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("example-project")),
                     Map.of(),
@@ -173,7 +171,6 @@ class TrackerStoreTest {
                         WORKFLOW,
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("example-project"))),
                 Map.of(),
@@ -399,7 +396,6 @@ class TrackerStoreTest {
                                         null,
                                         null,
                                         "# One")),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("example-project")));
         final ItemView item =
@@ -565,52 +561,8 @@ class TrackerStoreTest {
     }
 
     @Test
-    void workRulesWhoseFaultsChangedAtTheSameCommitHaveTheBoardReadAgain() {
-        // Harm: rules read unchecked while the vault was locked keep refusing every move into a
-        // working state after the unlock, since the project's files stand at the same commit.
-        final ProjectConfig unchecked =
-                new ProjectConfig(
-                        CONFIG.forge(),
-                        CONFIG.project(),
-                        CONFIG.commit(),
-                        CONFIG.workflow(),
-                        new Work(
-                                CONFIG.work().rules(),
-                                List.of("stories/work.yml could not be checked"),
-                                CONFIG.work().roles()),
-                        CONFIG.repositories(),
-                        Map.of(),
-                        Map.of());
-        final java.util.concurrent.atomic.AtomicReference<ProjectConfig> files =
-                new java.util.concurrent.atomic.AtomicReference<>(unchecked);
-        final List<ProjectConfig> read = new java.util.ArrayList<>();
-        final TrackerStore store =
-                new TrackerStore(
-                        unchecked,
-                        files::get,
-                        TrackerStore.Parts.reading(
-                                        config -> {
-                                            read.add(config);
-                                            return new Snapshot(
-                                                    snapshot("one").board(), Map.of(), config);
-                                        },
-                                        states -> null)
-                                .probe(current -> true),
-                        origin -> TOKEN,
-                        Duration.ofMillis(200));
-        store.poll();
-        files.set(CONFIG);
-        store.poll();
-
-        assertThat(read)
-                .as("the board read again under the checked rules")
-                .extracting(config -> config.work().faults())
-                .containsExactly(List.of("stories/work.yml could not be checked"), List.of());
-    }
-
-    @Test
     void projectFilesChangedAtTheOwnHeadAreReadThoughGitHubSawNoChange() {
-        // Harm: a workflow or work rule changed in the own repository never reaches the board,
+        // Harm: a workflow changed in the own repository never reaches the board,
         // as GitHub's items stayed as they were.
         final ProjectConfig moved =
                 new ProjectConfig(
@@ -621,7 +573,6 @@ class TrackerStoreTest {
                                 List.of("Idea", "Doing", "Finished"),
                                 List.of(),
                                 List.of("Finished")),
-                        CONFIG.work(),
                         CONFIG.repositories(),
                         Map.of(),
                         Map.of());
@@ -708,7 +659,6 @@ class TrackerStoreTest {
                                                         "Finished",
                                                         "Rejected"))),
                                 List.of("Finished", "Rejected")),
-                        opened.work(),
                         "d00d1e5",
                         opened.storyStates(),
                         opened.adapter(),
@@ -940,7 +890,6 @@ class TrackerStoreTest {
                         states,
                         List.of(new Workflow.Phase("All", states)),
                         List.of("Finished", "Rejected")),
-                opened.work(),
                 commit,
                 opened.storyStates(),
                 opened.adapter(),

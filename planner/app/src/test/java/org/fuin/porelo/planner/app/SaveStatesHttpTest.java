@@ -23,7 +23,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -117,8 +116,7 @@ class SaveStatesHttpTest {
                                 List.of("Finished", "Rejected"))
                         .marked(List.of("Building"), "Review"),
                 List.of(),
-                issues,
-                new Work(Map.of(), List.of()));
+                issues);
     }
 
     @BeforeEach

@@ -17,8 +17,7 @@ class PlanningStoreWriteTest {
                     new Workflow(List.of("Ready", "Building"), List.of(), List.of())
                             .marked(List.of("Building"), null),
                     List.of(),
-                    List.of(),
-                    new Work(Map.of(), List.of()));
+                    List.of());
 
     /** A store that writes each command alone, answering each as told. */
     private static class Fake implements PlanningStore {

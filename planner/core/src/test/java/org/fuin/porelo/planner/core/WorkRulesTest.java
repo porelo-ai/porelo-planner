@@ -5,8 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -178,7 +177,7 @@ class WorkRulesTest {
     private static WorkRule reviewing(
             final WorkRule rule,
             final @Nullable String blocked,
-            final WorkRule.@Nullable Result result) {
+            final StageResult.@Nullable Kind result) {
         return new WorkRule(
                 rule.from(),
                 rule.done(),
@@ -212,7 +211,7 @@ class WorkRulesTest {
                                 + " names blocked");
         assertThat(checked.rules()).as("the reviewer dropped").doesNotContainKey("Reading");
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> reviewing(reading, "Reworking", WorkRule.Result.ANALYSIS))
+                        () -> reviewing(reading, "Reworking", StageResult.Kind.ANALYSIS))
                 .as("a reviewer handing back a result is no rule at all")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("reviewer");
@@ -236,7 +235,7 @@ class WorkRulesTest {
                         reworking.order(),
                         reworking.models(),
                         Map.of(),
-                        WorkRule.Result.ANALYSIS,
+                        StageResult.Kind.ANALYSIS,
                         Roles.ANALYST));
         final WorkRules.Checked checked = WorkRules.check(WORKFLOW, new Work(rules, List.of()));
         assertThat(checked.faults())
@@ -352,8 +351,8 @@ class WorkRulesTest {
                 "Check {issues} of {story}.",
                 Map.of("claude-code", "claude-opus-5-5"),
                 Map.of(),
-                WorkRule.Result.READINESS,
-                Roles.forRule(null, WorkRule.Result.READINESS));
+                StageResult.Kind.READINESS,
+                Roles.forRule(null, StageResult.Kind.READINESS));
     }
 
     /** The rule handing back an analysis instead of pushing. */
@@ -368,8 +367,8 @@ class WorkRulesTest {
                 rule.order(),
                 rule.models(),
                 rule.risks(),
-                WorkRule.Result.ANALYSIS,
-                Roles.forRule(rule.blocked(), WorkRule.Result.ANALYSIS));
+                StageResult.Kind.ANALYSIS,
+                Roles.forRule(rule.blocked(), StageResult.Kind.ANALYSIS));
     }
 
     @Test

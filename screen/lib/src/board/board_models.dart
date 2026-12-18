@@ -868,7 +868,6 @@ class BoardSnapshot {
     : states = source.states,
       phases = source.phases,
       tracker = source.tracker,
-      work = source.work,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -894,8 +893,7 @@ class BoardSnapshot {
 
   /// Reads a snapshot without deriving story states.
   BoardSnapshot.from(Map<String, dynamic> map)
-    : work = readRecords(map['work'], WorkRule.from),
-      tracker = BoardTracker.from(map['tracker']),
+    : tracker = BoardTracker.from(map['tracker']),
       faults = readStrings(map['faults']),
       vaultLocked = map['vaultLocked'] == true,
       // A whole board carries its stories and workflow even when the unlocked vault is omitted.
@@ -930,9 +928,8 @@ class BoardSnapshot {
 
   /// Combines the separate workflow and story reads without deriving any states.
   BoardSnapshot.fromParts(BoardSnapshot workflow, BoardSnapshot board)
-    : work = workflow.work,
-      // A whole board names it; a story list leaves the workflow's standing.
-      tracker = board.tracker ?? workflow.tracker,
+    // A whole board names it; a story list leaves the workflow's standing.
+    : tracker = board.tracker ?? workflow.tracker,
       // A whole board names it; a story list leaves the workflow's standing.
       faults = workflow.faults,
       // A whole board says it; a list read leaves the workflow's standing.
@@ -973,8 +970,7 @@ class BoardSnapshot {
 
   /// [source] with the breaches a whole board named at its revision, since the breaches follow from the board alone.
   BoardSnapshot.ruledBy(BoardSnapshot source, BoardSnapshot whole)
-    : work = source.work,
-      tracker = source.tracker,
+    : tracker = source.tracker,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -1003,8 +999,7 @@ class BoardSnapshot {
   /// [source] with the lock and the unlisted issues of [prior] where [source] reports none of them,
   /// since a read of the lists leaves what the last whole board named standing.
   BoardSnapshot.keeping(BoardSnapshot source, BoardSnapshot prior)
-    : work = source.work,
-      tracker = source.tracker,
+    : tracker = source.tracker,
       faults = source.faults,
       vaultLocked = source.vaultLockedReported ? source.vaultLocked : prior.vaultLocked,
       vaultLockedReported = source.vaultLockedReported || prior.vaultLockedReported,
@@ -1032,8 +1027,7 @@ class BoardSnapshot {
 
   /// [source] with [issues] as its issues in no story, read beside it at its revision.
   BoardSnapshot.withNoStory(BoardSnapshot source, this.noStory)
-    : work = source.work,
-      tracker = source.tracker,
+    : tracker = source.tracker,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -1057,9 +1051,6 @@ class BoardSnapshot {
       phasesReported = source.phasesReported,
       storiesReported = source.storiesReported,
       noStoryReported = true;
-
-  /// The work reported by the daemon.
-  final List<WorkRule> work;
 
   /// Where the planner keeps the project's stories and issues; null when it did not say.
   final BoardTracker? tracker;

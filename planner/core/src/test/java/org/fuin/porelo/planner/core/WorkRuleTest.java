@@ -1,10 +1,11 @@
-package org.fuin.porelo.planner.store;
+package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.store.StageResult;
 import org.junit.jupiter.api.Test;
 
 class WorkRuleTest {
@@ -27,7 +28,7 @@ class WorkRuleTest {
                     true,
                     List.of(Role.Right.REPORT));
 
-    private static WorkRule rule(final WorkRule.Result result, final Role role) {
+    private static WorkRule rule(final StageResult.Kind result, final Role role) {
         return new WorkRule(
                 List.of("Backlog"),
                 "Review",
@@ -45,10 +46,10 @@ class WorkRuleTest {
     @Test
     void aResultIsNamedExactlyForARoleThatHandsOneBack() {
         // Harm: a task that pushes is asked for a result file, or a result is never taken.
-        assertThat(rule(WorkRule.Result.ANALYSIS, ANALYST).role())
+        assertThat(rule(StageResult.Kind.ANALYSIS, ANALYST).role())
                 .as("a role that hands back a result, with the result named")
                 .isEqualTo(ANALYST);
-        assertThatThrownBy(() -> rule(WorkRule.Result.ANALYSIS, AUTHOR))
+        assertThatThrownBy(() -> rule(StageResult.Kind.ANALYSIS, AUTHOR))
                 .as("a result named for a role that pushes work")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("author")

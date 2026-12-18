@@ -27,11 +27,9 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +42,7 @@ final class ReadingPlaces {
             java.util.regex.Pattern.compile("[A-Z][A-Za-z]{0,63}");
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final Record record;
     private final java.util.function.Consumer<String> told;
     private final RunParts parts;
@@ -51,10 +50,12 @@ final class ReadingPlaces {
     ReadingPlaces(
             final RunParts parts,
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final java.util.function.Consumer<String> told) {
         this.parts = parts;
         this.store = store;
+        this.rules = rules;
         this.record = record;
         this.told = told;
     }
@@ -273,7 +274,7 @@ final class ReadingPlaces {
      * to start them, unchecked against the board: an author's rework at its kept place or a
      * reviewer there, or the building work of an issue its Start held back, following no end; never
      * an order's own offers, nor an end's. What the window is given is {@link #placeStarts(Run,
-     * Board)}; this answers at most as much, for a bound.
+     * Board, Work)}; this answers at most as much, for a bound.
      *
      * @param run the run
      * @return those offers, none for a stopped or halted run
@@ -311,14 +312,15 @@ final class ReadingPlaces {
      *
      * @param run the run
      * @param board the board as it stands
+     * @param work the project's work rules
      * @return those offers, none for a stopped or halted run
      */
-    static List<Offered> placeStarts(final Run run, final Board board) {
+    static List<Offered> placeStarts(final Run run, final Board board, final Work work) {
         return placeStarts(run).stream()
                 .filter(
                         o ->
                                 o.task().place() != null
-                                        || freeable(board, run, o.task().issues().getFirst()))
+                                        || freeable(board, work, run, o.task().issues().getFirst()))
                 .toList();
     }
 
@@ -426,18 +428,20 @@ final class ReadingPlaces {
             return new Asked(Set.of(), Map.of());
         }
         final Board board = NoStoryRuns.with(store.board(), run);
-        final List<String> free = free(snapshot, board, run);
+        final Work work = rules.current();
+        final List<String> free = free(snapshot, board, work, run);
         return new Asked(Set.copyOf(free), free.isEmpty() ? Map.of() : store.waitsNow(free));
     }
 
     /** The issues a run holds back that are free to be offered on the board, none offered yet. */
-    private static List<String> free(final Snapshot snapshot, final Board board, final Run run) {
-        final WorkRule rule = StartAcceptance.building(board, run.to());
+    private static List<String> free(
+            final Snapshot snapshot, final Board board, final Work work, final Run run) {
+        final WorkRule rule = StartAcceptance.building(board, work, run.to());
         return run.heldBack().stream()
                 .filter(
                         id ->
                                 rule != null
-                                        && freeable(board, run, id)
+                                        && freeable(board, work, run, id)
                                         && !RunSaves.offered(snapshot, id))
                 .toList();
     }
@@ -457,13 +461,14 @@ final class ReadingPlaces {
             return false;
         }
         final Board board = NoStoryRuns.with(store.board(), run);
+        final Work work = rules.current();
         final Draft draft = new Draft(run);
         boolean changed = false;
         for (final Offer waiting : freedWaiting(run)) {
             final String id = waiting.binding().issues().getFirst();
             // The offer's own take moved its issue out of where the rule takes from; it is judged
             // as it stood before.
-            if (!freeable(GiveBacks.beforeTake(board, waiting), run, id)) {
+            if (!freeable(GiveBacks.beforeTake(board, waiting), work, run, id)) {
                 if (waiting.claim() == null) {
                     // Taken back, so no later Start waits on it and its id starts nothing.
                     draft.offers.removeIf(o -> o.id().equals(waiting.id()));
@@ -478,9 +483,9 @@ final class ReadingPlaces {
                 changed = true;
             }
         }
-        final WorkRule rule = StartAcceptance.building(board, run.to());
+        final WorkRule rule = StartAcceptance.building(board, work, run.to());
         final List<String> free =
-                free(snapshot, board, run).stream().filter(asked.issues()::contains).toList();
+                free(snapshot, board, work, run).stream().filter(asked.issues()::contains).toList();
         // A wait the board holds as done may have opened again; only the tracker tells.
         final Set<String> waiting = new HashSet<>();
         StartAcceptance.judged(board, free, asked.waits())
@@ -570,8 +575,9 @@ final class ReadingPlaces {
      * still of the run's story and open, where the run's building rule takes from, an agent's, with
      * no warning on it or its story and no blocker or wait not done.
      */
-    private static boolean freeable(final Board board, final Run run, final String id) {
-        final WorkRule rule = StartAcceptance.building(board, run.to());
+    private static boolean freeable(
+            final Board board, final Work work, final Run run, final String id) {
+        final WorkRule rule = StartAcceptance.building(board, work, run.to());
         final Story story = board.story(run.story()).orElse(null);
         final Issue issue = board.issue(id).orElse(null);
         if (rule == null
@@ -588,7 +594,7 @@ final class ReadingPlaces {
                 && !board.workflow().closed().contains(issue.state())
                 && rule.from().contains(issue.state())
                 && issue.worker() != Worker.MANUAL
-                && !WorkProposal.free(board, run.to(), List.of(issue), null).isEmpty();
+                && !WorkProposal.free(board, work, run.to(), List.of(issue), null).isEmpty();
     }
 
     /**
@@ -720,6 +726,7 @@ final class ReadingPlaces {
             throw WorkRefusal.runChanged(story, "The issue keeps no place in the run.");
         }
         final Board board = NoStoryRuns.with(store.board(), run);
+        final Work work = rules.current();
         if (!standsWhereLeft(board, bound, issue) || bindsIssueAtWork(run, issue)) {
             // Moved on by hand, or bound by a run of its own: its work no longer waits there.
             return new PlaceStep(PlaceOutcome.UNCHANGED, null);
@@ -731,7 +738,7 @@ final class ReadingPlaces {
         }
         final boolean switched =
                 given instanceof PlaceRead.Forwarded forwarded
-                        && forwardsToOwn(board, issue, left, bound, forwarded);
+                        && forwardsToOwn(board, work, issue, left, bound, forwarded);
         // The author's work goes on at the pull request its gate's forwarding opened.
         final IssuePlace kept = switched ? left.forwarded() : left;
         final PlaceRead found =
@@ -767,7 +774,7 @@ final class ReadingPlaces {
         if (unread != null) {
             if (progress.needsYou()
                     && !(progress.reason().equals("NEXT_STEP_UNAVAILABLE")
-                            && reworkAsked(board, issue, switched ? left : kept, bound))) {
+                            && reworkAsked(board, work, issue, switched ? left : kept, bound))) {
                 // Asked already, for this reason or another, which stands; a switch is kept. The
                 // ask that no rework could be offered for the place's points gives way, since
                 // the place it was judged at can no longer be read.
@@ -809,7 +816,7 @@ final class ReadingPlaces {
         if (before.needsYou()
                 && before.reason().equals("NEXT_STEP_UNAVAILABLE")
                 && now != kept
-                && reworkAsked(board, issue, switched ? left : kept, bound)) {
+                && reworkAsked(board, work, issue, switched ? left : kept, bound)) {
             // The ask that no rework could be offered for the points at the place stands only
             // while the place's answer still holds them: a new head or an approval there is
             // judged afresh, and asks again when its points still find no rework.
@@ -819,7 +826,7 @@ final class ReadingPlaces {
             draft.progress.put(issue, before);
             changed = true;
         }
-        final WorkRule reviewing = reviewerRule(board, issue);
+        final WorkRule reviewing = reviewerRule(board, work, issue);
         final String head = answer.head();
         if (reviewing != null
                 && waitingReviewer == null
@@ -970,9 +977,9 @@ final class ReadingPlaces {
             final Draft draft,
             final String issueId,
             final Offer bound) {
+        final Work work = rules.current();
         final Issue issue = board.issue(issueId).orElseThrow();
-        final WorkRule rule =
-                WorkRules.check(board.workflow(), board.work()).rules().get(issue.state());
+        final WorkRule rule = WorkRules.check(board.workflow(), work).rules().get(issue.state());
         String why = barred(board, run, bound, issue);
         if (why == null && rule == null) {
             why = "the state " + issue.state() + " has no sound rule naming where done work goes";
@@ -1085,9 +1092,9 @@ final class ReadingPlaces {
      * need not name the state the work waits in.
      */
     private static @Nullable Rework reworkOf(
-            final Board board, final Issue issue, final Offer bound) {
-        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), board.work()).rules();
-        final String blocked = blocksTo(board, issue);
+            final Board board, final Work work, final Issue issue, final Offer bound) {
+        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), work).rules();
+        final String blocked = blocksTo(board, work, issue);
         if (blocked != null) {
             final WorkRule rule = rules.get(blocked);
             // The rules' check drops a reading whose blocked leads to a role that pushes no work.
@@ -1103,9 +1110,9 @@ final class ReadingPlaces {
     }
 
     /** The blocked work the rule of the state an issue stands in names, or null for none. */
-    private static @Nullable String blocksTo(final Board board, final Issue issue) {
-        final WorkRule reading =
-                WorkRules.check(board.workflow(), board.work()).rules().get(issue.state());
+    private static @Nullable String blocksTo(
+            final Board board, final Work work, final Issue issue) {
+        final WorkRule reading = WorkRules.check(board.workflow(), work).rules().get(issue.state());
         return reading == null ? null : reading.blocked();
     }
 
@@ -1128,8 +1135,9 @@ final class ReadingPlaces {
             final IssuePlace place,
             final Offer bound,
             final ReviewOpen answer) {
+        final Work work = rules.current();
         final Issue issue = board.issue(issueId).orElseThrow();
-        final Rework to = reworkOf(board, issue, bound);
+        final Rework to = reworkOf(board, work, issue, bound);
         final String target = to == null ? null : to.state();
         final WorkRule rule = to == null ? null : to.rule();
         final NextStep.Binding scope =
@@ -1157,12 +1165,12 @@ final class ReadingPlaces {
                     "the rule "
                             + issue.state()
                             + " names no rework that takes work from it"
-                            + (blocksTo(board, issue) == null
+                            + (blocksTo(board, work, issue) == null
                                     ? ", nor has the rule "
                                             + bound.binding().state()
                                             + " that built it"
                                     : "");
-        } else if (NextStep.waitsForChildren(board, issue, target)) {
+        } else if (NextStep.waitsForChildren(board, work, issue, target)) {
             why = "its sub-issues have not reached " + target;
         }
         Writes writes = RunGuards.NOTHING;
@@ -1248,23 +1256,27 @@ final class ReadingPlaces {
      * kept answer held points, and neither its state nor the rule that built it takes its rework.
      */
     private static boolean reworkAsked(
-            final Board board, final String issueId, final IssuePlace kept, final Offer bound) {
+            final Board board,
+            final Work work,
+            final String issueId,
+            final IssuePlace kept,
+            final Offer bound) {
         final IssuePlace.Review last = kept.last();
         final Issue issue = board.issue(issueId).orElse(null);
         if (last == null || issue == null || last.points().isEmpty() && last.findings() == 0) {
             return false;
         }
-        return reworkOf(board, issue, bound) == null;
+        return reworkOf(board, work, issue, bound) == null;
     }
 
     /** The reviewer rule of the state an issue stands in, or null when that state has none. */
-    private static @Nullable WorkRule reviewerRule(final Board board, final String issueId) {
+    private static @Nullable WorkRule reviewerRule(
+            final Board board, final Work work, final String issueId) {
         final Issue issue = board.issue(issueId).orElse(null);
         if (issue == null) {
             return null;
         }
-        final WorkRule rule =
-                WorkRules.check(board.workflow(), board.work()).rules().get(issue.state());
+        final WorkRule rule = WorkRules.check(board.workflow(), work).rules().get(issue.state());
         return rule == null || !rule.role().readsAnothersWork() ? null : rule;
     }
 
@@ -1319,9 +1331,10 @@ final class ReadingPlaces {
             final Offer bound,
             final WorkRule rule,
             final @Nullable String unreviewable) {
+        final Work work = rules.current();
         final Issue issue = board.issue(issueId).orElseThrow();
         String why = unreviewable != null ? unreviewable : barred(board, run, bound, issue);
-        if (why == null && NextStep.waitsForChildren(board, issue, issue.state())) {
+        if (why == null && NextStep.waitsForChildren(board, work, issue, issue.state())) {
             why = "its sub-issues have not reached " + issue.state();
         }
         if (why == null) {
@@ -1526,6 +1539,7 @@ final class ReadingPlaces {
      */
     private static boolean forwardsToOwn(
             final Board board,
+            final Work work,
             final String issue,
             final IssuePlace kept,
             final Offer bound,
@@ -1534,7 +1548,7 @@ final class ReadingPlaces {
                 && kept.place().gatePush() != null
                 && forwarded.task().equals(kept.task())
                 && kept.same(forwarded.gate(), bound.binding().repository())
-                && reviewerRule(board, issue) == null;
+                && reviewerRule(board, work, issue) == null;
     }
 
     /**
@@ -1761,8 +1775,9 @@ final class ReadingPlaces {
             final Map<String, NextStep.Progress> progress,
             final String comment,
             final NextStep.Build build) {
+        final Work work = rules.current();
         try {
-            return NextStep.landed(board, binding, progress, comment, build);
+            return NextStep.landed(board, work, binding, progress, comment, build);
         } catch (final WorkRefusal
                 | IllegalArgumentException
                 | UnsupportedOperationException cannotBuild) {

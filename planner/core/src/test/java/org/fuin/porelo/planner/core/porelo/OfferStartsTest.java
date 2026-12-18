@@ -9,6 +9,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.OfferStarts.Candidate;
 import org.fuin.porelo.planner.core.porelo.OfferStarts.Next;
@@ -18,7 +19,6 @@ import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
-import org.fuin.porelo.planner.store.Role;
 import org.junit.jupiter.api.Test;
 
 class OfferStartsTest {
@@ -968,10 +968,15 @@ class OfferStartsTest {
                                 .marked(List.of(), "Review"),
                         List.of(),
                         List.of(),
-                        new org.fuin.porelo.planner.store.Work(java.util.Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
 
-        assertThat(OfferStarts.waiting(snapshot, board).ended())
+        assertThat(
+                        OfferStarts.waiting(
+                                        snapshot,
+                                        board,
+                                        new org.fuin.porelo.planner.core.Work(
+                                                java.util.Map.of(), List.of()))
+                                .ended())
                 .as("the stopped run alone, whose offers can never start again")
                 .containsExactly("a");
     }

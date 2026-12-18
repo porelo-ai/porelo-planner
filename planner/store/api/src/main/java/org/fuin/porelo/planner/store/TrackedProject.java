@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * A project whose stories and issues a tracker keeps, as its own repository's files name it: the
- * workflow and the work rules stay files there, read by the store that knows Git and handed in.
+ * workflow stays a file there, read by the store that knows Git and handed in.
  *
  * @param forge the forge's origin, {@code https://<host>[:<port>]}, taken from the own repository's
  *     address Porelo listed, never from the project's files
@@ -14,7 +14,6 @@ import java.util.List;
  * @param project the tracker's project within the owner, as {@code planner.yml} names it
  * @param repositories the project's repositories, its own first, each with its folder
  * @param workflow the project's workflow
- * @param work the project's work rules
  * @param filesCommit the own repository's commit the files were read from
  * @param storyStates derives a story's state from its issues' under the workflow
  * @param adapter the adapter whose issues service serves the board, as {@code planner.yml} names
@@ -29,7 +28,6 @@ public record TrackedProject(
         String project,
         List<ProjectRepository> repositories,
         Workflow workflow,
-        Work work,
         String filesCommit,
         StoryStates storyStates,
         String adapter,
@@ -44,7 +42,6 @@ public record TrackedProject(
      * @param project the tracker's project
      * @param repositories the project's repositories
      * @param workflow the project's workflow
-     * @param work the project's work rules
      * @param filesCommit the commit the files were read from
      * @param storyStates derives a story's state from its issues'
      */
@@ -55,21 +52,9 @@ public record TrackedProject(
             final String project,
             final List<ProjectRepository> repositories,
             final Workflow workflow,
-            final Work work,
             final String filesCommit,
             final StoryStates storyStates) {
-        this(
-                forge,
-                owner,
-                kind,
-                project,
-                repositories,
-                workflow,
-                work,
-                filesCommit,
-                storyStates,
-                "",
-                "");
+        this(forge, owner, kind, project, repositories, workflow, filesCommit, storyStates, "", "");
     }
 
     /** Derives a story's state from its issues' states, as the project's workflow says. */

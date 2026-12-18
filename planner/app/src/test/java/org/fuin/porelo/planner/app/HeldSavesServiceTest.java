@@ -30,7 +30,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -80,8 +79,7 @@ class HeldSavesServiceTest {
                 new Revision(revision),
                 new Workflow(List.of("Backlog", "Finished"), List.of(), List.of("Finished")),
                 List.of(new Story("ST1", "A story", "Backlog", "High", null, List.of(), "", null)),
-                List.of(),
-                new Work(Map.of(), List.of()));
+                List.of());
     }
 
     private static CommandOutbox.Group group(

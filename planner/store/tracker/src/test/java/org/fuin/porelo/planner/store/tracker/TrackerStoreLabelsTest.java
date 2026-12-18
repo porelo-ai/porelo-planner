@@ -32,7 +32,6 @@ import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TopicLabels;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -67,7 +66,6 @@ class TrackerStoreLabelsTest {
                     new ProjectRef(OWNER, 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of(OWN, LIB)),
                     Map.of(),
                     Map.of());

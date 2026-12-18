@@ -35,7 +35,6 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.UnlistedIssue;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -104,7 +103,6 @@ class WindowEditsTest {
                                 null,
                                 null,
                                 "")),
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("porelo-store")),
                 List.of(),
                 null,
@@ -262,7 +260,6 @@ class WindowEditsTest {
                                                                         .Version.of("saved fields"))
                                                         : issue)
                                 .toList(),
-                        current.work(),
                         current.repositories());
         answer = group -> new CommandOutcome.Done(saved, Map.of());
         final BoardService.Saved result =
@@ -410,7 +407,6 @@ class WindowEditsTest {
                         current.workflow(),
                         stories,
                         issues,
-                        current.work(),
                         current.repositories());
         answer =
                 group ->

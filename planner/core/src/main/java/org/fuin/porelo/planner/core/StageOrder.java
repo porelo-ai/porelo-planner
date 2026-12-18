@@ -9,7 +9,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.StageResult;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 
 /**
@@ -88,7 +87,7 @@ public final class StageOrder {
             final WorkOrder.Task task,
             final List<String> owned) {
         final WorkOrder.Task working = task.working(parameters(board, to, task, owned));
-        final WorkRule.Result result = rule.result();
+        final StageResult.Kind result = rule.result();
         if (result == null || task.reading()) {
             return working;
         }
@@ -98,7 +97,7 @@ public final class StageOrder {
             WorkRefusal.unlessFree(board, id, "", to);
             final Issue issue = board.issue(id).orElseThrow();
             final String text =
-                    result == WorkRule.Result.READINESS
+                    result == StageResult.Kind.READINESS
                             ? fields(issue) + issue.text()
                             : issue.text();
             final int bytes = text.getBytes(StandardCharsets.UTF_8).length;
@@ -227,7 +226,7 @@ public final class StageOrder {
 
     /** Closes the prompt, after every quoted text, so no issue's text can reword it. */
     private static String instructions(
-            final WorkRule.Result result, final List<WorkOrder.Given> given) {
+            final StageResult.Kind result, final List<WorkOrder.Given> given) {
         final String fields =
                 switch (result) {
                     case ANALYSIS ->
@@ -245,7 +244,7 @@ public final class StageOrder {
                                     + ", each once) and why (one line why)";
                 };
         final String bounds =
-                result == WorkRule.Result.READINESS
+                result == StageResult.Kind.READINESS
                         ? ". Each given file opens with the board's fields of its issue: its size,"
                                 + " what blocks it and what it waits on, which count as named. A"
                                 + " ready issue names no lacks and no why. why is one line of at"

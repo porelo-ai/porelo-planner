@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.tracker.BoardReader;
 import org.fuin.porelo.planner.store.tracker.ProjectConfig;
@@ -47,7 +46,6 @@ class GitHubFailedReadStreamTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")),
                     Map.of(),
                     Map.of(),
@@ -74,7 +72,6 @@ class GitHubFailedReadStreamTest {
                                         null,
                                         null,
                                         "# One")),
-                        new Work(Map.of(), List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store"))),
                 Map.of(),

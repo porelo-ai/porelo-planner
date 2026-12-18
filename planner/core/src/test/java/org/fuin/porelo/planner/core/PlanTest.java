@@ -80,6 +80,7 @@ class PlanTest {
             run =
                     new WorkRun(
                             f.store,
+                            f.store.rules,
                             record,
                             clock,
                             told::add,
@@ -269,7 +270,6 @@ class PlanTest {
                 source.workflow(),
                 source.stories(),
                 issues,
-                source.work(),
                 source.repositories());
     }
 

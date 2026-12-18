@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -14,7 +13,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -41,7 +39,6 @@ class BoardChangeGivenAnewTest {
                     new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                     List.of(),
                     List.of(issue("AB1"), issue("AB2")),
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("porelo-store")));
 
     private PlanningStore store(final String name, final boolean putsOnWrite) {

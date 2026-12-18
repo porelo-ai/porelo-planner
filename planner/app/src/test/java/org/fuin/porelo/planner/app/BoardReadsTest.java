@@ -10,7 +10,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,8 +28,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -66,31 +63,6 @@ class BoardReadsTest {
     private int reads;
 
     private static Board board() {
-        final Map<String, WorkRule> rules = new LinkedHashMap<>();
-        rules.put(
-                "Implementing",
-                new WorkRule(
-                        List.of("Backlog"),
-                        "Review",
-                        null,
-                        null,
-                        WorkRule.Per.REPOSITORY,
-                        List.of("UNATTENDED"),
-                        "Build {issues}.",
-                        Map.of("claude", "claude-opus-5-5"),
-                        Roles.forRule(null, null)));
-        rules.put(
-                "Finished",
-                new WorkRule(
-                        List.of("Review"),
-                        "Review",
-                        null,
-                        null,
-                        WorkRule.Per.STORY,
-                        List.of("AGENT"),
-                        "Close it.",
-                        Map.of("claude", "claude-opus-5-5"),
-                        Roles.forRule(null, null)));
         return new Board(
                 new Revision("porelo-store@c1"),
                 new Workflow(
@@ -139,8 +111,7 @@ class BoardReadsTest {
                                 List.of("AB01"),
                                 "AB01",
                                 null,
-                                "No such paragraph.")),
-                new Work(rules, List.of("stories/work.yml: Testing: no state of the workflow")));
+                                "No such paragraph.")));
     }
 
     @BeforeEach
@@ -227,7 +198,7 @@ class BoardReadsTest {
     }
 
     @Test
-    void theWorkflowGivesEachStateItsKindAndOnlyTheSoundRules() throws Exception {
+    void theWorkflowGivesEachStateItsKindAndNoWorkRule() throws Exception {
         // A closed state shown as working would let the window start work on a finished story.
         given();
         mvc.perform(get("/projects/alpha/workflow"))
@@ -239,15 +210,8 @@ class BoardReadsTest {
                 .andExpect(jsonPath("$.states[2].kind").value("REVIEW"))
                 .andExpect(jsonPath("$.states[3].kind").value("CLOSED"))
                 .andExpect(jsonPath("$.phases[0].states[1]").value("Implementing"))
-                .andExpect(jsonPath("$.work.length()").value(1))
-                .andExpect(jsonPath("$.work[0].state").value("Implementing"))
-                .andExpect(jsonPath("$.work[0].per").value("repository"))
-                .andExpect(jsonPath("$.work[0].then").isEmpty())
-                .andExpect(jsonPath("$.work[0].models.claude").value("claude-opus-5-5"))
-                .andExpect(jsonPath("$.faults.length()").value(2))
-                .andExpect(
-                        jsonPath("$.faults[1]")
-                                .value("stories/work.yml: Finished: a closed state"));
+                .andExpect(jsonPath("$.work").doesNotExist())
+                .andExpect(jsonPath("$.faults").isEmpty());
     }
 
     @Test
@@ -586,7 +550,6 @@ class BoardReadsTest {
                 base.workflow(),
                 stories,
                 issues,
-                base.work(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-store", "porelo-other")));
     }
@@ -606,7 +569,6 @@ class BoardReadsTest {
                         List.of(
                                 base.issues().get(0).withLabels(List.of("needs-design", "tests")),
                                 base.issues().get(1)),
-                        base.work(),
                         base.repositories());
         given();
         mvc.perform(get("/projects/alpha/stories"))
@@ -643,7 +605,6 @@ class BoardReadsTest {
                         base.workflow(),
                         stories,
                         base.issues(),
-                        base.work(),
                         base.repositories());
         given();
         mvc.perform(get("/projects/alpha/stories"))
@@ -752,7 +713,6 @@ class BoardReadsTest {
                         base.workflow(),
                         base.stories(),
                         issues,
-                        base.work(),
                         base.repositories());
         given();
 
@@ -820,7 +780,6 @@ class BoardReadsTest {
                 base.workflow(),
                 List.of(new Story("ST1", "Story", "Backlog", "High", "M", named, "", null)),
                 issues,
-                base.work(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-store", "porelo-other")),
                 List.of(),

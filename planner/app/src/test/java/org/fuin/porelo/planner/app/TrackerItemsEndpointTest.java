@@ -21,7 +21,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Tracker;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
@@ -61,7 +60,6 @@ class TrackerItemsEndpointTest {
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("plans", "engine")),
                     new Workflow(List.of("Idea", "Backlog", "Done"), List.of(), List.of("Done")),
-                    new Work(Map.of(), List.of()),
                     "files",
                     states -> states.isEmpty() ? "Idea" : states.getFirst());
 

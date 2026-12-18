@@ -843,7 +843,8 @@ public class ItemEditService {
                             Rules.workerRecheck(issue, body.worker()),
                             board,
                             Set.of(issue),
-                            body.seen());
+                            body.seen(),
+                            Map.of());
             LOG.info(
                     "Saved the worker of issue {} of project {} as revision {}",
                     LogText.of(issue),
@@ -881,7 +882,8 @@ public class ItemEditService {
                             Recheck.none(),
                             board,
                             Set.of(story),
-                            body.seen());
+                            body.seen(),
+                            Map.of());
             LOG.info(
                     "Saved the priority of story {} of project {} as revision {}",
                     LogText.of(story),

@@ -19,7 +19,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.wire.LimitFactors;
@@ -58,7 +57,6 @@ class CallBudgetTest {
                                                     null,
                                                     ""))
                             .toList(),
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")));
 
     /** What the store wrote, each save as the states it wrote by issue. */
@@ -156,7 +154,6 @@ class CallBudgetTest {
                                         current.workflow(),
                                         current.stories(),
                                         issues,
-                                        current.work(),
                                         current.repositories());
                         return new org.fuin.porelo.planner.store.NewIssue.Added(
                                 id, changed(each -> each));
@@ -219,7 +216,6 @@ class CallBudgetTest {
                                                             Version.of("r" + revision, issue.id()));
                                         })
                                 .toList(),
-                        current.work(),
                         current.repositories());
         return current;
     }

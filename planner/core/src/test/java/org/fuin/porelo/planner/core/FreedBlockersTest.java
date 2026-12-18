@@ -15,13 +15,18 @@ import org.junit.jupiter.api.Test;
 
 class FreedBlockersTest {
 
+    /** Each state a building works in, with the states its work leaves for. */
+    private static final Map<String, java.util.Set<String>> ENDS =
+            WorkRules.buildingEnds(board().workflow(), NextStepTest.rules());
+
     @Test
     void aBlockerWhoseBuildingEndsFreesEveryIssueItBlocksInTheSameGroup() {
         // Harm: an issue blocked by one whose building ended waits for the blocker's reading, its
         // rework and the person's review before its own work may start.
         for (final String to : List.of("Reading", "Review")) {
             final List<Command> commands =
-                    FreedBlockers.of(board(), new Writes(Map.of("AA1", to), Map.of()), "g", 1);
+                    FreedBlockers.of(
+                            board(), new Writes(Map.of("AA1", to), Map.of()), "g", 1, ENDS);
             assertThat(commands)
                     .as("a move of the blocker from Building into %s", to)
                     .containsExactly(
@@ -56,13 +61,18 @@ class FreedBlockersTest {
                                     boards.get(name),
                                     new Writes(Map.of("AA1", targets.get(name)), Map.of()),
                                     "g",
-                                    0))
+                                    0,
+                                    ENDS))
                     .as("a move %s", name)
                     .isEmpty();
         }
         assertThat(
                         FreedBlockers.of(
-                                building, new Writes(Map.of("AA2", "Building"), Map.of()), "g", 0))
+                                building,
+                                new Writes(Map.of("AA2", "Building"), Map.of()),
+                                "g",
+                                0,
+                                ENDS))
                 .as("a move of an issue that blocks nothing")
                 .isEmpty();
     }
@@ -81,7 +91,8 @@ class FreedBlockersTest {
                         new Writes(Map.of("AA1", "Review", "AA2", "Building"), Map.of()),
                         org.fuin.porelo.planner.store.Basis.of(judged),
                         Recheck.none(),
-                        judged);
+                        judged,
+                        ENDS);
 
         assertThat(group.commands())
                 .extracting(Command::id)
@@ -124,7 +135,6 @@ class FreedBlockersTest {
                         issue("AA2", "Backlog", List.of("AA1")),
                         issue("AA3", "Backlog", List.of("AA1", "AA9")),
                         issue("AA9", "Backlog", List.of())),
-                source.work(),
                 source.repositories());
     }
 
@@ -136,7 +146,6 @@ class FreedBlockersTest {
                 board.issues().stream()
                         .map(i -> i.id().equals(id) ? i.withState(state) : i)
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 

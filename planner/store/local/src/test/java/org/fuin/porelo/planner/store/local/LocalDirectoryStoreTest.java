@@ -37,8 +37,6 @@ import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -76,7 +74,6 @@ class LocalDirectoryStoreTest {
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("plans", "engine")),
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     "files",
                     states -> states.isEmpty() ? "Idea" : states.getFirst());
 
@@ -119,7 +116,6 @@ class LocalDirectoryStoreTest {
                 "",
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("plans", "engine")),
                 WORKFLOW,
-                new Work(Map.of(), List.of()),
                 "files",
                 states);
     }
@@ -139,31 +135,41 @@ class LocalDirectoryStoreTest {
                                 new org.fuin.porelo.planner.store.ProjectRepository(
                                         "engine", "lib")),
                         WORKFLOW,
-                        new Work(
-                                Map.of(
-                                        "Analyzing",
-                                        new WorkRule(
-                                                List.of("Backlog"),
-                                                "Analyzed",
-                                                null,
-                                                null,
-                                                WorkRule.Per.REPOSITORY,
-                                                List.of("AGENT"),
-                                                "Analyze {story}: {issues}; {tasks}",
-                                                Map.of("codex", "model-a"),
-                                                Roles.AUTHOR)),
-                                List.of()),
                         "files",
                         states -> states.isEmpty() ? "Idea" : states.getFirst());
 
         assertThat(
                         org.fuin.porelo.planner.core.IdeaDiscussion.offer(
-                                        store(project).board(), "An idea")
+                                        store(project).board(), agents(), "An idea")
                                 .prompt())
                 .as("each repository beside the folder the project file names")
                 .contains(
                         "`plans`, read at `/workspace/example/`",
                         "`engine`, read at `/workspace/lib/`");
+    }
+
+    /** Work rules that name one agent, which an idea is talked over with. */
+    private static org.fuin.porelo.planner.core.Work agents() {
+        return new org.fuin.porelo.planner.core.Work(
+                java.util.Map.of(
+                        "Analyzing",
+                        new org.fuin.porelo.planner.core.WorkRule(
+                                List.of("Backlog"),
+                                "Analyzed",
+                                null,
+                                null,
+                                org.fuin.porelo.planner.core.WorkRule.Per.STORY,
+                                List.of("AGENT"),
+                                "Analyze it.",
+                                java.util.Map.of("codex", "model"),
+                                new org.fuin.porelo.planner.core.Role(
+                                        "author",
+                                        org.fuin.porelo.planner.core.Role.End.PUSHES_WORK,
+                                        org.fuin.porelo.planner.core.Role.Workspace.OWN,
+                                        false,
+                                        false,
+                                        List.of(org.fuin.porelo.planner.core.Role.Right.PUSH)))),
+                List.of());
     }
 
     @Test
@@ -508,7 +514,7 @@ class LocalDirectoryStoreTest {
         store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
         final StageResult result =
                 new StageResult(
-                        WorkRule.Result.ANALYSIS,
+                        StageResult.Kind.ANALYSIS,
                         List.of(
                                 new StageResult.ForIssue(
                                         added.id(),
@@ -549,7 +555,7 @@ class LocalDirectoryStoreTest {
         final String why = "Not ready: it lacks a plan. None.";
         final StageResult back =
                 new StageResult(
-                        WorkRule.Result.READINESS,
+                        StageResult.Kind.READINESS,
                         List.of(),
                         List.of(
                                 new StageResult.Verdict(added.id(), "Analyzing", "Idea", why),
@@ -1098,7 +1104,7 @@ class LocalDirectoryStoreTest {
 
     private static StageResult analysis(final String id) {
         return new StageResult(
-                WorkRule.Result.ANALYSIS,
+                StageResult.Kind.ANALYSIS,
                 List.of(
                         new StageResult.ForIssue(
                                 id,

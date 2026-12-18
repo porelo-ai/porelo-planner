@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
@@ -47,7 +48,71 @@ public final class Projects {
          * @throws Refusal if the URL or the branch is refused
          */
         PlanningStore open(String project, String repository, @Nullable String branch);
+
+        /**
+         * Opens a store with the project's work rules, which the planner holds beside it.
+         *
+         * @param project the project's name
+         * @param repository its own repository's clone URL
+         * @param branch the own repository's branch, or null for the remote's default
+         * @return the store and the rules; no rules from an opener that reads none
+         * @throws Refusal if the URL or the branch is refused
+         */
+        default Opened opened(
+                final String project, final String repository, final @Nullable String branch) {
+            return new Opened(open(project, repository, branch), ProjectRules.NONE);
+        }
+
+        /**
+         * An opener that reads a project's work rules too.
+         *
+         * @param opener opens the store with the rules
+         * @return the opener
+         */
+        static Opener ruled(final Ruled opener) {
+            return new Opener() {
+                @Override
+                public PlanningStore open(
+                        final String project,
+                        final String repository,
+                        final @Nullable String branch) {
+                    return opener.open(project, repository, branch).store();
+                }
+
+                @Override
+                public Opened opened(
+                        final String project,
+                        final String repository,
+                        final @Nullable String branch) {
+                    return opener.open(project, repository, branch);
+                }
+            };
+        }
     }
+
+    /** Opens a project's store together with its work rules. */
+    @FunctionalInterface
+    public interface Ruled {
+
+        /**
+         * Opens a store with the project's work rules.
+         *
+         * @param project the project's name
+         * @param repository its own repository's clone URL
+         * @param branch the own repository's branch, or null for the remote's default
+         * @return the store and the rules
+         * @throws Refusal if the URL or the branch is refused
+         */
+        Opened open(String project, String repository, @Nullable String branch);
+    }
+
+    /**
+     * An opened project: what its tracker keeps and the rules its work follows.
+     *
+     * @param store the project's store
+     * @param rules the project's work rules
+     */
+    public record Opened(PlanningStore store, ProjectRules rules) {}
 
     /** Makes the velocity samples a project's plan reads, read outside the work record's lock. */
     @FunctionalInterface
@@ -447,6 +512,7 @@ public final class Projects {
                         () -> {
                             throw new IllegalStateException("The project is not open.");
                         },
+                        ProjectRules.NONE,
                         () -> null);
         place.reads(
                 () ->
@@ -494,12 +560,10 @@ public final class Projects {
                 retired(project, known);
             }
         }
+        final Opened given = opener.opened(project, source.repository(), source.branch());
+        final ProjectRules rules = given.rules();
         final PlanningStore store =
-                new LoggedStore(
-                        project,
-                        Objects.requireNonNull(
-                                opener.open(project, source.repository(), source.branch()),
-                                "store"));
+                new LoggedStore(project, Objects.requireNonNull(given.store(), "store"));
         // Before its first read: the labels that read begins are told when read.
         store.whenChanged(() -> changed.forEach(listener -> listener.accept(project)));
         final FeatureHolder.Place place = features.place(project, hostedHere.contains(project));
@@ -549,6 +613,7 @@ public final class Projects {
             final WorkRun work =
                     new WorkRun(
                             store,
+                            rules,
                             record,
                             java.time.Clock.systemUTC(),
                             why ->
@@ -558,7 +623,7 @@ public final class Projects {
                                             LogText.of(why)),
                             // Its corrections are a call's saves, which name a task's call.
                             new CallerQueue(project, queue),
-                            planSetup(project, store::board, velocities.of(project, store)),
+                            planSetup(project, store::board, rules, velocities.of(project, store)),
                             place);
             // What its plans need is held again before anything else of it goes on.
             place.look();
@@ -612,19 +677,20 @@ public final class Projects {
 
     /**
      * The plan's setup of a project's runs: its events as JSON, its groups placed by the scheduler
-     * over the board as last read, the maker by the call, the bounds from the work rules as the
-     * board holds them, else the built-in ones. The velocity samples are those last read outside
-     * the record's lock; until a read ended, the forecasts keep their stored 80th percentile ends.
+     * over the board as last read, the maker by the call, the bounds from the work rules as they
+     * stand now, else the built-in ones. The velocity samples are those last read outside the
+     * record's lock; until a read ended, the forecasts keep their stored 80th percentile ends.
      */
     private org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
             final String project,
             final Supplier<org.fuin.porelo.planner.store.Board> board,
+            final ProjectRules rules,
             final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
         return org.fuin.porelo.planner.core.plan.PlanSetup.of(
                 new PlanFileCodec(),
                 new org.fuin.porelo.planner.core.plan.PlanSchedule(board, samples),
                 new CallerMakers(),
-                () -> org.fuin.porelo.planner.core.plan.PlanRules.of(board.get().work().plan()),
+                () -> org.fuin.porelo.planner.core.plan.PlanRules.of(rules.current().plan()),
                 why ->
                         LOG.warn(
                                 "The plan of project {} is not written: {}",

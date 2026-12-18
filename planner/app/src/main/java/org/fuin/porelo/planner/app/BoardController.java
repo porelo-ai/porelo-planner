@@ -514,7 +514,7 @@ public class BoardController {
     }
 
     /**
-     * Answers the workflow, each state's kind and the sound work rules.
+     * Answers the workflow and each state's kind.
      *
      * @param project the project's name
      * @return the workflow
@@ -536,7 +536,7 @@ public class BoardController {
     }
 
     /**
-     * Maps a board's workflow, with its states' kinds and its sound work rules.
+     * Maps a board's workflow, with its states' kinds.
      *
      * @param board the board
      * @param reasons whether the board's store keeps a move's reason

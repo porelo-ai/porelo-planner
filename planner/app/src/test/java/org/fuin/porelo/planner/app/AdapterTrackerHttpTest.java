@@ -21,7 +21,6 @@ import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.junit.jupiter.api.AfterEach;
@@ -127,7 +126,6 @@ class AdapterTrackerHttpTest {
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("example-project", "example-lib")),
                 WORKFLOW,
-                new Work(Map.of(), List.of()),
                 "c0ffee0",
                 states -> states.isEmpty() ? null : states.get(0),
                 "github",

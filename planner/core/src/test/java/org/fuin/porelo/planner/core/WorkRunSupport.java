@@ -30,12 +30,9 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -92,7 +89,6 @@ abstract class WorkRunSupport {
                                                 "BB1", "beta", "Other", state, null, List.of(),
                                                 null, null, "")))
                         .toList(),
-                board.work(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("project", "alpha", "beta")));
     }
@@ -127,7 +123,6 @@ abstract class WorkRunSupport {
                 board.workflow(),
                 stories,
                 board.issues(),
-                board.work(),
                 board.repositories(),
                 board.faults());
     }
@@ -147,12 +142,7 @@ abstract class WorkRunSupport {
                         null,
                         "Made by another client."));
         return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                issues,
-                board.work(),
-                board.repositories());
+                board.revision(), board.workflow(), board.stories(), issues, board.repositories());
     }
 
     /** Builds AA1 and lets its reader end with a block that cannot be read. */
@@ -221,7 +211,6 @@ abstract class WorkRunSupport {
                                                 s.link()))
                         .toList(),
                 board.issues(),
-                board.work(),
                 board.repositories());
     }
 
@@ -230,16 +219,16 @@ abstract class WorkRunSupport {
         return run.offers().stream().filter(o -> o.id().equals(id)).findFirst().orElseThrow();
     }
 
-    /** The board whose Reading rule names a reviewer at the work's place. */
-    static Board reviewed(final Board board) {
-        return reviewed(board, Roles.REVIEWER);
+    /** The rules whose one for Reading names a reviewer at the work's place. */
+    static Work reviewed(final Work work) {
+        return reviewed(work, Roles.REVIEWER);
     }
 
-    /** The board whose Reading rule offers the role given, which reads another task's work. */
-    static Board reviewed(final Board board, final Role role) {
-        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(board.work().rules());
-        final WorkRule reading = rules.get("Reading");
-        rules.put(
+    /** The rules whose one for Reading offers the role given, which reads another task's work. */
+    static Work reviewed(final Work work, final Role role) {
+        final WorkRule reading = work.rules().get("Reading");
+        return NextStepTest.withRule(
+                work,
                 "Reading",
                 new WorkRule(
                         reading.from(),
@@ -253,13 +242,6 @@ abstract class WorkRunSupport {
                         reading.risks(),
                         null,
                         role));
-        return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                board.issues(),
-                new Work(rules, board.work().faults()),
-                board.repositories());
     }
 
     static java.util.stream.Stream<Role> aProjectsOwnRoles() {
@@ -292,7 +274,7 @@ abstract class WorkRunSupport {
 
     /** The fixture's work waiting at the gate under a reviewer rule, its reviewer offered. */
     static Offer reviewerOffered(final Fixture f) {
-        f.store.current = reviewed(f.store.current);
+        f.store.work = reviewed(f.store.work);
         waiting(f);
         assertThat(
                         f.run.placeRead(
@@ -326,52 +308,33 @@ abstract class WorkRunSupport {
                 f.store.board());
     }
 
-    /** Gives the fixture's board a building rule that names no reading, as the walk's board. */
+    /** Gives the fixture a building rule that names no reading, as the walk's project. */
     static void noReading(final Fixture f) {
-        final Map<String, WorkRule> rules =
-                new java.util.LinkedHashMap<>(f.store.board().work().rules());
-        final WorkRule building = rules.get("Building");
-        rules.put(
-                "Building",
-                new WorkRule(
-                        building.from(),
-                        "Review",
-                        null,
-                        building.blocked(),
-                        building.per(),
-                        building.modes(),
-                        building.order(),
-                        building.models(),
-                        Roles.forRule(building.blocked(), null)));
-        final Board board = f.store.board();
-        f.store.current =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(rules, board.work().faults()),
-                        board.repositories());
+        final WorkRule building = f.store.work.rules().get("Building");
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                building.from(),
+                                "Review",
+                                null,
+                                building.blocked(),
+                                building.per(),
+                                building.modes(),
+                                building.order(),
+                                building.models(),
+                                Roles.forRule(building.blocked(), null)));
     }
 
     /**
-     * Drops the building rule from the fixture's board, so that once its build waits under a
-     * building rule that names no reading, neither the state it waits in nor the rule that built it
-     * can rework it.
+     * Drops the fixture's building rule, so that once its build waits under a building rule that
+     * names no reading, neither the state it waits in nor the rule that built it can rework it.
      */
     static void noRework(final Fixture f) {
-        final Map<String, WorkRule> rules =
-                new java.util.LinkedHashMap<>(f.store.board().work().rules());
+        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(f.store.work.rules());
         rules.remove("Building");
-        final Board board = f.store.board();
-        f.store.current =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(rules, board.work().faults()),
-                        board.repositories());
+        f.store.work = new Work(rules, f.store.work.faults());
     }
 
     /** The gate push of task, forwarded, and the answer at its own pull request, if one is open. */
@@ -522,7 +485,6 @@ abstract class WorkRunSupport {
                                 null,
                                 null,
                                 "")),
-                board.work(),
                 board.repositories());
     }
 
@@ -785,9 +747,8 @@ abstract class WorkRunSupport {
     /** One issue whose first of two readings stopped on a blocking finding. */
     static Fixture stoppedOnFirstOfTwo() {
         final Fixture f = new Fixture();
-        f.store.current =
-                NextStepTest.withRule(
-                        f.store.board(), "Reworking", NextStepTest.choices("Reading"));
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Reading"));
         final var build =
                 f.run.order(
                                 "ST1",
@@ -845,7 +806,6 @@ abstract class WorkRunSupport {
                                                         i.worker(),
                                                         i.risk()))
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -856,16 +816,8 @@ abstract class WorkRunSupport {
     static Fixture reworkingThenReading() {
         final Fixture f = new Fixture();
         Board board = f.store.board();
-        board =
-                NextStepTest.withRule(
-                        board,
-                        "Reading",
-                        rule(List.of("Building"), null, "Reworking", WorkRule.Per.STORY));
-        board =
-                NextStepTest.withRule(
-                        board,
-                        "Reworking",
-                        rule(List.of("Reading"), "Reading", null, WorkRule.Per.REPOSITORY));
+        board = board;
+        board = board;
         f.store.current = board;
         final var build =
                 f.run.order(
@@ -1115,15 +1067,15 @@ abstract class WorkRunSupport {
         assertThat(f.store.board().issue("AA1").orElseThrow().state())
                 .as("the first reading reached Review")
                 .isEqualTo("Review");
-        f.store.current = handReadable(f.store.current, null);
+        f.store.work = handReadable(f.store.work);
         return f;
     }
 
-    /** The board whose Reading rule also reads from Review, with AA1 in {@code state} if given. */
-    static Board handReadable(final Board board, final @Nullable String state) {
-        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(board.work().rules());
-        final WorkRule reading = rules.get("Reading");
-        rules.put(
+    /** The rules whose one for Reading also reads from Review. */
+    static Work handReadable(final Work work) {
+        final WorkRule reading = work.rules().get("Reading");
+        return NextStepTest.withRule(
+                work,
                 "Reading",
                 new WorkRule(
                         List.of("Building", "Reworking", "Review"),
@@ -1135,15 +1087,6 @@ abstract class WorkRunSupport {
                         reading.order(),
                         reading.models(),
                         Roles.forRule(reading.blocked(), null)));
-        return new Board(
-                board.revision(),
-                board.workflow(),
-                board.stories(),
-                state == null
-                        ? board.issues()
-                        : WorkProposalTest.with(board, Map.of("AA1", state)).issues(),
-                new Work(rules, board.work().faults()),
-                board.repositories());
     }
 
     /** The mark of a save in flight, by an id of its own. */
@@ -1273,7 +1216,6 @@ abstract class WorkRunSupport {
                                                         : story)
                                 .toList(),
                         before.issues(),
-                        before.work(),
                         before.repositories());
     }
 
@@ -1311,7 +1253,6 @@ abstract class WorkRunSupport {
                                 new Issue(
                                         "AA3", "alpha", "Other", "Backlog", null, List.of(), null,
                                         null, "")),
-                        before.work(),
                         before.repositories());
     }
 
@@ -1363,7 +1304,6 @@ abstract class WorkRunSupport {
                         held.workflow(),
                         held.stories(),
                         issues,
-                        held.work(),
                         held.repositories());
         f.store.current = board;
         f.store.github = board;
@@ -1395,7 +1335,6 @@ abstract class WorkRunSupport {
                                                         i.worker(),
                                                         i.risk()))
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1423,7 +1362,6 @@ abstract class WorkRunSupport {
                                                         i.worker(),
                                                         i.risk()))
                         .toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1492,7 +1430,6 @@ abstract class WorkRunSupport {
                                                 s.link()))
                         .toList(),
                 board.issues(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1508,7 +1445,6 @@ abstract class WorkRunSupport {
                         .marked(board.workflow().working(), board.workflow().review()),
                 board.stories(),
                 board.issues(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1550,7 +1486,6 @@ abstract class WorkRunSupport {
                                 })
                         .toList(),
                 issues,
-                board.work(),
                 board.repositories());
     }
 
@@ -1578,7 +1513,6 @@ abstract class WorkRunSupport {
                                                 s.labels()))
                         .toList(),
                 board.issues(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1649,7 +1583,6 @@ abstract class WorkRunSupport {
                                         null,
                                         null,
                                         "**What must be true.** Second.")),
-                        source.work(),
                         source.repositories());
         return f;
     }
@@ -1689,7 +1622,6 @@ abstract class WorkRunSupport {
                 board.workflow(),
                 board.stories(),
                 board.issues().stream().map(i -> i.id().equals(id) ? change.apply(i) : i).toList(),
-                board.work(),
                 board.repositories());
     }
 
@@ -1952,7 +1884,7 @@ abstract class WorkRunSupport {
         final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
         final HeldQueue queue = new HeldQueue(store);
         final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
-        final WorkRun run = new WorkRun(store, record, clock, told::add, queue);
+        final WorkRun run = new WorkRun(store, store.rules, record, clock, told::add, queue);
 
         /** The orders a fixture offered on its way, as the window was given them. */
         final List<WorkOrder.Task> offered = new java.util.ArrayList<>();
@@ -2063,6 +1995,13 @@ abstract class WorkRunSupport {
         }
 
         Board current;
+
+        /** The project's work rules as they stand. */
+        Work work = NextStepTest.rules();
+
+        /** The holder of the project's work rules. */
+        final ProjectRules rules = () -> work;
+
         int saves;
 
         /**
@@ -2082,7 +2021,6 @@ abstract class WorkRunSupport {
                             current.issues().stream()
                                     .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
                                     .toList(),
-                            current.work(),
                             current.repositories());
         }
 
@@ -2119,12 +2057,14 @@ abstract class WorkRunSupport {
                             source.workflow(),
                             source.stories(),
                             List.of(source.issues().getFirst()),
-                            source.work(),
                             source.repositories());
         }
 
         /** The board reads asked for. */
         int boardReads;
+
+        /** What each read of the board does first, as a store that looks at its files then. */
+        Runnable looks = () -> {};
 
         /** Whether the failure set refuses the next save alone. */
         boolean failsOnce;
@@ -2133,6 +2073,7 @@ abstract class WorkRunSupport {
         @Override
         public Board board() {
             boardReads++;
+            looks.run();
             if (dropped) {
                 dropped = false;
                 return refresh();
@@ -2252,7 +2193,6 @@ abstract class WorkRunSupport {
                     held.workflow(),
                     stories,
                     issues,
-                    held.work(),
                     held.repositories());
         }
 
@@ -2279,7 +2219,6 @@ abstract class WorkRunSupport {
                                 other.workflow(),
                                 other.stories(),
                                 other.issues(),
-                                other.work(),
                                 other.repositories());
             }
             if (!revision.equals(current.revision())) {
@@ -2370,7 +2309,6 @@ abstract class WorkRunSupport {
                             current.workflow(),
                             stories,
                             issues,
-                            current.work(),
                             current.repositories());
             return current;
         }

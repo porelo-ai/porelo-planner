@@ -69,6 +69,7 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.EditSaved.class,
                     org.fuin.porelo.planner.app.answers.StoryAdded.class,
                     org.fuin.porelo.planner.app.answers.WorkerSaved.class,
+                    org.fuin.porelo.planner.app.answers.WorkRules.class,
                     org.fuin.porelo.planner.app.answers.PrioritySaved.class,
                     org.fuin.porelo.planner.app.answers.IssueAdded.class,
                     org.fuin.porelo.planner.app.answers.CorrectionSaved.class,

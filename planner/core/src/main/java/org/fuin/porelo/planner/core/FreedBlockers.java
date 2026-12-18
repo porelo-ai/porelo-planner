@@ -10,7 +10,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Recheck;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Writes;
 
 /**
@@ -23,31 +22,30 @@ public final class FreedBlockers {
     private FreedBlockers() {}
 
     /**
-     * One command per board issue that names, among its blockers, an issue the writes move out of
-     * the building rule's working state into that rule's {@code then} or {@code done}: the same
-     * blockers without the moved ones, judged on the blocked issue's version. No other move changes
-     * a link.
+     * One command per board issue that names, among its blockers, an issue the writes move out of a
+     * state it is built in into one its building ends in: the same blockers without the moved ones,
+     * judged on the blocked issue's version. No other move changes a link.
      *
      * @param board the board the moves were judged on
      * @param writes what the group writes
      * @param group the group's id, which the commands' ids continue
      * @param next the index of the first command's id in the group
+     * @param ends by each state an issue is built in, the states its building ends in
      * @return the commands, in the board's order of the blocked issues; empty when none
      */
     public static List<Command> of(
-            final Board board, final Writes writes, final String group, final int next) {
-        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), board.work()).rules();
+            final Board board,
+            final Writes writes,
+            final String group,
+            final int next,
+            final Map<String, Set<String>> ends) {
         final Set<String> ended = new LinkedHashSet<>();
         for (final Map.Entry<String, String> move : writes.issues().entrySet()) {
             final Issue issue = board.issue(move.getKey()).orElse(null);
             if (issue == null) {
                 continue;
             }
-            final WorkRule rule = rules.get(issue.state());
-            if (rule != null
-                    && building(board, issue.state(), rule)
-                    && (move.getValue().equals(rule.then())
-                            || move.getValue().equals(rule.done()))) {
+            if (ends.getOrDefault(issue.state(), Set.of()).contains(move.getValue())) {
                 ended.add(issue.id());
             }
         }
@@ -68,12 +66,5 @@ public final class FreedBlockers {
                             Recheck.none()));
         }
         return commands;
-    }
-
-    /** Whether the rule of the working state is the building rule, whose blockers hold. */
-    private static boolean building(final Board board, final String state, final WorkRule rule) {
-        return rule.result() == null
-                && rule.role().pushesWork()
-                && WorkProposal.blockersHold(board, state);
     }
 }

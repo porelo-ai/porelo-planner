@@ -185,7 +185,7 @@ final class WritePathRig implements AutoCloseable {
         StandInBoard.fill(tracker);
         projects =
                 new Projects(
-                        (name, repository, branch) -> open(),
+                        Openers.ruled(() -> open(), StandInBoard::rules),
                         records,
                         new RunnerQueues(clock)
                                 .timedBy(clock::nanos)

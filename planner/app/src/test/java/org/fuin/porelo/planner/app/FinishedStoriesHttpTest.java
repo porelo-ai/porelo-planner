@@ -6,13 +6,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,8 +57,7 @@ class FinishedStoriesHttpTest {
                                 story("ST1", "Done", "2026-01-02T23:59:59.999999999Z", true),
                                 story("ST3", "Backlog", "2026-01-05T00:00:00Z", true),
                                 story("ST4", "Rejected", "2026-01-05T00:00:00Z", true)),
-                        List.of(),
-                        new Work(Map.of(), List.of()));
+                        List.of());
         final PlanningStore store =
                 new PlanningStore() {
                     /** Keeps an unavailable store from appearing as an empty release. */

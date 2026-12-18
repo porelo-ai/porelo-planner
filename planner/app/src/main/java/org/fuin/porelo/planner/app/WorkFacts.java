@@ -37,7 +37,7 @@ record WorkFacts(SortedMap<String, PlanWork> stories, SortedMap<String, IssueWor
      * @param board the board as the store holds it
      * @param snapshot the runs
      * @param working the board's working issues, as {@link WorkingIssues} finds them
-     * @param held the held items Porelo's records gave, by task
+     * @param beside the held items Porelo's records gave and the project's work rules
      * @param placed the placements of the running plans the runs name
      * @return the facts
      */
@@ -45,7 +45,7 @@ record WorkFacts(SortedMap<String, PlanWork> stories, SortedMap<String, IssueWor
             final Board board,
             final Snapshot snapshot,
             final Set<String> working,
-            final TaskHelds.Counts held,
+            final WorkViews.Beside beside,
             final List<Placement> placed) {
         // A run of an issue of no story is judged on the story of that one issue it is worked as.
         final Board worked = WorkRun.withNoStoryRuns(board, snapshot);
@@ -57,7 +57,7 @@ record WorkFacts(SortedMap<String, PlanWork> stories, SortedMap<String, IssueWor
                                         story,
                                         Objects.requireNonNull(
                                                 WorkAnswers.grouped(
-                                                        WorkAnswers.work(worked, run, held),
+                                                        WorkAnswers.work(worked, run, beside),
                                                         run,
                                                         placed),
                                                 "a recorded run has its work")));

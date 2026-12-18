@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +22,12 @@ class CorrectionsTest {
     private static final class CountingStore implements PlanningStore {
 
         Board board;
+
+        /** The project's work rules. */
+        Work work = WorkProposalTest.rules(WorkRule.Per.REPOSITORY);
+
+        /** The holder of the project's work rules. */
+        final ProjectRules rules = () -> work;
 
         final List<Writes> saves = new ArrayList<>();
 
@@ -83,9 +88,8 @@ class CorrectionsTest {
 
     private static Board board(
             final Revision revision, final List<Story> stories, final List<Issue> issues) {
-        final Board plain = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
-        return new Board(
-                revision, plain.workflow(), stories, issues, plain.work(), plain.repositories());
+        final Board plain = WorkProposalTest.board();
+        return new Board(revision, plain.workflow(), stories, issues, plain.repositories());
     }
 
     /**
@@ -117,7 +121,7 @@ class CorrectionsTest {
 
     /** A run with no work at hand, over the store. */
     private static WorkRun run(final CountingStore store) {
-        return new WorkRun(store, new WorkRunTest.Memory(), CLOCK);
+        return new WorkRun(store, store.rules, new WorkRunTest.Memory(), CLOCK);
     }
 
     private static Corrections.Preview preview(
@@ -224,6 +228,7 @@ class CorrectionsTest {
         final WorkRun run =
                 new WorkRun(
                         store,
+                        store.rules,
                         new WorkRunTest.Memory(),
                         CLOCK,
                         why -> {},
@@ -284,17 +289,8 @@ class CorrectionsTest {
     @Test
     void aCorrectionOnABoardWhoseWorkRulesCannotBeReadIsMade() {
         // Harm: one bad line in the work rules keeps the person from setting a story right.
-        final Board plain = withPriorityWarning(Warning.noPriority());
-        final CountingStore store =
-                new CountingStore(
-                        new Board(
-                                plain.revision(),
-                                plain.workflow(),
-                                plain.stories(),
-                                plain.issues(),
-                                new org.fuin.porelo.planner.store.Work(
-                                        Map.of(), List.of("stories/work.yml: not YAML")),
-                                plain.repositories()));
+        final CountingStore store = new CountingStore(withPriorityWarning(Warning.noPriority()));
+        store.work = new Work(Map.of(), List.of("stories/work.yml: not YAML"));
 
         assertThat(preview(store, asked("ST1", Warning.NO_PRIORITY, "High")).writes())
                 .as("the story's priority alone")
@@ -326,8 +322,7 @@ class CorrectionsTest {
                         plain.revision(),
                         plain.workflow(),
                         plain.stories(),
-                        plain.issues().stream().map(issue -> issue.withPriority("High")).toList(),
-                        plain.work());
+                        plain.issues().stream().map(issue -> issue.withPriority("High")).toList());
         final CountingStore store = new CountingStore(board);
 
         final Throwable refused =

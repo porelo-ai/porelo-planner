@@ -27,7 +27,6 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,7 +58,6 @@ class BoardServiceTest {
                             issue("AB2", List.of("AB3")),
                             issue("AB3", List.of()),
                             issue("AB4", List.of())),
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")));
 
     private final List<String> written = new ArrayList<>();
@@ -173,7 +171,6 @@ class BoardServiceTest {
                                                                 BoardServiceTest.issue(
                                                                         "AB5", List.of())))
                                                 .toList(),
-                                        current.work(),
                                         current.repositories());
                         return new NewIdea.Added("ST3", List.of("AB5"), current);
                     }
@@ -228,7 +225,6 @@ class BoardServiceTest {
                         current.workflow(),
                         current.stories(),
                         current.issues(),
-                        current.work(),
                         current.repositories());
         return current;
     }

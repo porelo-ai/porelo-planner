@@ -42,6 +42,7 @@ final class StartTakes {
     private static final int RETRIES = 1;
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final Record record;
     private final CommandQueue queue;
     private final @Nullable Supplier<String> host;
@@ -50,6 +51,7 @@ final class StartTakes {
      * The takes of one planner.
      *
      * @param store the planning store
+     * @param rules the project's work rules
      * @param record the work record
      * @param queue the project's command queue
      * @param host gives this planner's host id, which fails when the id cannot be read; null for a
@@ -57,10 +59,12 @@ final class StartTakes {
      */
     StartTakes(
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final CommandQueue queue,
             final @Nullable Supplier<String> host) {
         this.store = store;
+        this.rules = rules;
         this.record = record;
         this.queue = queue;
         this.host = host;
@@ -280,7 +284,8 @@ final class StartTakes {
                         move.writes().landed(board),
                         Basis.of(board),
                         Recheck.none(),
-                        board);
+                        board,
+                        WorkRules.buildingEnds(board.workflow(), rules.current()));
         final PendingSave pending = PendingSave.of(id, move.writes());
         final Mark mark;
         try {

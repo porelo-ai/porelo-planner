@@ -22,7 +22,6 @@ import org.jspecify.annotations.Nullable;
  * @param workflow the states and phases
  * @param stories every story
  * @param issues every issue of every repository
- * @param work the work rules and what could not be read of them
  * @param repositories the project's repositories, its own first, each with the folder a task
  *     reading the whole project finds it in
  * @param faults what has no place on the board at all, such as a file that names no item, naming it
@@ -40,7 +39,6 @@ public record Board(
         Workflow workflow,
         List<Story> stories,
         List<Issue> issues,
-        Work work,
         List<ProjectRepository> repositories,
         List<String> faults,
         @Nullable String owner,
@@ -63,7 +61,6 @@ public record Board(
      * @param workflow the states and phases
      * @param stories every story
      * @param issues every issue of every repository
-     * @param work the work rules and what could not be read of them
      * @param repositories the project's repositories, its own first
      * @param faults what has no place on the board at all
      * @param owner the owner of the tracker that keeps the stories and issues, or null
@@ -74,22 +71,11 @@ public record Board(
             final Workflow workflow,
             final List<Story> stories,
             final List<Issue> issues,
-            final Work work,
             final List<ProjectRepository> repositories,
             final List<String> faults,
             final @Nullable String owner,
             final List<UnlistedIssue> unlisted) {
-        this(
-                revision,
-                workflow,
-                stories,
-                issues,
-                work,
-                repositories,
-                faults,
-                owner,
-                unlisted,
-                List.of());
+        this(revision, workflow, stories, issues, repositories, faults, owner, unlisted, List.of());
     }
 
     /**
@@ -103,16 +89,7 @@ public record Board(
         final List<String> all = new java.util.ArrayList<>(faults);
         all.addAll(more);
         return new Board(
-                revision,
-                workflow,
-                stories,
-                issues,
-                work,
-                repositories,
-                all,
-                owner,
-                unlisted,
-                warnings);
+                revision, workflow, stories, issues, repositories, all, owner, unlisted, warnings);
     }
 
     /**
@@ -137,7 +114,6 @@ public record Board(
                 workflow,
                 all,
                 issues,
-                work,
                 repositories,
                 faults,
                 owner,
@@ -152,7 +128,6 @@ public record Board(
      * @param workflow the states and phases
      * @param stories every story
      * @param issues every issue of every repository
-     * @param work the work rules and what could not be read of them
      * @param repositories the project's repositories, its own first
      * @param faults each file or reference left out because it could not be read, naming it and why
      * @param owner the owner of the tracker that keeps the stories and issues; null for a board the
@@ -163,11 +138,10 @@ public record Board(
             final Workflow workflow,
             final List<Story> stories,
             final List<Issue> issues,
-            final Work work,
             final List<ProjectRepository> repositories,
             final List<String> faults,
             final @Nullable String owner) {
-        this(revision, workflow, stories, issues, work, repositories, faults, owner, List.of());
+        this(revision, workflow, stories, issues, repositories, faults, owner, List.of());
     }
 
     /**
@@ -177,7 +151,6 @@ public record Board(
      * @param workflow the states and phases
      * @param stories every story
      * @param issues every issue of every repository
-     * @param work the work rules and what could not be read of them
      * @param repositories the project's repositories, its own first
      * @param faults each file or reference left out because it could not be read
      */
@@ -186,10 +159,9 @@ public record Board(
             final Workflow workflow,
             final List<Story> stories,
             final List<Issue> issues,
-            final Work work,
             final List<ProjectRepository> repositories,
             final List<String> faults) {
-        this(revision, workflow, stories, issues, work, repositories, faults, null);
+        this(revision, workflow, stories, issues, repositories, faults, null);
     }
 
     /**
@@ -199,7 +171,6 @@ public record Board(
      * @param workflow the states and phases
      * @param stories every story
      * @param issues every issue of every repository
-     * @param work the work rules
      * @param repositories the project's repositories, its own first
      */
     public Board(
@@ -207,9 +178,8 @@ public record Board(
             final Workflow workflow,
             final List<Story> stories,
             final List<Issue> issues,
-            final Work work,
             final List<ProjectRepository> repositories) {
-        this(revision, workflow, stories, issues, work, repositories, List.of());
+        this(revision, workflow, stories, issues, repositories, List.of());
     }
 
     /** Keeps repositories in their issues' order for callers without a project definition. */
@@ -217,14 +187,12 @@ public record Board(
             final Revision revision,
             final Workflow workflow,
             final List<Story> stories,
-            final List<Issue> issues,
-            final Work work) {
+            final List<Issue> issues) {
         this(
                 revision,
                 workflow,
                 stories,
                 issues,
-                work,
                 ProjectRepository.named(
                         issues.stream().map(Issue::repository).distinct().toList()));
     }

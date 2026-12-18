@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -21,7 +20,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -52,7 +50,6 @@ class BoardChangeServiceTest {
                             issue("AB1", List.of()),
                             issue("AB2", List.of("AB3")),
                             issue("AB3", List.of())),
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")));
 
     private final List<String> written = new ArrayList<>();
@@ -167,7 +164,6 @@ class BoardChangeServiceTest {
                         current.workflow(),
                         current.stories(),
                         issues,
-                        current.work(),
                         current.repositories());
         return current;
     }

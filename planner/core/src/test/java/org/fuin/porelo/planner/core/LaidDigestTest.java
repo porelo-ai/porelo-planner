@@ -139,7 +139,6 @@ class LaidDigestTest extends WorkRunSupport {
                 board.workflow(),
                 board.stories(),
                 issues,
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

@@ -309,7 +309,6 @@ final class GiveBacks {
                                                         i.created(),
                                                         i.plan()))
                         .toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

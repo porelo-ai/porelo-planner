@@ -26,7 +26,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.junit.jupiter.api.Test;
@@ -450,7 +449,7 @@ class TrackerStoreWritesTest {
         final Board board =
                 store.saveResult(
                         new StageResult(
-                                WorkRule.Result.READINESS,
+                                StageResult.Kind.READINESS,
                                 List.of(),
                                 List.of(
                                         new StageResult.Verdict(

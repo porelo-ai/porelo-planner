@@ -3,13 +3,10 @@ package org.fuin.porelo.planner.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -20,22 +17,6 @@ class MoveIssuesStoryTest {
 
     private static final List<String> STATES =
             List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected");
-
-    private static final Work WORK =
-            new Work(
-                    Map.of(
-                            "Building",
-                            new WorkRule(
-                                    List.of("Backlog"),
-                                    "Review",
-                                    null,
-                                    null,
-                                    WorkRule.Per.STORY,
-                                    List.of("UNATTENDED"),
-                                    "Build {story}",
-                                    Map.of("codex", "gpt"),
-                                    Roles.forRule(null, null))),
-                    List.of());
 
     private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
@@ -60,8 +41,7 @@ class MoveIssuesStoryTest {
                             issue("PL1", "Backlog"),
                             issue("PL2", "Backlog"),
                             issue("PL3", "Review"),
-                            issue("PL4", "Rejected")),
-                    WORK);
+                            issue("PL4", "Rejected")));
 
     private static Story story(final String id, final String state, final String... issues) {
         return new Story(id, "A story", state, "High", null, List.of(issues), "", null);
@@ -154,28 +134,8 @@ class MoveIssuesStoryTest {
                                 List.of("Finished", "Rejected"),
                                 List.of("Implementing"))
                         .marked(List.of("In analysis", "Implementing"), "Review");
-        final Work analysis =
-                new Work(
-                        Map.of(
-                                "In analysis",
-                                new WorkRule(
-                                        List.of("Idea"),
-                                        "Analyzed",
-                                        null,
-                                        null,
-                                        WorkRule.Per.STORY,
-                                        List.of("UNATTENDED"),
-                                        "Analyze {story}",
-                                        Map.of("codex", "gpt"),
-                                        Roles.forRule(null, null))),
-                        List.of());
         final Board real =
-                new Board(
-                        new Revision("r1"),
-                        workflow,
-                        List.of(story("ST5", "Idea")),
-                        List.of(),
-                        analysis);
+                new Board(new Revision("r1"), workflow, List.of(story("ST5", "Idea")), List.of());
 
         final MoveIssues.Item item =
                 MoveIssues.judge(
@@ -226,8 +186,7 @@ class MoveIssuesStoryTest {
                                         true,
                                         null,
                                         List.of())),
-                        List.of(issue("PL4", "Rejected")),
-                        WORK);
+                        List.of(issue("PL4", "Rejected")));
 
         assertThat(partial.noIssueLeft("ST6")).as("a list not whole").isFalse();
         assertThat(partial.noIssueLeft("ST7")).as("an issue the board lacks").isFalse();

@@ -78,7 +78,7 @@ class StageResultTest {
         assertThatThrownBy(
                         () ->
                                 new StageResult(
-                                        WorkRule.Result.ESTIMATE,
+                                        StageResult.Kind.ESTIMATE,
                                         List.of(issue(null, List.of(), List.of(), "Why."))))
                 .as("an estimate without minutes")
                 .isInstanceOf(IllegalArgumentException.class);
@@ -105,14 +105,14 @@ class StageResultTest {
         final StageResult.Verdict back = verdict("AB2", "Not ready: it lacks a plan. None.");
 
         assertThat(
-                        new StageResult(WorkRule.Result.READINESS, List.of(), List.of(ready, back))
+                        new StageResult(StageResult.Kind.READINESS, List.of(), List.of(ready, back))
                                 .ids())
                 .as("the ids of the verdicts")
                 .containsExactly("AB1", "AB2");
         assertThatThrownBy(
                         () ->
                                 new StageResult(
-                                        WorkRule.Result.READINESS,
+                                        StageResult.Kind.READINESS,
                                         List.of(issue(null, List.of(), List.of(), "Why.")),
                                         List.of(ready)))
                 .as("a readiness check with an issue's result")
@@ -120,7 +120,7 @@ class StageResultTest {
         assertThatThrownBy(
                         () ->
                                 new StageResult(
-                                        WorkRule.Result.ANALYSIS,
+                                        StageResult.Kind.ANALYSIS,
                                         List.of(issue(null, List.of(), List.of(), "Why.")),
                                         List.of(verdict("AB2", null))))
                 .as("an analysis with a verdict")
@@ -128,12 +128,12 @@ class StageResultTest {
         assertThatThrownBy(
                         () ->
                                 new StageResult(
-                                        WorkRule.Result.READINESS,
+                                        StageResult.Kind.READINESS,
                                         List.of(),
                                         List.of(ready, ready)))
                 .as("one issue twice")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new StageResult(WorkRule.Result.READINESS, List.of(), List.of()))
+        assertThatThrownBy(() -> new StageResult(StageResult.Kind.READINESS, List.of(), List.of()))
                 .as("no issue")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> verdict("AB1", "r".repeat(281)))

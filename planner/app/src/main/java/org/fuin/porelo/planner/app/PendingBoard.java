@@ -116,7 +116,6 @@ final class PendingBoard {
                 board.workflow(),
                 laidStories,
                 laidIssues,
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.planner.app.answers.StartedTask;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
@@ -24,8 +26,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.AfterEach;
@@ -97,7 +97,7 @@ class OfferStarterTest {
     @BeforeEach
     void serve() {
         final Store store = new Store();
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -833,6 +833,8 @@ class OfferStarterTest {
     private static final class Store implements PlanningStore {
         private final Board current;
 
+        private final Work work;
+
         Store() {
             final WorkRule build =
                     new WorkRule(
@@ -867,6 +869,10 @@ class OfferStarterTest {
                             "Rework {issues}",
                             Map.of("codex", "model"),
                             Roles.forRule(null, null));
+            work =
+                    new Work(
+                            Map.of("Building", build, "Reading", read, "Reworking", rework),
+                            List.of());
             current =
                     new Board(
                             new Revision("r1"),
@@ -894,9 +900,6 @@ class OfferStarterTest {
                                     new Issue(
                                             "AA1", "alpha", "Issue", "Backlog", null, List.of(),
                                             null, null, "")),
-                            new Work(
-                                    Map.of("Building", build, "Reading", read, "Reworking", rework),
-                                    List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }

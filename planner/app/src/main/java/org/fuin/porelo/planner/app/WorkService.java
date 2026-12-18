@@ -24,8 +24,10 @@ import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ResultTaking;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.StoryRules;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -45,7 +47,6 @@ import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
-import org.fuin.porelo.planner.store.Role;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -240,6 +241,7 @@ public class WorkService {
         }
         final WorkOrder.Decision parsed = PlanRequests.decision(request);
         final List<RepositoryChoice> repositories = start.repositories();
+        final Map<String, Role> roles = given.work().rules().current().roles();
         final WorkOrder.Decision chosen =
                 new WorkOrder.Decision(
                         parsed.mode(),
@@ -247,7 +249,7 @@ public class WorkService {
                         repositories == null
                                 ? null
                                 : repositories.stream()
-                                        .map(repository -> repository.resolve(board.work().roles()))
+                                        .map(repository -> repository.resolve(roles))
                                         .toList(),
                         parsed.comment(),
                         parsed.readingRounds(),
@@ -407,6 +409,21 @@ public class WorkService {
                 story -> BoardViews.story(board, story, minutes, least.get(story.id())));
     }
 
+    /** What an answer of the project says of its work beside its board, as both stand now. */
+    private WorkViews.Beside beside(final String project) {
+        return WorkViews.Beside.of(helds.in(project), projects.work(project));
+    }
+
+    /**
+     * Answers the project's sound work rules and what could not be read of them, judged on the
+     * workflow of the board.
+     */
+    public org.fuin.porelo.planner.app.answers.WorkRules workRules(final String project) {
+        final Projects.Given given = projects.given(project);
+        return WorkViews.workRules(
+                given.store().board().workflow(), given.work().rules().current());
+    }
+
     /** Reads a story's details. */
     public StoryReply story(final String project, final String story) {
         final Projects.Given given = projects.given(project);
@@ -486,7 +503,8 @@ public class WorkService {
             final @Nullable String model) {
         final Projects.Given given = projects.given(project);
         final IdeaDiscussion discussion =
-                IdeaDiscussion.offer(given.store().board(), idea, agent, model);
+                IdeaDiscussion.offer(
+                        given.store().board(), given.work().rules().current(), idea, agent, model);
         BoardTextChecks.judge(BoardTextChecks.discussion(idea), confirm);
         final String offer = java.util.UUID.randomUUID().toString();
         try {
@@ -527,7 +545,7 @@ public class WorkService {
             reading.soon(project);
             return new TaskEventReply(
                     answer.revision(),
-                    WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(project)),
+                    WorkAnswers.knownWork(answer.board(), answer.work(), beside(project)),
                     WorkAnswers.starts(answer.tasks(), answer.work().places()));
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
@@ -734,7 +752,7 @@ public class WorkService {
                             final @Nullable Run run = snapshot.runs().get(found.id());
                             return new StoryWorkReply(
                                     WorkAnswers.grouped(
-                                            WorkAnswers.work(board, run, helds.in(project)),
+                                            WorkAnswers.work(board, run, beside(project)),
                                             run,
                                             placements(project, snapshot)));
                         });
@@ -748,16 +766,21 @@ public class WorkService {
     public ProjectWorkReply getProjectWork(final String project) {
         final WorkRun work = projects.work(project);
         if (projects.store(project).held().isEmpty()) {
-            return projectWork(project, null, work.snapshot());
+            return projectWork(project, null, work.snapshot(), work.rules().current());
         }
-        return work.view((board, snapshot) -> projectWork(project, board, snapshot));
+        return work.view(
+                (board, snapshot) -> projectWork(project, board, snapshot, work.rules().current()));
     }
 
     private ProjectWorkReply projectWork(
-            final String project, final @Nullable Board board, final Snapshot snapshot) {
+            final String project,
+            final @Nullable Board board,
+            final Snapshot snapshot,
+            final Work rules) {
         final TaskHelds.Counts held = helds.in(project);
         return ProjectWorks.of(
                 board,
+                rules,
                 snapshot,
                 held,
                 stocks,
@@ -769,7 +792,7 @@ public class WorkService {
                                 board,
                                 snapshot,
                                 WorkingIssues.of(board),
-                                held,
+                                new WorkViews.Beside(held, rules),
                                 placements(project, snapshot)),
                 runningPlan(project),
                 WorkViews.installation(projects.installation()));
@@ -819,9 +842,11 @@ public class WorkService {
     }
 
     private ProjectWorkReply recordAlone(final String project) {
+        final WorkRun work = projects.work(project);
         return ProjectWorks.of(
                 null,
-                projects.work(project).snapshot(),
+                work.rules().current(),
+                work.snapshot(),
                 helds.in(project),
                 KeyStocks.unavailable(),
                 project,
@@ -859,7 +884,7 @@ public class WorkService {
                     LogText.of(project));
             return new StoryWorkReply(
                     WorkAnswers.grouped(
-                            WorkAnswers.work(given.store().board(), stopped, helds.in(project)),
+                            WorkAnswers.work(given.store().board(), stopped, beside(project)),
                             stopped,
                             placements(project, given.work().snapshot())));
         } finally {
@@ -1069,7 +1094,7 @@ public class WorkService {
                     BoardViews.issue(
                             answer.board().issue(checked).orElseThrow(),
                             MinutesLeft.of(answer.board())),
-                    WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(project)),
+                    WorkAnswers.knownWork(answer.board(), answer.work(), beside(project)),
                     answer.revision(),
                     WorkAnswers.starts(answer.tasks(), answer.work().places()));
         } catch (final UnsupportedOperationException unavailable) {
@@ -1151,6 +1176,7 @@ public class WorkService {
          */
         FrameAnswers.Answer board(final org.fuin.porelo.planner.core.Changes.Frame frame) {
             return frames.board(
+                    frame.files(),
                     frame.board(),
                     frame.reasons(),
                     store.tracker(),
@@ -1195,7 +1221,7 @@ public class WorkService {
                             frame.board(),
                             snapshot,
                             working,
-                            helds.in(project),
+                            beside(project),
                             placements(project, snapshot)),
                     runningPlan(project),
                     installation);

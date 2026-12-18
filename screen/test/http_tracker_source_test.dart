@@ -873,9 +873,9 @@ void main() {
     expect((await source.tracker.planningWorkflow('demo')).revision, 'r1');
   });
 
-  // Harm: the screen shows a board whose workflow is not the planner's, with states, kinds or rules lost on the way,
+  // Harm: the screen shows a board whose workflow is not the planner's, with states or kinds lost on the way,
   // or reads the stories beside the stream.
-  test('the workflow read carries the planner\'s states, columns and rules and reads no stories', () async {
+  test('the workflow read carries the planner\'s states and columns and reads no stories', () async {
     final (planner, source) = await startedSources();
 
     final workflow = await source.tracker.planningWorkflow('demo');
@@ -888,7 +888,6 @@ void main() {
         reason: 'the states and their kinds in workflow order',
       );
       expect([for (final phase in snapshot.phases) phase.name], ['Plan', 'Build']);
-      expect(snapshot.work.single.state, 'Building', reason: 'the work rules arrive');
       expect(snapshot.faults, ['a fault'], reason: 'the workflow faults arrive');
     }
     expect(planner.targets, ['GET /projects/demo/workflow'], reason: 'no stories are paged beside the stream');
@@ -972,7 +971,10 @@ void main() {
 
     final moved = {...storyAnswer('ST1', 'Building'), 'title': 'Moved'};
     final added = storyAnswer('ST3', 'Backlog');
-    final reworked = {...workflowAnswer('r7')['work'][0] as Map<String, dynamic>, 'order': 'Build again.'};
+    final renamed = [
+      ...workflowAnswer('r7')['states'] as List,
+      {'name': 'Dropped', 'kind': 'CLOSED'},
+    ];
     streams.opened.last
       ..add(wholeEvent(boardDocument('r1', [storyAnswer('ST1', 'Backlog'), storyAnswer('ST2', 'Building')], [])))
       ..add(
@@ -1009,11 +1011,7 @@ void main() {
           'storyOrder': ['ST3', 'ST1'],
         }),
       )
-      ..add(
-        changeEvent(7, 'r7', 'r7', {
-          'work': [reworked],
-        }),
-      )
+      ..add(changeEvent(7, 'r7', 'r7', {'states': renamed}))
       ..add(changeEvent(8, 'r7', 'r8', {'faults': <String>[]}));
     await untilHolds(() => snapshots.length == 9, 'the board and its eight changes');
     expect(planner.calls.where((call) => call.target == '/projects/demo/events'), hasLength(1));
@@ -1026,14 +1024,18 @@ void main() {
     addTearDown(wholeWatching.cancel);
     await untilHolds(() => wholeStreams.opened.isNotEmpty, 'the second connection');
     final finalBoard = boardDocument('r8', [storyAnswer('ST3', 'Backlog'), moved], [])
-      ..['work'] = [reworked]
+      ..['states'] = renamed
       ..['faults'] = <String>[];
     wholeStreams.opened.last.add(wholeEvent(finalBoard));
     await untilHolds(() => wholeSnapshots.isNotEmpty, 'the whole board');
 
     expect(shownOf(snapshots.last), shownOf(wholeSnapshots.single));
     expect(snapshots.map((snapshot) => snapshot.revision), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r7', 'r8']);
-    expect(snapshots[7].work.single.order, 'Build again.', reason: 'a work-only change at one revision is handed on');
+    expect(
+      snapshots[7].states.last.name,
+      'Dropped',
+      reason: 'a change of the workflow alone at one revision is handed on',
+    );
     expect(snapshots.last.faults, isEmpty);
   });
 
@@ -2903,7 +2905,9 @@ void main() {
       return (planner, board);
     }
 
-    Iterable<String> reads(HttpPlanner planner) => planner.targets.where((target) => target.startsWith('GET '));
+    // The work rules are no part of the board: the runs' source reads them beside it once a connection.
+    Iterable<String> reads(HttpPlanner planner) =>
+        planner.targets.where((target) => target.startsWith('GET ') && target != 'GET /projects/demo/work/rules');
 
     // Harm: every save costs a read of the whole story list and of the issues in no story beside the stream that
     // brings both, which on a large board holds the planner and the person's next move for seconds.

@@ -12,8 +12,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.Role;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -85,19 +83,21 @@ public record IdeaDiscussion(
      * Offers the discussion of an idea with the first sound work rule's agent and model.
      *
      * @param board the project's board
+     * @param work the project's work rules
      * @param idea the person's first words of the idea
      * @return the offer
      * @throws WorkRefusal when the words are empty or too long, or no sound work rule offers an
      *     agent
      */
-    public static IdeaDiscussion offer(final Board board, final String idea) {
-        return offer(board, idea, null, null);
+    public static IdeaDiscussion offer(final Board board, final Work work, final String idea) {
+        return offer(board, work, idea, null, null);
     }
 
     /**
      * Offers the discussion of an idea.
      *
      * @param board the project's board
+     * @param work the project's work rules
      * @param idea the person's first words of the idea
      * @param agent the agent the person chose, or null for the first sound rule's
      * @param model the model the person chose, or null for the first sound rule's; one without the
@@ -108,6 +108,7 @@ public record IdeaDiscussion(
      */
     public static IdeaDiscussion offer(
             final Board board,
+            final Work work,
             final String idea,
             final @Nullable String agent,
             final @Nullable String model) {
@@ -121,7 +122,7 @@ public record IdeaDiscussion(
         }
         boolean sound = false;
         for (final Map.Entry<String, WorkRule> rule :
-                WorkRules.check(board.workflow(), board.work()).rules().entrySet()) {
+                WorkRules.check(board.workflow(), work).rules().entrySet()) {
             final Choice first = Choice.of(rule.getKey(), rule.getValue(), Risk.ORDINARY);
             if (named(first.agent()) && named(first.model())) {
                 sound = true;

@@ -19,7 +19,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -290,6 +289,7 @@ class FrameAnswersTest {
         final Board board = board();
         final FrameAnswers.Answer answer =
                 frames.board(
+                        "the files",
                         board,
                         false,
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
@@ -327,7 +327,6 @@ class FrameAnswersTest {
                 WORKFLOW,
                 List.copyOf(stories.values()),
                 all,
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of(REPOSITORY)),
                 List.copyOf(faults),
                 null,

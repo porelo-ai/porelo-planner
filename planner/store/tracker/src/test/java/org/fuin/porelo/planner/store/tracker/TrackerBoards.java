@@ -14,7 +14,6 @@ import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.jspecify.annotations.Nullable;
@@ -139,7 +138,6 @@ final class TrackerBoards {
                 new ProjectRef(OWNER, 7),
                 "c0ffee0",
                 WORKFLOW,
-                new Work(Map.of(), List.of()),
                 ProjectRepository.named(List.of("example-project")),
                 Map.of(),
                 Map.of());
@@ -164,7 +162,6 @@ final class TrackerBoards {
                         "7",
                         ProjectRepository.named(List.of("example-project")),
                         WORKFLOW,
-                        new Work(Map.of(), List.of()),
                         "c0ffee0",
                         states -> states.isEmpty() ? null : states.get(0),
                         "github",
@@ -199,7 +196,6 @@ final class TrackerBoards {
                         "7",
                         ProjectRepository.named(List.of("example-project")),
                         WORKFLOW,
-                        new Work(Map.of(), List.of()),
                         "c0ffee0",
                         states -> states.isEmpty() ? null : states.get(0),
                         "github",

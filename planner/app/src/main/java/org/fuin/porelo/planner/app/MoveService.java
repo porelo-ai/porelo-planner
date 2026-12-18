@@ -221,6 +221,11 @@ public class MoveService {
      */
     record Queued(@Nullable String save, List<String> moved) {}
 
+    /** Where the building of an issue ends in a project, as its moves free what they blocked. */
+    private Map<String, Set<String>> ends(final String name, final Board board) {
+        return projects.given(name).work().gate().buildingEnds(board);
+    }
+
     /**
      * Judges a batch under the project's lock on the board the store holds with the window's
      * pending saves laid on it, and queues it as one group of the person's window: the store checks
@@ -249,7 +254,8 @@ public class MoveService {
                                         Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
                                         from,
                                         dependencies -> Rules.moves(dependencies, moves, runs)),
-                                board)
+                                board,
+                                ends(name, board))
                         .from(WINDOW);
         final @Nullable CommandOutcome outcome = queue.queue(group);
         if (outcome instanceof CommandOutcome.Refused refused
@@ -404,7 +410,8 @@ public class MoveService {
                                                                                 dependencies,
                                                                                 moves,
                                                                                 runs)),
-                                                        board);
+                                                        board,
+                                                        ends(name, board));
                                         final CommandGroup group =
                                                 caller.task() ? made : made.from(WINDOW);
                                         final @Nullable CommandOutcome outcome = queue.queue(group);
@@ -916,7 +923,6 @@ public class MoveService {
                                             : moved;
                                 })
                         .toList(),
-                held.work(),
                 held.repositories(),
                 held.faults(),
                 held.owner(),
@@ -1181,6 +1187,7 @@ public class MoveService {
                                 board,
                                 moveTargets(judged),
                                 Basis.none(),
+                                ends(name, board),
                                 // The first try is judged again when refused as changed, so it
                                 // gives its group up rather than leave it held beside the next.
                                 step

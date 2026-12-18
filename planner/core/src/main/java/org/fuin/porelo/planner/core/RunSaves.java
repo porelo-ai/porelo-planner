@@ -47,6 +47,7 @@ import org.jspecify.annotations.Nullable;
 final class RunSaves {
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final Record record;
     private final java.util.function.Consumer<String> told;
     private final CommandQueue queue;
@@ -55,14 +56,21 @@ final class RunSaves {
     RunSaves(
             final RunParts parts,
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final java.util.function.Consumer<String> told,
             final CommandQueue queue) {
         this.parts = parts;
         this.store = store;
+        this.rules = rules;
         this.record = record;
         this.told = told;
         this.queue = queue;
+    }
+
+    /** Where the building of an issue ends under the work rules as they stand now. */
+    Map<String, Set<String>> buildingEnds(final Board board) {
+        return WorkRules.buildingEnds(board.workflow(), rules.current());
     }
 
     /** The queue the run's commands are written through. */
@@ -658,7 +666,8 @@ final class RunSaves {
                         writes.landed(base),
                         seen,
                         recheck,
-                        base);
+                        base,
+                        buildingEnds(base));
         final PendingSave pending = PendingSave.of(group.id(), writes);
         draft.pending = pending;
         final Run marked = draft.freeze();
@@ -1125,6 +1134,7 @@ final class RunSaves {
             final NextStep.Result next =
                     NextStep.resume(
                             staged,
+                            rules.current(),
                             binding,
                             draft.progress,
                             draft.comment,
@@ -1181,7 +1191,8 @@ final class RunSaves {
             final String comment,
             final NextStep.Build ended) {
         try {
-            return NextStep.after(board, binding, judgment, progress, comment, ended);
+            return NextStep.after(
+                    board, rules.current(), binding, judgment, progress, comment, ended);
         } catch (final WorkRefusal
                 | IllegalArgumentException
                 | UnsupportedOperationException cannotBuild) {
@@ -1506,7 +1517,6 @@ final class RunSaves {
                                                         i.waitsOn())
                                                 .withPlan(i.plan()))
                         .toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

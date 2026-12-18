@@ -10,7 +10,6 @@ import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.files.ProjectLock;
 import org.jspecify.annotations.Nullable;
 
@@ -47,8 +46,12 @@ public final class ProjectFile {
      * @param repositories the project's repositories, its own first
      * @param tracked the project as its tracker's store opens it, or null when its files keep the
      *     stories and issues
+     * @param beside the file asked for beside them, or null when none was or no tracker is named
      */
-    public record Opened(List<Repository> repositories, @Nullable TrackedProject tracked) {
+    public record Opened(
+            List<Repository> repositories,
+            @Nullable TrackedProject tracked,
+            @Nullable DefaultFile beside) {
 
         /** Copies the list. */
         public Opened {
@@ -59,9 +62,9 @@ public final class ProjectFile {
     /**
      * Fetches the project's own repository and reads its {@code project.yml}, and at the same
      * commit the planner's own {@code planner.yml}. Without a tracker the opener refuses the
-     * project. For a project a tracker keeps, also its workflow and work rules, after checking that
-     * every repository and the tracker's project stand on the own repository's host under its
-     * owner. A {@code planner.yml} that cannot be read refuses the project, naming what is wrong.
+     * project. For a project a tracker keeps, also its workflow, after checking that every
+     * repository and the tracker's project stand on the own repository's host under its owner. A
+     * {@code planner.yml} that cannot be read refuses the project, naming what is wrong.
      *
      * @param remote reaches the repositories
      * @param own the own repository's clone URL, as the window names it
@@ -75,6 +78,27 @@ public final class ProjectFile {
             final CloneUrl own,
             final @Nullable String branch,
             final int most) {
+        return read(remote, own, branch, most, null);
+    }
+
+    /**
+     * Reads the project as {@link #read(Remote, CloneUrl, String, int)} does, and for a project a
+     * tracker keeps one more file of its default branch, whose failure refuses nothing.
+     *
+     * @param remote reaches the repositories
+     * @param own the own repository's clone URL, as the window names it
+     * @param branch the own repository's branch, or null for the remote's default
+     * @param most the most repositories a project may have, its own included
+     * @param beside the file's path in the own repository, or null for none
+     * @return what the files say
+     * @throws IllegalArgumentException if the URL's last part is no repository name
+     */
+    static Opened read(
+            final Remote remote,
+            final CloneUrl own,
+            final @Nullable String branch,
+            final int most,
+            final @Nullable String beside) {
         final String name = checkedName(own);
         final String text;
         final String commit;
@@ -135,7 +159,7 @@ public final class ProjectFile {
             throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
         }
         if (tracker == null) {
-            return new Opened(repositories, null);
+            return new Opened(repositories, null, null);
         }
         return new Opened(
                 repositories,
@@ -150,39 +174,46 @@ public final class ProjectFile {
                                 name,
                                 java.util.Objects.requireNonNull(project.centrals().get(name)),
                                 folder(folders, name)),
-                        tracker));
+                        tracker),
+                beside == null
+                        ? null
+                        : beside(
+                                remote,
+                                own,
+                                branch,
+                                commit,
+                                repositories.stream().map(Repository::name).toList(),
+                                beside));
     }
 
     /**
-     * The commit the own repository's work rules are read at: its default branch's, fetched for
-     * them when the project names another branch, since what a task may do counts only from where a
-     * person lets a change in.
+     * Reads a file that counts from the own repository's default branch alone, fetched for it when
+     * the project is opened on another branch. The project stands without it, so what keeps it from
+     * being read is told in the answer and refuses nothing.
      */
-    private static String rulesCommit(
-            final Remote remote, final Repository own, final String commit) {
-        return own.branch() == null ? commit : remote.fetchDefault(own.name(), own.url());
-    }
-
-    /**
-     * The work rules, with a fault when they count from a default branch that was not checked: a
-     * project on another branch read as last opened takes the rules last fetched, and no work
-     * starts under them.
-     */
-    private static Work uncheckedDefault(
-            final Remote remote, final Repository own, final Work rules) {
-        if (own.branch() == null || remote.checksDefault()) {
-            return rules;
+    private static DefaultFile beside(
+            final Remote remote,
+            final CloneUrl own,
+            final @Nullable String branch,
+            final String commit,
+            final List<String> repositories,
+            final String path) {
+        final String name = checkedName(own);
+        final boolean checked = branch == null || remote.checksDefault();
+        try {
+            final String at = branch == null ? commit : remote.fetchDefault(name, own);
+            return new DefaultFile(
+                    repositories, remote.read(name, at, path).orElse(null), null, checked);
+        } catch (final GitFailure | IllegalArgumentException e) {
+            return new DefaultFile(repositories, null, GitRunner.scrubbed(e.getMessage()), checked);
+        } catch (final StoreException.VaultLocked e) {
+            if (remote.checksDefault()) {
+                throw e;
+            }
+            // Read as last opened: the default branch was never fetched here.
+            return new DefaultFile(repositories, null, GitRunner.scrubbed(e.getMessage()), checked);
         }
-        final List<String> faults = new ArrayList<>(rules.faults());
-        faults.add(UNCHECKED_RULES);
-        return new Work(rules.rules(), faults, rules.roles(), rules.plan());
     }
-
-    /** The fault of work rules read from a default branch that could not be checked. */
-    static final String UNCHECKED_RULES =
-            WorkReader.FILE
-                    + " counts from the default branch, which could not be checked while the vault"
-                    + " is locked, so no work can be started yet";
 
     private static TrackedProject tracked(
             final Remote remote,
@@ -221,23 +252,14 @@ public final class ProjectFile {
             }
         }
         final Workflow workflow;
-        final String work;
         try {
             workflow =
                     Workflow.read(
                             remote.read(name, commit, "stories/workflow.yml")
                                     .orElse(TRACKED_WORKFLOW));
-            work =
-                    remote.read(
-                                    name,
-                                    rulesCommit(remote, repositories.get(0), commit),
-                                    WorkReader.FILE)
-                            .orElse(TRACKED_WORK);
         } catch (final GitFailure | IllegalArgumentException e) {
             throw refusal(name, e);
         }
-        final Work rules =
-                WorkReader.read(work, repositories.stream().map(Repository::name).toList());
         return new TrackedProject(
                 home == null ? null : forge(home),
                 tracker.owner(),
@@ -250,7 +272,6 @@ public final class ProjectFile {
                                                 repository.name(), repository.folder()))
                         .toList(),
                 workflow.board(),
-                uncheckedDefault(remote, repositories.get(0), rules),
                 commit,
                 new TrackedProject.StoryStates() {
                     @Override
@@ -308,86 +329,6 @@ public final class ProjectFile {
               - {name: Backlog, states: [Backlog check, Backlog]}
               - {name: Build, states: [Implementing, Reading, Reworking, Review]}
               - {name: Done, states: [Finished, Rejected]}
-            """;
-
-    /**
-     * The work rules of a tracked project whose own repository keeps no {@code stories/work.yml}:
-     * the roles its tasks take, which states work starts from, where it leads, its modes, orders
-     * and models. Its roles are defined here like any project's, so a rule names none it lacks.
-     */
-    static final String TRACKED_WORK =
-            """
-            roles:
-              analyst: {end: result, workspace: readOnly, rights: [report]}
-              author: {end: push, workspace: own, rights: [push, reply]}
-              reader: {end: findings, workspace: readOnly, readLanded: true, rights: [report]}
-            work:
-              In analysis:
-                from: [New, Accepted]
-                done: Analyzed
-                per: repository
-                modes: [UNATTENDED, AGENT]
-                result: ANALYSIS
-                role: analyst
-                order: >-
-                  Analyze the issue of {story} given below: read the code it names and give its plan, its size and what only the
-                  operator can decide; then end with your outcome.
-                models: {claude: claude-opus-5-5, codex: gpt-6.1-sol}
-              Under estimation:
-                from: [Analyzed]
-                done: Estimated
-                per: repository
-                modes: [UNATTENDED, AGENT]
-                result: ESTIMATE
-                role: analyst
-                order: >-
-                  Estimate the issue of {story} given below: read its plan and the code it names, give its size (XS to XL) against
-                  the measured velocity, name what makes it uncertain; then end with your outcome.
-                models: {claude: claude-opus-5-5, codex: gpt-6.1-sol}
-              Backlog check:
-                from: [Estimated]
-                done: Backlog
-                per: repository
-                modes: [UNATTENDED, AGENT]
-                result: READINESS
-                role: analyst
-                order: >-
-                  Check whether each issue of {story} given below is ready for the backlog: whether it names a plan, a size
-                  and its blockers, or that it has none; then end with your outcome.
-                models: {claude: claude-opus-5-5, codex: gpt-6.1-sol}
-              Implementing:
-                from: [Backlog]
-                done: Review
-                then: Reading
-                per: repository
-                role: author
-                modes: [UNATTENDED, AGENT]
-                order: >-
-                  Build {issues} of {story}, each issue in a sub-agent of its own named by its id, as the issue's plan says: each
-                  test red first, then green; review each, commit, and end with your outcome.
-                models: {codex: gpt-6.1-sol, claude: claude-opus-5-5}
-              Reading:
-                from: [Implementing, Reworking, Review]
-                done: Review
-                blocked: Reworking
-                per: repository
-                role: reader
-                modes: [UNATTENDED]
-                order: >-
-                  Read the changes {tasks} made for {issues} of {story}, change nothing, and end with one Findings: block, one
-                  finding a line: <n>. <blocking|note> | <file or -> | <line or -> | <text>.
-                models: {agy: gemini-4-argon-high}
-              Reworking:
-                from: [Reading, Review]
-                done: Review
-                then: Reading
-                per: repository
-                role: author
-                modes: [UNATTENDED, AGENT]
-                order: >-
-                  Fix the blocking findings the reading or the person's review of {issues} of {story} gave, each issue's in a
-                  sub-agent of its own named by its id, each with a test seen to fail first; commit, and end with your outcome.
-                models: {codex: gpt-6.1-sol, claude: claude-opus-5-5}
             """;
 
     /**
@@ -464,7 +405,8 @@ public final class ProjectFile {
 
     /**
      * Gives a tracked project again at each read of its board: the own repository's head is asked
-     * for, and its files are read anew only when it moved.
+     * for, and its files are read anew only when it moved. The file read beside them follows its
+     * default branch in the same call, and alone when only that branch moved.
      */
     static final class Again implements TrackedStores.Source {
 
@@ -478,13 +420,17 @@ public final class ProjectFile {
 
         private final int most;
 
+        private final @Nullable String beside;
+
         private TrackedProject kept;
 
+        private volatile @Nullable DefaultFile keptBeside;
+
         /**
-         * The default branch's commit the kept project's work rules were read under, for a project
-         * opened on another branch; null before it is known, so the first look reads them anew.
+         * The default branch's commit the kept file beside was read under, for a project opened on
+         * another branch; null before it is known, so the first look reads the file anew.
          */
-        private @Nullable String keptRules;
+        private @Nullable String keptDefault;
 
         /**
          * Makes the source.
@@ -494,7 +440,9 @@ public final class ProjectFile {
          * @param own the own repository's clone URL, as the window names it
          * @param branch the own repository's branch, or null for the remote's default
          * @param most the most repositories a project may have, its own included
+         * @param path the path of the file read beside the project's own, or null for none
          * @param first the project as it was read at opening
+         * @param besideFirst that file as it was read at opening, or null for none
          */
         Again(
                 final Remote remote,
@@ -502,13 +450,22 @@ public final class ProjectFile {
                 final CloneUrl own,
                 final @Nullable String branch,
                 final int most,
-                final TrackedProject first) {
+                final @Nullable String path,
+                final TrackedProject first,
+                final @Nullable DefaultFile besideFirst) {
             this.remote = remote;
             this.lock = lock;
             this.own = own;
             this.branch = branch;
             this.most = most;
+            this.beside = path;
             this.kept = first;
+            this.keptBeside = besideFirst;
+        }
+
+        /** The file read beside the project's own as it was last read, or null when none is. */
+        @Nullable DefaultFile beside() {
+            return keptBeside;
         }
 
         @Override
@@ -516,39 +473,62 @@ public final class ProjectFile {
             final String name = checkedName(own);
             try (ProjectLock.Held held = lock.acquire()) {
                 final String head;
-                final @Nullable String rules;
+                final @Nullable String defaults;
                 try {
-                    if (branch == null) {
-                        head = remote.head(name, own, null);
-                        rules = null;
+                    if (branch == null || beside == null) {
+                        head = remote.head(name, own, branch);
+                        defaults = null;
                     } else {
-                        // The work rules count from the default branch, which may move alone;
+                        // The file beside counts from the default branch, which may move alone;
                         // both are asked in one call, so the login is asked for once.
                         final Remote.Heads both = remote.heads(name, own, branch);
                         head = both.branch();
-                        rules = both.defaults();
+                        defaults = both.defaults();
                     }
                 } catch (final GitFailure | IllegalArgumentException e) {
                     throw refusal(name, e);
                 }
-                if (head.equals(kept.filesCommit()) && (rules == null || rules.equals(keptRules))) {
-                    return kept;
+                if (!head.equals(kept.filesCommit())) {
+                    final Opened opened = read(remote, own, branch, most, beside);
+                    final TrackedProject read = opened.tracked();
+                    if (read == null) {
+                        throw new StoreException.Unreadable(
+                                name,
+                                PlannerFile.FILE
+                                        + " names no tracker any more; open the project again");
+                    }
+                    kept = read;
+                    keptBeside = opened.beside();
+                    keptDefault = defaults;
+                } else if (beside != null && besideMoved(defaults)) {
+                    keptBeside =
+                            ProjectFile.beside(
+                                    remote,
+                                    own,
+                                    branch,
+                                    head,
+                                    org.fuin.porelo.planner.store.ProjectRepository.names(
+                                            kept.repositories()),
+                                    beside);
+                    keptDefault = defaults;
                 }
-                final TrackedProject read = read(remote, own, branch, most).tracked();
-                if (read == null) {
-                    throw new StoreException.Unreadable(
-                            name,
-                            PlannerFile.FILE
-                                    + " names no tracker any more; open the project again");
-                }
-                kept = read;
-                keptRules = rules;
-                return read;
+                return kept;
             } catch (final UncheckedIOException | IllegalStateException e) {
                 // The cache directory or its lock refused: told as the store's fault, free of
                 // paths.
                 throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
             }
+        }
+
+        /**
+         * Whether the file beside is read anew at an unmoved head: its default branch is another
+         * than the one it was read under, or it could not be read and may be now.
+         */
+        private boolean besideMoved(final @Nullable String defaults) {
+            final DefaultFile file = keptBeside;
+            return file == null
+                    || file.failure() != null
+                    || branch != null && (defaults == null || !defaults.equals(keptDefault));
         }
     }
 

@@ -38,7 +38,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -86,8 +85,7 @@ class CommandRunnerTest {
                 new Workflow(List.of("Ready", "Building", "Review", "Done"), List.of(), List.of())
                         .marked(List.of("Building"), "Review"),
                 List.of(),
-                List.of(issues),
-                new Work(Map.of(), List.of()));
+                List.of(issues));
     }
 
     private static final Board BEFORE =
@@ -1399,8 +1397,7 @@ class CommandRunnerTest {
                                 null,
                                 List.of(),
                                 org.fuin.porelo.planner.store.Version.of(version))),
-                List.of(),
-                new Work(Map.of(), List.of()));
+                List.of());
     }
 
     private static final Basis STORY_V0 =
@@ -2292,21 +2289,7 @@ class CommandRunnerTest {
                                 List.of("AA1"),
                                 null,
                                 null,
-                                "")),
-                new Work(
-                        Map.of(
-                                "Building",
-                                new org.fuin.porelo.planner.store.WorkRule(
-                                        List.of("Ready"),
-                                        "Review",
-                                        null,
-                                        null,
-                                        org.fuin.porelo.planner.store.WorkRule.Per.REPOSITORY,
-                                        List.of("AGENT"),
-                                        "Build it.",
-                                        Map.of("claude", "claude-opus-5-5"),
-                                        Roles.forRule(null, null))),
-                        List.of()));
+                                "")));
     }
 
     @Test
@@ -2327,7 +2310,13 @@ class CommandRunnerTest {
 
         final CommandOutcome outcome =
                 new CommandRunner(outbox(), store)
-                        .submit(CommandGroups.of(writes, Basis.of(judged), Recheck.none(), judged));
+                        .submit(
+                                CommandGroups.of(
+                                        writes,
+                                        Basis.of(judged),
+                                        Recheck.none(),
+                                        judged,
+                                        Map.of("Building", Set.of("Review"))));
 
         assertThat(outcome).as("written whole").isInstanceOf(CommandOutcome.Done.class);
         assertThat(sent.getLast())
@@ -2386,8 +2375,7 @@ class CommandRunnerTest {
                                 org.fuin.porelo.planner.store.Version.of(versions.get("ST1")))),
                 List.of(
                         versioned("AA1", versions.get("AA1")),
-                        versioned("AB2", versions.get("AB2"))),
-                new Work(Map.of(), List.of()));
+                        versioned("AB2", versions.get("AB2"))));
     }
 
     @Test

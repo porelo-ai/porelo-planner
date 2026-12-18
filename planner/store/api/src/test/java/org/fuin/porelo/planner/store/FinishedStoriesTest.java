@@ -7,7 +7,6 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -95,8 +94,7 @@ class FinishedStoriesTest {
                                 List.of(),
                                 List.of("Done", "Rejected")),
                         stories,
-                        List.of(),
-                        new Work(Map.of(), List.of()));
+                        List.of());
         return new PlanningStore() {
             /** Counts the snapshot reads observed by the caller. */
             @Override

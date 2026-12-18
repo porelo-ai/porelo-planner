@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -20,13 +22,15 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
 class WorkAnswersTest {
+
+    private static final WorkViews.Beside BESIDE =
+            new WorkViews.Beside(
+                    TaskHelds.Counts.NONE, new Work(Map.of("Building", build()), List.of()));
 
     // Harm: an order whose first pass ran past its bound answers an offer the plan has not placed
     // yet as a task that starts now, and the window shows it as started.
@@ -230,7 +234,7 @@ class WorkAnswersTest {
     void aFreedIssuesStartIsServedOnlyWhileTheBoardStillLetsItBeBuilt() {
         // Harm: the window is served a freed issue's start the board no longer lets be built, such
         // as one whose blockers no longer hold it, and starts it without the person.
-        final WorkRule rule = board().work().rules().get("Building");
+        final WorkRule rule = build();
         final org.fuin.porelo.planner.core.WorkOrder.Task task =
                 new org.fuin.porelo.planner.core.WorkOrder.Task(
                                 "alpha",
@@ -282,7 +286,7 @@ class WorkAnswersTest {
         assertThat(WorkAnswers.knownWork(run, id -> false).starts())
                 .as("counted in the bound of the answer's size")
                 .hasSize(1);
-        assertThat(WorkAnswers.knownWork(board(), run, TaskHelds.Counts.NONE).starts())
+        assertThat(WorkAnswers.knownWork(board(), run, BESIDE).starts())
                 .as("not served on a board whose workflow tells no backlog state")
                 .isEmpty();
     }
@@ -875,7 +879,7 @@ class WorkAnswersTest {
                 .as("the issue worked at, not the other")
                 .containsExactly(true, false);
         assertThat(
-                        WorkAnswers.knownWork(board, again.runs().get("ST1"), TaskHelds.Counts.NONE)
+                        WorkAnswers.knownWork(board, again.runs().get("ST1"), BESIDE)
                                 .issues()
                                 .stream()
                                 .map(i -> i.atWork())
@@ -898,7 +902,6 @@ class WorkAnswersTest {
                 board.workflow(),
                 board.stories(),
                 List.of(REVIEWED, REVIEWED_TOO),
-                board.work(),
                 board.repositories());
     }
 
@@ -943,7 +946,7 @@ class WorkAnswersTest {
     }
 
     private static Offer offer(final String status) {
-        final WorkRule rule = board().work().rules().get("Building");
+        final WorkRule rule = build();
         return new Offer(
                 "00000000-0000-0000-0000-000000000002",
                 new org.fuin.porelo.planner.core.WorkOrder.Task(
@@ -999,18 +1002,20 @@ class WorkAnswersTest {
                                 null)));
     }
 
+    private static WorkRule build() {
+        return new WorkRule(
+                List.of("Backlog"),
+                "Review",
+                null,
+                null,
+                WorkRule.Per.REPOSITORY,
+                List.of("AGENT"),
+                "Build {story} {issues}",
+                Map.of("codex", "model"),
+                Roles.forRule(null, null));
+    }
+
     private static Board board() {
-        final WorkRule build =
-                new WorkRule(
-                        List.of("Backlog"),
-                        "Review",
-                        null,
-                        null,
-                        WorkRule.Per.REPOSITORY,
-                        List.of("AGENT"),
-                        "Build {story} {issues}",
-                        Map.of("codex", "model"),
-                        Roles.forRule(null, null));
         return new Board(
                 new Revision("r1"),
                 new Workflow(List.of("Backlog", "Building", "Review"), List.of(), List.of())
@@ -1026,7 +1031,6 @@ class WorkAnswersTest {
                                 "",
                                 null)),
                 List.of(AGENTS, MANUAL),
-                new Work(Map.of("Building", build), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
     }
 
@@ -1119,7 +1123,7 @@ class WorkAnswersTest {
     }
 
     private static org.fuin.porelo.planner.core.WorkOrder.Task task(
-            final org.fuin.porelo.planner.store.Role role, final String mode) {
+            final org.fuin.porelo.planner.core.Role role, final String mode) {
         return new org.fuin.porelo.planner.core.WorkOrder.Task(
                 "alpha", List.of("AA1"), role, "codex", "model", null, mode, "Work.");
     }
@@ -1238,11 +1242,11 @@ class WorkAnswersTest {
     @Test
     void rightsAreAlwaysNamedNoAccountToWriteAsAndAnotherTasksWorkOnlyAtItsPlace()
             throws Exception {
-        final org.fuin.porelo.planner.store.Role holdsNothing =
-                new org.fuin.porelo.planner.store.Role(
+        final org.fuin.porelo.planner.core.Role holdsNothing =
+                new org.fuin.porelo.planner.core.Role(
                         "watcher",
-                        org.fuin.porelo.planner.store.Role.End.REPORTS_FINDINGS,
-                        org.fuin.porelo.planner.store.Role.Workspace.NONE,
+                        org.fuin.porelo.planner.core.Role.End.REPORTS_FINDINGS,
+                        org.fuin.porelo.planner.core.Role.Workspace.NONE,
                         false,
                         false,
                         List.of());

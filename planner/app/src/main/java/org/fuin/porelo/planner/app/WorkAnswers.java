@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.app.answers.TaskRole;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.StageOrder;
 import org.fuin.porelo.planner.core.StartParameters;
@@ -48,7 +49,6 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -416,8 +416,8 @@ public final class WorkAnswers {
     }
 
     static @Nullable PlanWork work(
-            final Board board, final @Nullable Run run, final TaskHelds.Counts held) {
-        return run == null ? null : knownWork(board, run, held);
+            final Board board, final @Nullable Run run, final WorkViews.Beside beside) {
+        return run == null ? null : knownWork(board, run, beside);
     }
 
     /**
@@ -480,9 +480,13 @@ public final class WorkAnswers {
      * Answers the run as the board stands: a freed issue's building work is among its starts only
      * while that issue is still free to be built.
      */
-    static PlanWork knownWork(final Board board, final Run run, final TaskHelds.Counts held) {
+    static PlanWork knownWork(final Board board, final Run run, final WorkViews.Beside beside) {
         return knownWork(
-                board, run, issue -> manual(board, issue), held, WorkRun.placeStarts(run, board));
+                board,
+                run,
+                issue -> manual(board, issue),
+                beside.held(),
+                WorkRun.placeStarts(run, board, beside.rules()));
     }
 
     /** The run's work for a caller that knows no held items. */

@@ -102,7 +102,6 @@ class WorkersTest {
                                                                                 .parentOutsideProject()))
                                                         : issue)
                                 .toList(),
-                        board.work(),
                         board.repositories());
         final Moves.Refused refused =
                 catchThrowableOfType(

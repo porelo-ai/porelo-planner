@@ -107,7 +107,10 @@ Prepare rejection, and whose Backlog carries Straight to Backlog:
   back to the workflow's first state; the planner reopens a closed story into no other.
 
 The work rules, `stories/work.yml`, are the one file read elsewhere: always from the planning repository's default
-branch, whichever branch the project names. They define the roles of the project's tasks, as
+branch, whichever branch the project names. The board is read without them: a default branch that cannot be read is a
+fault of the work rules, the project and its board stand, and no work starts until it can be read. `getWorkRules`
+answers the rules and their faults; the board's event stream carries neither, and sends the workflow again when the
+project's files changed, so the window then reads the rules anew. They define the roles of the project's tasks, as
 [Task roles in the work rules](task-roles.md) shows.
 
 ## The work tools

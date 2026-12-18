@@ -411,7 +411,6 @@ public final class MoveIssues {
                                     return state == null ? issue : issue.withState(state);
                                 })
                         .toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),

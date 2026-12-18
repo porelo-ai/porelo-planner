@@ -9,7 +9,9 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -17,8 +19,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +33,23 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 class StoryWorkHttpTest {
+
+    /** The project's work rules. */
+    private Work work =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String BASE = "/projects/project/stories/ST1";
@@ -87,20 +104,6 @@ class StoryWorkHttpTest {
                                         "AA1",
                                         null,
                                         "**What must be true.** Keep the data.\n\nNotes")),
-                        new Work(
-                                Map.of(
-                                        "Building",
-                                        new WorkRule(
-                                                List.of("Backlog"),
-                                                "Review",
-                                                null,
-                                                null,
-                                                WorkRule.Per.REPOSITORY,
-                                                List.of("AGENT"),
-                                                "Build {story}: {issues}; {tasks}",
-                                                Map.of("codex", "model-a"),
-                                                Roles.forRule(null, null))),
-                                List.of()),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("project", "alpha")));
         final PlanningStore store =
@@ -120,7 +123,7 @@ class StoryWorkHttpTest {
                         return board();
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects(Openers.ruled(() -> store, () -> work));
         projects.put("project", "https://example.org/p/project.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
@@ -134,6 +137,53 @@ class StoryWorkHttpTest {
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
+    }
+
+    @Test
+    void theWorkRulesAreAnsweredSoundOnesWithTheFaultsOfTheOthersAndTheBoardNamesNeither()
+            throws Exception {
+        // Harm: a start offered by a rule that cannot be followed, or a project's board read as
+        // faulty for a rule only a start needs.
+        final WorkRule sound = work.rules().get("Building");
+        work =
+                new Work(
+                        Map.of("Building", sound, "Elsewhere", sound),
+                        List.of("stories/work.yml: role x: end is missing"));
+
+        final JsonNode rules =
+                json(
+                        mvc.perform(get("/projects/project/work/rules").with(PersonCalls.mvc()))
+                                .andReturn()
+                                .getResponse(),
+                        200);
+
+        assertThat(rules.propertyNames())
+                .as("the answer's members")
+                .containsExactlyInAnyOrder("rules", "faults");
+        assertThat(rules.get("rules").size()).as("the sound rule alone").isEqualTo(1);
+        assertThat(rules.get("rules").get(0).get("state").asString())
+                .as("the state it works in")
+                .isEqualTo("Building");
+        assertThat(rules.get("rules").get(0).get("per").asString())
+                .as("one task for each repository")
+                .isEqualTo("repository");
+        assertThat(rules.get("rules").get(0).get("then").isNull())
+                .as("no work after it, said as null")
+                .isTrue();
+        assertThat(rules.get("rules").get(0).get("models").get("codex").asString())
+                .as("the model of its agent")
+                .isEqualTo("model-a");
+        assertThat(rules.get("faults").toString())
+                .as("the fault read and the rule of no state of the workflow")
+                .contains("role x: end is missing", "Elsewhere");
+        final JsonNode workflow =
+                json(
+                        mvc.perform(get("/projects/project/workflow").with(PersonCalls.mvc()))
+                                .andReturn()
+                                .getResponse(),
+                        200);
+        assertThat(workflow.has("work")).as("the workflow names no work rule").isFalse();
+        assertThat(workflow.get("faults").size()).as("the board is without fault").isZero();
     }
 
     @Test
@@ -232,7 +282,6 @@ class StoryWorkHttpTest {
                                                         Worker.MANUAL,
                                                         Risk.ORDINARY)))
                                 .toList(),
-                        board.work(),
                         board.repositories());
 
         final JsonNode proposal = json(call(BASE + "/proposal", "{\"to\":\"Building\"}"), 200);
@@ -490,31 +539,25 @@ class StoryWorkHttpTest {
     void theProposalOffersTheRulesAgentsInItsOrderAndAnOfferSentBackIsNotTaken() throws Exception {
         // The window preselects from this list; without it, or in another order, it preselects an
         // agent that cannot work on the machine or passes over the one the rule prefers.
-        final WorkRule rule = board.work().rules().get("Building");
+        final WorkRule rule = work.rules().get("Building");
         final Map<String, String> models = new LinkedHashMap<>();
         models.put("codex", "model-a");
         models.put("claude", "model-c");
-        board =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        board.stories(),
-                        board.issues(),
-                        new Work(
-                                Map.of(
-                                        "Building",
-                                        new WorkRule(
-                                                rule.from(),
-                                                rule.done(),
-                                                rule.then(),
-                                                rule.blocked(),
-                                                rule.per(),
-                                                rule.modes(),
-                                                rule.order(),
-                                                models,
-                                                rule.role())),
-                                List.of()),
-                        board.repositories());
+        work =
+                new Work(
+                        Map.of(
+                                "Building",
+                                new WorkRule(
+                                        rule.from(),
+                                        rule.done(),
+                                        rule.then(),
+                                        rule.blocked(),
+                                        rule.per(),
+                                        rule.modes(),
+                                        rule.order(),
+                                        models,
+                                        rule.role())),
+                        List.of());
         final JsonNode proposal = json(call(BASE + "/proposal", "{\"to\":\"Building\"}"), 200);
         assertThat(proposal.at("/repositories/0/main/offered").toString())
                 .as("every offered agent with its model, in the rule's order, the proposed first")
@@ -598,7 +641,24 @@ class StoryWorkHttpTest {
 
     /** Makes both issues harm and gives the rule an effort for harm. */
     private void harm() {
-        final WorkRule rule = board.work().rules().get("Building");
+        final WorkRule rule = work.rules().get("Building");
+        work =
+                new Work(
+                        Map.of(
+                                "Building",
+                                new WorkRule(
+                                        rule.from(),
+                                        rule.done(),
+                                        rule.then(),
+                                        rule.blocked(),
+                                        rule.per(),
+                                        rule.modes(),
+                                        rule.order(),
+                                        rule.models(),
+                                        Map.of(Risk.HARM, new WorkRule.ForRisk(Map.of(), "max")),
+                                        null,
+                                        rule.role())),
+                        List.of());
         board =
                 new Board(
                         board.revision(),
@@ -620,24 +680,6 @@ class StoryWorkHttpTest {
                                                         issue.worker(),
                                                         Risk.HARM))
                                 .toList(),
-                        new Work(
-                                Map.of(
-                                        "Building",
-                                        new WorkRule(
-                                                rule.from(),
-                                                rule.done(),
-                                                rule.then(),
-                                                rule.blocked(),
-                                                rule.per(),
-                                                rule.modes(),
-                                                rule.order(),
-                                                rule.models(),
-                                                Map.of(
-                                                        Risk.HARM,
-                                                        new WorkRule.ForRisk(Map.of(), "max")),
-                                                null,
-                                                rule.role())),
-                                List.of()),
                         board.repositories());
     }
 

@@ -383,7 +383,6 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                         board.workflow(),
                         nowStories,
                         nowIssues,
-                        board.work(),
                         board.repositories(),
                         board.faults(),
                         board.owner(),

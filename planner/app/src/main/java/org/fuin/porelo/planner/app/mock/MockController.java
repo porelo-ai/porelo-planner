@@ -132,7 +132,7 @@ public class MockController {
         }
         // Any name has a board in the mock mode; asking for it opens the project.
         projects.store(project);
-        if (!records.plant(project, MockSeed.of(MockStore.fromClassPath().board()))) {
+        if (!records.plant(project, MockSeed.of(MockStore.fromClassPath()))) {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.noContent().build();

@@ -12,7 +12,6 @@ import org.assertj.core.api.Assertions;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.UnlistedIssue;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.tracker.ChangeProbe;
 import org.fuin.porelo.planner.store.tracker.Pace;
@@ -46,7 +45,6 @@ class GitHubUnlistedStreamTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("porelo-store", "porelo-other")),
                     Map.of(),
@@ -88,7 +86,6 @@ class GitHubUnlistedStreamTest {
                                                                 WORKFLOW,
                                                                 List.of(),
                                                                 List.of(),
-                                                                config.work(),
                                                                 config.repositories(),
                                                                 List.of(),
                                                                 "example-org",

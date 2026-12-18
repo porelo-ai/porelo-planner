@@ -33,7 +33,6 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -82,12 +81,7 @@ class BatchesRefusalsTest {
                             : each);
         }
         return new Board(
-                board.revision(),
-                board.workflow(),
-                stories,
-                board.issues(),
-                board.work(),
-                board.repositories());
+                board.revision(), board.workflow(), stories, board.issues(), board.repositories());
     }
 
     private static Command.Write reasoned(final IssueRef ref, final String state) {
@@ -242,7 +236,7 @@ class BatchesRefusalsTest {
         final IssueRef x = rig.tracker.seed("X", "Doing");
         final StageResult result =
                 new StageResult(
-                        WorkRule.Result.READINESS,
+                        StageResult.Kind.READINESS,
                         List.of(),
                         List.of(new StageResult.Verdict(x.value(), "Doing", "Doing", "No plan")));
         final Batch batch = BatchesRig.only(plans(x).planResult(result, null));
@@ -263,7 +257,7 @@ class BatchesRefusalsTest {
         final IssueRef x = rig.tracker.seed("X", "Doing");
         final StageResult result =
                 new StageResult(
-                        WorkRule.Result.READINESS,
+                        StageResult.Kind.READINESS,
                         List.of(),
                         List.of(new StageResult.Verdict(x.value(), "Doing", "Backlog", null)));
         final StageEntry entry =
@@ -387,7 +381,6 @@ class BatchesRefusalsTest {
                                 List.of("Done", "Rejected")),
                         held.stories(),
                         issues,
-                        held.work(),
                         held.repositories());
 
         assertThatThrownBy(() -> plans.plan(createStory(d)))
@@ -542,7 +535,7 @@ class BatchesRefusalsTest {
         rig.tracker.asPerson(x, entry -> entry.column = null);
         final StageResult result =
                 new StageResult(
-                        WorkRule.Result.ESTIMATE,
+                        StageResult.Kind.ESTIMATE,
                         List.of(
                                 new StageResult.ForIssue(
                                         x.value(),
@@ -809,7 +802,7 @@ class BatchesRefusalsTest {
         final IssueRef x = rig.tracker.seed("X", "Backlog");
         final StageResult result =
                 new StageResult(
-                        WorkRule.Result.READINESS,
+                        StageResult.Kind.READINESS,
                         List.of(),
                         List.of(new StageResult.Verdict(x.value(), "Doing", "Backlog", "No plan")));
 
@@ -848,7 +841,7 @@ class BatchesRefusalsTest {
                 });
         final StageResult result =
                 new StageResult(
-                        WorkRule.Result.READINESS,
+                        StageResult.Kind.READINESS,
                         List.of(),
                         List.of(new StageResult.Verdict(x.value(), "Doing", "Backlog", "No plan")));
 

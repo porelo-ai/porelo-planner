@@ -21,6 +21,11 @@ abstract interface class PlannerSource {
   /// any and where an answer of its did not follow. It tells its listeners of each change.
   ValueListenable<WorkRead?> watchWork(String project);
 
+  /// The work rules of [project] as the provider answered them last, with their faults; null while they are not known.
+  /// They are read with each whole board of the project's stream, as every connection begins with one, and again when
+  /// the project's files changed, and it tells its listeners of each change.
+  ValueListenable<WorkRules?> watchRules(String project);
+
   /// Reads the proposed tasks and participants for a working state; with [issues], for those of the story's issues
   /// alone.
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues});
@@ -136,6 +141,11 @@ class NoPlanner implements PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => _none;
 
   static final _none = ValueNotifier<WorkRead?>(null);
+
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => _noRules;
+
+  static final _noRules = ValueNotifier<WorkRules?>(null);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

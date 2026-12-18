@@ -3470,7 +3470,7 @@ Map<String, dynamic> planningSummary(Map<String, dynamic> board) => {
   if (board['states'] is List) 'noStory': mockPlanningNoStoryIssues(board),
   if (board['repositories'] case final List<dynamic> repositories) 'repositories': repositories,
   // A planner's event is a whole board, so the screen takes changed rules from it.
-  for (final part in const ['states', 'phases', 'work', 'faults', 'rules', 'repositoryWarnings'])
+  for (final part in const ['states', 'phases', 'faults', 'rules', 'repositoryWarnings'])
     if (board[part] case final List<dynamic> value) part: value,
   if (board['pendingSaves'] case final List<dynamic> pendingSaves) 'pendingSaves': pendingSaves,
   if (board['unlisted'] case final List<dynamic> unlisted)

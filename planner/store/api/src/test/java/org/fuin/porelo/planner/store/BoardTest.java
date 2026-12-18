@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class BoardTest {
@@ -40,7 +39,6 @@ class BoardTest {
                         WORKFLOW,
                         List.of(),
                         List.of(issue("XY03", "Idea")),
-                        new Work(Map.of(), List.of()),
                         repositories);
         repositories.clear();
         assertThat(board.repositories())
@@ -61,7 +59,6 @@ class BoardTest {
                                         WORKFLOW,
                                         List.of(),
                                         List.of(issue("XY03", "Idea")),
-                                        new Work(Map.of(), List.of()),
                                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                                 List.of("project"))))
                 .as("issues cannot escape the project's repositories")
@@ -73,7 +70,6 @@ class BoardTest {
                                         WORKFLOW,
                                         List.of(),
                                         List.of(),
-                                        new Work(Map.of(), List.of()),
                                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                                 List.of("project", "project"))))
                 .as("duplicate repositories cannot create duplicate work")
@@ -85,7 +81,6 @@ class BoardTest {
                                         WORKFLOW,
                                         List.of(),
                                         List.of(),
-                                        new Work(Map.of(), List.of()),
                                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                                 List.of("../other"))))
                 .as("repository names are checked before they reach tasks")
@@ -97,7 +92,6 @@ class BoardTest {
                                         WORKFLOW,
                                         List.of(),
                                         List.of(),
-                                        new Work(Map.of(), List.of()),
                                         List.of(
                                                 new ProjectRepository("project", "porelo"),
                                                 new ProjectRepository("porelo", "porelo"))))
@@ -122,8 +116,7 @@ class BoardTest {
                                 new Issue(
                                         "AB1", "other", "Other", "Idea", null, List.of(), null,
                                         null, ""),
-                                issue("XY04", "Idea")),
-                        new Work(Map.of(), List.of()));
+                                issue("XY04", "Idea")));
         assertThat(board.names())
                 .as("first occurrence of each issue repository")
                 .containsExactly("porelo-planner", "other");
@@ -134,13 +127,7 @@ class BoardTest {
         // One board is the snapshot every request answers from; a caller's list must not change it.
         final List<Story> stories = new ArrayList<>(List.of(story("ST1", "Idea")));
         final List<Issue> issues = new ArrayList<>(List.of(issue("XY03", "Backlog")));
-        final Board board =
-                new Board(
-                        new Revision("r"),
-                        WORKFLOW,
-                        stories,
-                        issues,
-                        new Work(Map.of(), List.of()));
+        final Board board = new Board(new Revision("r"), WORKFLOW, stories, issues);
 
         stories.clear();
         issues.add(issue("XY04", "Idea"));
@@ -161,8 +148,7 @@ class BoardTest {
                                         new Revision("r"),
                                         WORKFLOW,
                                         List.of(story("ST1", "Idea"), story("ST1", "Backlog")),
-                                        List.of(),
-                                        new Work(Map.of(), List.of())))
+                                        List.of()))
                 .as("a story twice")
                 .hasMessage("Story ST1 is on the board twice");
         assertThatThrownBy(
@@ -171,8 +157,7 @@ class BoardTest {
                                         new Revision("r"),
                                         WORKFLOW,
                                         List.of(),
-                                        List.of(issue("XY03", "Idea"), issue("XY03", "Idea")),
-                                        new Work(Map.of(), List.of())))
+                                        List.of(issue("XY03", "Idea"), issue("XY03", "Idea"))))
                 .as("an issue twice")
                 .hasMessage("Issue XY03 is on the board twice");
     }
@@ -276,7 +261,6 @@ class BoardTest {
                 WORKFLOW,
                 List.of(),
                 issues,
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-planner")),
                 List.of(),
                 "porelo-ai",
@@ -328,8 +312,7 @@ class BoardTest {
                                         new Revision("r"),
                                         WORKFLOW,
                                         List.of(),
-                                        List.of(issue("XY03", "Done")),
-                                        new Work(Map.of(), List.of())))
+                                        List.of(issue("XY03", "Done"))))
                 .as("an issue in an unknown state")
                 .hasMessage("XY03 has the unknown state 'Done'");
     }
@@ -375,7 +358,6 @@ class BoardTest {
                 WORKFLOW,
                 stories,
                 issues,
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-planner", "porelo")));
     }

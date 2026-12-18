@@ -8,7 +8,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TokenSource;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 
 /**
@@ -21,7 +20,6 @@ import org.fuin.porelo.planner.store.Workflow;
  * @param commit the commit of the own repository the project's files were read from; the board and
  *     its revision follow its {@link #shape()}, which one commit or another can share
  * @param workflow the project's workflow
- * @param work the project's work rules
  * @param repositories the project's repositories, its own first, each with its folder
  * @param fieldIds the GitHub ids of the project's fields, by field name; empty until they are read
  * @param optionIds the GitHub ids of each single-select field's options, by field name and option
@@ -37,7 +35,6 @@ public record ProjectConfig(
         ProjectRef project,
         String commit,
         Workflow workflow,
-        Work work,
         List<ProjectRepository> repositories,
         Map<String, String> fieldIds,
         Map<String, Map<String, String>> optionIds,
@@ -45,9 +42,8 @@ public record ProjectConfig(
         List<String> priorities) {
 
     /**
-     * Answers whether the board read under this configuration stands under the other: the same
-     * project files and the same work rules, whose faults can change at the same commit, as when
-     * rules read while the vault was locked are checked once it is open.
+     * Answers whether the board read under this configuration stands under the other: what of the
+     * project's files shapes the board is the same, whichever commit they were read from.
      *
      * @param other the configuration read now
      * @return whether a board read under this one needs no read under the other
@@ -58,8 +54,8 @@ public record ProjectConfig(
 
     /**
      * A digest of what of the project's files shapes its board: the forge, the project, the
-     * workflow, the work rules with their faults, and the repositories in their order. A commit of
-     * the files that changes none of them keeps it, so a board held and its revision stay good;
+     * workflow and the repositories in their order. A commit of the files that changes none of them
+     * keeps it, one of the work rules alone among them, so a board held and its revision stay good;
      * what the tracker itself holds, its fields and priorities, is never part of it.
      *
      * @return the digest, the same for the same files in every planner of this version
@@ -73,8 +69,6 @@ public record ProjectConfig(
                         + project
                         + "\n"
                         + workflow
-                        + "\n"
-                        + work
                         + "\n"
                         + repositories;
         try {
@@ -92,7 +86,7 @@ public record ProjectConfig(
     }
 
     /** Raised when what {@link #shape()} describes changes its form, not its content. */
-    private static final String SHAPE_VERSION = "shape-1";
+    private static final String SHAPE_VERSION = "shape-2";
 
     /**
      * Makes the configuration before the organization's issue field Priority is read.
@@ -101,7 +95,6 @@ public record ProjectConfig(
      * @param project the GitHub project
      * @param commit the commit the project's files were read from
      * @param workflow the project's workflow
-     * @param work the project's work rules
      * @param repositories the project's repositories, its own first, each with its folder
      * @param fieldIds the GitHub ids of the project's fields, by field name
      * @param optionIds the GitHub ids of each single-select field's options
@@ -112,7 +105,6 @@ public record ProjectConfig(
             final ProjectRef project,
             final String commit,
             final Workflow workflow,
-            final Work work,
             final List<ProjectRepository> repositories,
             final Map<String, String> fieldIds,
             final Map<String, Map<String, String>> optionIds,
@@ -122,7 +114,6 @@ public record ProjectConfig(
                 project,
                 commit,
                 workflow,
-                work,
                 repositories,
                 fieldIds,
                 optionIds,
@@ -137,7 +128,6 @@ public record ProjectConfig(
      * @param project the GitHub project
      * @param commit the commit the project's files were read from
      * @param workflow the project's workflow
-     * @param work the project's work rules
      * @param repositories the project's repositories, its own first, each with its folder
      * @param fieldIds the GitHub ids of the project's fields, by field name
      * @param optionIds the GitHub ids of each single-select field's options
@@ -147,11 +137,10 @@ public record ProjectConfig(
             final ProjectRef project,
             final String commit,
             final Workflow workflow,
-            final Work work,
             final List<ProjectRepository> repositories,
             final Map<String, String> fieldIds,
             final Map<String, Map<String, String>> optionIds) {
-        this(forge, project, commit, workflow, work, repositories, fieldIds, optionIds, "");
+        this(forge, project, commit, workflow, repositories, fieldIds, optionIds, "");
     }
 
     /**
@@ -193,7 +182,6 @@ public record ProjectConfig(
                 project,
                 commit,
                 workflow,
-                work,
                 repositories,
                 fieldIds,
                 optionIds,

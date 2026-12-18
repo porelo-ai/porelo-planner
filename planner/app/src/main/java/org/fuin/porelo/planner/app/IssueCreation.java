@@ -278,7 +278,9 @@ public class IssueCreation {
                                     dependencies -> Rules.moves(dependencies, move, runs)),
                             made,
                             targets,
-                            seen);
+                            seen,
+                            // A new issue was built nowhere, so its move ends no building.
+                            Map.of());
         } catch (final RuntimeException e) {
             final String stands = made.issue(added.id()).map(Issue::state).orElse("");
             throw new StoreException.PartlySaved(
@@ -372,7 +374,6 @@ public class IssueCreation {
                         board.workflow(),
                         stories,
                         issues,
-                        board.work(),
                         board.repositories(),
                         board.faults(),
                         board.owner(),

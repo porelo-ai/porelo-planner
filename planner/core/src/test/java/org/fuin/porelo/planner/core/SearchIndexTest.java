@@ -17,7 +17,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -125,8 +124,7 @@ class SearchIndexTest {
                                         "example-lib",
                                         "Supplementary \uD801\uDC28",
                                         "Backlog",
-                                        "plan: exact\uD801\uDC28 and 😀cache😀")),
-                        new Work(Map.of(), List.of()));
+                                        "plan: exact\uD801\uDC28 and 😀cache😀")));
 
         final SearchIndex index = SearchIndex.of(board, LINES);
         final List<List<String>> queries =
@@ -248,8 +246,7 @@ class SearchIndexTest {
                         new Revision("r1"),
                         WORKFLOW,
                         List.of(st1Before, st2),
-                        List.of(ab1, ab2, ab3),
-                        new Work(Map.of(), List.of()));
+                        List.of(ab1, ab2, ab3));
 
         final SearchIndex first = SearchIndex.of(board1, counting);
         assertThat(first.revision()).as("initial revision").isEqualTo(new Revision("r1"));
@@ -277,8 +274,7 @@ class SearchIndexTest {
                         new Revision("r2"),
                         WORKFLOW,
                         List.of(st1After, st2),
-                        List.of(ab1, ab2Changed, ab3),
-                        new Work(Map.of(), List.of()));
+                        List.of(ab1, ab2Changed, ab3));
 
         final SearchIndex second = first.update(board2, counting);
         assertThat(second.revision()).as("updated revision").isEqualTo(new Revision("r2"));
@@ -320,8 +316,7 @@ class SearchIndexTest {
                         new Revision("r3"),
                         WORKFLOW,
                         List.of(st1After, st2),
-                        List.of(ab1, ab2Changed, ab4),
-                        new Work(Map.of(), List.of()));
+                        List.of(ab1, ab2Changed, ab4));
 
         final SearchIndex third = second.update(board3, counting);
         assertThat(splits.get()).as("only the newly added issue is split").isEqualTo(1);
@@ -349,14 +344,7 @@ class SearchIndexTest {
             many.add(issue("AB" + i, "example-lib", "Common", "Backlog", ""));
         }
         final SearchIndex manyIndex =
-                SearchIndex.of(
-                        new Board(
-                                new Revision("r1"),
-                                WORKFLOW,
-                                List.of(),
-                                many,
-                                new Work(Map.of(), List.of())),
-                        LINES);
+                SearchIndex.of(new Board(new Revision("r1"), WORKFLOW, List.of(), many), LINES);
         assertThat(AgentReads.searchAll(manyIndex, List.of("common")))
                 .as("unbounded search reaches every match in order")
                 .hasSize(AgentReads.MOST_MATCHES + 1);
@@ -370,8 +358,7 @@ class SearchIndexTest {
                                 new Revision("r1"),
                                 WORKFLOW,
                                 List.of(),
-                                many.subList(0, AgentReads.MOST_MATCHES),
-                                new Work(Map.of(), List.of())),
+                                many.subList(0, AgentReads.MOST_MATCHES)),
                         LINES);
         assertThat(AgentReads.search(exactIndex, List.of("common")).more())
                 .as("exactly MOST_MATCHES leaves nothing more")
@@ -387,12 +374,7 @@ class SearchIndexTest {
         final Issue left = twin("AB1", "repo-a", "plan: leftword");
         final Issue right = twin("AB1", "repo-b", "plan: rightword");
         final Board board1 =
-                new Board(
-                        new Revision("r1"),
-                        WORKFLOW,
-                        List.of(),
-                        List.of(left, right),
-                        new Work(Map.of(), List.of()));
+                new Board(new Revision("r1"), WORKFLOW, List.of(), List.of(left, right));
         final SearchIndex first = SearchIndex.of(board1, counting);
         assertThat(splits.get()).isEqualTo(2);
         assertThat(AgentReads.searchAll(first, List.of("leftword"))).hasSize(1);
@@ -401,12 +383,7 @@ class SearchIndexTest {
         splits.set(0);
         final Issue rightChanged = twin("AB1", "repo-b", "plan: updated");
         final Board board2 =
-                new Board(
-                        new Revision("r2"),
-                        WORKFLOW,
-                        List.of(),
-                        List.of(left, rightChanged),
-                        new Work(Map.of(), List.of()));
+                new Board(new Revision("r2"), WORKFLOW, List.of(), List.of(left, rightChanged));
         final SearchIndex second = first.update(board2, counting);
         assertThat(splits.get())
                 .as("only the changed copy of the duplicate id is split")

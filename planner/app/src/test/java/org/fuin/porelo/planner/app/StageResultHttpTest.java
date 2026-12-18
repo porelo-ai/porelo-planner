@@ -12,6 +12,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
@@ -21,8 +23,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -66,7 +66,7 @@ class StageResultHttpTest {
     }
 
     private void serve() {
-        projects = new Projects((p, r, b) -> store);
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -1131,6 +1131,9 @@ class StageResultHttpTest {
         /** Every issue's text, as the board holds it. */
         private String text = "**What must be true.** It works.";
 
+        /** The project's work rules. */
+        private volatile Work work;
+
         private Board current;
         private final Map<String, String> states = new java.util.LinkedHashMap<>();
         private final List<StageResult> results = new ArrayList<>();
@@ -1169,8 +1172,8 @@ class StageResultHttpTest {
                             "Analyze {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            WorkRule.Result.ANALYSIS,
-                            Roles.forRule(null, WorkRule.Result.ANALYSIS)),
+                            StageResult.Kind.ANALYSIS,
+                            Roles.forRule(null, StageResult.Kind.ANALYSIS)),
                     List.of("Backlog", "In analysis", "Analyzed", "Finished"),
                     "Backlog",
                     List.of("AA1"));
@@ -1183,6 +1186,7 @@ class StageResultHttpTest {
                 final String from,
                 final List<String> ids) {
             ids.forEach(id -> states.put(id, from));
+            work = new Work(Map.of(working, rule), List.of());
             current =
                     new Board(
                             new Revision("r1"),
@@ -1190,7 +1194,6 @@ class StageResultHttpTest {
                                     .marked(List.of(working), null),
                             List.of(new Story("ST1", "Story", from, "High", null, ids, "", null)),
                             issues(),
-                            new Work(Map.of(working, rule), List.of()),
                             org.fuin.porelo.planner.store.ProjectRepository.named(
                                     List.of("alpha")));
         }
@@ -1209,8 +1212,8 @@ class StageResultHttpTest {
                             "Check {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            WorkRule.Result.READINESS,
-                            Roles.forRule(null, WorkRule.Result.READINESS)),
+                            StageResult.Kind.READINESS,
+                            Roles.forRule(null, StageResult.Kind.READINESS)),
                     List.of("Estimated", READINESS, "Backlog", "Finished"),
                     "Estimated",
                     List.of("AA1", "AA2"));
@@ -1225,7 +1228,6 @@ class StageResultHttpTest {
                             current.workflow(),
                             current.stories(),
                             issues(),
-                            current.work(),
                             current.repositories());
         }
 
@@ -1257,7 +1259,6 @@ class StageResultHttpTest {
                             current.workflow(),
                             current.stories(),
                             issues(),
-                            current.work(),
                             current.repositories());
         }
 
@@ -1365,7 +1366,6 @@ class StageResultHttpTest {
                                                             : s)
                                     .toList(),
                             current.issues(),
-                            current.work(),
                             current.repositories());
             moved(Map.of());
             return current;

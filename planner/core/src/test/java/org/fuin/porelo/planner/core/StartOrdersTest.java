@@ -19,12 +19,26 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.WorkRule;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
 /** The work proposal and the start orders. */
 class StartOrdersTest extends WorkRunSupport {
+
+    @Test
+    void aStartIsProposedByTheWorkRulesTheBoardsOwnReadFound() {
+        // Harm: the person narrows a role or takes a rule away, and the next start still works by
+        // the rules of before.
+        final Fixture f = twoFree();
+        final Map<String, WorkRule> edited = new java.util.LinkedHashMap<>(f.store.work.rules());
+        edited.remove("Building");
+        f.store.looks = () -> f.store.work = new Work(edited, f.store.work.faults());
+
+        assertThatThrownBy(() -> f.run.propose("ST1", "Building"))
+                .as("the rule is gone with the board's read")
+                .isInstanceOf(WorkRefusal.class);
+    }
 
     @Test
     void aStartLeavingOutAWaitingIssueThatWouldBringInAnIssueFurtherOnIsRefused() {
@@ -36,35 +50,34 @@ class StartOrdersTest extends WorkRunSupport {
         final Workflow flow = two.workflow();
         final List<String> states = new java.util.ArrayList<>(flow.states());
         states.add(states.indexOf("Backlog") + 1, "Ready");
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                List.of("Backlog", "Ready"),
+                                building.done(),
+                                building.then(),
+                                building.blocked(),
+                                building.per(),
+                                building.modes(),
+                                building.order(),
+                                building.models(),
+                                Roles.forRule(building.blocked(), null)));
         f.store.current =
                 moved(
-                        NextStepTest.withRule(
-                                new Board(
-                                        two.revision(),
-                                        new Workflow(
-                                                        states,
-                                                        flow.phases(),
-                                                        flow.closed(),
-                                                        flow.measured())
-                                                .marked(flow.working(), flow.review()),
-                                        two.stories(),
-                                        two.issues(),
-                                        two.work(),
-                                        two.repositories()),
-                                "Building",
-                                new WorkRule(
-                                        List.of("Backlog", "Ready"),
-                                        building.done(),
-                                        building.then(),
-                                        building.blocked(),
-                                        building.per(),
-                                        building.modes(),
-                                        building.order(),
-                                        building.models(),
-                                        Roles.forRule(building.blocked(), null))),
+                        new Board(
+                                two.revision(),
+                                new Workflow(states, flow.phases(), flow.closed(), flow.measured())
+                                        .marked(flow.working(), flow.review()),
+                                two.stories(),
+                                two.issues(),
+                                two.repositories()),
                         "AA1",
                         "Ready");
-        assertThat(WorkProposal.propose(f.store.board(), "ST1", "Building").repositories())
+        assertThat(
+                        WorkProposal.propose(f.store.board(), f.store.work, "ST1", "Building")
+                                .repositories())
                 .as("AA2 alone offered, AA1 standing further on")
                 .flatExtracting(WorkProposal.Repository::issues)
                 .containsExactly("AA2");
@@ -83,30 +96,28 @@ class StartOrdersTest extends WorkRunSupport {
         // words about the agent, or silently swapped for one of the lighter risk.
         final Fixture f = twoFree();
         final WorkRule building = NextStepTest.rule("Building");
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                building.from(),
+                                building.done(),
+                                building.then(),
+                                building.blocked(),
+                                building.per(),
+                                building.modes(),
+                                building.order(),
+                                building.models(),
+                                Map.of(
+                                        Risk.HARM,
+                                        new WorkRule.ForRisk(Map.of("claude", "careful"), "max")),
+                                null,
+                                Roles.forRule(building.blocked(), null)));
         f.store.current =
-                changed(
-                        NextStepTest.withRule(
-                                f.store.current,
-                                "Building",
-                                new WorkRule(
-                                        building.from(),
-                                        building.done(),
-                                        building.then(),
-                                        building.blocked(),
-                                        building.per(),
-                                        building.modes(),
-                                        building.order(),
-                                        building.models(),
-                                        Map.of(
-                                                Risk.HARM,
-                                                new WorkRule.ForRisk(
-                                                        Map.of("claude", "careful"), "max")),
-                                        null,
-                                        Roles.forRule(building.blocked(), null))),
-                        "AA2",
-                        i -> i.withWorkerAndRisk(i.worker(), Risk.HARM));
+                changed(f.store.current, "AA2", i -> i.withWorkerAndRisk(i.worker(), Risk.HARM));
         final Board board = f.store.board();
-        final WorkProposal seen = WorkProposal.propose(board, "ST1", "Building");
+        final WorkProposal seen = WorkProposal.propose(board, f.store.work, "ST1", "Building");
         assertThat(seen.repositories())
                 .as("the main agent offered for AA2's risk alone")
                 .extracting(r -> r.main().agent())
@@ -206,7 +217,7 @@ class StartOrdersTest extends WorkRunSupport {
         final RunPlace place = RunPlace.gate(null, "cart");
         final WorkOrder.Task task = f.order().tasks().getFirst().task().again(place);
         final Board board = f.store.board();
-        final WorkRule plain = board.work().rules().get("Building");
+        final WorkRule plain = f.store.work.rules().get("Building");
         final WorkRule analysis =
                 new WorkRule(
                         List.of("Backlog"),
@@ -218,8 +229,8 @@ class StartOrdersTest extends WorkRunSupport {
                         "Analyze {story}: {issues}; {tasks}",
                         Map.of("codex", "model"),
                         Map.of(),
-                        WorkRule.Result.ANALYSIS,
-                        Roles.forRule(null, WorkRule.Result.ANALYSIS));
+                        StageResult.Kind.ANALYSIS,
+                        Roles.forRule(null, StageResult.Kind.ANALYSIS));
         for (final WorkRule rule : List.of(plain, analysis)) {
             final WorkOrder.Task staged = StageOrder.staged(board, rule, "Building", task);
             assertThat(List.of(staged.again(), staged.place()))
@@ -234,27 +245,25 @@ class StartOrdersTest extends WorkRunSupport {
         // harm without the care the rule names.
         final Fixture f = new Fixture();
         final WorkRule building = NextStepTest.rule("Building");
-        f.store.current =
-                NextStepTest.risked(
-                        NextStepTest.withRule(
-                                f.store.board(),
-                                "Building",
-                                new WorkRule(
-                                        building.from(),
-                                        building.done(),
-                                        building.then(),
-                                        building.blocked(),
-                                        building.per(),
-                                        building.modes(),
-                                        building.order(),
-                                        building.models(),
-                                        Map.of(
-                                                Risk.HARM,
-                                                new WorkRule.ForRisk(
-                                                        Map.of("codex", "careful"), "max")),
-                                        null,
-                                        Roles.forRule(building.blocked(), null))),
-                        Risk.HARM);
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                building.from(),
+                                building.done(),
+                                building.then(),
+                                building.blocked(),
+                                building.per(),
+                                building.modes(),
+                                building.order(),
+                                building.models(),
+                                Map.of(
+                                        Risk.HARM,
+                                        new WorkRule.ForRisk(Map.of("codex", "careful"), "max")),
+                                null,
+                                Roles.forRule(building.blocked(), null)));
+        f.store.current = NextStepTest.risked(f.store.board(), Risk.HARM);
         final WorkOrder.Task task = f.order().tasks().getFirst().task();
         assertThat(List.of(task.issues().getFirst(), task.model()))
                 .as("the offered task of a harm issue takes harm's model")
@@ -490,9 +499,9 @@ class StartOrdersTest extends WorkRunSupport {
         // Harm: an estimate holds back an issue a blocker holds and later starts it unasked.
         final Fixture f = heldBack();
         final WorkRule building = NextStepTest.rule("Building");
-        f.store.current =
+        f.store.work =
                 NextStepTest.withRule(
-                        unmeasured(f.store.current),
+                        f.store.work,
                         "Building",
                         new WorkRule(
                                 building.from(),
@@ -504,8 +513,9 @@ class StartOrdersTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 Map.of(),
-                                WorkRule.Result.ESTIMATE,
-                                Roles.forRule(null, WorkRule.Result.ESTIMATE)));
+                                StageResult.Kind.ESTIMATE,
+                                Roles.forRule(null, StageResult.Kind.ESTIMATE)));
+        f.store.current = unmeasured(f.store.current);
         f.order();
         assertThat(f.run.work("ST1").heldBack()).as("nothing held back by a stage").isEmpty();
     }
@@ -514,9 +524,9 @@ class StartOrdersTest extends WorkRunSupport {
     private static Fixture reviewedForRework() {
         final Fixture f = readInReview();
         final WorkRule reworking = NextStepTest.rule("Reworking");
-        f.store.current =
+        f.store.work =
                 NextStepTest.withRule(
-                        f.store.current,
+                        f.store.work,
                         "Reworking",
                         new WorkRule(
                                 List.of("Reading", "Review"),

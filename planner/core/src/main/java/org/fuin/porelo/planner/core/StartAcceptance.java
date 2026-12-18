@@ -14,7 +14,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Wait;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
@@ -127,18 +126,19 @@ final class StartAcceptance {
      */
     Accepted accepted(
             final Board board,
+            final Work work,
             final String story,
             final String to,
             final WorkOrder.Decision decision,
             final WorkProposal.RunningWork again) {
-        final WorkOrder order = WorkOrder.accept(board, story, to, decision, again);
+        final WorkOrder order = WorkOrder.accept(board, work, story, to, decision, again);
         final WorkProposal proposal =
-                WorkProposal.propose(board, story, to, again, decision.issues());
+                WorkProposal.propose(board, work, story, to, again, decision.issues());
         final List<String> offered = proposed(proposal);
         final List<Issue> waiting =
-                WorkProposal.blockersHold(board, to) ? waitsNow(board, offered) : List.of();
+                WorkProposal.blockersHold(board, work, to) ? waitsNow(board, offered) : List.of();
         if (waiting.isEmpty()) {
-            return new Accepted(order, proposal, heldBack(board, to, proposal), null);
+            return new Accepted(order, proposal, heldBack(board, work, to, proposal), null);
         }
         final String words = WorkProposal.waiting(board, waiting);
         final WorkRefusal refused =
@@ -150,8 +150,8 @@ final class StartAcceptance {
             throw refused;
         }
         final Board now = withWaits(board, waiting);
-        final WorkProposal rest = WorkProposal.propose(now, story, to, again, null);
-        final List<String> heldBack = heldBack(now, to, rest);
+        final WorkProposal rest = WorkProposal.propose(now, work, story, to, again, null);
+        final List<String> heldBack = heldBack(now, work, to, rest);
         // The person saw the offered work; work that stood behind the waiting issues is not it.
         if (!new HashSet<>(proposed(rest)).equals(new HashSet<>(left))
                 || !heldBack.containsAll(held)) {
@@ -159,7 +159,7 @@ final class StartAcceptance {
         }
         final WorkOrder narrowed;
         try {
-            narrowed = WorkOrder.accept(now, story, to, without(decision, held), again);
+            narrowed = WorkOrder.accept(now, work, story, to, without(decision, held), again);
         } catch (final WorkRefusal unfit) {
             // What the person chose for the offered work, such as an agent offered only for the
             // risk a waiting issue raised, may not fit the work left; it is refused for the wait.
@@ -210,7 +210,6 @@ final class StartAcceptance {
                 board.workflow(),
                 board.stories(),
                 board.issues().stream().map(i -> byId.getOrDefault(i.id(), i)).toList(),
-                board.work(),
                 board.repositories(),
                 board.faults(),
                 board.owner(),
@@ -264,8 +263,9 @@ final class StartAcceptance {
      * one a warning holds, which the person clears, and none under any other rule, which takes a
      * blocked issue like any other.
      */
-    static List<String> heldBack(final Board board, final String to, final WorkProposal proposal) {
-        final WorkRule rule = building(board, to);
+    static List<String> heldBack(
+            final Board board, final Work work, final String to, final WorkProposal proposal) {
+        final WorkRule rule = building(board, work, to);
         if (rule == null) {
             return List.of();
         }
@@ -287,12 +287,12 @@ final class StartAcceptance {
      * The rule of the working state {@code to} when it is the building rule, the one blockers hold
      * work back from, which hands back no result and is no reading's rework; null for any other.
      */
-    static @Nullable WorkRule building(final Board board, final String to) {
-        final WorkRule rule = WorkRules.check(board.workflow(), board.work()).rules().get(to);
+    static @Nullable WorkRule building(final Board board, final Work work, final String to) {
+        final WorkRule rule = WorkRules.check(board.workflow(), work).rules().get(to);
         return rule != null
                         && rule.result() == null
                         && rule.blocked() == null
-                        && WorkProposal.blockersHold(board, to)
+                        && WorkProposal.blockersHold(board, work, to)
                 ? rule
                 : null;
     }

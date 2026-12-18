@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -17,7 +16,6 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Warning;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -36,7 +34,6 @@ class UnchangedTest {
                 List.of(
                         new Issue("AB1", "sample", "Issue", "Idea", null, List.of(), null, null, "")
                                 .withVersion(SEEN)),
-                new Work(Map.of(), List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("sample")),
                 List.of(),
                 null,
@@ -102,7 +99,6 @@ class UnchangedTest {
                         held.workflow(),
                         List.of(twiceStory, twiceStory),
                         List.of(twice, twice),
-                        held.work(),
                         held.repositories());
         final StoreException.Changed refusal =
                 catchThrowableOfType(
@@ -148,8 +144,7 @@ class UnchangedTest {
                                                 null,
                                                 null,
                                                 "")
-                                        .withVersion(SEEN)),
-                        held.work());
+                                        .withVersion(SEEN)));
         final StoreException.Changed refusal =
                 catchThrowableOfType(
                         StoreException.Changed.class,

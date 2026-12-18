@@ -24,7 +24,6 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
@@ -84,7 +83,6 @@ class EditsEndpointTest {
                                     null,
                                     null,
                                     "")),
-                    new Work(Map.of(), List.of()),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")));
 
     private MockMvc mvc;
@@ -157,7 +155,6 @@ class EditsEndpointTest {
                                                                                             value))
                                                                             : item)
                                                     .toList(),
-                                            current.work(),
                                             current.repositories());
                         }
                         return wrote(fields);
@@ -261,7 +258,6 @@ class EditsEndpointTest {
                                             current.workflow(),
                                             stories,
                                             current.issues(),
-                                            current.work(),
                                             current.repositories());
                         }
                         return new NewIdea.Added(
@@ -343,7 +339,6 @@ class EditsEndpointTest {
                         current.workflow(),
                         current.stories(),
                         current.issues(),
-                        current.work(),
                         current.repositories());
         return current;
     }
@@ -1008,7 +1003,6 @@ class EditsEndpointTest {
                                                         org.fuin.porelo.planner.store.Warning
                                                                 .wrongParent()))),
                         current.issues(),
-                        current.work(),
                         current.repositories());
 
         send(
@@ -1073,7 +1067,6 @@ class EditsEndpointTest {
                 current.issues().stream()
                         .map(item -> item.id().equals("AB2") ? item.withPriority("Highest") : item)
                         .toList(),
-                current.work(),
                 current.repositories());
     }
 
@@ -1104,7 +1097,6 @@ class EditsEndpointTest {
                                                         ? item.withPriority("Highest")
                                                         : item)
                                 .toList(),
-                        current.work(),
                         current.repositories());
 
         send(
@@ -1730,7 +1722,6 @@ class EditsEndpointTest {
                                         null,
                                         DATED_ISSUE_TEXT),
                                 current.issue("AB2").orElseThrow()),
-                        current.work(),
                         current.repositories());
     }
 

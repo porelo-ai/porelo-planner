@@ -173,7 +173,6 @@ final class BoardMapping {
                         read.workflow(),
                         ItemList.of(mapped.stories()),
                         ItemList.of(mapped.issues()),
-                        read.work(),
                         read.repositories(),
                         boardFaults,
                         read.project().owner(),

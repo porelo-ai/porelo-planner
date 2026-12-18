@@ -17,7 +17,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ItemList;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -116,13 +115,7 @@ class StoryMoveGrowthTest {
             }
             stories.add(new Story(story, "Story " + at, "Idea", "High", null, children, "", null));
         }
-        final Board board =
-                new Board(
-                        new Revision("r-0"),
-                        WORKFLOW,
-                        stories,
-                        issues,
-                        new Work(Map.of(), List.of()));
+        final Board board = new Board(new Revision("r-0"), WORKFLOW, stories, issues);
         assertThat(board.issues()).as("the board's issues").hasSize(size);
         assertThat(board.issues())
                 .as("the issues held as the store holds them")

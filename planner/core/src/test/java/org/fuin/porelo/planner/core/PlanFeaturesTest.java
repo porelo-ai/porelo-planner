@@ -73,6 +73,7 @@ class PlanFeaturesTest {
     private final WorkRun run =
             new WorkRun(
                     f.store,
+                    f.store.rules,
                     new PlannedRecord(f.record, codec, clock),
                     clock,
                     told::add,
@@ -117,7 +118,6 @@ class PlanFeaturesTest {
                                 .marked(workflow.working(), workflow.review()),
                         source.stories(),
                         issues,
-                        source.work(),
                         source.repositories());
     }
 

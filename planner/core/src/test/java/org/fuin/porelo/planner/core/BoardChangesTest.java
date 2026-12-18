@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -37,7 +36,6 @@ class BoardChangesTest {
                                     "",
                                     null)),
                     List.of(issue("AB1"), issue("AB2")),
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("porelo-store")));
 
     private static Issue issue(final String id) {
@@ -121,7 +119,6 @@ class BoardChangesTest {
                     new Workflow(List.of("Idea", "Finished"), List.of(), List.of("Finished")),
                     List.of(),
                     List.of(issue("AB1"), waiting("AB2", "AB1")),
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("porelo-store")));
 
     private static Issue waiting(final String id, final String blocker) {

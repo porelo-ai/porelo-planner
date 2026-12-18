@@ -37,6 +37,7 @@ public final class PlanReleases {
             Set.of("WorkRecordUnavailable", "InstallationUnreadable", "PlansNeedHomeserver");
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final @Nullable PlanRecording recording;
     private final @Nullable PlanMarks marks;
     private final Orders orders;
@@ -45,12 +46,14 @@ public final class PlanReleases {
 
     PlanReleases(
             final PlanningStore store,
+            final ProjectRules rules,
             final @Nullable PlanRecording recording,
             final @Nullable PlanMarks marks,
             final Orders orders,
             final Consumer<String> told,
             final FeatureHolder.Place features) {
         this.store = store;
+        this.rules = rules;
         this.recording = recording;
         this.marks = marks;
         this.orders = orders;
@@ -154,7 +157,7 @@ public final class PlanReleases {
     private Draft checked(final Plans plans, final Plan draft, final String project) {
         final Board board = store.board();
         return new Draft(
-                plans.placedDraft(draft, board),
+                plans.placedDraft(draft, board, rules.current()),
                 DraftCheck.check(draft, board, plans(project).host(), store.keepsPlanMarks()),
                 board);
     }
@@ -321,7 +324,7 @@ public final class PlanReleases {
                 StoryState.of(board.workflow(), List.of())
                         .map(StoryState::building)
                         .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
-        final List<String> modes = WorkProposal.propose(board, key, to).modes();
+        final List<String> modes = WorkProposal.propose(board, rules.current(), key, to).modes();
         if (modes.isEmpty()) {
             throw WorkRefusal.invalidSettings("The story's work rule offers no mode.");
         }

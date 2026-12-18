@@ -16,8 +16,6 @@ import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.TrackedProject;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -55,7 +53,6 @@ class LocalStoreNativeTest {
                                 List.of("Idea", "Backlog", "Analyzing", "Analyzed", "Done"),
                                 List.of(),
                                 List.of("Done")),
-                        new Work(Map.of(), List.of()),
                         "files",
                         states -> states.isEmpty() ? "Idea" : states.getFirst());
         final Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
@@ -71,7 +68,7 @@ class LocalStoreNativeTest {
         store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
         store.saveResult(
                 new StageResult(
-                        WorkRule.Result.ANALYSIS,
+                        StageResult.Kind.ANALYSIS,
                         List.of(
                                 new StageResult.ForIssue(
                                         added.id(),

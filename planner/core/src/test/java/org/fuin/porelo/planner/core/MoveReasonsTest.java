@@ -9,8 +9,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -23,9 +21,6 @@ class MoveReasonsTest {
             List.of("Idea", "Backlog", "Building", "Reading", "Review", "Finished", "Rejected");
 
     private static final List<String> CLOSED = List.of("Finished", "Rejected");
-
-    private static final Work WORK =
-            new Work(Map.of("Building", rule("Reading"), "Reading", rule(null)), List.of());
 
     private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
@@ -50,8 +45,7 @@ class MoveReasonsTest {
                             issue("PL3", "Backlog", null),
                             issue("PL4", "Review", null),
                             issue("PL6", "Finished", null),
-                            issue("PL7", "Rejected", null)),
-                    WORK);
+                            issue("PL7", "Rejected", null)));
 
     @Test
     void aStorysReasonGoesToTheStoryAndToEachIssueItsMoveCloses() {
@@ -93,8 +87,7 @@ class MoveReasonsTest {
                         new Workflow(STATES, List.of(), CLOSED)
                                 .marked(List.of("Building", "Reading"), "Review"),
                         List.of(story("ST5", "Backlog", "PL8", "PL9")),
-                        List.of(issue("PL8", "Backlog", null), issue("PL9", "Rejected", null)),
-                        WORK);
+                        List.of(issue("PL8", "Backlog", null), issue("PL9", "Rejected", null)));
         final Moves.Planned planned =
                 Moves.check(
                         board,
@@ -272,19 +265,6 @@ class MoveReasonsTest {
 
     private static Moves.Move issue(final String id, final String to) {
         return new Moves.Move(false, id, to);
-    }
-
-    private static WorkRule rule(final @Nullable String then) {
-        return new WorkRule(
-                List.of("Backlog"),
-                "Review",
-                then,
-                null,
-                WorkRule.Per.STORY,
-                List.of("UNATTENDED"),
-                "Build {story}",
-                Map.of("codex", "gpt"),
-                Roles.forRule(null, null));
     }
 
     private static Story story(final String id, final String state, final String... issues) {

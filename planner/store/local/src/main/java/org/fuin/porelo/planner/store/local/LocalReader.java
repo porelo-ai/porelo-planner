@@ -345,7 +345,6 @@ final class LocalReader {
                         project.workflow(),
                         stories,
                         issues,
-                        project.work(),
                         project.repositories(),
                         faults,
                         null),

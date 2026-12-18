@@ -13,7 +13,6 @@ import org.fuin.porelo.acceptance.growth.Growth;
 import org.fuin.porelo.acceptance.growth.GrowthExtension;
 import org.fuin.porelo.acceptance.growth.Limits;
 import org.fuin.porelo.planner.store.ProjectRepository;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.StoryStates;
@@ -42,7 +41,6 @@ class ChangeLaidGrowthTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("example-project", "example-lib")),
                     Map.of(),
                     Map.of());

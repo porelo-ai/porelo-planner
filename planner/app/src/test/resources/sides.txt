@@ -48,6 +48,7 @@ app.FeaturesConfiguration wiring
 app.FieldsOfManyController tracker
 app.FieldsOfManyService tracker
 app.FileFeatureLocks planner
+app.FileRules planner
 app.FrameAnswers tracker
 app.HealthController wiring
 app.HeldChanges tracker
@@ -159,6 +160,7 @@ app.WorkAnswers planner
 app.WorkCommands wiring
 app.WorkFacts planner
 app.WorkFrames planner
+app.WorkReader planner
 app.WorkRecord planner
 app.WorkService planner
 app.WorkViews planner
@@ -209,6 +211,7 @@ core.PlanRecording planner
 core.PlanReleases planner
 core.Plans planner
 core.Priorities tracker
+core.ProjectRules planner
 core.ReadingChoices planner
 core.ReadingCycle planner
 core.ReadingPlaces planner
@@ -218,6 +221,7 @@ core.ReportTaking planner
 core.RestartWatch neutral
 core.ResultTaking planner
 core.ReviewOpen planner
+core.Role planner
 core.Rules tracker
 core.RunCommands planner
 core.RunGuards planner
@@ -244,11 +248,13 @@ core.TaskReport planner
 core.TaskReports planner
 core.Velocity planner
 core.VelocitySamples planner
+core.Work planner
 core.WorkEnds planner
 core.WorkOrder planner
 core.WorkProposal planner
 core.WorkRecordGate planner
 core.WorkRefusal neutral
+core.WorkRule planner
 core.WorkRules planner
 core.WorkRun planner
 core.Workers tracker
@@ -315,7 +321,6 @@ store.Recheck tracker
 store.RepositoryWarning tracker
 store.Revision tracker
 store.Risk tracker
-store.Role planner
 store.StageEntry tracker
 store.StageMetrics planner
 store.StageResult tracker
@@ -335,8 +340,6 @@ store.UnlistedIssue tracker
 store.Version tracker
 store.Wait tracker
 store.Warning tracker
-store.Work planner
-store.WorkRule planner
 store.Worker tracker
 store.Workflow tracker
 store.WriteEach tracker
@@ -357,6 +360,7 @@ store.files.SystemPlanDisk planner
 store.git.CacheDirectory tracker
 store.git.Central tracker
 store.git.CloneUrl tracker
+store.git.DefaultFile tracker
 store.git.ForgeTokens tracker
 store.git.GitCall tracker
 store.git.GitFailure tracker
@@ -375,7 +379,6 @@ store.git.RepoPath tracker
 store.git.Repository tracker
 store.git.ResultText tracker
 store.git.Who tracker
-store.git.WorkReader planner
 store.git.Workflow tracker
 store.issues.* tracker
 store.local.* tracker

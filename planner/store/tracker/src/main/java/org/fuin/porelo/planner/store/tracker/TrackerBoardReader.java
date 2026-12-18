@@ -1098,7 +1098,6 @@ public final class TrackerBoardReader implements BoardReader {
                 config.project(),
                 config.commit(),
                 config.workflow(),
-                config.work(),
                 config.repositories(),
                 fieldNames(defined),
                 optionIds,

@@ -11,6 +11,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -125,17 +126,49 @@ public final class GitProjects {
      */
     public PlanningStore open(
             final String project, final CloneUrl own, final @Nullable String branch) {
+        return openBeside(project, own, branch, null).store();
+    }
+
+    /**
+     * A project's store, and the file read beside the files that shape its board.
+     *
+     * @param store the project's store
+     * @param file answers the file as it was last read, at the store's last look at the project's
+     *     files; null when none was asked for
+     */
+    public record Beside(PlanningStore store, Supplier<@Nullable DefaultFile> file) {}
+
+    /**
+     * Opens a project as {@link #open} does and reads one more file of its own repository's default
+     * branch, at opening and whenever the store looks whether the project's files moved. A file
+     * that cannot be read refuses nothing.
+     *
+     * @param project the project's name
+     * @param own its own repository's clone URL
+     * @param branch the own repository's branch, or null for the remote's default
+     * @param path the file's path in the own repository, or null for none
+     * @return the project's store and the file
+     * @throws IllegalArgumentException if the URL's last part is no repository name
+     */
+    public Beside openBeside(
+            final String project,
+            final CloneUrl own,
+            final @Nullable String branch,
+            final @Nullable String path) {
         final String name = ProjectFile.checkedName(own);
         try {
-            return opened(project, own, branch);
+            return opened(project, own, branch, path);
         } catch (final UncheckedIOException | IllegalStateException e) {
             // The cache directory or its lock refused: told as the store's fault, free of paths.
             throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
         }
     }
 
-    private PlanningStore opened(
-            final String project, final CloneUrl own, final @Nullable String branch) {
+    private Beside opened(
+            final String project,
+            final CloneUrl own,
+            final @Nullable String branch,
+            final @Nullable String path) {
         final Path directory = CacheDirectory.of(environment, project);
         final FileProjectLock lock = new FileProjectLock(directory);
         final GitRunner runner = new GitRunner(settings.callLimit(), settings.outputBytes());
@@ -157,20 +190,21 @@ public final class GitProjects {
             opened =
                     CallPhases.during(
                             CallPhases.Part.FILES,
-                            () -> openedHere(remote, login, own, branch, name(own)));
+                            () -> openedHere(remote, login, own, branch, path, name(own)));
         }
         final TrackedProject trackedProject = opened.tracked();
         if (trackedProject != null) {
-            return tracked.open(
-                    project,
-                    trackedProject,
+            final ProjectFile.Again again =
                     new ProjectFile.Again(
                             remote,
                             lock,
                             own,
                             branch,
                             settings.mostRepositories(),
-                            trackedProject));
+                            path,
+                            trackedProject,
+                            opened.beside());
+            return new Beside(tracked.open(project, trackedProject, again), again::beside);
         }
         throw new StoreException.Unreadable(
                 ProjectFile.checkedName(own),
@@ -181,28 +215,34 @@ public final class GitProjects {
     /**
      * The project's files as its clone here last opened them, so a start shows the board without
      * waiting for the git remote; the store asks the remote whether they moved before its first
-     * look and before every save. Without a clone opened before, or on a branch whose default
-     * branch's work rules only the remote can check, the remote is asked now.
+     * look and before every save. Without a clone opened before, or with a file beside whose
+     * default branch only the remote can check, the remote is asked now.
      */
     private ProjectFile.Opened openedHere(
             final GitRemote remote,
             final LentLogin login,
             final CloneUrl own,
             final @Nullable String branch,
+            final @Nullable String path,
             final String name) {
         final StoreException.VaultLocked none = new StoreException.VaultLocked(name);
         try {
             final ProjectFile.Opened here =
                     ProjectFile.read(
-                            remote.asLastOpened(none), own, branch, settings.mostRepositories());
-            final TrackedProject tracked = here.tracked();
-            if (tracked != null && !tracked.work().faults().contains(ProjectFile.UNCHECKED_RULES)) {
+                            remote.asLastOpened(none),
+                            own,
+                            branch,
+                            settings.mostRepositories(),
+                            path);
+            final DefaultFile beside = here.beside();
+            if (here.tracked() != null
+                    && (beside == null || beside.checked() && beside.failure() == null)) {
                 return here;
             }
         } catch (final RuntimeException e) {
             // No clone opened before, or one that cannot be read: the remote decides.
         }
-        return openedEvenLocked(remote, login, own, branch, name);
+        return openedEvenLocked(remote, login, own, branch, path, name);
     }
 
     private ProjectFile.Opened openedEvenLocked(
@@ -210,9 +250,10 @@ public final class GitProjects {
             final LentLogin login,
             final CloneUrl own,
             final @Nullable String branch,
+            final @Nullable String path,
             final String name) {
         try {
-            return ProjectFile.read(remote, own, branch, settings.mostRepositories());
+            return ProjectFile.read(remote, own, branch, settings.mostRepositories(), path);
         } catch (final StoreException.CredentialRefused refused) {
             // Git runs Porelo's helper itself and tells a shut vault only as a refused login.
             final StoreException.VaultLocked locked = lockFound(login, own, name);
@@ -222,7 +263,7 @@ public final class GitProjects {
             // The project as it was last opened, so the window can name it while the vault is
             // locked; with no clone opened before, the window is told the vault is locked.
             return ProjectFile.read(
-                    remote.asLastOpened(locked), own, branch, settings.mostRepositories());
+                    remote.asLastOpened(locked), own, branch, settings.mostRepositories(), path);
         }
     }
 

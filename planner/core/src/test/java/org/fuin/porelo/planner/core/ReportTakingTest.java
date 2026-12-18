@@ -39,7 +39,7 @@ class ReportTakingTest {
 
     private final Porelo porelo = new Porelo();
 
-    private WorkRun run = new WorkRun(store, record, Clock.fixed(T0, ZoneOffset.UTC));
+    private WorkRun run = new WorkRun(store, store.rules, record, Clock.fixed(T0, ZoneOffset.UTC));
 
     @Test
     void aDiscussionsIdeaReportBecomesOneStoryAndReadAgainMakesNone() {
@@ -50,7 +50,7 @@ class ReportTakingTest {
 
         final ReportTaking.Outcome first = take();
         // A restart: a new planner on the same record.
-        run = new WorkRun(store, record, Clock.fixed(T0, ZoneOffset.UTC));
+        run = new WorkRun(store, store.rules, record, Clock.fixed(T0, ZoneOffset.UTC));
         final ReportTaking.Outcome again = take();
 
         assertThat(first.stories()).as("one story").containsExactly(TASK + "#1 ST1");
@@ -280,6 +280,7 @@ class ReportTakingTest {
         run =
                 new WorkRun(
                         store,
+                        store.rules,
                         record,
                         Clock.fixed(T0.plus(ReportTaking.UNSEEN).plusSeconds(1), ZoneOffset.UTC));
         final ReportTaking.Outcome outcome = take();
@@ -349,7 +350,6 @@ class ReportTakingTest {
                         f.store.board().workflow(),
                         f.store.board().stories(),
                         bare.issues(),
-                        bare.work(),
                         bare.repositories(),
                         bare.faults());
         porelo.task(TASK, offer.offer(), true);
@@ -569,6 +569,9 @@ class ReportTakingTest {
         final List<NewIdea> saved = new ArrayList<>();
 
         Board shown = NewIdeasTest.BOARD;
+
+        /** The holder of the project's work rules. */
+        final ProjectRules rules = () -> new Work(java.util.Map.of(), List.of());
 
         @Override
         public Board board() {

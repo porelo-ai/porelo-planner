@@ -30,10 +30,9 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -82,7 +81,6 @@ class ReportIntakeTest extends WorkRunSupport {
                         f.store.current.issues().stream()
                                 .map(i -> i.id().equals(issue) ? i.withWaits(reopened) : i)
                                 .toList(),
-                        f.store.current.work(),
                         f.store.current.repositories());
 
         f.start(offer);
@@ -255,7 +253,7 @@ class ReportIntakeTest extends WorkRunSupport {
         final Report end =
                 new Report(builder.offer(), Event.ENDED, "box", "workstation", ended("Built"));
         final Answer first = f.run.report("task", end);
-        final WorkRun restarted = new WorkRun(f.store, f.record, f.clock);
+        final WorkRun restarted = new WorkRun(f.store, f.store.rules, f.record, f.clock);
         assertThat(restarted.report("task", end).tasks())
                 .as("the same accepted end replays the same offers")
                 .isEqualTo(first.tasks())
@@ -305,7 +303,6 @@ class ReportIntakeTest extends WorkRunSupport {
                                             "",
                                             null)),
                             board.issues(),
-                            board.work(),
                             board.repositories());
             final var offer =
                     f.order().tasks().stream()
@@ -520,10 +517,10 @@ class ReportIntakeTest extends WorkRunSupport {
                     .isEmpty();
         }
         final Fixture staged = new Fixture();
-        final WorkRule building = staged.store.board().work().rules().get("Building");
-        staged.store.current =
+        final WorkRule building = staged.store.work.rules().get("Building");
+        staged.store.work =
                 NextStepTest.withRule(
-                        staged.store.board(),
+                        staged.store.work,
                         "Building",
                         new WorkRule(
                                 building.from(),
@@ -535,8 +532,8 @@ class ReportIntakeTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 building.risks(),
-                                WorkRule.Result.ANALYSIS,
-                                Roles.forRule(null, WorkRule.Result.ANALYSIS)));
+                                StageResult.Kind.ANALYSIS,
+                                Roles.forRule(null, StageResult.Kind.ANALYSIS)));
         final Offered stage = staged.order().tasks().getFirst();
         staged.start(stage);
         staged.run.report(
@@ -805,7 +802,7 @@ class ReportIntakeTest extends WorkRunSupport {
                 new Report(
                         reader.offer(), Event.ENDED, "box", "workstation", ended("Findings:\n")));
         final IssuePlace older = earlierPlace(f, null);
-        f.store.current = handReadable(f.store.current, null);
+        f.store.work = handReadable(f.store.work);
         final Offered second = f.handReading().tasks().getFirst();
         assertThat(f.run.work("ST1").offers().getFirst().id())
                 .as("the carried author run stands before the new run's offers")
@@ -851,7 +848,6 @@ class ReportIntakeTest extends WorkRunSupport {
                                                         s.link()))
                                 .toList(),
                         moved.issues(),
-                        moved.work(),
                         moved.repositories());
 
         final Offered again = f.order().tasks().getFirst();
@@ -883,7 +879,7 @@ class ReportIntakeTest extends WorkRunSupport {
                 new Report(
                         reader.offer(), Event.ENDED, "box", "workstation", ended("Findings:\n")));
         final Run old = f.run.work("ST1");
-        f.store.current = handReadable(f.store.current, null);
+        f.store.work = handReadable(f.store.work);
 
         // A reading started by hand replaces the run.
         f.handReading();
@@ -1281,7 +1277,7 @@ class ReportIntakeTest extends WorkRunSupport {
     void aReaderIsNeverOfferedUnderAReviewerRule() {
         // Harm: a reader offered where the rule orders a reviewer at the work's place.
         final Fixture f = new Fixture();
-        f.store.current = reviewed(f.store.current);
+        f.store.work = reviewed(f.store.work);
         final Offered build = f.order().tasks().getFirst();
         f.start(build);
         final var answer =
@@ -1296,7 +1292,7 @@ class ReportIntakeTest extends WorkRunSupport {
                 .containsExactly(true, "NEXT_STEP_UNAVAILABLE");
 
         final Fixture hand = readInReview();
-        hand.store.current = reviewed(hand.store.current);
+        hand.store.work = reviewed(hand.store.work);
         assertThatThrownBy(hand::handReading)
                 .as("a reading by hand at a reviewer rule is refused")
                 .isInstanceOf(WorkRefusal.class);
@@ -1560,7 +1556,6 @@ class ReportIntakeTest extends WorkRunSupport {
                                 new Issue(
                                         "AA2", "alpha", "Other", "Backlog", null, List.of(), null,
                                         null, "")),
-                        before.work(),
                         before.repositories());
 
         moved(
@@ -2589,12 +2584,7 @@ class ReportIntakeTest extends WorkRunSupport {
         issues.add(new Issue("AA2", "alpha", "Other", "Backlog", null, List.of(), null, null, ""));
         f.store.current =
                 new Board(
-                        board.revision(),
-                        board.workflow(),
-                        stories,
-                        issues,
-                        board.work(),
-                        board.repositories());
+                        board.revision(), board.workflow(), stories, issues, board.repositories());
         assertThat(f.run.propose("ST2", "Building").coordinator())
                 .as("the active main supplies coordinator knowledge")
                 .isEqualTo("TELL");
@@ -2613,37 +2603,29 @@ class ReportIntakeTest extends WorkRunSupport {
                 .as("superseded work cannot start")
                 .isInstanceOf(WorkRefusal.class);
         f.start(current);
-        final Board active = f.store.current;
         final WorkRule rule = NextStepTest.rule("Building");
-        final Map<String, WorkRule> rules = new java.util.LinkedHashMap<>(active.work().rules());
-        rules.put(
-                "Building",
-                new WorkRule(
-                        List.of("Backlog", "Building"),
-                        rule.done(),
-                        rule.then(),
-                        rule.blocked(),
-                        rule.per(),
-                        rule.modes(),
-                        rule.order(),
-                        rule.models(),
-                        Roles.forRule(rule.blocked(), null)));
-        f.store.current =
-                new Board(
-                        active.revision(),
-                        active.workflow(),
-                        active.stories(),
-                        active.issues(),
-                        new Work(rules, List.of()),
-                        active.repositories());
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                List.of("Backlog", "Building"),
+                                rule.done(),
+                                rule.then(),
+                                rule.blocked(),
+                                rule.per(),
+                                rule.modes(),
+                                rule.order(),
+                                rule.models(),
+                                Roles.forRule(rule.blocked(), null)));
         assertThat(
-                        WorkProposal.propose(f.store.current, "ST1", "Building")
+                        WorkProposal.propose(f.store.current, f.store.work, "ST1", "Building")
                                 .repositories()
                                 .getFirst()
                                 .issues())
                 .as("the rule itself allows retrying exactly this issue")
                 .containsExactly("AA1");
-        final WorkRun lost = new WorkRun(f.store, new Memory(), f.clock);
+        final WorkRun lost = new WorkRun(f.store, f.store.rules, new Memory(), f.clock);
         assertThatThrownBy(() -> lost.propose("ST1", "Building"))
                 .as("a working state without a record needs attention")
                 .isInstanceOf(WorkRefusal.class);
@@ -2723,7 +2705,7 @@ class ReportIntakeTest extends WorkRunSupport {
         f.run.report("task", blocked(build, WorkEnds.Declared.BLOCKED));
         final var snapshot = f.record.value;
         assertThat(
-                        new WorkRun(f.store, f.record, f.clock)
+                        new WorkRun(f.store, f.store.rules, f.record, f.clock)
                                 .report("task", blocked(build, WorkEnds.Declared.BLOCKED))
                                 .tasks())
                 .as("the same blocked end replays offering nothing")
@@ -2959,7 +2941,7 @@ class ReportIntakeTest extends WorkRunSupport {
                                         false,
                                         false,
                                         WorkRunTest.pendingMark())));
-        final WorkRun restarted = new WorkRun(f.store, f.record, f.clock);
+        final WorkRun restarted = new WorkRun(f.store, f.store.rules, f.record, f.clock);
         restarted.repair();
         assertThat(restarted.work("ST1").halted())
                 .as("ambiguous persistence stops for attention")
@@ -3130,7 +3112,6 @@ class ReportIntakeTest extends WorkRunSupport {
                                                                 s.link()))
                                         .toList(),
                                 board.issues(),
-                                board.work(),
                                 board.repositories()));
         final Throwable refused = catchThrowable(() -> f.start(offer));
         assertThat(refused)

@@ -17,6 +17,7 @@ import 'package:porelo_planning/src/plans.dart';
 
 /// A small board: one waiting, one working and one closed state, and two stories with an issue each.
 Map<String, dynamic> smallBoard({String revision = 'r1'}) => {
+  'work': <Object>[],
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
     {'name': 'Building', 'kind': 'WORKING'},
@@ -78,6 +79,9 @@ Map<String, dynamic> smallBoard({String revision = 'r1'}) => {
 /// The runs of a planner that tells none at work.
 final noRuns = ValueNotifier<WorkRead?>(const WorkRead(revision: 'initial'));
 
+/// The rules of a project that has none.
+final noRules = ValueNotifier<WorkRules?>(const WorkRules([]));
+
 /// What needs a person of [issue] as [board]'s runs tell it.
 AttentionIssue raisedOf(ProjectBoard board, BoardIssue issue) =>
     AttentionIssue(issue.id, issue: issue, work: board.runs.issueWork(issue.id));
@@ -119,6 +123,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     board = next;
     _changes.add(next);
     _work.value = mockWorkOf(next);
+    rules.value = _rulesOf(next);
   }
 
   late final _work = ValueNotifier<WorkRead?>(mockWorkOf(board));
@@ -128,6 +133,14 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
 
   @override
   ValueListenable<WorkRead?> watchWork(String project) => _work;
+
+  /// The work rules it answers, those of [board] until a test sets others; null for a provider that cannot read them.
+  late final rules = ValueNotifier<WorkRules?>(_rulesOf(board));
+
+  static WorkRules _rulesOf(Map<String, dynamic> board) => WorkRules(readRecords(board['work'], WorkRule.from));
+
+  @override
+  ValueListenable<WorkRules?> watchRules(String project) => rules;
 
   /// Ends every watch.
   Future<void> close() => _changes.close();
@@ -150,7 +163,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
 
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async =>
-      BoardSnapshot.from({'states': board['states'], 'phases': board['phases'], 'work': ?board['work']});
+      BoardSnapshot.from({'states': board['states'], 'phases': board['phases']});
 
   /// What every stream of the board opened while set fails with, in place of its first board.
   Object? storiesFailure;

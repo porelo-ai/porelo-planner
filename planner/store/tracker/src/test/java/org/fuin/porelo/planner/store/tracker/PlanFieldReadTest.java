@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.StoryStates;
@@ -38,7 +37,6 @@ class PlanFieldReadTest {
                     new ProjectRef("example-org", 7),
                     "c0ffee0",
                     WORKFLOW,
-                    new Work(Map.of(), List.of()),
                     ProjectRepository.named(List.of("example-project")),
                     Map.of(),
                     Map.of());

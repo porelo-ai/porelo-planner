@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIssue;
@@ -20,8 +22,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -38,6 +38,23 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** The new issue call as the window posts it: checked, saved through the store, refused by name. */
 class IssuesEndpointTest {
+
+    /** The project's work rules. */
+    private Work work =
+            new Work(
+                    Map.of(
+                            "Working",
+                            new WorkRule(
+                                    List.of("Idea"),
+                                    "Backlog",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("build"),
+                                    "Build",
+                                    Map.of("agent", "model"),
+                                    Roles.forRule(null, null))),
+                    List.of());
 
     private static final String SOURCE = "{\"repository\": \"git@example.org:a/porelo-store.git\"}";
 
@@ -70,20 +87,6 @@ class IssuesEndpointTest {
                         List.of("Finished")),
                 List.of(),
                 List.of(),
-                new Work(
-                        Map.of(
-                                "Working",
-                                new WorkRule(
-                                        List.of("Idea"),
-                                        "Backlog",
-                                        null,
-                                        null,
-                                        WorkRule.Per.REPOSITORY,
-                                        List.of("build"),
-                                        "Build",
-                                        Map.of("agent", "model"),
-                                        Roles.forRule(null, null))),
-                        List.of()),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-store", "porelo-other")));
     }
@@ -162,13 +165,12 @@ class IssuesEndpointTest {
                                             current.workflow(),
                                             stories,
                                             current.issues(),
-                                            current.work(),
                                             current.repositories());
                         }
                         return new NewIssue.Added("CD03", current);
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = new Projects(Openers.ruled(() -> store, () -> work));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -205,7 +207,6 @@ class IssuesEndpointTest {
                                 "W",
                                 worker,
                                 Risk.ORDINARY)),
-                empty.work(),
                 empty.repositories());
     }
 
@@ -221,7 +222,6 @@ class IssuesEndpointTest {
                                         "ST1", "Parent", "Idea", "High", null, List.of(), "",
                                         null)),
                         current.issues(),
-                        current.work(),
                         current.repositories());
         mvc.perform(
                         post("/projects/alpha/issues")
@@ -251,7 +251,6 @@ class IssuesEndpointTest {
                                 new Story(
                                         "ST1", "Parent", "Idea", "Low", null, List.of(), "", null)),
                         current.issues(),
-                        current.work(),
                         current.repositories());
         postIssue(
                         "{\"repository\":\"porelo-other\",\"title\":\"T\",\"mustBeTrue\":\"W\","
@@ -494,7 +493,6 @@ class IssuesEndpointTest {
                         new Workflow(List.of("Finished", "Idea"), List.of(), List.of("Finished")),
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         empty.repositories());
 
         issueInState("Finished")
@@ -552,7 +550,6 @@ class IssuesEndpointTest {
                         empty.workflow(),
                         List.of(),
                         List.of(),
-                        empty.work(),
                         empty.repositories(),
                         List.of(),
                         null,
@@ -579,25 +576,10 @@ class IssuesEndpointTest {
     void aDefaultInitialStateNeedsNoMoveCheck() throws Exception {
         // Harm: a new check blocks ordinary creation because unrelated work rules have faults.
         createsInState = true;
-        final Board empty = board("r1");
-        current =
-                new Board(
-                        empty.revision(),
-                        empty.workflow(),
-                        List.of(),
-                        List.of(),
-                        new Work(Map.of(), List.of("An unrelated work rule is unreadable")),
-                        empty.repositories());
-
+        work = new Work(Map.of(), List.of("An unrelated work rule is unreadable"));
+        current = board("r1");
         issueInState("Idea").andExpect(status().isCreated());
-        current =
-                new Board(
-                        empty.revision(),
-                        empty.workflow(),
-                        List.of(),
-                        List.of(),
-                        new Work(Map.of(), List.of("An unrelated work rule is unreadable")),
-                        empty.repositories());
+        current = board("r1");
         issue(
                         "{\"repository\": \"porelo-other\", \"title\": \"T\", \"mustBeTrue\":"
                                 + " \"W\", \"seen\": "
@@ -920,7 +902,6 @@ class IssuesEndpointTest {
                 current.workflow(),
                 stories,
                 current.issues(),
-                current.work(),
                 current.repositories());
     }
 

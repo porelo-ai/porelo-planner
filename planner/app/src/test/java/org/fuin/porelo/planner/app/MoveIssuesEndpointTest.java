@@ -12,13 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.AfterEach;
@@ -167,8 +167,7 @@ class MoveIssuesEndpointTest {
                                 List.of("Finished", "Rejected"))
                         .marked(List.of("Building"), "Review"),
                 stories,
-                issues,
-                work);
+                issues);
     }
 
     @BeforeEach
@@ -256,7 +255,7 @@ class MoveIssuesEndpointTest {
                                 : PlanningStore.super.tracker();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = new Projects(Openers.ruled(() -> store, () -> work));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -294,7 +293,7 @@ class MoveIssuesEndpointTest {
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         final PlanningStore served = store;
         final Projects projects =
-                new Projects((project, repository, branch) -> served, records, new RunnerQueues());
+                new Projects(Openers.ruled(() -> served, () -> work), records, new RunnerQueues());
         changes =
                 new ChangesRegistry(
                         projects,

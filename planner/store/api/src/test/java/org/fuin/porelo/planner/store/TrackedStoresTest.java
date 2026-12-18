@@ -22,7 +22,6 @@ class TrackedStoresTest {
                 local ? "" : "1",
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("plans")),
                 WORKFLOW,
-                new Work(Map.of(), List.of()),
                 "c1",
                 states -> null);
     }

@@ -8,7 +8,6 @@ import java.util.List;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.RepositoryWarning;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -17,7 +16,7 @@ import org.junit.jupiter.api.Test;
  */
 class RepositoryCorrectionsTest {
 
-    private static final Board PLAIN = WorkProposalTest.board(WorkRule.Per.REPOSITORY);
+    private static final Board PLAIN = WorkProposalTest.board();
 
     private static final String REPO = PLAIN.names().get(0);
 
@@ -27,6 +26,9 @@ class RepositoryCorrectionsTest {
     private static final class LabelStore implements PlanningStore {
 
         Board board;
+
+        /** The holder of the project's work rules. */
+        final ProjectRules rules = () -> WorkProposalTest.rules(WorkRule.Per.REPOSITORY);
 
         final boolean keeps;
 
@@ -93,9 +95,10 @@ class RepositoryCorrectionsTest {
         return new Corrections.Repository(REPO, RepositoryWarning.TOPIC_LABELS, null);
     }
 
-    private static WorkRun run(final PlanningStore store) {
+    private static WorkRun run(final LabelStore store) {
         return new WorkRun(
                 store,
+                store.rules,
                 new WorkRunTest.Memory(),
                 java.time.Clock.fixed(
                         java.time.Instant.parse("2026-01-01T00:00:00Z"), java.time.ZoneOffset.UTC));
@@ -136,6 +139,7 @@ class RepositoryCorrectionsTest {
         final WorkRun run =
                 new WorkRun(
                         store,
+                        store.rules,
                         new WorkRunTest.Memory(),
                         java.time.Clock.fixed(
                                 java.time.Instant.parse("2026-01-01T00:00:00Z"),

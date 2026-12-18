@@ -17,7 +17,6 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -30,11 +29,17 @@ import org.jspecify.annotations.Nullable;
 final class ReadingChoices {
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final Record record;
     private final RunSaves saves;
 
-    ReadingChoices(final PlanningStore store, final Record record, final RunSaves saves) {
+    ReadingChoices(
+            final PlanningStore store,
+            final ProjectRules rules,
+            final Record record,
+            final RunSaves saves) {
         this.store = store;
+        this.rules = rules;
         this.record = record;
         this.saves = saves;
     }
@@ -74,6 +79,7 @@ final class ReadingChoices {
                                     snapshot, Set.of(issueId), Set.of(story), null);
                             final Board board =
                                     NoStoryRuns.with(store.board(), snapshot.runs().values());
+                            final Work work = rules.current();
                             final Story found = WorkProposal.story(board, story);
                             WorkRefusal.unlessFree(board, story, found.state(), "");
                             WorkRefusal.unlessFree(board, issueId, "", "");
@@ -147,7 +153,11 @@ final class ReadingChoices {
                             final NextStep.Settings settings =
                                     counted.next() == ReadingCycle.Next.REWORK
                                             ? reworkSettings(
-                                                    board, reading.binding().rule(), issue, rework)
+                                                    board,
+                                                    work,
+                                                    reading.binding().rule(),
+                                                    issue,
+                                                    rework)
                                             : null;
                             final Draft draft = new Draft(run);
                             draft.progress.put(
@@ -178,7 +188,7 @@ final class ReadingChoices {
                             } else {
                                 try {
                                     if (counted.next() == ReadingCycle.Next.REVIEW) {
-                                        if (NextStep.waitsForChildren(board, issue, target)) {
+                                        if (NextStep.waitsForChildren(board, work, issue, target)) {
                                             draft.set(
                                                     new Offer(
                                                             reading.id(),
@@ -205,7 +215,8 @@ final class ReadingChoices {
                                                             board, story, Map.of(issueId, target));
                                         }
                                     } else if (counted.next() == ReadingCycle.Next.REWORK
-                                            && NextStep.waitsForChildren(board, issue, target)) {
+                                            && NextStep.waitsForChildren(
+                                                    board, work, issue, target)) {
                                         draft.set(
                                                 new Offer(
                                                         reading.id(),
@@ -228,7 +239,7 @@ final class ReadingChoices {
                                                         reading.claim()));
                                     } else {
                                         final WorkRule rule =
-                                                WorkRules.check(board.workflow(), board.work())
+                                                WorkRules.check(board.workflow(), work)
                                                         .rules()
                                                         .get(target);
                                         if (rule == null
@@ -303,6 +314,7 @@ final class ReadingChoices {
      */
     private static NextStep.@Nullable Settings reworkSettings(
             final Board board,
+            final Work work,
             final WorkRule reading,
             final Issue issue,
             final NextStep.@Nullable Settings chosen) {
@@ -310,7 +322,7 @@ final class ReadingChoices {
         final WorkRule rule =
                 blocked == null
                         ? null
-                        : WorkRules.check(board.workflow(), board.work()).rules().get(blocked);
+                        : WorkRules.check(board.workflow(), work).rules().get(blocked);
         if (blocked == null || rule == null) {
             if (chosen != null) {
                 throw WorkRefusal.invalidSettings();

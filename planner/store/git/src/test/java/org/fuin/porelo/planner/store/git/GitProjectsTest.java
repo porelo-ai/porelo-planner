@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
@@ -154,9 +155,27 @@ class GitProjectsTest {
                 .formatted(role);
     }
 
-    /** Reads the project as last opened with the vault locked, then with it open. */
-    private TrackedProject[] readAcrossALockedVault(final @Nullable String branch)
-            throws Exception {
+    private GitRemote remote(final GitHttpsServer server) throws Exception {
+        final Path config = dir.resolve("gitconfig");
+        Files.writeString(config, "[http]\n\tsslCAInfo = " + server.ca() + "\n");
+        return new GitRemote(
+                Files.createDirectories(dir.resolve("clones")),
+                Map.of(
+                        "PATH",
+                        "/usr/bin:/bin",
+                        "HOME",
+                        dir.toString(),
+                        "GIT_CONFIG_GLOBAL",
+                        config.toString(),
+                        "GIT_CONFIG_NOSYSTEM",
+                        "1"),
+                Duration.ofSeconds(5),
+                new GitRunner(Duration.ofSeconds(20), 1 << 20),
+                1 << 16);
+    }
+
+    /** Reads the project's work rules as last opened with the vault locked, then with it open. */
+    private DefaultFile[] readAcrossALockedVault(final @Nullable String branch) throws Exception {
         final ServedRepositories repositories = new ServedRepositories(dir);
         repositories.repository(
                 "porelo-project",
@@ -169,67 +188,75 @@ class GitProjectsTest {
                         rules("tester")));
         repositories.branch("porelo-project", "feature", Map.of("branch.txt", "x"));
         try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
-            final Path config = dir.resolve("gitconfig");
-            Files.writeString(config, "[http]\n\tsslCAInfo = " + server.ca() + "\n");
-            final GitRemote remote =
-                    new GitRemote(
-                            Files.createDirectories(dir.resolve("clones")),
-                            Map.of(
-                                    "PATH",
-                                    "/usr/bin:/bin",
-                                    "HOME",
-                                    dir.toString(),
-                                    "GIT_CONFIG_GLOBAL",
-                                    config.toString(),
-                                    "GIT_CONFIG_NOSYSTEM",
-                                    "1"),
-                            Duration.ofSeconds(5),
-                            new GitRunner(Duration.ofSeconds(20), 1 << 20),
-                            1 << 16);
+            final GitRemote remote = remote(server);
             final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
-            final TrackedProject first =
-                    Objects.requireNonNull(ProjectFile.read(remote, own, branch, 10).tracked());
+            final DefaultFile first = rulesOf(remote, own, branch);
             repositories.repository("porelo-project", Map.of("stories/work.yml", rules("checker")));
-            final TrackedProject locked =
-                    Objects.requireNonNull(
-                            ProjectFile.read(
-                                            remote.asLastOpened(
-                                                    new StoreException.VaultLocked(
-                                                            "https://localhost")),
-                                            own,
-                                            branch,
-                                            10)
-                                    .tracked());
-            final TrackedProject open =
-                    Objects.requireNonNull(ProjectFile.read(remote, own, branch, 10).tracked());
-            return new TrackedProject[] {first, locked, open};
+            final DefaultFile locked =
+                    rulesOf(
+                            remote.asLastOpened(
+                                    new StoreException.VaultLocked("https://localhost")),
+                            own,
+                            branch);
+            return new DefaultFile[] {first, locked, rulesOf(remote, own, branch)};
         }
     }
 
-    @Test
-    void aProjectOnABranchReadAsLastOpenedSaysItsWorkRulesAreNotChecked() throws Exception {
-        // Harm: the board shows the work rules last fetched as if they stood, and work starts
-        // under rules the default branch has since changed.
-        final TrackedProject[] read = readAcrossALockedVault("feature");
-        assertThat(read[0].work().faults()).as("opened with the vault open").isEmpty();
-        assertThat(read[1].work().roles()).as("the rules last fetched").containsOnlyKeys("tester");
-        assertThat(read[1].work().faults())
-                .as("the fault the locked vault leaves")
-                .containsExactly(
-                        "stories/work.yml counts from the default branch, which could not be"
-                                + " checked while the vault is locked, so no work can be started"
-                                + " yet");
-        assertThat(read[2].work().roles())
-                .as("the default branch as it stands")
-                .containsOnlyKeys("checker");
-        assertThat(read[2].work().faults()).as("no fault once the vault is open").isEmpty();
+    private static DefaultFile rulesOf(
+            final Remote remote, final CloneUrl own, final @Nullable String branch) {
+        return Objects.requireNonNull(
+                ProjectFile.read(remote, own, branch, 10, "stories/work.yml").beside());
     }
 
     @Test
-    void aProjectOnItsDefaultBranchReadAsLastOpenedCarriesNoFault() throws Exception {
+    void aProjectOnABranchReadAsLastOpenedSaysItsDefaultBranchIsNotChecked() throws Exception {
+        // Harm: the rules last fetched are taken as if they stood, and work starts under rules the
+        // default branch has since changed.
+        final DefaultFile[] read = readAcrossALockedVault("feature");
+        assertThat(read[0].checked()).as("opened with the vault open").isTrue();
+        assertThat(read[1].text()).as("the file last fetched").isEqualTo(rules("tester"));
+        assertThat(read[1].checked()).as("not checked while the vault is locked").isFalse();
+        assertThat(read[2].text())
+                .as("the default branch as it stands")
+                .isEqualTo(rules("checker"));
+        assertThat(read[2].checked()).as("checked once the vault is open").isTrue();
+    }
+
+    @Test
+    void aProjectOnItsDefaultBranchReadAsLastOpenedIsTakenAsItStands() throws Exception {
         // Its rules come from the branch it is on, which the last fetch holds.
-        final TrackedProject[] read = readAcrossALockedVault(null);
-        assertThat(read[1].work().faults()).as("no fault on the default branch").isEmpty();
+        final DefaultFile[] read = readAcrossALockedVault(null);
+        assertThat(read[1].checked()).as("the one branch, as last fetched").isTrue();
+        assertThat(read[1].text()).as("the file last fetched").isEqualTo(rules("tester"));
+    }
+
+    @Test
+    void aProjectOpenedWithALockedVaultThatNeverFetchedItsDefaultBranchStands() throws Exception {
+        // Harm: a board on this computer is hidden while the vault is locked, only because the
+        // default branch of its work rules was never fetched here.
+        final ServedRepositories repositories = new ServedRepositories(dir);
+        repositories.repository(
+                "porelo-project",
+                Map.of("project.yml", PROJECT, "planner.yml", "tracker: {kind: local}\n"));
+        try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
+            final GitRemote remote = remote(server);
+            final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
+            ProjectFile.read(remote, own, "main", 10);
+
+            final ProjectFile.Opened locked =
+                    ProjectFile.read(
+                            remote.asLastOpened(
+                                    new StoreException.VaultLocked("https://localhost")),
+                            own,
+                            "main",
+                            10,
+                            "stories/work.yml");
+
+            assertThat(locked.tracked()).as("the project as last opened").isNotNull();
+            final DefaultFile beside = Objects.requireNonNull(locked.beside());
+            assertThat(beside.failure()).as("why its rules are not known").isNotBlank();
+            assertThat(beside.checked()).as("told as unchecked").isFalse();
+        }
     }
 
     /** Projects reached through [server], each project opened recorded in [opened]. */
@@ -303,20 +330,26 @@ class GitProjectsTest {
                         "stories/work.yml",
                         rules("tester")));
         final java.util.List<TrackedProject> opened = new java.util.ArrayList<>();
+        final java.util.List<@Nullable DefaultFile> files = new java.util.ArrayList<>();
         try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
             final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
-            projects(server, opened).open("alpha", own, null);
+            files.add(
+                    projects(server, opened)
+                            .openBeside("alpha", own, null, "stories/work.yml")
+                            .file()
+                            .get());
             repositories.repository("porelo-project", Map.of("stories/work.yml", rules("checker")));
-            projects(server, opened).open("alpha", own, null);
+            files.add(
+                    projects(server, opened)
+                            .openBeside("alpha", own, null, "stories/work.yml")
+                            .file()
+                            .get());
         }
 
         assertThat(opened).as("both starts opened the project").hasSize(2);
-        assertThat(opened.get(1).work().roles())
+        assertThat(files.get(1))
                 .as("the rules the clone last opened, not the remote's newer ones")
-                .containsOnlyKeys("tester");
-        assertThat(opened.get(1).work().faults())
-                .as("no fault for a start from the clone")
-                .isEmpty();
+                .isEqualTo(new DefaultFile(List.of("porelo-project"), rules("tester"), null, true));
     }
 
     @Test
@@ -335,16 +368,25 @@ class GitProjectsTest {
                         rules("tester")));
         repositories.branch("porelo-project", "feature", Map.of("branch.txt", "x"));
         final java.util.List<TrackedProject> opened = new java.util.ArrayList<>();
+        final java.util.List<@Nullable DefaultFile> files = new java.util.ArrayList<>();
         try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
             final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
-            projects(server, opened).open("alpha", own, "feature");
+            files.add(
+                    projects(server, opened)
+                            .openBeside("alpha", own, "feature", "stories/work.yml")
+                            .file()
+                            .get());
             repositories.repository("porelo-project", Map.of("stories/work.yml", rules("checker")));
-            projects(server, opened).open("alpha", own, "feature");
+            files.add(
+                    projects(server, opened)
+                            .openBeside("alpha", own, "feature", "stories/work.yml")
+                            .file()
+                            .get());
         }
 
-        assertThat(opened.get(1).work().roles())
+        assertThat(files.get(1))
                 .as("the default branch's rules as the remote has them now")
-                .containsOnlyKeys("checker");
-        assertThat(opened.get(1).work().faults()).as("no fault while the vault is open").isEmpty();
+                .isEqualTo(
+                        new DefaultFile(List.of("porelo-project"), rules("checker"), null, true));
     }
 }

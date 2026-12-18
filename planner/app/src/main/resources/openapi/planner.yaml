@@ -304,7 +304,7 @@ paths:
       x-mcp: true
       summary: Read the workflow
       description: >-
-        Answers the project's states, phases, sound work rules, the faults found reading its workflow and board, and
+        Answers the project's states, phases, the faults found reading its workflow and board, and
         where its stories and issues are kept.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
@@ -1014,6 +1014,37 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/work/rules:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: getWorkRules
+      x-mcp: true
+      summary: Read the work rules
+      description: >-
+        Answers the project's sound work rules, one for each working state work is started for, and the faults found
+        reading them. The board reads none of them: getWorkflow names each state's kind from the workflow alone.
+      tags: [plan]
+      responses:
+        '200':
+          description: The project's work rules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkRules'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '502':
+          $ref: '#/components/responses/StoreRefused'
+        '503':
+          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/stories/{story}/work:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1710,7 +1741,7 @@ paths:
         is written, the correction is checked again on the board as it stands: each of the preview's targets must
         stand at the version `seen` holds for it (ItemChanged; BasisIncomplete for one `seen` lacks), the warning must
         still stand on the item, no other warning may hold the item
-        back and the work rules may have no faults (CorrectionRefused), and the preview, computed again, must answer
+        back (CorrectionRefused), and the preview, computed again, must answer
         the digest sent (PreviewChanged). A stale, changed or repeated confirm so writes nothing. Only the warning
         corrected is lifted, only for this write; any other warning holds the item as before. A correction never
         writes a state: a Priority writes the story's priority alone, touches no issue and so neither waits on nor
@@ -5197,7 +5228,7 @@ components:
     Workflow:
       description: A project's workflow.
       type: object
-      required: [revision, states, phases, work, faults, reasons, tracker, confirmedAt]
+      required: [revision, states, phases, faults, reasons, tracker, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -5221,11 +5252,6 @@ components:
           description: The board's columns in order.
           items:
             $ref: '#/components/schemas/Phase'
-        work:
-          type: array
-          description: The sound work rules.
-          items:
-            $ref: '#/components/schemas/WorkRule'
         faults:
           type: array
           description: >-
@@ -5277,6 +5303,23 @@ components:
         states:
           type: array
           description: The names of the column's states, in order.
+          items:
+            type: string
+    WorkRules:
+      description: How work is done in the project's working states.
+      type: object
+      required: [rules, faults]
+      properties:
+        rules:
+          type: array
+          description: The sound work rules, in the order of the project's file.
+          items:
+            $ref: '#/components/schemas/WorkRule'
+        faults:
+          type: array
+          description: >-
+            What was found wrong reading the work rules, in the planner's words; a rule at fault is left out of
+            `rules`, and the board is shown and changed without it.
           items:
             type: string
     WorkRule:
@@ -5348,7 +5391,7 @@ components:
         repositories, the stories and the issues in no story.
       type: object
       required:
-        [revision, states, phases, work, faults, reasons, repositories, repositoryWarnings, stories, tracker, pendingSaves, noStory, confirmedAt]
+        [revision, states, phases, faults, reasons, repositories, repositoryWarnings, stories, tracker, pendingSaves, noStory, confirmedAt]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
@@ -5403,11 +5446,6 @@ components:
           description: The board's columns in order.
           items:
             $ref: '#/components/schemas/Phase'
-        work:
-          type: array
-          description: The sound work rules.
-          items:
-            $ref: '#/components/schemas/WorkRule'
         faults:
           type: array
           description: >-
@@ -5533,11 +5571,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Phase'
-        work:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: array
-          items:
-            $ref: '#/components/schemas/WorkRule'
         faults:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array

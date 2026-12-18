@@ -67,6 +67,9 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => runs;
 
   @override
+  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+
+  @override
   Future<List<HeldSave>> listHeldSaves(String project) async => const [];
 
   Map<String, dynamic> data = _fixture();

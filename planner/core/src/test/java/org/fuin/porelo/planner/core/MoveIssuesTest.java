@@ -8,8 +8,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -20,29 +18,12 @@ class MoveIssuesTest {
     private static final List<String> STATES =
             List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected");
 
-    private static final Work WORK =
-            new Work(
-                    Map.of(
-                            "Building",
-                            new WorkRule(
-                                    List.of("Backlog"),
-                                    "Review",
-                                    null,
-                                    null,
-                                    WorkRule.Per.STORY,
-                                    List.of("UNATTENDED"),
-                                    "Build {story}",
-                                    Map.of("codex", "gpt"),
-                                    Roles.forRule(null, null))),
-                    List.of());
-
     private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
     private static final MovePreview.Running NOTHING_RUNS = (issues, stories) -> List.of();
 
     private final Board board =
             board(
-                    WORK,
                     issue("PL1", "Backlog", null),
                     issue("PL2", "Review", null),
                     issue("PL3", "Review", null),
@@ -51,14 +32,13 @@ class MoveIssuesTest {
                     issue("PL6", "Review", null),
                     issue("PL6.1", "Backlog", "PL6"));
 
-    private static Board board(final Work work, final Issue... issues) {
+    private static Board board(final Issue... issues) {
         return new Board(
                 new Revision("r1"),
                 new Workflow(STATES, List.of(), List.of("Finished", "Rejected"))
                         .marked(List.of("Building"), "Review"),
                 List.of(),
-                List.of(issues),
-                work);
+                List.of(issues));
     }
 
     private static Issue issue(final String id, final String state, final @Nullable String parent) {
@@ -336,8 +316,7 @@ class MoveIssuesTest {
     void aParentAndItsSubIssueRejectedTogetherThroughStagesAreBothSaved() {
         // Harm: the parent refused for its sub-issue standing open in the stage it passes, though
         // both are saved in one batch to the closed state.
-        final Board open =
-                board(WORK, issue("PL6", "Review", null), issue("PL6.1", "Backlog", "PL6"));
+        final Board open = board(issue("PL6", "Review", null), issue("PL6.1", "Backlog", "PL6"));
 
         final MoveIssues.Judged judged =
                 judgeOn(
@@ -358,7 +337,7 @@ class MoveIssuesTest {
         // Harm: a sub-issue accepted into an open stage while its parent is still closed, because
         // the parent's stage into another state is saved after it.
         final Board closed =
-                board(WORK, issue("PL6", "Rejected", null), issue("PL6.1", "Rejected", "PL6"));
+                board(issue("PL6", "Rejected", null), issue("PL6.1", "Rejected", "PL6"));
 
         final MoveIssues.Judged judged =
                 judgeOn(

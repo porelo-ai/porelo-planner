@@ -204,6 +204,7 @@ public class PlanListService {
         final List<String> asking =
                 ProjectWorks.of(
                                 board,
+                                work.rules().current(),
                                 snapshot,
                                 TaskHelds.Counts.NONE,
                                 KeyStocks.unavailable(),

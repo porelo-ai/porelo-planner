@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
@@ -46,6 +47,7 @@ final class ProjectWorks {
      *
      * @param board the board as it stands, or null for an answer from the work record alone, which
      *     counts an issue a person took over by hand since its run asked, and starts no task
+     * @param work the project's work rules, which say what waits for a start
      * @param snapshot the project's runs
      * @param held the held items Porelo's records gave, by task
      * @param stocks the key stocks the person certified ahead
@@ -59,6 +61,7 @@ final class ProjectWorks {
      */
     static ProjectWorkReply of(
             final @Nullable Board board,
+            final Work work,
             final Snapshot snapshot,
             final TaskHelds.Counts held,
             final KeyStocks stocks,
@@ -77,7 +80,7 @@ final class ProjectWorks {
                             final List<ProjectWorkNeed> asking = needs(board, run);
                             needs.addAll(asking);
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
-                            final int wanted = wanting(run, board);
+                            final int wanted = wanting(run, board, work);
                             final List<HeldGroup> waiting = heldGroups(run, placed);
                             // A run that waits for keys or for its placement is listed though none
                             // of its tasks started.
@@ -229,13 +232,13 @@ final class ProjectWorks {
      * The tasks the planner starts from the run's stock without a press, and has not started yet:
      * the keys the stock is to hold, by the rule the starter itself follows.
      */
-    private static int wanting(final Run run, final @Nullable Board board) {
+    private static int wanting(final Run run, final @Nullable Board board, final Work work) {
         if (board == null) {
             return 0;
         }
         return (int)
                 run.offers().stream()
-                        .filter(offer -> StartRule.drawsFromRun(run, offer, board))
+                        .filter(offer -> StartRule.drawsFromRun(run, offer, board, work))
                         .count();
     }
 

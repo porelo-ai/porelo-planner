@@ -36,7 +36,6 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Work;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -202,7 +201,6 @@ class UnknownOutcomesTest {
                 FLOW,
                 List.of(),
                 issues,
-                new Work(Map.of(), List.of()),
                 List.of(new ProjectRepository(REPOSITORY, "project.name")),
                 List.of(),
                 "porelo-ai",
@@ -767,7 +765,6 @@ class UnknownOutcomesTest {
                         FLOW,
                         List.of(),
                         List.of(),
-                        new Work(Map.of(), List.of()),
                         List.of(new ProjectRepository(REPOSITORY, "project.name")),
                         List.of(Board.UNLISTED_CUT_SHORT),
                         "porelo-ai",

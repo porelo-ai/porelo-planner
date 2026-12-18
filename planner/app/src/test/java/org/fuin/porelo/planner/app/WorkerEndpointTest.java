@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
+import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -19,8 +20,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -66,8 +65,7 @@ class WorkerEndpointTest {
                 List.of(
                         issue("AB01", null, worker),
                         issue("AB01.1", "AB01", worker),
-                        issue("AB02", null, Worker.MANUAL)),
-                new Work(Map.of(), List.of()));
+                        issue("AB02", null, Worker.MANUAL)));
     }
 
     private static Issue issue(
@@ -276,8 +274,7 @@ class WorkerEndpointTest {
                                         null,
                                         "",
                                         Worker.MANUAL,
-                                        Risk.ORDINARY)),
-                        new Work(Map.of("Implementing", implement), List.of()));
+                                        Risk.ORDINARY)));
 
         for (final String issue : List.of("AB02", "AB01")) {
             final var response =
