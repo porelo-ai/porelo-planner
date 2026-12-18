@@ -126,9 +126,9 @@ public final class IssuesStoreOpener implements TrackedStores {
     }
 
     /**
-     * The same opener whose stores run their first read of the repositories' labels, which the
-     * first board's answer begins, through another executor, as a test runs it at a point of its
-     * own.
+     * The same opener whose stores run their reads of the repositories' labels, which the first
+     * board's answer and each reload begin, through another executor, as a test runs them at a
+     * point of its own.
      *
      * @param threads runs each such read
      * @return the opener

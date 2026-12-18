@@ -226,8 +226,8 @@ dropSave
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
 refreshProject, the read it starts (four: 4 calls)
-  one:  saves 0 | before Labels 4, Reload 1 | writes - | after - | helpers files 1, token 6 | in lock 0 | 4250 ms | looks -
-  four: saves 0 | before Labels 16, Reload 4 | writes - | after - | helpers files 4, token 24 | in lock 0 | 17000 ms | looks -
+  one:  saves 0 | before Reload 1 | writes - | after - | helpers files 1, token 2 | in lock 0 | 1450 ms | looks Labels 4, token 4
+  four: saves 0 | before Reload 4 | writes - | after - | helpers files 4, token 5 | in lock 0 | 4600 ms | looks Labels 8, token 9
 
 refreshItem (four: 4 calls)
   one:  saves 0 | before Issues 1 | writes - | after - | helpers files 2, token 1 | in lock 0 | 1400 ms | looks -

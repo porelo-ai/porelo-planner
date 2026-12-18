@@ -71,7 +71,7 @@ class RepositoryLabelsTest {
                                 }),
                         RepositoryLabelsTest::scope);
         final CompletableFuture<?> read =
-                CompletableFuture.runAsync(() -> labels.read(List.of("alpha")));
+                CompletableFuture.runAsync(() -> labels.read(List.of("alpha"), () -> false));
         assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read is at the tracker").isTrue();
         final CompletableFuture<?> served =
                 CompletableFuture.runAsync(
@@ -149,7 +149,7 @@ class RepositoryLabelsTest {
                                 }),
                         RepositoryLabelsTest::scope);
 
-        labels.read(List.of("alpha", "beta"));
+        labels.read(List.of("alpha", "beta"), () -> false);
 
         assertThat(asked).as("asked once, then no more").hasValue(1);
         assertThat(labels.faults(List.of("alpha", "beta")))
@@ -178,7 +178,7 @@ class RepositoryLabelsTest {
                     }
                 };
         final RepositoryLabels labels = new RepositoryLabels(tracker, RepositoryLabelsTest::scope);
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->

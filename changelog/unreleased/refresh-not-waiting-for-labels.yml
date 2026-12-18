@@ -1,0 +1,2 @@
+title: A Refresh shows the board read anew without waiting for its repositories' labels, whose warnings last read stay until the new ones reach the open window.
+type: fixed

@@ -83,7 +83,7 @@ class RepositoryLabelsCorrectTest {
     private List<RepositoryWarning> warningsAsTheTrackerHolds(final String repository) {
         final RepositoryLabels fresh =
                 new RepositoryLabels(memory, RepositoryLabelsCorrectTest::scope);
-        fresh.read(List.of(repository));
+        fresh.read(List.of(repository), () -> false);
         return fresh.warnings(List.of(repository));
     }
 
@@ -94,7 +94,7 @@ class RepositoryLabelsCorrectTest {
         seed(ALPHA, "tests");
         seed(BETA, "");
 
-        labels.read(List.of("alpha", "beta"));
+        labels.read(List.of("alpha", "beta"), () -> false);
 
         assertThat(counting.reads())
                 .as("one Labels view per repository, of its own scope, and nothing else")
@@ -120,7 +120,7 @@ class RepositoryLabelsCorrectTest {
                             each.name().equals("macos") ? "ffffff" : each.color(),
                             each.description()));
         }
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
         final RepositoryWarning warning = labels.warnings(List.of("alpha")).getFirst();
         assertThat(warning.missing()).as("the platform label lacking").containsExactly("windows");
         assertThat(warning.differing()).as("the other one's color").containsExactly("macos");
@@ -141,7 +141,7 @@ class RepositoryLabelsCorrectTest {
         // expectation is refused for an issue's change that has nothing to do with labels, and
         // one call refused takes the calls beside it down with it.
         seed(ALPHA, "tests");
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
         counting.reset();
 
         labels.correct("alpha", List.of(delete("bug"), update(topic("tests")), delete("question")));
@@ -172,7 +172,7 @@ class RepositoryLabelsCorrectTest {
         // Harm: a correction refused halfway is shown as made, or as not begun though its first
         // command stands, so the window offers the wrong calls next.
         seed(ALPHA, "tests");
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
         memory.failLabel("tests", new Failure.Refused(null, "secret words of the tracker"));
 
         assertThatThrownBy(
@@ -204,7 +204,7 @@ class RepositoryLabelsCorrectTest {
         // Harm: a rate limit told as a refused correction, without its wait, so the window asks
         // again at once, or the labels shown as corrected though nothing was written.
         seed(ALPHA, "tests");
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
         final List<RepositoryWarning> before = labels.warnings(List.of("alpha"));
         memory.failNextExecute(new Failure.RateLimited(Duration.ofSeconds(42), "slow down"));
 
@@ -260,7 +260,7 @@ class RepositoryLabelsCorrectTest {
         // Harm: the person's correction is answered as an unreadable board, not as a correction
         // the tracker cannot make.
         seed(ALPHA, "");
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
         memory.failLabel("bug", new Failure.NotSupported(Capability.LABEL_EDIT, "no edits"));
 
         assertThatThrownBy(() -> labels.correct("alpha", List.of(delete("bug"))))
@@ -273,7 +273,7 @@ class RepositoryLabelsCorrectTest {
     void aLabelGoneBeforeItsDeleteCountsAsDeleted() {
         // Harm: a correction refused because a person deleted a default label meanwhile.
         seed(ALPHA, "");
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
         memory.failLabel("bug", new Failure.NotFound("bug", "gone"));
 
         labels.correct("alpha", List.of(delete("bug")));
@@ -286,7 +286,7 @@ class RepositoryLabelsCorrectTest {
     @Test
     void anUpdateOfALabelGoneIsRefusedNamingTheLabel() {
         // Harm: an update of a label a person deleted meanwhile reported as made.
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
 
         assertThatThrownBy(() -> labels.correct("alpha", List.of(update(topic("tests")))))
                 .as("an update of a label the repository no longer has")
@@ -298,7 +298,7 @@ class RepositoryLabelsCorrectTest {
     void aColorSetInCapitalsMatchesTheTopicLabelAfterwards() {
         // Harm: a label set to its topic color, given in capitals, is warned as differing at once.
         seed(ALPHA, "tests");
-        labels.read(List.of("alpha"));
+        labels.read(List.of("alpha"), () -> false);
 
         labels.correct(
                 "alpha",

@@ -402,7 +402,8 @@ paths:
         Reads the project at once instead of waiting for the next poll. For a project kept in a local directory,
         the directory is read and a new revision reaches every stream of the project before this call answers. For a
         project GitHub's tracker keeps, it answers at once, before its first board too, and the read's board follows
-        on the stream, with `load` events while the read runs and a failed `load` when it fails.
+        on the stream, with `load` events while the read runs and a failed `load` when it fails; the warnings of its
+        repositories' labels follow once the labels are read.
       tags: [board]
       responses:
         '200':
@@ -5251,8 +5252,10 @@ components:
             repository, in the order of `repositories`; empty when nothing. The GitHub store compares each
             repository's labels with the topic labels at the project's first read and at each Refresh, and one
             repository's again at the preview and the confirm of its correction, and keeps what it found between
-            them, so a plain read of the board reads no repository's labels; a store that
-            holds no repository's labels, the Git and the local store, answers it empty.
+            them, so a plain read of the board reads no repository's labels. Neither the first read nor a Refresh
+            waits for the labels: until they are read the board carries the warnings last read, and then the board
+            with the new ones follows on the stream. A store that holds no repository's labels, the Git and the
+            local store, answers it empty.
           items:
             $ref: '#/components/schemas/RepositoryWarning'
         states:

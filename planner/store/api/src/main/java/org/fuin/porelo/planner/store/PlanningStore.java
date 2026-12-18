@@ -976,9 +976,9 @@ public interface PlanningStore {
 
     /**
      * Gives the store what it runs when its board changed outside every call to it, such as when
-     * the repositories' labels, read after the first board was answered, have been read; it runs on
-     * the store's own thread, holding none of the store's locks. A store whose board changes only
-     * in a call runs it never.
+     * the repositories' labels, read after the first board or a reload was answered, have been
+     * read; it runs on the store's own thread, holding none of the store's locks. A store whose
+     * board changes only in a call runs it never.
      *
      * @param told run once for each such change
      */

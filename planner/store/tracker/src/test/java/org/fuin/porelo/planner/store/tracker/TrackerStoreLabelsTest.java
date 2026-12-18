@@ -40,8 +40,8 @@ import org.junit.jupiter.api.Test;
  * The tracker store's check of each repository's labels against the topic labels, over a tracker
  * behind the issues interface whose own repository holds the tracker's eight defaults, one topic
  * label with another color and one label of the project's own: the warning, the correction's one
- * batch, a second run, and when the labels are read: right after the first board was answered, on a
- * thread of their own.
+ * batch, a second run, and when the labels are read: right after the first board and each reload
+ * was answered, on a thread of their own.
  */
 class TrackerStoreLabelsTest {
 
@@ -200,9 +200,9 @@ class TrackerStoreLabelsTest {
     }
 
     /**
-     * The counted tracker, whose first {@code Labels} call waits until released; each {@code
-     * Labels} call is counted, runs what is given after it, and fails once the tracker is closed,
-     * as a call to an adapter that ended does.
+     * The counted tracker, whose {@code Labels} call of the given number waits until released; each
+     * {@code Labels} call is counted, runs what is given after it, and fails once the tracker is
+     * closed, as a call to an adapter that ended does.
      */
     private final class Gate implements IssueTracker {
 
@@ -210,9 +210,11 @@ class TrackerStoreLabelsTest {
         final CountDownLatch release = new CountDownLatch(1);
         final AtomicInteger calls = new AtomicInteger();
         final AtomicBoolean closed = new AtomicBoolean();
+        private final int held;
         private final java.util.function.IntConsumer after;
 
-        Gate(final java.util.function.IntConsumer after) {
+        Gate(final int held, final java.util.function.IntConsumer after) {
+            this.held = held;
             this.after = after;
         }
 
@@ -222,7 +224,7 @@ class TrackerStoreLabelsTest {
                 return tracker.read(view, progress);
             }
             final int call = calls.incrementAndGet();
-            if (call == 1) {
+            if (call == held) {
                 asked.countDown();
                 try {
                     if (!release.await(30, TimeUnit.SECONDS)) {
@@ -280,7 +282,7 @@ class TrackerStoreLabelsTest {
         }
     }
 
-    /** Runs the labels' first read on a thread of its own and completes once it ended. */
+    /** Runs the labels' reads on a thread of their own and completes once it ended. */
     private static CompletableFuture<Void> readEnds(final TrackerStore store) {
         final CompletableFuture<Void> ended = new CompletableFuture<>();
         store.labelReads(
@@ -312,16 +314,52 @@ class TrackerStoreLabelsTest {
      * told.
      */
     private static Board labelled(final TrackerStore store) {
-        final CountDownLatch told = new CountDownLatch(1);
-        store.whenChanged(told::countDown);
+        final CountDownLatch told = toldTimes(store, 1);
         store.board();
+        awaitTold(told);
+        return store.board();
+    }
+
+    /** The board once the labels' read that a reload begins ended and was told. */
+    private static Board reloaded(final TrackerStore store) {
+        final CountDownLatch told = toldTimes(store, 1);
+        store.refresh();
+        awaitTold(told);
+        return store.board();
+    }
+
+    /** Counts down each time the store tells its board's followers. */
+    private static CountDownLatch toldTimes(final TrackerStore store, final int times) {
+        final CountDownLatch told = new CountDownLatch(times);
+        store.whenChanged(told::countDown);
+        return told;
+    }
+
+    private static void awaitTold(final CountDownLatch told) {
         try {
             assertThat(told.await(10, TimeUnit.SECONDS)).as("the labels read and told").isTrue();
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while the labels were read", e);
         }
-        return store.board();
+    }
+
+    /** The board a reload answers while a label read is held, which the reload never waits for. */
+    private static Board reloadedMeanwhile(final TrackerStore store) {
+        final CompletableFuture<Board> answered = new CompletableFuture<>();
+        Thread.ofVirtual()
+                .start(
+                        () -> {
+                            try {
+                                answered.complete(store.refresh());
+                            } catch (final RuntimeException | Error e) {
+                                answered.completeExceptionally(e);
+                            }
+                        });
+        assertThat(answered)
+                .as("the reload answered while a label read is held")
+                .succeedsWithin(Duration.ofSeconds(10));
+        return answered.join();
     }
 
     private static RepositoryWarning warningOf(final Board board, final String repository) {
@@ -388,7 +426,7 @@ class TrackerStoreLabelsTest {
         assertThat(after.repositoryWarnings()).as("no warning after the correction").isEmpty();
 
         tracker.reset();
-        final Board again = store.refresh();
+        final Board again = reloaded(store);
         assertThat(again.repositoryWarnings()).as("no warning at the next refresh").isEmpty();
         assertThat(tracker.executes()).as("no write by the read").isEmpty();
     }
@@ -407,7 +445,7 @@ class TrackerStoreLabelsTest {
                 .isEmpty();
         assertThat(reads()).as("no label read by a plain read").hasSize(first);
 
-        final Board refreshed = store.refresh();
+        final Board refreshed = reloaded(store);
         assertThat(warningOf(refreshed, LIB).defaults())
                 .as("after a refresh")
                 .containsExactly("bug");
@@ -627,7 +665,7 @@ class TrackerStoreLabelsTest {
         // Harm: a label read begun before the project was given anew goes on calling the adapter
         // the retire ended, logs one warning per repository and tells followers of a store no one
         // holds any more.
-        final Gate gate = new Gate(call -> {});
+        final Gate gate = new Gate(1, call -> {});
         final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
         final CompletableFuture<Void> ended = readEnds(store);
         final AtomicInteger toldTimes = new AtomicInteger();
@@ -650,63 +688,195 @@ class TrackerStoreLabelsTest {
     }
 
     @Test
-    void aReloadDuringTheFirstLabelReadLeavesTheReloadsLabelsAndTellsOnce() throws Exception {
-        // Harm: a person's reload while the first label read runs is overwritten by that older
-        // read, or starts a second first read, so the board shows labels from before the reload
-        // or the window is told twice.
+    void aReloadIsAnsweredBeforeTheLabelsAreReadWithTheWarningsLastReadAndTheirReadIsTold()
+            throws Exception {
+        // Harm: a person's Refresh waits for one call to the tracker per repository, drops the
+        // label warnings until they are read again, or needs a second Refresh to show a new one.
+        final Gate gate = new Gate(3, call -> {});
+        final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
+        final RepositoryWarning before = warningOf(labelled(store), OWN);
+        memory.label(scope(LIB), new Label("bug", "d73a4a", "Something isn't working"));
+        final CountDownLatch told = toldTimes(store, 1);
+        try {
+            final Board answer = reloadedMeanwhile(store);
+
+            gate.asked();
+            assertThat(answer.repositoryWarnings())
+                    .as("the warnings last read, on the reload's answer")
+                    .containsExactly(before);
+            assertThat(store.board().repositoryWarnings())
+                    .as("the warnings last read, on an answer while the read runs")
+                    .containsExactly(before);
+            assertThat(told.getCount()).as("not told before the read ended").isEqualTo(1);
+        } finally {
+            gate.release.countDown();
+        }
+
+        awaitTold(told);
+        assertThat(warningOf(store.board(), LIB).defaults())
+                .as("the new warning without a second reload")
+                .containsExactly("bug");
+        assertThat(reads())
+                .as("each repository read once for the first board and once for the reload")
+                .containsExactly(OWN, LIB, OWN, LIB);
+    }
+
+    @Test
+    void reloadsDuringALabelReadLeadToOneMoreReadAfterItWhichSeesWhatThatReadPassed()
+            throws Exception {
+        // Harm: a reload asked while labels are read is dropped, so a label changed in a
+        // repository that read had passed is never seen, or each such reload reads them all again.
         final Gate gate =
                 new Gate(
+                        1,
                         call -> {
                             if (call == 2) {
-                                // Once the first read read both repositories, a label is added
-                                // that the reload alone can see.
+                                // Once the read under way passed both repositories, a label is
+                                // added that only a read after it sees.
                                 memory.label(
                                         scope(LIB),
                                         new Label("bug", "d73a4a", "Something isn't working"));
                             }
                         });
-        final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
-        final AtomicInteger toldTimes = new AtomicInteger();
-        store.whenChanged(toldTimes::incrementAndGet);
-        final CompletableFuture<Board> reloaded = new CompletableFuture<>();
+        final List<Runnable> begun = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final TrackerStore store =
+                store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope))
+                        .labelReads(
+                                task -> {
+                                    begun.add(task);
+                                    Thread.ofVirtual().start(task);
+                                });
+        final CountDownLatch told = toldTimes(store, 2);
         store.board();
         try {
             gate.asked();
-            final Thread reload =
-                    Thread.ofPlatform()
-                            .start(
-                                    () -> {
-                                        try {
-                                            reloaded.complete(store.refresh());
-                                        } catch (final RuntimeException | Error e) {
-                                            reloaded.completeExceptionally(e);
-                                        }
-                                    });
-            // The reload's label read waits for the first one, which holds the labels' calls.
-            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (reload.getState() != Thread.State.BLOCKED
-                    && !reloaded.isDone()
-                    && System.nanoTime() < until) {
-                Thread.sleep(5);
-            }
-            assertThat(reload.getState())
-                    .as("the reload waits for the first read")
-                    .isEqualTo(Thread.State.BLOCKED);
+            reloadedMeanwhile(store);
+            reloadedMeanwhile(store);
         } finally {
             gate.release.countDown();
         }
-        final Board after = reloaded.get(10, TimeUnit.SECONDS);
 
-        assertThat(warningOf(after, LIB).defaults())
-                .as("the reload's labels on the board it answers")
-                .containsExactly("bug");
+        awaitTold(told);
         assertThat(warningOf(store.board(), LIB).defaults())
-                .as("the reload's labels on the next answer")
+                .as("the label added behind the read under way")
                 .containsExactly("bug");
-        assertThat(toldTimes).as("told once").hasValue(1);
+        assertThat(begun).as("the read under way and one more for both reloads").hasSize(2);
         assertThat(reads())
-                .as("the first read and the reload's, each repository once")
+                .as("the two reads one after the other, each repository once")
                 .containsExactly(OWN, LIB, OWN, LIB);
+    }
+
+    @Test
+    void aStoreRetiredDuringAReloadsLabelReadBeginsNoFurtherReadAndLogsAndTellsNothing()
+            throws Exception {
+        // Harm: a store given up during a reload's label read goes on asking the adapter the
+        // retire ended, for this read or the one asked meanwhile, logs a warning per repository or
+        // tells followers of a board no one holds any more.
+        final Gate gate = new Gate(3, call -> {});
+        final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
+        labelled(store);
+        final AtomicInteger begun = new AtomicInteger();
+        final CompletableFuture<Void> ended = new CompletableFuture<>();
+        store.labelReads(
+                task -> {
+                    begun.incrementAndGet();
+                    Thread.ofVirtual()
+                            .start(
+                                    () -> {
+                                        try {
+                                            task.run();
+                                        } finally {
+                                            ended.complete(null);
+                                        }
+                                    });
+                });
+        final AtomicInteger told = new AtomicInteger();
+        store.whenChanged(told::incrementAndGet);
+        try (Warnings warnings = new Warnings()) {
+            try {
+                reloadedMeanwhile(store);
+                gate.asked();
+                reloadedMeanwhile(store);
+                store.retire();
+                gate.closed.set(true);
+            } finally {
+                gate.release.countDown();
+            }
+            ended.get(10, TimeUnit.SECONDS);
+
+            assertThat(gate.calls).as("the first read's calls and the one under way").hasValue(3);
+            assertThat(begun).as("the reads begun, none for the reload meanwhile").hasValue(1);
+            assertThat(warnings.logged()).as("the warnings logged").isEmpty();
+            assertThat(told).as("told").hasValue(0);
+        }
+    }
+
+    @Test
+    void aReloadWhoseLabelReadFailsTellsTheFaultAndTheNextReloadClearsIt() {
+        // Harm: a repository whose labels can no longer be read keeps its old warning and shows no
+        // fault until the window's next poll, or the failed read keeps later reloads from reading.
+        final TrackerStore store = store();
+        labelled(store);
+        unreadable.put(OWN, new Failure.Refused(null, "secret words"));
+
+        final Board failed = reloaded(store);
+
+        assertThat(labelFaults(failed))
+                .as("the fault of the repository not read")
+                .containsExactly(
+                        "The labels of repository "
+                                + OWN
+                                + " could not be read: the tracker refused the read: Refused");
+        assertThat(failed.repositoryWarnings()).as("no warning from older labels").isEmpty();
+
+        unreadable.clear();
+        final Board after = reloaded(store);
+
+        assertThat(labelFaults(after)).as("no fault once read again").isEmpty();
+        assertThat(warningOf(after, OWN).defaults())
+                .as("the warning once read again")
+                .isEqualTo(TopicLabels.DEFAULTS);
+    }
+
+    @Test
+    void aTokenMissingWhenTheReadAskedMeanwhileIsDueIsToldAsAFault() throws Exception {
+        // Harm: the vault locked during a label read leaves the read a reload asked for undone
+        // without a word, or ends in one nameless fault per repository.
+        final Gate gate = new Gate(1, call -> {});
+        final AtomicBoolean lent = new AtomicBoolean(true);
+        final TrackerStore store =
+                store(
+                        new RepositoryLabels(gate, TrackerStoreLabelsTest::scope),
+                        origin -> {
+                            if (!lent.get()) {
+                                throw new StoreException.NoForgeAccess(FORGE.toString(), null);
+                            }
+                            return TOKEN;
+                        });
+        final CountDownLatch told = toldTimes(store, 1);
+        final List<String> faults =
+                List.of(
+                        "The labels of repository "
+                                + OWN
+                                + " could not be read: no token for the tracker is at hand",
+                        "The labels of repository "
+                                + LIB
+                                + " could not be read: no token for the tracker is at hand");
+        store.board();
+        try {
+            gate.asked();
+            reloadedMeanwhile(store);
+            lent.set(false);
+        } finally {
+            gate.release.countDown();
+        }
+
+        awaitTold(told);
+        assertThat(labelFaults(store.board())).as("the faults told").isEqualTo(faults);
+        assertThat(labelFaults(store.refresh()))
+                .as("the faults on the answer of a reload without a token")
+                .isEqualTo(faults);
+        assertThat(reads()).as("no label read without a token").containsExactly(OWN, LIB);
     }
 
     @Test

@@ -260,18 +260,23 @@ public final class TrackerStore implements PlanningStore {
 
     private volatile boolean retired;
 
-    /** Whether the labels' first read runs on its own thread, so no second one begins beside it. */
-    private final java.util.concurrent.atomic.AtomicBoolean labelsReading =
-            new java.util.concurrent.atomic.AtomicBoolean();
+    /** Guards whose turn it is to read the labels; nothing under it asks the tracker. */
+    private final Object labelTurns = new Object();
 
-    /** Run when the labels' first read ended, so the board's followers are told it. */
+    /** Whether a read of the labels runs on its own thread, so no second one begins beside it. */
+    private boolean labelsReading;
+
+    /** The repositories of the label read a reload asked for while one ran, or null for none. */
+    private @Nullable List<String> labelsAsked;
+
+    /** Run when a read of the labels ended, so the board's followers are told it. */
     private volatile Runnable changed = () -> {};
 
-    /** Runs the labels' first read on a thread of its own. */
+    /** Runs each read of the labels on a thread of its own. */
     static final Executor LABEL_READS =
             task -> Thread.ofVirtual().name("planner-labels-read").start(task);
 
-    /** Runs the labels' first read; another only as a test runs it at a point of its own. */
+    /** Runs each read of the labels; another only as a test runs it at a point of its own. */
     private volatile Executor labelReads = LABEL_READS;
 
     /**
@@ -673,9 +678,9 @@ public final class TrackerStore implements PlanningStore {
         final WholeRead why = snapshot == null ? WholeRead.FIRST : WholeRead.RELOAD;
         final Board read = wholeBesideSaves(now, true, why).board();
         if (why == WholeRead.RELOAD && parts.labels().kept()) {
-            // A reload is the one read after the first that checks the labels again; the first
-            // board's answer begins their first read instead.
-            readLabels(read.names());
+            // A reload is the one read after the first that checks the labels again, and its answer
+            // does not wait for them; the first board's answer begins their first read instead.
+            labelsAside(read.names(), true);
         }
         return served(read);
     }
@@ -2547,7 +2552,7 @@ public final class TrackerStore implements PlanningStore {
         if (labels.kept() && !labels.everRead()) {
             // The project's first board, by whichever way it came, begins its labels' one first
             // read, which this answer does not wait for.
-            labelsAside(board.names());
+            labelsAside(board.names(), false);
         }
         final List<String> faults = new ArrayList<>(labels.faults(board.names()));
         faults.addAll(parts.probe().pace().faults());
@@ -2556,16 +2561,6 @@ public final class TrackerStore implements PlanningStore {
             faults.add(StoreException.VaultLocked.FAULT);
         }
         return board.withRepositories(labels.warnings(board.names()), faults);
-    }
-
-    /**
-     * Reads every repository's labels anew, the tracker lent the person's token for it alone; a
-     * read that cannot be made leaves each repository a fault until the next.
-     */
-    private void readLabels(final List<String> repositories) {
-        if (tokenAtHand(repositories)) {
-            parts.labels().read(repositories);
-        }
     }
 
     /**
@@ -2583,45 +2578,86 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Begins the labels' first read on a thread of its own, unless one runs: the answer that begins
-     * it carries no label warning and no label fault, and once it ended the board's followers are
-     * told, so a window that holds the board sees them without waiting for its next poll. The read
-     * holds none of the store's locks, only the labels' own one that keeps two of their reads
-     * apart; with no token at hand it is not begun, and the answer carries that fault.
+     * Begins a read of the labels on a thread of its own, so the answer that begins it carries the
+     * warnings and faults last read, none before the first read; once it ended the board's
+     * followers are told, so a window that holds the board sees them without its next poll. While
+     * one runs, a first read is not begun again, and a read anew is made once after it, however
+     * often asked. The read holds none of the store's locks, only the labels' own one that keeps
+     * two of their reads apart; with no token at hand it is not begun, and the answer carries that
+     * fault.
+     *
+     * @param repositories the project's repositories
+     * @param anew whether labels read before are read again, as a reload asks
      */
-    private void labelsAside(final List<String> repositories) {
-        if (!labelsReading.compareAndSet(false, true)) {
-            return;
+    private void labelsAside(final List<String> repositories, final boolean anew) {
+        synchronized (labelTurns) {
+            if (!anew && parts.labels().everRead()) {
+                // The read that ran when the caller found them unread ended meanwhile.
+                return;
+            }
+            if (labelsReading) {
+                if (anew) {
+                    // The read under way may have passed a repository that changed since.
+                    labelsAsked = repositories;
+                }
+                return;
+            }
+            labelsReading = true;
         }
+        beginLabels(repositories, anew);
+    }
+
+    /** Begins the labels' read whose turn it is, or ends its turn when it cannot begin. */
+    private void beginLabels(final List<String> repositories, final boolean anew) {
         boolean begun = false;
         try {
             if (!tokenAtHand(repositories)) {
                 return;
             }
-            labelReads.execute(() -> firstLabels(repositories));
+            labelReads.execute(() -> labelsRead(repositories, anew));
             begun = true;
         } finally {
             if (!begun) {
-                labelsReading.set(false);
+                labelsEnded();
             }
         }
     }
 
-    private void firstLabels(final List<String> repositories) {
+    /** Ends a label read's turn and begins the one a reload asked for meanwhile. */
+    private void labelsEnded() {
+        final List<String> next;
+        synchronized (labelTurns) {
+            // A retired store's tracker is closed, so nothing more is asked of it.
+            next = retired ? null : labelsAsked;
+            labelsAsked = null;
+            labelsReading = next != null;
+        }
+        if (next != null) {
+            beginLabels(next, true);
+        }
+    }
+
+    private void labelsRead(final List<String> repositories, final boolean anew) {
+        boolean read = false;
         try {
             CallHold.outside(
                     () -> {
-                        // Of several answers that found the labels unread, one reads them; a
-                        // store retired meanwhile asks its closed tracker for no further one.
-                        parts.labels().readFirst(repositories, () -> retired);
+                        // A store retired meanwhile asks its closed tracker for no further one.
+                        if (anew) {
+                            parts.labels().read(repositories, () -> retired);
+                        } else {
+                            parts.labels().readFirst(repositories, () -> retired);
+                        }
                         return null;
                     });
+            // Noted before the next read begins, which without a token counts them as unread.
+            read = parts.labels().everRead();
         } catch (final RuntimeException e) {
             LOG.info("The repositories' labels were not read: {}", e.getClass().getSimpleName());
         } finally {
-            labelsReading.set(false);
+            labelsEnded();
         }
-        if (retired || !parts.labels().everRead()) {
+        if (retired || !read) {
             return;
         }
         try {
@@ -2639,9 +2675,9 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Runs the labels' first read through another executor, given before the first board is read.
+     * Runs the labels' reads through another executor, given before the first board is read.
      *
-     * @param threads runs the read
+     * @param threads runs each read
      * @return this store
      */
     TrackerStore labelReads(final Executor threads) {

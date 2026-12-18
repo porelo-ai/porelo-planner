@@ -152,9 +152,9 @@ final class WritePathRig implements AutoCloseable {
     private final ChangesRegistry changes;
 
     /**
-     * The labels' first reads a first board's answer began, run by the rig at one point: after the
-     * call answered, among what it left running, so where they are counted never depends on a
-     * thread's timing.
+     * The labels' reads a first board's answer or a reload began, run by the rig at one point:
+     * after the call answered, among what it left running, so where they are counted never depends
+     * on a thread's timing.
      */
     private final java.util.Queue<Runnable> labelReads =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -554,7 +554,7 @@ final class WritePathRig implements AutoCloseable {
             helpers.forEach(kind -> asked.merge(kind, 1, Integer::sum));
             helpers.clear();
         }
-        // What the calls left running asks after they answered, the labels' first read among it.
+        // What the calls left running asks after they answered, the labels' read among it.
         labelsRead();
         final Map<String, Integer> looked = new TreeMap<>();
         tracker.take().stream()
@@ -586,7 +586,7 @@ final class WritePathRig implements AutoCloseable {
         return new Counts(saves.get(), before, writes, after, asked, locked, millis, looked);
     }
 
-    /** Runs the labels' first reads begun so far, in the order begun. */
+    /** Runs the labels' reads begun so far, in the order begun. */
     private void labelsRead() {
         for (Runnable read = labelReads.poll(); read != null; read = labelReads.poll()) {
             read.run();

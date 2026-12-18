@@ -111,26 +111,29 @@ public final class RepositoryLabels {
     /**
      * Reads every repository's labels anew, one view each; one that cannot be read is a fault
      * naming the kind of the tracker's refusal alone, and its warning is left out until the next
-     * read.
+     * read. The labels read before are kept until all are read. A read whose store stopped
+     * meanwhile asks the tracker for no further repository, logs nothing for the call under way,
+     * and keeps nothing of what it read.
      *
      * @param repositories the project's repositories
+     * @param stopped whether the store the labels are read for stopped, as a retired store does
+     *     once its tracker is closed
      */
-    public void read(final List<String> repositories) {
+    public void read(final List<String> repositories, final BooleanSupplier stopped) {
         final IssueTracker calls = tracker;
         if (calls == null) {
             return;
         }
         synchronized (calling) {
-            readAll(calls, repositories, () -> false);
+            readAll(calls, repositories, stopped);
         }
     }
 
     /**
      * Reads every repository's labels as {@link #read} does, unless they were read once already: of
      * several board answers that find the labels unread at once, one reads them and the others,
-     * once it ends, find them read and ask the tracker nothing. A read whose store stopped
-     * meanwhile asks the tracker for no further repository, logs nothing for the call under way,
-     * and keeps nothing of what it read, so the labels still count as never read.
+     * once it ends, find them read and ask the tracker nothing. After a read whose store stopped
+     * meanwhile the labels still count as never read.
      *
      * @param repositories the project's repositories
      * @param stopped whether the store the labels are read for stopped, as a retired store does
