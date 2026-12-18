@@ -41,6 +41,8 @@ final class DirectSaves implements CommandQueue, HeldSaves {
     /** How each group ended, by its id, the oldest first. */
     private final Map<String, Ended> ended = new LinkedHashMap<>();
 
+    private final KeptKeys keys;
+
     /**
      * How one group ended.
      *
@@ -64,11 +66,17 @@ final class DirectSaves implements CommandQueue, HeldSaves {
         this.project = project;
         this.direct = direct;
         this.clock = clock;
+        this.keys = KeptKeys.inMemory(project, clock);
+    }
+
+    @Override
+    public KeptKeys keys() {
+        return keys;
     }
 
     @Override
     public CommandOutcome submit(final CommandGroup group) {
-        return direct.submit(group);
+        return kept(group, direct.submit(group));
     }
 
     @Override
@@ -80,6 +88,11 @@ final class DirectSaves implements CommandQueue, HeldSaves {
             // start, never taken here for a refusal.
             throw error;
         }
+        return kept(group, outcome);
+    }
+
+    /** Keeps how a group ended, so its state is read by its id and by its caller's key. */
+    private CommandOutcome kept(final CommandGroup group, final CommandOutcome outcome) {
         final List<String> items =
                 group.commands().stream().map(Rebasing::target).distinct().toList();
         final Ended end =
@@ -124,12 +137,16 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     /** Keeps how a group ended, the newest {@link #MOST_KEPT} kept. */
     private void keep(final String group, final Ended end) {
+        final List<String> left = new java.util.ArrayList<>();
         synchronized (ended) {
             ended.put(group, end);
             while (ended.size() > MOST_KEPT) {
-                ended.remove(ended.keySet().iterator().next());
+                final String oldest = ended.keySet().iterator().next();
+                ended.remove(oldest);
+                left.add(oldest);
             }
         }
+        keys.left(left);
     }
 
     @Override
@@ -158,7 +175,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     @Override
     public CommandOutcome submitUnread(final CommandGroup group) {
-        return direct.submitUnread(group);
+        return kept(group, direct.submitUnread(group));
     }
 
     @Override

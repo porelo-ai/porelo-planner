@@ -83,7 +83,7 @@ public class HeldSavesController {
      * Answers where a save stands, as an agent learns how its queued moves ended.
      *
      * @param project the project's name
-     * @param save the save's id
+     * @param save the save's id, or the key its caller gave it
      * @return its state
      */
     @GetMapping("/projects/{project}/saves/{save}")
@@ -91,7 +91,10 @@ public class HeldSavesController {
             @PathVariable("project") final String project,
             @PathVariable("save") final String save) {
         final String name = BoardController.name(project);
-        return service.state(name, saveId(name, save));
+        if (!KeyedSaves.names(save)) {
+            throw Refusal.invalidName("The save id or key is invalid.", Map.of("project", project));
+        }
+        return service.state(name, save);
     }
 
     @DeleteMapping("/projects/{project}/saves/{save}")

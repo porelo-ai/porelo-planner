@@ -363,7 +363,7 @@ class SaveStatesHttpTest {
         // unknown project's save answered with another project's.
         mvc.perform(get("/projects/alpha/saves/a0000000-0000-4000-8000-000000000009"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchSave"));
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:NeverTaken"));
         mvc.perform(get("/projects/beta/saves/a0000000-0000-4000-8000-000000000009"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchProject"));

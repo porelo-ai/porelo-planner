@@ -94,8 +94,11 @@ public abstract sealed class StoreException extends RuntimeException
      * @return true only for a refusal of a kind in {@link #BEFORE_WRITING}
      */
     public static boolean refusedBeforeWriting(final Throwable cause) {
-        return cause instanceof StoreException refusal
-                && BEFORE_WRITING.contains(refusal.getClass().getSimpleName());
+        // A store that offers no such write says so before it calls anything.
+        return cause instanceof UnsupportedOperationException none
+                        && PlanningStore.NOT_OFFERED.equals(none.getMessage())
+                || cause instanceof StoreException refusal
+                        && BEFORE_WRITING.contains(refusal.getClass().getSimpleName());
     }
 
     /**

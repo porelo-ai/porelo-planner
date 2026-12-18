@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.wire.LimitFactors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -189,6 +190,28 @@ public class AccessConfiguration {
         registration.setDispatcherTypes(
                 DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
+    }
+
+    /**
+     * Makes a save with a caller's key once, right behind the access check, which names its caller.
+     *
+     * @param projects the projects, whose saves hold their keys
+     * @param limits the factors of the time limits
+     * @return its registration
+     */
+    @Bean
+    public FilterRegistrationBean<KeyedSaves> keyedSaves(
+            final Projects projects, final ObjectProvider<LimitFactors> limits) {
+        final FilterRegistrationBean<KeyedSaves> registration =
+                new FilterRegistrationBean<>(
+                        new KeyedSaves(
+                                projects::opened,
+                                limits.getIfAvailable(() -> LimitFactors.DEFAULT)
+                                        .services(java.time.Duration.ofMinutes(2))));
+        registration.addUrlPatterns("/projects/*");
+        registration.setDispatcherTypes(DispatcherType.REQUEST);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 }

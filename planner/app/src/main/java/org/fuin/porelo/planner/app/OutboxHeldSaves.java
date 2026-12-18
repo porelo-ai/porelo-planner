@@ -50,6 +50,8 @@ final class OutboxHeldSaves implements HeldSaves {
 
     private final StoppedOnCall stoppedOnCall;
 
+    private final @Nullable KeptKeys keys;
+
     /**
      * Keeps the saves of one project's outbox.
      *
@@ -60,7 +62,7 @@ final class OutboxHeldSaves implements HeldSaves {
      */
     OutboxHeldSaves(
             final CommandOutbox outbox, final CommandRunner runner, final RefusedEventResave runs) {
-        this(outbox, runner, runs, new StoppedOnCall());
+        this(outbox, runner, runs, new StoppedOnCall(), null);
     }
 
     /**
@@ -71,16 +73,24 @@ final class OutboxHeldSaves implements HeldSaves {
      * @param runs the project's runs, through the adapter that takes a group saved again out of the
      *     outbox
      * @param stoppedOnCall the project's saves written on the call that the store stopped
+     * @param keys the keys callers gave the project's saves, or null for none
      */
     OutboxHeldSaves(
             final CommandOutbox outbox,
             final CommandRunner runner,
             final RefusedEventResave runs,
-            final StoppedOnCall stoppedOnCall) {
+            final StoppedOnCall stoppedOnCall,
+            final @Nullable KeptKeys keys) {
         this.outbox = outbox;
         this.runner = runner;
         this.runs = runs;
         this.stoppedOnCall = stoppedOnCall;
+        this.keys = keys;
+    }
+
+    @Override
+    public @Nullable KeptKeys keys() {
+        return keys;
     }
 
     @Override

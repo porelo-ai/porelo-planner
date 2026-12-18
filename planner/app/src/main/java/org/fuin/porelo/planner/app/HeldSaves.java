@@ -53,6 +53,15 @@ interface HeldSaves {
             };
 
     /**
+     * The keys callers gave the project's saves.
+     *
+     * @return the keys, or null for a project that takes no save
+     */
+    default @Nullable KeptKeys keys() {
+        return null;
+    }
+
+    /**
      * A group written whole that the outbox still keeps.
      *
      * @param group the group's id

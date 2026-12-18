@@ -282,7 +282,11 @@ public class HeldSavesService {
         if (pending.isPresent()) {
             final CommandOutbox.Group group = pending.get();
             final List<String> items =
-                    group.commands().stream().map(CommandOutbox.Told::target).distinct().toList();
+                    named(
+                            group.commands().stream()
+                                    .map(CommandOutbox.Told::target)
+                                    .distinct()
+                                    .toList());
             final java.util.Optional<CommandOutbox.Told> stopped =
                     group.commands().stream()
                             .filter(
@@ -347,7 +351,7 @@ public class HeldSavesService {
             // The worker kept it written between the two reads: read once more before refusing.
             kept = saves.written(id);
             if (kept.isEmpty()) {
-                throw WorkRefusal.noSuchSave(name, id);
+                return byKey(name, id, saves);
             }
         }
         final CommandOutbox.Saved saved = kept.get();
@@ -357,7 +361,86 @@ public class HeldSavesService {
                 saved.revision().isEmpty() ? null : saved.revision(),
                 null,
                 note(saved.note()),
-                saved.items());
+                named(saved.items()));
+    }
+
+    /**
+     * Answers where the save of a caller's key stands: while its call runs it is saving, then it is
+     * what its groups are together, and one whose groups left tells its answer alone.
+     */
+    private org.fuin.porelo.planner.app.answers.SaveState byKey(
+            final String name, final String key, final HeldSaves saves) {
+        final @Nullable KeptKeys keys = saves.keys();
+        final KeptKeys.@Nullable Kept kept = keys == null ? null : keys.kept(key).orElse(null);
+        if (keys == null || kept == null) {
+            throw switch (keys == null ? KeptKeys.Absent.UNKNOWN : keys.absent(key)) {
+                case NEVER -> WorkRefusal.neverTaken(key);
+                case LEFT -> WorkRefusal.noLongerKept(key);
+                case UNKNOWN -> WorkRefusal.saveNotTold(key);
+            };
+        }
+        if (keys.runs(key)) {
+            return stands(
+                    key,
+                    org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
+                    null,
+                    null,
+                    List.of());
+        }
+        final java.util.Set<String> items = new java.util.LinkedHashSet<>();
+        final List<org.fuin.porelo.planner.app.answers.SaveState> each =
+                new java.util.ArrayList<>();
+        for (final String group : kept.groups()) {
+            if (group.equals(key)) {
+                continue;
+            }
+            try {
+                each.add(state(name, group));
+            } catch (final WorkRefusal gone) {
+                // Dropped by a person or let go since: the others and the answer tell the rest.
+            }
+        }
+        each.forEach(one -> items.addAll(one.items()));
+        for (final org.fuin.porelo.planner.app.answers.SaveState.StateEnum open :
+                List.of(
+                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
+                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
+                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED)) {
+            for (final org.fuin.porelo.planner.app.answers.SaveState one : each) {
+                if (one.state() == open) {
+                    return stands(key, open, null, one.reason(), List.copyOf(items));
+                }
+            }
+        }
+        if (!kept.answered() && kept.groups().isEmpty()) {
+            // The planner stopped before the call handed anything on.
+            throw WorkRefusal.neverTaken(key);
+        }
+        if (each.size() < kept.groups().size()) {
+            // Written long ago or dropped by the person: no trace is left that tells which.
+            throw kept.answered() ? WorkRefusal.noLongerKept(key) : WorkRefusal.saveNotTold(key);
+        }
+        return stands(
+                key,
+                org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED,
+                each.isEmpty() ? null : each.getLast().revision(),
+                null,
+                List.copyOf(items));
+    }
+
+    private static org.fuin.porelo.planner.app.answers.SaveState stands(
+            final String key,
+            final org.fuin.porelo.planner.app.answers.SaveState.StateEnum state,
+            final @Nullable String revision,
+            final @Nullable String reason,
+            final List<String> items) {
+        return new org.fuin.porelo.planner.app.answers.SaveState(
+                key, state, revision, reason, null, items);
+    }
+
+    /** The items that have an id; what a save makes has none yet when it is kept. */
+    private static List<String> named(final List<String> items) {
+        return items.stream().filter(item -> !item.isEmpty()).toList();
     }
 
     /** Fixed words for the person on how the planner itself ended a save, none for no note. */

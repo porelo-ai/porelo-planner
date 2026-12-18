@@ -144,7 +144,7 @@ final class RunnerQueues implements ProjectQueues {
                         place.branch(),
                         new DurableFile(place.files()),
                         clock);
-        return new Runner(outbox, store, saved);
+        return new Runner(outbox, store, saved, place);
     }
 
     /** One project's runner and its outbox, as the registry opens, resumes and drains them. */
@@ -159,6 +159,11 @@ final class RunnerQueues implements ProjectQueues {
         /** The saves written on the call that the store stopped, which the outbox never held. */
         private final OutboxHeldSaves.StoppedOnCall stoppedOnCall =
                 new OutboxHeldSaves.StoppedOnCall();
+
+        private final Place place;
+
+        /** The keys callers gave the project's saves, once the outbox opened. */
+        private volatile @Nullable KeptKeys keys;
 
         /** The groups waiting when the outbox opened: the only ones the resume runs. */
         private volatile List<String> atOpen = List.of();
@@ -177,8 +182,13 @@ final class RunnerQueues implements ProjectQueues {
 
         private boolean drained;
 
-        Runner(final CommandOutbox outbox, final PlanningStore store, final Runnable saved) {
+        Runner(
+                final CommandOutbox outbox,
+                final PlanningStore store,
+                final Runnable saved,
+                final Place place) {
             this.outbox = outbox;
+            this.place = place;
             this.runner =
                     new CommandRunner(
                             outbox,
@@ -279,6 +289,19 @@ final class RunnerQueues implements ProjectQueues {
 
         @Override
         public Map<String, CommandOutbox.State> open(final Function<Set<String>, Board> board) {
+            final boolean before =
+                    java.nio.file.Files.exists(
+                            place.directory().resolve(CommandOutbox.FILE),
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            final KeptKeys opened =
+                    KeptKeys.opened(
+                            place.project(),
+                            place.directory(),
+                            new DurableFile(place.files()),
+                            clock,
+                            before);
+            outbox.onLeft(opened::left);
+            keys = opened;
             final Map<String, CommandOutbox.State> states = outbox.open(board);
             // Taken before the project is given: a group queued later is its submitter's alone.
             atOpen = outbox.waiting();
@@ -394,13 +417,18 @@ final class RunnerQueues implements ProjectQueues {
                 drained = true;
                 cancel.run();
             }
-            return runner.drain(within);
+            final boolean ended = runner.drain(within);
+            final @Nullable KeptKeys opened = keys;
+            if (opened != null) {
+                opened.close();
+            }
+            return ended;
         }
 
         @Override
         public HeldSaves held(final RefusedEventResave runs) {
             return new OutboxHeldSaves(
-                    outbox, runner, new OutboxResave(runs, outbox), stoppedOnCall);
+                    outbox, runner, new OutboxResave(runs, outbox), stoppedOnCall, keys);
         }
     }
 }

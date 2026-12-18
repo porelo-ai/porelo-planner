@@ -557,6 +557,8 @@ class ApiMatchesDescriptionTest {
             final Set<String> properties = new TreeSet<>();
             final Set<String> required = new TreeSet<>();
             fields(schemas, schema, properties, required);
+            // Taken out of the body before its reader sees it.
+            properties.remove(KeyedSaves.MEMBER);
             final RecordComponent[] components = entry.getValue().getRecordComponents();
             assertThat(names(components))
                     .as("the fields of %s against its schema", entry.getValue().getSimpleName())
@@ -609,6 +611,88 @@ class ApiMatchesDescriptionTest {
     }
 
     @Test
+    void aKeyIsTakenByExactlyTheOperationsWhoseEveryBodyNamesIt() {
+        // Harm: a caller's key that the description names and the planner passes by is no key at
+        // all: the save sent again is written twice.
+        final JsonNode schemas = description.get("components").get("schemas");
+        final Set<String> described = new TreeSet<>();
+        final Set<String> taken = new TreeSet<>();
+        description
+                .get("paths")
+                .properties()
+                .forEach(
+                        path ->
+                                path.getValue()
+                                        .properties()
+                                        .forEach(
+                                                method -> {
+                                                    final String operation =
+                                                            method.getKey()
+                                                                            .toUpperCase(
+                                                                                    java.util.Locale
+                                                                                            .ROOT)
+                                                                    + " "
+                                                                    + path.getKey()
+                                                                            .replace(
+                                                                                    "/projects/{project}",
+                                                                                    "");
+                                                    if (KeyedSaves.OPERATIONS.stream()
+                                                            .anyMatch(
+                                                                    each ->
+                                                                            each.matcher(operation)
+                                                                                    .matches())) {
+                                                        taken.add(operation);
+                                                    }
+                                                    final JsonNode body =
+                                                            method.getValue().path("requestBody");
+                                                    if (body.isMissingNode()) {
+                                                        return;
+                                                    }
+                                                    final List<JsonNode> bodies = new ArrayList<>();
+                                                    body.get("content")
+                                                            .forEach(
+                                                                    each ->
+                                                                            bodies(
+                                                                                    schemas,
+                                                                                    each.get(
+                                                                                            "schema"),
+                                                                                    bodies));
+                                                    final long keyed =
+                                                            bodies.stream()
+                                                                    .filter(
+                                                                            each ->
+                                                                                    each.path(
+                                                                                                    "properties")
+                                                                                            .has(
+                                                                                                    KeyedSaves
+                                                                                                            .MEMBER))
+                                                                    .count();
+                                                    assertThat(keyed)
+                                                            .as(
+                                                                    "the bodies of %s with a key",
+                                                                    operation)
+                                                            .isIn(0L, (long) bodies.size());
+                                                    if (keyed > 0) {
+                                                        described.add(operation);
+                                                    }
+                                                }));
+        assertThat(described).as("the operations that take a key").hasSize(17).isEqualTo(taken);
+    }
+
+    /** Every form a body may have, each variant on its own. */
+    private static void bodies(
+            final JsonNode schemas, final JsonNode schema, final List<JsonNode> into) {
+        if (schema.has("$ref")) {
+            final String ref = schema.get("$ref").asText();
+            bodies(schemas, schemas.get(ref.substring(ref.lastIndexOf('/') + 1)), into);
+        } else if (schema.has("oneOf")) {
+            schema.get("oneOf").forEach(each -> bodies(schemas, each, into));
+        } else {
+            into.add(schema);
+        }
+    }
+
+    @Test
     void theTextEditsTakeExactlyTheMembersTheirSchemasName() {
         // A member the description names but the planner refuses, or one it takes unnamed, makes
         // the window's edit fail or write a part nobody described.
@@ -633,6 +717,7 @@ class ApiMatchesDescriptionTest {
                             .get("properties")
                             .properties()
                             .forEach(member -> described.add(member.getKey()));
+                    described.remove(KeyedSaves.MEMBER);
                     assertThat(described)
                             .as("the members of %s against those the planner reads", schema)
                             .contains("title", "seen", "labels")

@@ -145,6 +145,11 @@ public final class MockHeldSaves {
             // How a save of the mock's own queue ended is the project's, as outside mock mode.
 
             @Override
+            public @org.jspecify.annotations.Nullable KeptKeys keys() {
+                return projects.held(project).keys();
+            }
+
+            @Override
             public java.util.Optional<CommandOutbox.Saved> written(final String group) {
                 return projects.held(project).written(group);
             }
@@ -220,7 +225,15 @@ public final class MockHeldSaves {
                                     List.of(),
                                     back(),
                                     // Judged on the issue before it moved on to Review.
-                                    Map.of(PASSED, "mock-before-review"))),
+                                    Map.of(PASSED, "mock-before-review")),
+                            new CommandOutbox.Told(
+                                    id + "/1",
+                                    "fields",
+                                    PASSED,
+                                    CommandOutbox.State.HELD,
+                                    changed.failure(),
+                                    List.of(),
+                                    priority())),
                     false,
                     "",
                     List.of(
@@ -264,7 +277,7 @@ public final class MockHeldSaves {
                 List.of(
                         new CommandOutbox.Told(
                                 id + "/0",
-                                "write",
+                                "fields",
                                 ISSUE,
                                 SAVE.equals(id)
                                         ? CommandOutbox.State.HELD
@@ -354,7 +367,7 @@ public final class MockHeldSaves {
                 Map.of(PASSED, "Implementing"),
                 Map.of(),
                 Map.of(),
-                Map.of(PASSED, PRIORITY),
+                Map.of(),
                 none,
                 none,
                 Map.of(),
@@ -369,22 +382,6 @@ public final class MockHeldSaves {
     }
 
     private static CommandOutbox.Changes priority() {
-        final Map<String, Writes.Reason> none = Map.of();
-        return new CommandOutbox.Changes(
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Map.of(ISSUE, PRIORITY),
-                none,
-                none,
-                Map.of(),
-                Map.of(),
-                List.of(),
-                List.of(),
-                false,
-                List.of(),
-                List.of(),
-                "",
-                List.of());
+        return OutboxStates.values(Map.of("PRIORITY", PRIORITY));
     }
 }

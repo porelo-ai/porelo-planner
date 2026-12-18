@@ -351,6 +351,23 @@ whole with the revision each left, so an agent, which follows no changes stream,
 A batch that passes issues through states is still written step by step on the call, since each step is judged on
 the board the steps before it leave.
 
+## A caller's key makes a save once
+
+A caller whose answer was lost cannot tell a save that stands from one that never came, and a create or a comment has
+no version that would refuse the second one. So a caller may give a save a key of its own, `requestKey`, in the body.
+The planner holds the key around the whole call, not with one group of the outbox: one call may hand over several
+groups, and each is judged and named anew on every try, so only the request as sent is the same twice. The key is
+taken out of the body before the operation reads it, and is written into no issue.
+
+The key stands on disk before anything is judged, and names each group before the outbox takes it. After a stop a key
+without a group is known to have sent nothing and its call is made; one with a group is never made again, and its
+caller reads the save's state by the key. A refusal that wrote nothing frees its key, since its cause may pass; every
+other answer is kept and given again as it was. Another task's key is refused like other content, so no task reads the
+answer of another. A key's file that cannot be read keeps the project shut: passing it over would write its save twice.
+
+A save not found is told in three ways, since only one of them allows sending it again: it never came, it was kept
+and has left, or the planner cannot tell. For the second the planner remembers a short digest of each name it let go.
+
 ## A plan's events are committed by the work record or by their own forced line
 
 A plan's events must survive a crash of the planner, the machine or the disk at any step, never twice. Two

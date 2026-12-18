@@ -1,0 +1,2 @@
+title: A caller may give a save a key of its own, so the same save sent again after a lost answer gets the first answer and writes nothing twice, and the save's state can be read by that key.
+type: added

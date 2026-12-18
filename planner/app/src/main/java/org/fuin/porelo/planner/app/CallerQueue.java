@@ -58,11 +58,9 @@ final class CallerQueue implements CommandQueue {
     @Override
     public @Nullable CommandOutcome queue(final CommandGroup group) {
         final Caller caller = Caller.current();
-        if (!caller.task()) {
-            return queue.queue(group);
-        }
-        final @Nullable CommandOutcome outcome = queue.queue(group.by(caller.name()));
-        if (outcome != null) {
+        final @Nullable CommandOutcome outcome =
+                keyed(group, () -> queue.queue(caller.task() ? group.by(caller.name()) : group));
+        if (caller.task() && outcome != null) {
             // Written on the call by a queue that keeps no group to run again.
             LOG.info(
                     "Saved group {} of project {} for {}: {}",
@@ -91,17 +89,48 @@ final class CallerQueue implements CommandQueue {
             final CommandGroup group,
             final java.util.function.Function<CommandGroup, CommandOutcome> submit) {
         final Caller caller = Caller.current();
-        if (!caller.task()) {
-            return submit.apply(group);
-        }
-        final CommandOutcome outcome = submit.apply(group.by(caller.name()));
-        if (!(queue instanceof ProjectQueue)) {
+        final CommandOutcome outcome =
+                java.util.Objects.requireNonNull(
+                        keyed(
+                                group,
+                                () ->
+                                        submit.apply(
+                                                caller.task() ? group.by(caller.name()) : group)));
+        if (caller.task() && !(queue instanceof ProjectQueue)) {
             LOG.info(
                     "Saved group {} of project {} for {}: {}",
                     LogText.of(group.id()),
                     LogText.of(project),
                     caller.name(),
                     told(outcome));
+        }
+        return outcome;
+    }
+
+    /**
+     * Hands a group on, named first on the key its call was given, so a planner that stops now
+     * still knows that the key's call sent something.
+     */
+    private static @Nullable CommandOutcome keyed(
+            final CommandGroup group,
+            final java.util.function.Supplier<@Nullable CommandOutcome> handed) {
+        final KeptKeys.@Nullable Call call = KeyedSaves.current();
+        if (call == null) {
+            return handed.get();
+        }
+        call.hands(group.id());
+        final @Nullable CommandOutcome outcome;
+        try {
+            outcome = handed.get();
+        } catch (final Error died) {
+            // Thrown in the middle of a write, whose outcome nobody knows.
+            call.wrote();
+            throw died;
+        }
+        if (!(outcome instanceof CommandOutcome.Refused refused)
+                || refused.mayHaveWritten()
+                || !refused.done().isEmpty()) {
+            call.wrote();
         }
         return outcome;
     }

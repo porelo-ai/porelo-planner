@@ -65,6 +65,8 @@ app.IssueWorks planner
 app.ItemEditService tracker
 app.KeptHost planner
 app.KeptLimits planner
+app.KeptKeys tracker
+app.KeyedSaves tracker
 app.LaidRows tracker
 app.LeftoverProjects wiring
 app.LocalPaths neutral

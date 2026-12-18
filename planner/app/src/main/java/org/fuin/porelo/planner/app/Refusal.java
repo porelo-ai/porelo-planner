@@ -66,7 +66,13 @@ public final class Refusal extends RuntimeException {
     public static Refusal work(final WorkRefusal refusal) {
         final HttpStatus status =
                 switch (refusal.name()) {
-                    case "NoSuchStory", "NoSuchIssue", "NoSuchSave", "TaskNotAnswered", "NoPlan" ->
+                    case "NoSuchStory",
+                            "NoSuchIssue",
+                            "NoSuchSave",
+                            "NeverTaken",
+                            "SaveNotTold",
+                            "TaskNotAnswered",
+                            "NoPlan" ->
                             HttpStatus.NOT_FOUND;
                     case "WorkRunning",
                             "IssueInStory",
@@ -86,7 +92,7 @@ public final class Refusal extends RuntimeException {
                             "DraftEmpty",
                             "HomeserverBeingRemoved" ->
                             HttpStatus.CONFLICT;
-                    case "RevisionGone" -> HttpStatus.GONE;
+                    case "RevisionGone", "NoLongerKept" -> HttpStatus.GONE;
                     case "WorkRecordUnavailable", "InstallationUnreadable" ->
                             HttpStatus.SERVICE_UNAVAILABLE;
                     case "PlansNeedHomeserver" -> HttpStatus.FORBIDDEN;

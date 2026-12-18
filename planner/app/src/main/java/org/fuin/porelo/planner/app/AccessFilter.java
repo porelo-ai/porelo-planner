@@ -390,8 +390,8 @@ public final class AccessFilter implements Filter {
                 parameters);
     }
 
-    /** Answers a refusal of a task's call as a problem, with no proof: nothing was verified. */
-    private static void problem(
+    /** Answers a refusal ahead of every controller as a problem, with no proof of its own. */
+    static void problem(
             final HttpServletResponse response,
             final int status,
             final String name,
@@ -463,7 +463,7 @@ public final class AccessFilter implements Filter {
     }
 
     /** The request with the body the filter read in its place. */
-    private static final class ReadBody extends HttpServletRequestWrapper {
+    static final class ReadBody extends HttpServletRequestWrapper {
 
         private final byte[] body;
 
@@ -508,6 +508,16 @@ public final class AccessFilter implements Filter {
         @Override
         public ServletInputStream getInputStream() {
             return stream;
+        }
+
+        @Override
+        public int getContentLength() {
+            return body.length;
+        }
+
+        @Override
+        public long getContentLengthLong() {
+            return body.length;
         }
 
         @Override

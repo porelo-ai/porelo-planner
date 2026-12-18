@@ -38,6 +38,8 @@ final class BoundTypes {
             List.of(
                     WorkRecord.Document.class,
                     CommandOutbox.Document.class,
+                    KeptKeys.Kept.class,
+                    KeptKeys.Gone.class,
                     TaskEventReply.class,
                     ReadingReply.class,
                     org.fuin.porelo.planner.app.answers.StoryList.class,

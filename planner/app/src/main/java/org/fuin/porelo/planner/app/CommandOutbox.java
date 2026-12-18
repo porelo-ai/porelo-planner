@@ -982,6 +982,10 @@ final class CommandOutbox implements AutoCloseable {
     private final Source source;
     private final OutboxFile disk;
     private final Clock clock;
+
+    /** Takes the ids of the saves no longer kept. */
+    private java.util.function.Consumer<List<String>> leaving = ids -> {};
+
     private List<Entry> entries = List.of();
 
     private List<Earlier> earlier = List.of();
@@ -1286,6 +1290,7 @@ final class CommandOutbox implements AutoCloseable {
                 MOST,
                 () -> {
                     entries = List.copyOf(next);
+                    went(written, kept);
                     written = List.copyOf(kept);
                     group.commands().forEach(command -> live.put(command.id(), command));
                 });
@@ -1427,7 +1432,44 @@ final class CommandOutbox implements AutoCloseable {
             document = new Document(FORMAT, project, source, entries, earlier, recordsDue, kept);
         }
         final List<Saved> settled = List.copyOf(kept);
-        disk.write(document, MOST, () -> written = settled);
+        disk.write(
+                document,
+                MOST,
+                () -> {
+                    went(next, settled);
+                    written = settled;
+                });
+    }
+
+    /**
+     * Tells each save that leaves those kept, once the file holds it no more.
+     *
+     * @param listener takes their ids
+     */
+    synchronized void onLeft(final java.util.function.Consumer<List<String>> listener) {
+        leaving = listener;
+    }
+
+    /** Tells the saves of the one list the other no longer holds. */
+    private void went(final List<Saved> before, final List<Saved> after) {
+        final List<String> ids = new ArrayList<>(before.stream().map(Saved::group).toList());
+        after.forEach(saved -> ids.remove(saved.group()));
+        left(ids);
+    }
+
+    private void left(final List<String> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        try {
+            leaving.accept(ids);
+        } catch (final RuntimeException unkept) {
+            // Only what a later question about the save is told is lost, never the save.
+            LOG.warn(
+                    "A save that left project {} is not remembered: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unkept.getMessage())));
+        }
     }
 
     /**
@@ -1987,6 +2029,7 @@ final class CommandOutbox implements AutoCloseable {
             }
         }
         removed(group, kept);
+        left(List.of(group));
         LOG.info("Dropped the held group {} of project {}", LogText.of(group), LogText.of(project));
     }
 
@@ -2044,6 +2087,7 @@ final class CommandOutbox implements AutoCloseable {
                     of.forEach(e -> live.remove(e.id()));
                     entries = left;
                     recordsDue = due;
+                    went(next, settled);
                     written = settled;
                 });
         LOG.info(

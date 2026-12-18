@@ -206,12 +206,14 @@ class HeldSavesEndpointTest {
                 false,
                 story,
                 told(id, 0, "ST1", CommandOutbox.State.DONE, null),
-                told(
-                        id,
-                        1,
+                new CommandOutbox.Told(
+                        id + "/1",
+                        "fields",
                         "AA1",
                         CommandOutbox.State.REFUSED,
-                        new SaveFailure("Changed", "porelo-store", List.of())));
+                        new SaveFailure("Changed", "porelo-store", List.of()),
+                        List.of(),
+                        OutboxStates.values(Map.of("PRIORITY", "Low"))));
     }
 
     private static final java.time.Instant READ = java.time.Instant.parse("2026-05-06T07:08:09Z");

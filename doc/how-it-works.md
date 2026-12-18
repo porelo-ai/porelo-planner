@@ -534,6 +534,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 |---|---|
 | The sockets and their lock | `$XDG_RUNTIME_DIR/porelo-planner/planner.sock`, `tasks.sock`, `planner.lock` |
 | Held and queued saves | `$XDG_STATE_HOME/porelo-planner/<project>/outbox.json` |
+| The keys callers gave their saves, each with its answer, and the names of those let go | `key-<digest>.json` and `keys-gone.json` beside it |
 | The work record, the plan and its events | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |

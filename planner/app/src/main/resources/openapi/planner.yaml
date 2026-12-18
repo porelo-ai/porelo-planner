@@ -1481,7 +1481,7 @@ paths:
         '404':
           $ref: '#/components/responses/NoSuchIssue'
         '409':
-          $ref: '#/components/responses/ItemsDirectoryRefused'
+          $ref: '#/components/responses/CommentConflict'
         '422':
           $ref: '#/components/responses/EditRefused'
         '501':
@@ -2110,18 +2110,21 @@ paths:
   /projects/{project}/saves/{save}:
     parameters:
       - $ref: '#/components/parameters/Project'
-      - $ref: '#/components/parameters/Save'
+      - $ref: '#/components/parameters/SaveOrKey'
     get:
       operationId: getSave
       x-mcp: true
       summary: Read how a queued save ended
       description: >-
-        Answers a save's state by the save id a queued move's answer named: QUEUED while it waits in the project's
+        Answers a save's state by the save id a queued move's answer named, or by the `requestKey` its caller gave it; an
+        id wins over a key of the same form: QUEUED while it waits in the project's
         queue, SAVING while it is being written, SAVED with the revision it left once it is written whole, or HELD
         with the reason, in the words `GET /projects/{project}/saves` carries, once it was refused or held for the person.
         It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
-        save is kept to be read, the newest 1000 of the project; NoSuchSave means the save is no longer kept, or
-        was never taken.
+        save is kept to be read, the newest 1000 of the project. For a save it does not hold the answer says which it
+        is: NeverTaken (404), it surely never came and may be sent; NoLongerKept (410), it was taken and has left;
+        SaveNotTold (404), the planner cannot tell which. After the last two the board is read before anything is
+        sent again.
       tags: [tracker]
       responses:
         '200':
@@ -2135,7 +2138,9 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          $ref: '#/components/responses/NoSuchSave'
+          $ref: '#/components/responses/SaveNotHere'
+        '410':
+          $ref: '#/components/responses/SaveNoLongerKept'
     delete:
       operationId: dropSave
       x-mcp: false a held save is the person's to drop
@@ -2709,6 +2714,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NoSuchProject'
+        '409':
+          $ref: '#/components/responses/RequestKeyReused'
         '503':
           $ref: '#/components/responses/Busy'
 
@@ -3592,6 +3599,17 @@ components:
       description: The id of a save, as a queued move's answer, the board's `pendingSaves` or `GET /projects/{project}/saves` name it.
       schema:
         $ref: '#/components/schemas/SaveId'
+    SaveOrKey:
+      name: save
+      in: path
+      required: true
+      description: >-
+        The id of a save, as a queued move's answer, the board's `pendingSaves` or `GET /projects/{project}/saves` name
+        it; to read a save's state its caller's `requestKey` is taken too. A save is dropped by its id alone.
+      schema:
+        anyOf:
+          - $ref: '#/components/schemas/SaveId'
+          - $ref: '#/components/schemas/RequestKey'
 
   responses:
     RunConflict:
@@ -4046,6 +4064,8 @@ components:
         no versions, answers none of these. On a local project, also ItemsDirectoryRefused(directory) while the
         directory kept for its stories and issues, or its default directory, can no longer be used, as that response
         says.
+        A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
+        is written.
       content:
         application/problem+json:
           schema:
@@ -4084,6 +4104,8 @@ components:
         (PreviewChanged). A preview, which carries no versions, answers none of these. On a local project, also
         ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its default
         directory, can no longer be used, as that response says.
+        A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
+        is written.
       content:
         application/problem+json:
           schema:
@@ -4248,6 +4270,8 @@ components:
         (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says). A call that sets an issue's
         fields or a story's priority also answers WorkRunning, naming the story and its tasks, while a save of the item
         is in flight, a stage result's save of the issue among them, as the call says.
+        A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
+        is written.
       content:
         application/problem+json:
           schema:
@@ -4307,6 +4331,8 @@ components:
         (TextNeedsConfirm, item and warnings, as the TextConflict response says). A call that writes a text or the
         fields of many items also answers WorkRunning, naming the story and its tasks, while a save of the item is in
         flight, a stage result's save of the issue among them.
+        A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
+        is written.
       content:
         application/problem+json:
           schema:
@@ -4589,6 +4615,8 @@ components:
         <line>`, part and line as TextDated names them. Nothing is written or recorded; the same body sent again with
         `confirm: true` writes it. Also ItemsDirectoryRefused(directory) while the directory kept for a local
         project's stories and issues, or its default directory, can no longer be used, as that response says.
+        A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
+        is written.
       content:
         application/problem+json:
           schema:
@@ -4882,6 +4910,71 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/TrackerProblem'
+    CommentConflict:
+      description: >-
+        The call's `requestKey` was given before with other content or by another caller (RequestKeyReused), or a local
+        project's directory can no longer be used (ItemsDirectoryRefused), as that response says. Nothing is written.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/TrackerProblem'
+    RequestKeyReused:
+      description: >-
+        The call's `requestKey` was given before with other content or by another caller; nothing is written.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/TrackerProblem'
+          examples:
+            RequestKeyReused:
+              value:
+                type: urn:porelo-planner:RequestKeyReused
+                title: RequestKeyReused
+                status: 409
+                detail: The key was used for another save.
+                parameters:
+                  requestKey: 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c
+    SaveNotHere:
+      description: >-
+        The project is not known (NoSuchProject), no save came under this id or key (NeverTaken), or the planner holds
+        none and cannot tell whether one came (SaveNotTold).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/TrackerProblem'
+          examples:
+            NeverTaken:
+              value:
+                type: urn:porelo-planner:NeverTaken
+                title: NeverTaken
+                status: 404
+                detail: No save came under this id or key.
+                parameters:
+                  save: 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c
+            SaveNotTold:
+              value:
+                type: urn:porelo-planner:SaveNotTold
+                title: SaveNotTold
+                status: 404
+                detail: The planner holds no such save and cannot tell whether it came.
+                parameters:
+                  save: 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c
+    SaveNoLongerKept:
+      description: >-
+        The save was taken, ended and has left the newest 1000 the planner keeps.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/TrackerProblem'
+          examples:
+            NoLongerKept:
+              value:
+                type: urn:porelo-planner:NoLongerKept
+                title: NoLongerKept
+                status: 410
+                detail: The save is no longer kept.
+                parameters:
+                  save: 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c
     NoSuchSave:
       description: >-
         The project is not known (NoSuchProject), or its outbox holds no group of that id (NoSuchSave, naming it), as
@@ -5000,6 +5093,18 @@ components:
         compares it only for equality.
       type: string
       pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    RequestKey:
+      description: >-
+        The caller's own key of this save, drawn once for it, such as a random UUID. The same key with the same
+        content answers as the first call did and makes nothing new, also after the planner restarted; a repeat while
+        the first call still runs waits for it. The same key with other content, or from another caller, is refused
+        as RequestKeyReused and writes nothing; `confirm` is content. So is a key whose save is no longer kept: the
+        board is read before anything is sent again. `GET /projects/{project}/saves/{save}` takes the key in place of the save's id. The key stays with the planner and is written into no issue. The newest 1000
+        ended saves of a project are kept; in a project without an adapter they are kept only until the planner stops.
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
     SaveId:
       description: >-
         A save's group of commands, drawn by the planner when the window's save is taken; opaque to the window, which
@@ -5994,6 +6099,8 @@ components:
       type: object
       required: [seen, moves]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         seen:
           $ref: '#/components/schemas/Seen'
         moves:
@@ -6386,6 +6493,8 @@ components:
       additionalProperties: false
       required: [worker, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         worker:
           $ref: '#/components/schemas/Worker'
         seen:
@@ -6409,6 +6518,8 @@ components:
       additionalProperties: false
       required: [priority, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         priority:
           $ref: '#/components/schemas/Priority'
         seen:
@@ -6429,6 +6540,8 @@ components:
       additionalProperties: false
       required: [repository, title, mustBeTrue, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         repository:
           $ref: '#/components/schemas/Name'
         title:
@@ -6585,6 +6698,8 @@ components:
       additionalProperties: false
       required: [idea, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         idea:
           $ref: '#/components/schemas/Idea'
         seen:
@@ -6603,6 +6718,8 @@ components:
       additionalProperties: false
       required: [story, existing, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         story:
           $ref: '#/components/schemas/IdeaStory'
         existing:
@@ -6646,6 +6763,8 @@ components:
       additionalProperties: false
       required: [seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         size:
           type: [string, 'null']
           description: The issue's size, XS to XL; null clears it.
@@ -6672,6 +6791,8 @@ components:
       additionalProperties: false
       required: [issues, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         issues:
           type: array
           maxItems: 100
@@ -6688,6 +6809,8 @@ components:
       additionalProperties: false
       required: [issue, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         issue:
           $ref: '#/components/schemas/IssueId'
         seen:
@@ -6698,6 +6821,8 @@ components:
       additionalProperties: false
       required: [blockedBy, seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         blockedBy:
           type: array
           maxItems: 50
@@ -6711,6 +6836,8 @@ components:
       additionalProperties: false
       required: [text]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         text:
           type: string
           description: The person's text, as they wrote it; not blank, at most 65536 characters.
@@ -6724,6 +6851,8 @@ components:
       additionalProperties: false
       required: [seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         title:
           type: string
           description: >-
@@ -6816,6 +6945,8 @@ components:
       additionalProperties: false
       required: [seen]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         title:
           type: string
           description: >-
@@ -7364,6 +7495,8 @@ components:
       type: object
       required: [seen, warning, digest]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         seen:
           $ref: '#/components/schemas/Seen'
         story:
@@ -7980,6 +8113,8 @@ components:
       additionalProperties: false
       required: [idea]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         idea:
           type: string
           minLength: 1
@@ -9661,6 +9796,8 @@ components:
       additionalProperties: false
       required: [moves]
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         moves:
           type: array
           minItems: 1
@@ -9704,6 +9841,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         creates:
           type: array
           maxItems: 100
@@ -9830,6 +9969,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        requestKey:
+          $ref: '#/components/schemas/RequestKey'
         issues:
           type: array
           maxItems: 200

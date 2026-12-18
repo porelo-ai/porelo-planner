@@ -203,6 +203,40 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses to tell a save that surely never came, so it may be sent.
+     *
+     * @param save the id or key asked for
+     * @return the refusal
+     */
+    public static WorkRefusal neverTaken(final String save) {
+        return new WorkRefusal(
+                "NeverTaken", "No save came under this id or key.", Map.of("save", save));
+    }
+
+    /**
+     * Refuses to tell a save that was taken and is kept no more.
+     *
+     * @param save the id or key asked for
+     * @return the refusal
+     */
+    public static WorkRefusal noLongerKept(final String save) {
+        return new WorkRefusal("NoLongerKept", "The save is no longer kept.", Map.of("save", save));
+    }
+
+    /**
+     * Refuses to tell a save of which the planner knows neither that it came nor that it did not.
+     *
+     * @param save the id or key asked for
+     * @return the refusal
+     */
+    public static WorkRefusal saveNotTold(final String save) {
+        return new WorkRefusal(
+                "SaveNotTold",
+                "The planner holds no such save and cannot tell whether it came.",
+                Map.of("save", save));
+    }
+
+    /**
      * Refuses a held save the project's outbox does not hold.
      *
      * @param project the project's name

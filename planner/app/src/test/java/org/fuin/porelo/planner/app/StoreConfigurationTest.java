@@ -58,9 +58,10 @@ class StoreConfigurationTest {
                 .allMatch(
                         name ->
                                 name.equals(CommandOutbox.FILE)
+                                        || name.equals("keys-gone.json")
                                         || name.equals("work.json")
                                         || name.equals("work.lock"),
-                        "the outbox or the work record");
+                        "the outbox, its saves' keys or the work record");
     }
 
     @Test
@@ -110,9 +111,10 @@ class StoreConfigurationTest {
                 .allMatch(
                         name ->
                                 name.equals(CommandOutbox.FILE)
+                                        || name.equals("keys-gone.json")
                                         || name.equals("work.json")
                                         || name.equals("work.lock"),
-                        "the outbox or the work record");
+                        "the outbox, its saves' keys or the work record");
         for (final Path file : kept) {
             assertThat(Files.readString(file, java.nio.charset.StandardCharsets.ISO_8859_1))
                     .as("the content of %s", home.relativize(file))

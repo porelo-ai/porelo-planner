@@ -939,6 +939,23 @@ public final class Projects {
     }
 
     /**
+     * Answers the saves kept of a project a save is sent to, as {@link #held} does, once the
+     * project is open: the first call that names it opens it. One that cannot be opened answers
+     * none, and the save's own operation says why.
+     *
+     * @param project the project's name
+     * @return its held saves
+     */
+    HeldSaves opened(final String project) {
+        try {
+            store(project);
+        } catch (final RuntimeException unopened) {
+            LOG.debug("A keyed save's project is not open: {}", unopened.getClass().getName());
+        }
+        return held(project);
+    }
+
+    /**
      * Answers the queue a project's saves are handed to, the one its work service writes through.
      *
      * @param project the project's name
