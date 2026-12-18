@@ -2,13 +2,16 @@ package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -423,6 +426,161 @@ class StoryRulesTest {
         assertThat(least).containsExactly(Map.entry("ST1", "High"), Map.entry("ST3", "High"));
     }
 
+    // Rule: nothing done stands over open work it needs.
+
+    @Test
+    void aFinishedIssueOverAnOpenBlockerIsABreach() {
+        // Harm: work finished while what it waits on is still open is taken as usable, whoever
+        // closed it or opened the blocker again.
+        final List<StoryRules.Breach> found =
+                StoryRules.of(
+                        board(
+                                List.of(story("ST1", null, "Backlog", "PL1", "PL2", "PL3", "PL4")),
+                                waiting("PL1", "Finished", List.of(), "PL2", "PL3", "PL4"),
+                                issue("PL2", null, "Review"),
+                                issue("PL3", null, "Finished"),
+                                issue("PL4", null, "Backlog")));
+        assertThat(spelled(found))
+                .as("PL2 in Review and PL4 in Backlog are open, PL3 is closed")
+                .containsExactly("PL1 IssueFinishedOverOpenBlocker");
+        assertThat(found.get(0).words())
+                .as("the words name the issue and each open blocker, never a title")
+                .isEqualTo("PL1 is finished while its blockers PL2, PL4 are open.");
+        assertThat(found.get(0).issues())
+                .as("the issue, then its open blockers")
+                .containsExactly("PL1", "PL2", "PL4");
+    }
+
+    @Test
+    void anIssueWaitsOnNothingOnceRejectedAndAnOpenOneMayWait() {
+        // Harm: work nobody builds, or work that rightly waits, marked as wrong.
+        assertThat(
+                        breaches(
+                                List.of(story("ST1", null, "Backlog", "PL1", "PL2", "PL3", "PL4")),
+                                waiting("PL1", "Rejected", List.of(), "PL3"),
+                                waiting("PL2", "Review", List.of(), "PL3"),
+                                issue("PL3", null, "Backlog"),
+                                waiting("PL4", "Finished", List.of(), "PL5"),
+                                issue("PL5", null, "Rejected")))
+                .as("PL1 is rejected, PL2 not yet finished, PL4's blocker closed")
+                .isEmpty();
+    }
+
+    @Test
+    void aBlockerOutsideTheBoardIsReadFromItsClosedMark() {
+        // Harm: a blocker in another repository hides the warning, or one nobody could read makes
+        // one up.
+        final List<StoryRules.Breach> found =
+                StoryRules.of(
+                        board(
+                                List.of(),
+                                waiting("PL1", "Finished", List.of(outside(7, false))),
+                                waiting("PL2", "Finished", List.of(outside(8, true))),
+                                waiting("PL3", "Finished", List.of(outside(9, null))),
+                                waiting("PL4", "Finished", List.of(Wait.unreadable()))));
+        assertThat(found.stream().map(StoryRules.Breach::words).toList())
+                .as("the open one alone: the others are done or not known to be open")
+                .containsExactly("PL1 is finished while its blocker other/lib#7 is open.");
+        assertThat(found.get(0).issues())
+                .as("the board's own issues alone, as an id outside it opens nothing here")
+                .containsExactly("PL1");
+    }
+
+    @Test
+    void aClosedIssueWithAnOpenSubIssueIsABreach() {
+        // Harm: a part of an issue still to be built is lost under its closed parent.
+        final List<StoryRules.Breach> found =
+                StoryRules.of(
+                        board(
+                                List.of(story("ST1", null, "Backlog", "PL1", "PL2", "PL3")),
+                                issue("PL1", null, "Finished"),
+                                sub("PL1.1", "PL1", "Review", null),
+                                sub("PL1.2", "PL1", "Finished", null),
+                                issue("PL2", null, "Rejected"),
+                                sub("PL2.1", "PL2", "Idea", null),
+                                issue("PL3", null, "Review"),
+                                sub("PL3.1", "PL3", "Backlog", null)));
+        assertThat(spelled(found))
+                .as("either closed state holds no open part; PL3 is open itself")
+                .containsExactly(
+                        "PL1 IssueClosedOverOpenSubIssue", "PL2 IssueClosedOverOpenSubIssue");
+        assertThat(found.get(0).words())
+                .as("the words name the issue and its open sub-issue")
+                .isEqualTo("PL1 is closed while its sub-issue PL1.1 is open.");
+        assertThat(found.get(0).issues()).containsExactly("PL1", "PL1.1");
+    }
+
+    @Test
+    void aFinishedStoryWithAnIssueNeitherClosedNorInReviewIsABreach() {
+        // Harm: a story taken as delivered while work of it is still to be done; or one marked
+        // that the planner itself lets a person finish.
+        final List<StoryRules.Breach> found =
+                StoryRules.of(
+                        board(
+                                List.of(
+                                        story("ST1", null, "Finished", "PL1", "PL2"),
+                                        story("ST2", null, "Finished", "PL3", "PL4"),
+                                        story("ST3", null, "Rejected", "PL5"),
+                                        story("ST4", null, "Review", "PL5")),
+                                issue("PL1", null, "Implementing"),
+                                issue("PL2", null, "Review"),
+                                sub("PL2.1", "PL2", "Backlog", null),
+                                issue("PL3", null, "Review"),
+                                issue("PL4", null, "Rejected"),
+                                issue("PL5", null, "Backlog")));
+        assertThat(spelled(found))
+                .as("ST2's issues are in review or closed; ST3 and ST4 are not finished")
+                .containsExactly("ST1 StoryFinishedOverOpenIssue");
+        assertThat(found.get(0).words())
+                .as("the words name the story and its open issues, its sub-issues included")
+                .isEqualTo("ST1 is finished while its issues PL1, PL2.1 are open.");
+        assertThat(found.get(0).issues()).containsExactly("PL1", "PL2.1");
+    }
+
+    @Test
+    void aStoryNotWhollyKnownIsNotJudgedFinishedButItsIssuesAre() {
+        // Harm: one story with an unread line turns the warnings of every issue off.
+        final Story partly =
+                new Story(
+                        "ST1", "A story", "Finished", null, null, List.of("PL2"), "", null, false);
+        assertThat(
+                        breaches(
+                                List.of(partly),
+                                waiting("PL1", "Finished", List.of(), "PL2"),
+                                issue("PL2", null, "Backlog")))
+                .as("ST1 is skipped, PL1 is judged")
+                .containsExactly("PL1 IssueFinishedOverOpenBlocker");
+    }
+
+    @Test
+    void theRulesOfOneItemAnswerWhatTheRulesOverTheBoardDo() {
+        // Harm: a change frame shows other warnings than the whole board, until a reconnect.
+        final Issue[] issues = {
+            waiting("PL1", "Finished", List.of(outside(7, false)), "PL2"),
+            issue("PL2", "High", "Backlog"),
+            issue("PL3", null, "Finished"),
+            sub("PL3.1", "PL3", "Backlog", "Highest"),
+            issue("PL4", null, "Backlog")
+        };
+        final Story whole = story("ST1", "Low", "Finished", "PL1", "PL2", "PL3");
+        final Story partly =
+                new Story("ST2", "A story", "Idea", null, null, List.of(), "", null, false);
+        for (final Board board :
+                List.of(board(List.of(whole), issues), board(List.of(whole, partly), issues))) {
+            final boolean allWhole = board.stories().stream().allMatch(Story::issuesWhole);
+            final StoryRules.Indexed rules = new StoryRules.Indexed(board, BoardIndex.of(board));
+            final List<StoryRules.Breach> each = new ArrayList<>();
+            board.stories().forEach(story -> each.addAll(rules.ofStory(story)));
+            board.issues().forEach(issue -> each.addAll(rules.ofIssue(issue, allWhole)));
+            assertThat(each)
+                    .as(
+                            "every item's breaches in the board's order, all stories whole: %s",
+                            allWhole)
+                    .isEqualTo(StoryRules.of(board))
+                    .hasSize(allWhole ? 5 : 4);
+        }
+    }
+
     private static List<String> spelled(final List<StoryRules.Breach> breaches) {
         return breaches.stream().map(b -> b.item() + " " + b.rule().spelled()).toList();
     }
@@ -437,13 +595,45 @@ class StoryRulesTest {
     }
 
     private static Story story(
-            final String id, final String priority, final String state, final String... issues) {
+            final String id,
+            final @Nullable String priority,
+            final String state,
+            final String... issues) {
         return new Story(id, "A story", state, priority, null, List.of(issues), "", null);
     }
 
     private static Issue issue(
             final String id, final @Nullable String priority, final String state) {
         return sub(id, null, state, priority);
+    }
+
+    private static Issue waiting(
+            final String id,
+            final String state,
+            final List<Wait> outside,
+            final String... blockers) {
+        return new Issue(
+                        id,
+                        "example-lib",
+                        "An issue",
+                        state,
+                        "S",
+                        List.of(blockers),
+                        null,
+                        null,
+                        "",
+                        Worker.AGENT,
+                        Risk.ORDINARY,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        List.of())
+                .withWaits(outside);
+    }
+
+    private static Wait outside(final int number, final @Nullable Boolean done) {
+        return new Wait("other/lib#" + number, done, null);
     }
 
     private static Issue sub(

@@ -666,11 +666,13 @@ public final class Moves {
             }
         }
         final Optional<String> done = Optional.ofNullable(board.workflow().review());
-        final Set<String> finished = new HashSet<>(board.workflow().closed());
-        done.ifPresent(finished::add);
         final List<String> open =
                 known(withSubIssues(board, story.issues()), states).stream()
-                        .filter(id -> !finished.contains(states.get(id)))
+                        .filter(
+                                id ->
+                                        !StoryRules.settled(
+                                                board.workflow(),
+                                                java.util.Objects.requireNonNull(states.get(id))))
                         .toList();
         if (!open.isEmpty()) {
             final String reason =

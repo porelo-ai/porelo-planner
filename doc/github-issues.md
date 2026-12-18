@@ -171,8 +171,9 @@ shows each `Status` change with its time, its actor and the states before and af
   than GitHub takes, without it; a `Size` the planner does not know, as none; and a number field that holds no number in
   its range, as none, the warning naming the field.
 - **Story rule breaches:** The board names, as on any store, each breach of the stories' rules: an open issue past the
-  first state in no story, a story ranked below its open issues, a story with no issue and no given state, and a given
-  state its issues do not fit. A breach leaves nothing out and holds no move back.
+  first state in no story, a story ranked below its open issues, a story with no issue and no given state, a given
+  state its issues do not fit, a finished issue that waits on an open one, a closed issue with an open sub-issue, and a
+  finished story with an issue neither closed nor in review. A breach leaves nothing out and holds no move back.
 - **Tracker reference:** An item is known by its tracker reference alone, its repository and GitHub's number, and no
   field holds another id. An old id, of an item carried over from the former Markdown files, is matched to nothing: old commits, velocity
   rows and task records stay under it.

@@ -19,8 +19,10 @@ final class BreachRows {
                             "rule",
                             Type.STRING,
                             false,
-                            "IssueInNoStory, StoryPriorityBelowIssue or IssueBehindStory."),
-                    reference("story", true, "The story; null for an issue in no story."),
+                            "IssueInNoStory, StoryPriorityBelowIssue, IssueFinishedOverOpenBlocker,"
+                                    + " IssueClosedOverOpenSubIssue, StoryFinishedOverOpenIssue or"
+                                    + " IssueBehindStory."),
+                    reference("story", true, "The story; null for a breach of an issue's own."),
                     column("issues", Type.LIST, false, "The issues the breach names."),
                     column("words", Type.STRING, false, "What is wrong, in words."));
 

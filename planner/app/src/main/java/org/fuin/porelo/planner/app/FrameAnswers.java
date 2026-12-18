@@ -288,8 +288,12 @@ final class FrameAnswers {
     /** One frame laid on the answer before. */
     private static final class Layer {
 
-        private static final RuleBreach.RuleEnum BELOW_ISSUE =
-                RuleBreach.RuleEnum.fromValue(StoryRules.Rule.STORY_PRIORITY_BELOW_ISSUE.spelled());
+        /** The rules a story breaks; every other is an issue's. */
+        private static final Set<RuleBreach.RuleEnum> OF_STORIES =
+                java.util.Arrays.stream(StoryRules.Rule.values())
+                        .filter(StoryRules.Rule::ofStory)
+                        .map(rule -> RuleBreach.RuleEnum.fromValue(rule.spelled()))
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
         private final Laid last;
 
@@ -415,7 +419,10 @@ final class FrameAnswers {
             final List<RuleBreach> rules =
                     storiesAgain.isEmpty() && noStoryAgain.isEmpty() && storyWindow.empty()
                             ? last.rules()
-                            : rules(storiesAgain, noStoryAgain, notWhole);
+                            : rules(
+                                    storiesAgain,
+                                    judgedAgain(noStoryAgain, changedIssues, issuesWas, issuesIs),
+                                    notWhole);
             final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted =
                     now.unlisted() == before.unlisted() || now.unlisted().equals(before.unlisted())
                             ? last.unlisted()
@@ -445,6 +452,30 @@ final class FrameAnswers {
                     notWhole,
                     true,
                     WorkingIssues.laid(last.working(), now, is, changedIssues));
+        }
+
+        /**
+         * The issues whose breaches are judged again: those mapped again, and those whose breach a
+         * changed issue makes or takes though they are as they were, which are the issues waiting
+         * on it and its parent before and now.
+         */
+        private Set<String> judgedAgain(
+                final Set<String> mapped,
+                final Set<String> changedIssues,
+                final Map<String, Issue> issuesWas,
+                final Map<String, Issue> issuesIs) {
+            final Set<String> judged = new LinkedHashSet<>(mapped);
+            for (final String id : changedIssues) {
+                is.blocking(id).forEach(waiting -> judged.add(waiting.id()));
+                for (final @Nullable Issue issue :
+                        java.util.Arrays.asList(issuesWas.get(id), issuesIs.get(id))) {
+                    final @Nullable String parent = issue == null ? null : issue.parent();
+                    if (parent != null) {
+                        judged.add(parent);
+                    }
+                }
+            }
+            return judged;
         }
 
         /** The ids whose items differ between two windows, or stand in one of them alone. */
@@ -676,15 +707,15 @@ final class FrameAnswers {
         }
 
         /**
-         * The rules' breaches: those of the stories and issues mapped again judged anew, in the
-         * board's order, the others as they were.
+         * The rules' breaches: those of the stories and issues given judged anew, in the board's
+         * order, the others as they were.
          */
         private List<RuleBreach> rules(
                 final Set<String> stories, final Set<String> issues, final int notWhole) {
             final List<RuleBreach> ofStories = new ArrayList<>();
             final List<RuleBreach> ofIssues = new ArrayList<>();
             for (final RuleBreach breach : last.rules()) {
-                if (breach.rule() == BELOW_ISSUE) {
+                if (OF_STORIES.contains(breach.rule())) {
                     if (!stories.contains(breach.item())) {
                         ofStories.add(breach);
                     }
@@ -695,30 +726,26 @@ final class FrameAnswers {
             for (final String id : stories) {
                 final List<Story> found = is.storiesById(id);
                 if (found.size() == 1) {
-                    rulesNow.belowIssue(found.getFirst())
+                    rulesNow.ofStory(found.getFirst()).stream()
                             .map(WorkViews::ruleBreach)
-                            .ifPresent(ofStories::add);
+                            .forEach(ofStories::add);
                 }
             }
+            // Sorted stably, so an item's breaches keep the rules' order.
             ofStories.sort(
                     Comparator.comparingInt(
                             breach -> is.place(is.storiesById(breach.item()).getFirst())));
-            if (notWhole > 0) {
-                // A story whose issues are not all known may name any issue: none is in no story.
-                ofIssues.clear();
-            } else {
-                for (final String id : issues) {
-                    final List<Issue> found = is.issues(id);
-                    if (found.size() == 1) {
-                        rulesNow.inNoStory(found.getFirst())
-                                .map(WorkViews::ruleBreach)
-                                .ifPresent(ofIssues::add);
-                    }
+            for (final String id : issues) {
+                final List<Issue> found = is.issues(id);
+                if (found.size() == 1) {
+                    rulesNow.ofIssue(found.getFirst(), notWhole == 0).stream()
+                            .map(WorkViews::ruleBreach)
+                            .forEach(ofIssues::add);
                 }
-                ofIssues.sort(
-                        Comparator.comparingInt(
-                                breach -> is.place(is.issues(breach.item()).getFirst())));
             }
+            ofIssues.sort(
+                    Comparator.comparingInt(
+                            breach -> is.place(is.issues(breach.item()).getFirst())));
             final List<RuleBreach> all = new ArrayList<>(ofStories);
             all.addAll(ofIssues);
             return List.copyOf(all);

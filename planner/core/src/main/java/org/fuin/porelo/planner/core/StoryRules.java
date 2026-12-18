@@ -29,17 +29,41 @@ public final class StoryRules {
     /** A rule of the stories. */
     public enum Rule {
         /** An open issue past the workflow's first state stands in no story. */
-        ISSUE_IN_NO_STORY("IssueInNoStory"),
+        ISSUE_IN_NO_STORY("IssueInNoStory", false),
         /**
          * A story's priority is below the highest priority of its issues still to be built: open
          * and, where the workflow gives a story its state, before its review state.
          */
-        STORY_PRIORITY_BELOW_ISSUE("StoryPriorityBelowIssue");
+        STORY_PRIORITY_BELOW_ISSUE("StoryPriorityBelowIssue", true),
+        /**
+         * An issue is finished, in the workflow's first closed state, while an issue it waits on is
+         * open; a rejected issue waits on nothing.
+         */
+        ISSUE_FINISHED_OVER_OPEN_BLOCKER("IssueFinishedOverOpenBlocker", false),
+        /** A closed issue has an open sub-issue, one level down. */
+        ISSUE_CLOSED_OVER_OPEN_SUB_ISSUE("IssueClosedOverOpenSubIssue", false),
+        /**
+         * A story is finished while one of its issues, its sub-issues included, is neither closed
+         * nor in review; a story whose issues are not all known is not judged.
+         */
+        STORY_FINISHED_OVER_OPEN_ISSUE("StoryFinishedOverOpenIssue", true);
 
         private final String spelled;
 
-        Rule(final String spelled) {
+        private final boolean ofStory;
+
+        Rule(final String spelled, final boolean ofStory) {
             this.spelled = spelled;
+            this.ofStory = ofStory;
+        }
+
+        /**
+         * Whether a story breaks the rule, rather than an issue.
+         *
+         * @return true when a breach's item is a story
+         */
+        public boolean ofStory() {
+            return ofStory;
         }
 
         /**
@@ -58,8 +82,9 @@ public final class StoryRules {
      * @param item the story's or the issue's id
      * @param rule the rule broken
      * @param words what is broken, in fixed words and ids only
-     * @param issues the issues the breach names: the open issue a story's priority is below, or the
-     *     issue that stands in no story
+     * @param issues the board's issues the breach names: the open issues a story's priority is
+     *     below or it is finished over; for an issue's breach the issue itself, then the open
+     *     issues it is closed over
      */
     public record Breach(String item, Rule rule, String words, List<String> issues) {
 
@@ -80,19 +105,21 @@ public final class StoryRules {
         final Index index = Index.of(board);
         final List<Breach> breaches = new ArrayList<>();
         for (final Story story : board.stories()) {
-            belowIssue(story, index).ifPresent(breaches::add);
+            breaches.addAll(
+                    storyBreaches(
+                            story, index::highest, workflow, index.issues::get, index::childrenOf));
         }
-        if (board.stories().stream().anyMatch(story -> !story.issuesWhole())) {
-            // A story whose issues are not all known may name any issue, so none is in no story.
-            return List.copyOf(breaches);
-        }
-        final Set<String> inStories = inStories(board);
+        // A story whose issues are not all known may name any issue, so none is in no story.
+        final boolean allWhole = board.stories().stream().allMatch(Story::issuesWhole);
+        final Set<String> inStories = allWhole ? inStories(board) : Set.of();
         for (final Issue issue : board.issues()) {
-            if (!inStories.contains(issue.id())
-                    && workflow.states().indexOf(issue.state()) > 0
-                    && !workflow.closed().contains(issue.state())) {
-                breaches.add(noStory(issue));
-            }
+            breaches.addAll(
+                    issueBreaches(
+                            issue,
+                            allWhole && !inStories.contains(issue.id()),
+                            workflow,
+                            index.issues::get,
+                            index::childrenOf));
         }
         return List.copyOf(breaches);
     }
@@ -519,9 +546,12 @@ public final class StoryRules {
         /** The highest priority among the open issues of the list and their sub-issues. */
         Optional<Floor> highest(final List<String> ids) {
             return StoryRules.highest(
-                    withSubIssues(ids, id -> children.getOrDefault(id, List.of())),
-                    issues::get,
-                    this::open);
+                    withSubIssues(ids, this::childrenOf), issues::get, this::open);
+        }
+
+        /** The ids of an issue's sub-issues, one level down. */
+        List<String> childrenOf(final String id) {
+            return children.getOrDefault(id, List.of());
         }
     }
 
@@ -560,30 +590,31 @@ public final class StoryRules {
         }
 
         /**
-         * A story's breach of its issues' priority, as {@link #of(Board)} answers it.
+         * A story's breaches, as {@link #of(Board)} answers them.
          *
          * @param story the story, of the board
-         * @return the breach, or empty
+         * @return its breaches, in the rules' order
          */
-        public Optional<Breach> belowIssue(final Story story) {
-            return StoryRules.belowIssue(story, this::highest);
+        public List<Breach> ofStory(final Story story) {
+            return storyBreaches(
+                    story, this::highest, board.workflow(), this::issue, this::childrenOf);
         }
 
         /**
-         * An issue's breach of standing in no story, as {@link #of(Board)} answers it on a board
-         * whose stories each know all their issues; on another it answers none.
+         * An issue's breaches, as {@link #of(Board)} answers them.
          *
          * @param issue the issue, of the board
-         * @return the breach, or empty
+         * @param allWhole whether every story of the board knows all its issues; while one does
+         *     not, none is in no story
+         * @return its breaches, in the rules' order
          */
-        public Optional<Breach> inNoStory(final Issue issue) {
-            final Workflow workflow = board.workflow();
-            if (inStories(issue.id())
-                    || workflow.states().indexOf(issue.state()) <= 0
-                    || workflow.closed().contains(issue.state())) {
-                return Optional.empty();
-            }
-            return Optional.of(noStory(issue));
+        public List<Breach> ofIssue(final Issue issue, final boolean allWhole) {
+            return issueBreaches(
+                    issue,
+                    allWhole && !inStories(issue.id()),
+                    board.workflow(),
+                    this::issue,
+                    this::childrenOf);
         }
 
         /**
@@ -616,12 +647,18 @@ public final class StoryRules {
 
         private Optional<Floor> highest(final List<String> ids) {
             return StoryRules.highest(
-                    withSubIssues(ids, id -> index.children(id).stream().map(Issue::id).toList()),
-                    id -> {
-                        final List<Issue> copies = index.issues(id);
-                        return copies.isEmpty() ? null : copies.getLast();
-                    },
+                    withSubIssues(ids, this::childrenOf),
+                    this::issue,
                     issue -> openBeforeReview(board.workflow(), rule, issue.state()));
+        }
+
+        private @Nullable Issue issue(final String id) {
+            final List<Issue> copies = index.issues(id);
+            return copies.isEmpty() ? null : copies.getLast();
+        }
+
+        private List<String> childrenOf(final String id) {
+            return index.children(id).stream().map(Issue::id).toList();
         }
     }
 
@@ -663,16 +700,133 @@ public final class StoryRules {
                 .filter(floor -> rank(floor.priority()).orElseThrow() < own.getAsInt());
     }
 
+    /** A story's breaches in the rules' order, the one judgment of the board and of one item. */
+    private static List<Breach> storyBreaches(
+            final Story story,
+            final java.util.function.Function<List<String>, Optional<Floor>> highest,
+            final Workflow workflow,
+            final java.util.function.Function<String, @Nullable Issue> issues,
+            final java.util.function.Function<String, List<String>> children) {
+        final List<Breach> breaches = new ArrayList<>();
+        belowIssue(story, highest).ifPresent(breaches::add);
+        if (story.issuesWhole() && Moves.completed(workflow, story.state())) {
+            final List<String> open =
+                    open(workflow, issues, withSubIssues(story.issues(), children)).stream()
+                            .filter(issue -> !settled(workflow, issue.state()))
+                            .map(Issue::id)
+                            .toList();
+            if (!open.isEmpty()) {
+                breaches.add(
+                        new Breach(
+                                story.id(),
+                                Rule.STORY_FINISHED_OVER_OPEN_ISSUE,
+                                over(story.id(), "finished", "issue", open),
+                                open));
+            }
+        }
+        return breaches;
+    }
+
+    /** An issue's breaches in the rules' order, the one judgment of the board and of one item. */
+    private static List<Breach> issueBreaches(
+            final Issue issue,
+            final boolean inNoStory,
+            final Workflow workflow,
+            final java.util.function.Function<String, @Nullable Issue> issues,
+            final java.util.function.Function<String, List<String>> children) {
+        final List<Breach> breaches = new ArrayList<>();
+        if (inNoStory
+                && workflow.states().indexOf(issue.state()) > 0
+                && !workflow.closed().contains(issue.state())) {
+            breaches.add(noStory(issue));
+        }
+        if (Moves.completed(workflow, issue.state())) {
+            final List<String> blockers =
+                    open(workflow, issues, issue.blockedBy()).stream().map(Issue::id).toList();
+            final List<String> named = new ArrayList<>(blockers);
+            // One that could not be read is not known to be open, so no breach is made up from it.
+            issue.waitsOn().stream()
+                    .filter(wait -> Boolean.FALSE.equals(wait.done()))
+                    .forEach(wait -> named.add(wait.spoken()));
+            if (!named.isEmpty()) {
+                breaches.add(
+                        new Breach(
+                                issue.id(),
+                                Rule.ISSUE_FINISHED_OVER_OPEN_BLOCKER,
+                                over(issue.id(), "finished", "blocker", named),
+                                with(issue, blockers)));
+            }
+        }
+        if (workflow.closed().contains(issue.state())) {
+            final List<String> subs =
+                    open(workflow, issues, children.apply(issue.id())).stream()
+                            .map(Issue::id)
+                            .toList();
+            if (!subs.isEmpty()) {
+                breaches.add(
+                        new Breach(
+                                issue.id(),
+                                Rule.ISSUE_CLOSED_OVER_OPEN_SUB_ISSUE,
+                                over(issue.id(), "closed", "sub-issue", subs),
+                                with(issue, subs)));
+            }
+        }
+        return breaches;
+    }
+
+    /**
+     * Whether an issue in a state holds no story open: it is closed or waits in review, which the
+     * story's own close accepts.
+     */
+    static boolean settled(final Workflow workflow, final String state) {
+        return workflow.closed().contains(state) || state.equals(workflow.review());
+    }
+
+    /**
+     * The issues of the ids that stand in an open state of the workflow, each id once; one the
+     * board lacks or whose state the workflow lacks is not known to be open.
+     */
+    private static List<Issue> open(
+            final Workflow workflow,
+            final java.util.function.Function<String, @Nullable Issue> issues,
+            final java.util.Collection<String> ids) {
+        final List<Issue> open = new ArrayList<>();
+        for (final String id : new LinkedHashSet<>(ids)) {
+            final Issue issue = issues.apply(id);
+            if (issue != null
+                    && workflow.states().contains(issue.state())
+                    && !workflow.closed().contains(issue.state())) {
+                open.add(issue);
+            }
+        }
+        return open;
+    }
+
+    private static List<String> with(final Issue issue, final List<String> others) {
+        final List<String> all = new ArrayList<>(List.of(issue.id()));
+        all.addAll(others);
+        return all;
+    }
+
+    private static String over(
+            final String id, final String done, final String kind, final List<String> open) {
+        final boolean one = open.size() == 1;
+        return id
+                + " is "
+                + done
+                + " while its "
+                + kind
+                + (one ? " " : "s ")
+                + String.join(", ", open)
+                + (one ? " is open." : " are open.");
+    }
+
     private static Breach noStory(final Issue issue) {
         return new Breach(
                 issue.id(),
                 Rule.ISSUE_IN_NO_STORY,
                 issue.id() + " stands past the workflow's first state in no story.",
                 List.of(issue.id()));
-    }
-
-    private static Optional<Breach> belowIssue(final Story story, final Index index) {
-        return belowIssue(story, index::highest);
     }
 
     private static Optional<Breach> belowIssue(

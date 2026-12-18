@@ -2580,8 +2580,9 @@ paths:
       summary: The breaches of the stories' rules
       description: >-
         Answers the breaches of the stories' rules as the board the planner holds computes them, the board's `rules`
-        grouped: each with its rule, the story it concerns (null for an issue in no story) and the issues it names, in
-        the board's order. An empty list means the board breaks none.
+        grouped: each with its rule, the story it concerns (null for a breach of an issue's own) and the issues it
+        names, for an issue's own breach that issue first, in the board's order. The issues in no story are one breach.
+        An empty list means the board breaks none.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [tracker]
@@ -5733,7 +5734,11 @@ components:
         One breach of the stories' rules. IssueInNoStory - an issue that is not closed stands in a state past the
         workflow's first and in no story, directly or under a parent. StoryPriorityBelowIssue - a story's priority is
         below the highest priority of its open issues, its sub-issues included; an issue without a priority is not
-        ranked.
+        ranked. IssueFinishedOverOpenBlocker - an issue stands in the workflow's first closed state while an issue it
+        waits on, on the board or outside it, is open; an issue closed as not planned waits on nothing.
+        IssueClosedOverOpenSubIssue - an issue is closed while a sub-issue of its own is open.
+        StoryFinishedOverOpenIssue - a story stands in the workflow's first closed state while one of its issues, its
+        sub-issues included, is neither closed nor in review; a story whose issues are not all known is not judged.
       type: object
       required: [item, rule, words]
       properties:
@@ -5742,7 +5747,8 @@ components:
           type: string
         rule:
           type: string
-          enum: [IssueInNoStory, StoryPriorityBelowIssue]
+          enum: [IssueInNoStory, StoryPriorityBelowIssue, IssueFinishedOverOpenBlocker, IssueClosedOverOpenSubIssue,
+            StoryFinishedOverOpenIssue]
         words:
           type: string
           description: The breach in the planner's fixed words, naming items only by their ids.
@@ -9741,9 +9747,10 @@ components:
       properties:
         rule:
           type: string
-          enum: [IssueInNoStory, StoryPriorityBelowIssue]
+          enum: [IssueInNoStory, StoryPriorityBelowIssue, IssueFinishedOverOpenBlocker, IssueClosedOverOpenSubIssue,
+            StoryFinishedOverOpenIssue]
         story:
-          description: The story the breach concerns, or null for an issue in no story.
+          description: The story the breach concerns, or null for a breach of an issue's own.
           type: [string, 'null']
         issues:
           type: array

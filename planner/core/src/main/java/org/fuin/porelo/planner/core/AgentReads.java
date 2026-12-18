@@ -377,7 +377,7 @@ public final class AgentReads {
      * A breach of a rule, grouped by the rule and the story it concerns.
      *
      * @param rule the rule broken
-     * @param story the story it concerns, or null for an issue in no story
+     * @param story the story it concerns, or null for a breach of an issue's own
      * @param issues the issues it names, in the board's order
      * @param words what is broken, in fixed words and ids
      */
@@ -481,19 +481,24 @@ public final class AgentReads {
     }
 
     /**
-     * Lists the breaches of the stories' rules the board computes, grouped by rule and story.
+     * Lists the breaches of the stories' rules the board computes: each story's by its rule, the
+     * issues in no story in one, and every other breach of an issue on its own, so the open issues
+     * it names stay with the closed one.
      *
      * @param board the board
      * @return each group, in the order of the board's first breach of it
      */
     public static List<Breach> breaches(final Board board) {
-        record Key(StoryRules.Rule rule, @Nullable String story) {}
+        record Key(StoryRules.Rule rule, @Nullable String story, @Nullable String issue) {}
         final Map<Key, List<StoryRules.Breach>> groups = new LinkedHashMap<>();
         for (final StoryRules.Breach breach : StoryRules.of(board)) {
-            final String story =
-                    breach.rule() == StoryRules.Rule.ISSUE_IN_NO_STORY ? null : breach.item();
-            groups.computeIfAbsent(new Key(breach.rule(), story), k -> new ArrayList<>())
-                    .add(breach);
+            final StoryRules.Rule rule = breach.rule();
+            final String story = rule.ofStory() ? breach.item() : null;
+            final String issue =
+                    rule.ofStory() || rule == StoryRules.Rule.ISSUE_IN_NO_STORY
+                            ? null
+                            : breach.item();
+            groups.computeIfAbsent(new Key(rule, story, issue), k -> new ArrayList<>()).add(breach);
         }
         final List<Breach> answer = new ArrayList<>();
         groups.forEach(

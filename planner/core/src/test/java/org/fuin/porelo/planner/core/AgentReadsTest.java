@@ -431,6 +431,25 @@ class AgentReadsTest {
     }
 
     @Test
+    void anIssuesOwnBreachNamesNoStoryAndStandsAlone() {
+        // Harm: an agent looks for a story of the issue's id, or takes one issue's open sub-issue
+        // for another's.
+        final Board board =
+                board(
+                        List.of(story("ST1", "First", "Backlog", "High", "AB1", "AB2")),
+                        issue("AB1", "One", "Finished", "S", null, ""),
+                        sub("AB1.1", "AB1", "Backlog"),
+                        issue("AB2", "Two", "Finished", "S", null, ""),
+                        sub("AB2.1", "AB2", "Backlog"));
+        assertThat(AgentReads.breaches(board))
+                .as("each closed issue with its open sub-issue, in a breach of its own")
+                .extracting(b -> b.rule().spelled(), b -> b.story(), b -> b.issues())
+                .containsExactly(
+                        tuple("IssueClosedOverOpenSubIssue", null, List.of("AB1", "AB1.1")),
+                        tuple("IssueClosedOverOpenSubIssue", null, List.of("AB2", "AB2.1")));
+    }
+
+    @Test
     void aBoardThatBreaksNoRuleListsNoBreach() {
         final Board board =
                 board(

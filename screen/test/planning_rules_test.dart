@@ -121,6 +121,29 @@ void main() {
     );
   });
 
+  // Harm: a finished issue resting on open work looks done, since neither its row nor its story's card says otherwise.
+  testWidgets('an issue closed over open work is marked on its row and on the card of its story', (tester) async {
+    const words = 'PL2 is finished while its blocker PL1 is open.';
+    final json = _board(rules: false);
+    ((json['stories'] as List)[1] as Map<String, dynamic>)['issues'] = [_issue('PL2', 'Finished')];
+    json['rules'] = [
+      {'item': 'PL2', 'rule': 'IssueFinishedOverOpenBlocker', 'words': words},
+    ];
+    await _shown(tester, json);
+
+    String told(Finder mark) {
+      expect(mark, findsOneWidget, reason: 'the mark of the breach');
+      return tester.widget<Tooltip>(find.ancestor(of: mark, matching: find.byType(Tooltip)).first).message!;
+    }
+
+    expect(told(find.byKey(const Key('planning-rule ST2'))), words, reason: 'the closed card tells it');
+    expect(find.byKey(const Key('planning-rule ST1')), findsNothing, reason: 'the blocker’s story is sound');
+
+    await tester.tap(find.byKey(const Key('planning-expand ST2')));
+    await settle(tester);
+    expect(told(find.byKey(const Key('planning-rule-issue PL2'))), words, reason: 'the issue’s row tells it');
+  });
+
   // Harm: the breaches vanish when the story list is read again on an unchanged board, so a breach looks mended.
   testWidgets('a read of the story list at the same revision keeps the breaches the whole board named', (tester) async {
     final (_, plans) = await _shown(tester, _board());

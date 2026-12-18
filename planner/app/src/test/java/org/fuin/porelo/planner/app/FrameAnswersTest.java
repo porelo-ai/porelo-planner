@@ -274,6 +274,65 @@ class FrameAnswersTest {
         assertThat(frames.wholeAgain()).as("the sub-issue's move laid").isZero();
     }
 
+    // Harm: the item a warning stands on is not the one that changed: a blocker opened again, a
+    // sub-issue opened under its closed parent or an issue opened under its finished story leaves
+    // the window without the warning, or shows it on after it was set right, until a reconnect.
+    @Test
+    void aChangedIssueBringsAndTakesTheWarningsOfWhatRestsOnIt() throws IOException {
+        story(1, "Low", 10);
+        finished(1);
+        issue(10, "Finished", null, List.of(), null, null);
+        issue(20, "Finished", null, List.of(REPOSITORY + "#10"), null, null);
+        issue(30, "Finished", null, List.of(), null, null);
+        issue(31, "Finished", REPOSITORY + "#30", List.of(), null, null);
+        final FrameAnswers frames = new FrameAnswers();
+        final BoardChanges laidSent = new BoardChanges();
+        final BoardChanges wholeSent = new BoardChanges();
+        final Captured laidStream = new Captured();
+        final Captured wholeStream = new Captured();
+        final Map<String, Runnable> changes = new LinkedHashMap<>();
+        final Map<String, List<String>> broken = new LinkedHashMap<>();
+        changes.put("the first board", () -> {});
+        broken.put("the first board", List.of());
+        changes.put("the blocker opened again", () -> move(10, "Backlog"));
+        broken.put(
+                "the blocker opened again",
+                List.of("#1 StoryFinishedOverOpenIssue", "#20 IssueFinishedOverOpenBlocker"));
+        changes.put("the sub-issue opened again", () -> move(31, "Idea"));
+        broken.put(
+                "the sub-issue opened again",
+                List.of(
+                        "#1 StoryFinishedOverOpenIssue",
+                        "#20 IssueFinishedOverOpenBlocker",
+                        "#30 IssueClosedOverOpenSubIssue"));
+        changes.put("the blocker finished", () -> move(10, "Finished"));
+        broken.put("the blocker finished", List.of("#30 IssueClosedOverOpenSubIssue"));
+        changes.put(
+                "the sub-issue taken to another parent", () -> reparent(31, REPOSITORY + "#10"));
+        broken.put(
+                "the sub-issue taken to another parent",
+                List.of("#1 StoryFinishedOverOpenIssue", "#10 IssueClosedOverOpenSubIssue"));
+        changes.put("the sub-issue off the board", () -> issues.remove(REPOSITORY + "#31"));
+        broken.put("the sub-issue off the board", List.of());
+        for (final Map.Entry<String, Runnable> change : changes.entrySet()) {
+            change.getValue().run();
+            final List<org.fuin.porelo.planner.app.answers.RuleBreach> rules =
+                    frame(frames, laidSent, wholeSent, laidStream, wholeStream, change.getKey())
+                            .board()
+                            .rules();
+            assertThat(java.util.Objects.requireNonNull(rules))
+                    .as("the warnings after %s", change.getKey())
+                    .extracting(
+                            breach ->
+                                    breach.item().substring(REPOSITORY.length())
+                                            + " "
+                                            + breach.rule().getValue())
+                    .containsExactlyElementsOf(
+                            java.util.Objects.requireNonNull(broken.get(change.getKey())));
+        }
+        assertThat(frames.wholeAgain()).as("each change laid, none mapped whole").isZero();
+    }
+
     /**
      * Maps the board as it stands both ways, checks the answers and what each stream sends equal,
      * and answers the laid answer.
@@ -341,6 +400,23 @@ class FrameAnswersTest {
         }
         final String id = REPOSITORY + "#" + number;
         stories.put(id, new Story(id, "Story " + number, "Idea", priority, null, ids, "", null));
+    }
+
+    /** Finishes the story, its issues as they are. */
+    private void finished(final int number) {
+        final String id = REPOSITORY + "#" + number;
+        final Story was = java.util.Objects.requireNonNull(stories.get(id));
+        stories.put(
+                id,
+                new Story(
+                        id,
+                        was.title(),
+                        "Finished",
+                        was.priority(),
+                        was.size(),
+                        was.issues(),
+                        was.description(),
+                        was.link()));
     }
 
     /** The story as one that does not know all the issues its head names. */

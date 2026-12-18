@@ -32,7 +32,7 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
     board.snapshot?.revision,
     board.pendingPriorities[story.id],
     board.priorityUnavailable(story.id),
-    board.rulesOf(story.id).join('\n'),
+    _rules(board, story).join('\n'),
     board.saving,
     board.live,
     board.takesMoves,
@@ -48,6 +48,12 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
   model.cards[story.id] = (inputs, card);
   return card;
 }
+
+/// What the story and its issues break of the stories' rules, so a closed card tells what its issue rows mark.
+List<String> _rules(ProjectBoard board, BoardStory story) => [
+  ...board.rulesOf(story.id),
+  for (final issue in story.issues) ...board.rulesOf(issue.id),
+];
 
 /// A story's card: its header with the marks, its title, its work, and its issues once opened.
 class StoryCard extends StatelessWidget {
@@ -173,6 +179,7 @@ class StoryCard extends StatelessWidget {
                             issue: issue,
                             noRunHere: model.places.noRunHere(issue),
                             refusal: board.refusalOf('issue ${issue.id}'),
+                            rules: board.rulesOf(issue.id),
                             onOpen: () => model.settings.onIssue(story.id, issue.id),
                             menu: planningIssueMenu(board, issue),
                             sizeBadge: sizeBadge(context, issue.size, key: 'planning-issue-size ${issue.id}'),
@@ -222,7 +229,7 @@ class _StoryHeader extends StatelessWidget {
       children: [
         Text(planningLine(story.id), style: theme.textTheme.labelMedium),
         priorityBadge(context, story.priority ?? ''),
-        ?planningRuleMark(board.rulesOf(story.id), key: Key('planning-rule ${story.id}')),
+        ?planningRuleMark(_rules(board, story), key: Key('planning-rule ${story.id}')),
         ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
         ?planningCorrectionOffer(
           board: board,

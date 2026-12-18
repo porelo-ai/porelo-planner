@@ -105,6 +105,7 @@ class BoardNoStoryCard extends StatelessWidget {
                     issue: issue,
                     noRunHere: noRunHere(issue),
                     refusal: board.refusalOf('issue ${issue.id}'),
+                    rules: board.rulesOf(issue.id),
                     onOpen: () => onIssue(issue.id),
                     sizeBadge: sizeBadge(issue),
                     menu: _menu(context, issue),

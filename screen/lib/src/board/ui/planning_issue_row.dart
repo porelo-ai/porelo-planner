@@ -16,6 +16,7 @@ class BoardIssueRow extends StatelessWidget {
     this.menu,
     this.refusal,
     this.correction,
+    this.rules = const [],
     super.key,
   });
 
@@ -39,6 +40,9 @@ class BoardIssueRow extends StatelessWidget {
 
   /// Why the issue's last move was refused, or null.
   final String? refusal;
+
+  /// What the issue breaks of the stories' rules, in the planner's words; empty when nothing.
+  final List<String> rules;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -67,6 +71,7 @@ class BoardIssueRow extends StatelessWidget {
         children: [
           if (issue.state.isNotEmpty) Text(planningShown(issue.state, multiline: false)),
           ?sizeBadge,
+          ?planningRuleMark(rules, key: Key('planning-rule-issue ${issue.id}')),
           ?planningWarningMark(issue.warnings, key: Key('planning-warned-issue ${issue.id}')),
           ?correction,
           if (issue.worker case final worker?) Text(planningWorker(worker)),
