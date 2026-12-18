@@ -11,7 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ItemResult;
-import org.fuin.porelo.planner.app.answers.Problem;
+import org.fuin.porelo.planner.app.answers.TrackerProblem;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -228,7 +228,7 @@ class BoardChangeServiceTest {
 
         final BatchSaved saved = apply(update("AB1", "Low", null));
 
-        final Problem refusal = saved.results().getFirst().refusal();
+        final TrackerProblem refusal = saved.results().getFirst().refusal();
         assertThat(refusal.title()).as("the refusal").isEqualTo("ItemChanged");
         assertThat(refusal.parameters().items())
                 .as("the item as the board holds it now")
@@ -268,7 +268,7 @@ class BoardChangeServiceTest {
                                         null),
                         new Caller("task:alpha:coord"));
 
-        final Problem refusal = saved.results().get(0).refusal();
+        final TrackerProblem refusal = saved.results().get(0).refusal();
         assertThat(refusal.title()).as("the closing item's refusal").isEqualTo("PersonOnly");
         assertThat(refusal.status()).isEqualTo(403);
         assertThat(refusal.parameters().item()).isEqualTo("AB1");

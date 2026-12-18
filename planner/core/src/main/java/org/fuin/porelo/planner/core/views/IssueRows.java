@@ -48,11 +48,6 @@ final class IssueRows {
                             Type.BOOLEAN,
                             false,
                             "Whether the issue stands before its story's state."),
-                    column(
-                            "atWork",
-                            Type.BOOLEAN,
-                            false,
-                            "Whether a task of a run you see works it now."),
                     column("labels", Type.LIST, false, "The issue's labels."));
 
     private IssueRows() {}
@@ -90,7 +85,6 @@ final class IssueRows {
                             lookup.minutesLeft().get(issue.id()),
                             lookup.openBlocker(issue),
                             behind.contains(issue.id()),
-                            lookup.atWork().contains(issue.id()),
                             List.copyOf(issue.labels())));
         }
         return rows;

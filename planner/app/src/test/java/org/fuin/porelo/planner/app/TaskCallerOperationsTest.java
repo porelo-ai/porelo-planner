@@ -189,6 +189,7 @@ class TaskCallerOperationsTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes, queues),
+                                RunOperations.over(projects, changes),
                                 new EditsController(service),
                                 new FieldsOfManyController(projects, changes, queues),
                                 new BoardChangeController(projects, changes, service))

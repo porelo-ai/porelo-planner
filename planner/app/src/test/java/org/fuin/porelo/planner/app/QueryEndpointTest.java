@@ -82,7 +82,9 @@ class QueryEndpointTest {
                                                 projects,
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())),
-                                new QueryController(projects, new TaskHelds(), records))
+                                new TrackerQueryController(new BoardReads(projects)),
+                                new PlanQueryController(
+                                        new PlanQueries(projects::work, new TaskHelds(), records)))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -158,13 +160,21 @@ class QueryEndpointTest {
         return askBody(body(text, null));
     }
 
-    // The shape an agent reads: columns, rows as arrays, the revision and generation, no next.
+    private org.springframework.test.web.servlet.ResultActions askPlansBody(final String json)
+            throws Exception {
+        return mvc.perform(
+                post("/projects/alpha/query/plans")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json));
+    }
+
+    // The shape an agent reads: columns, rows as arrays, the revision, no next.
     @Test
-    void anAnswerHoldsItsColumnsRowsRevisionAndGeneration() throws Exception {
+    void anAnswerHoldsItsColumnsRowsAndRevision() throws Exception {
         ask("SELECT id, state, size FROM issues WHERE state = 'Backlog' ORDER BY id")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value("c1"))
-                .andExpect(jsonPath("$.generation").value(0))
+                .andExpect(jsonPath("$.generation").doesNotExist())
                 .andExpect(jsonPath("$.view").value("issues"))
                 .andExpect(jsonPath("$.columns[0].name").value("id"))
                 .andExpect(jsonPath("$.columns[0].type").value("STRING"))
@@ -178,11 +188,10 @@ class QueryEndpointTest {
     // A cell keeps its JSON type: a number is a number, a list an array, a time its ISO text.
     @Test
     void cellsKeepTheirJsonTypes() throws Exception {
-        ask("SELECT id, minutesLeft, labels, atWork FROM issues WHERE id = 'own#1'")
+        ask("SELECT id, minutesLeft, labels FROM issues WHERE id = 'own#1'")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows[0][1]").doesNotExist())
-                .andExpect(jsonPath("$.rows[0][2].length()").value(0))
-                .andExpect(jsonPath("$.rows[0][3]").value(false));
+                .andExpect(jsonPath("$.rows[0][2].length()").value(0));
     }
 
     // Each refusal must come with its name, its status and the parameters that say where.
@@ -198,7 +207,7 @@ class QueryEndpointTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("UnknownView"))
                 .andExpect(jsonPath("$.parameters.view").value("nosuch"))
-                .andExpect(jsonPath("$.parameters.views.length()").value(11));
+                .andExpect(jsonPath("$.parameters.views.length()").value(4));
         ask("SELECT nosuch FROM issues")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("UnknownColumn"))
@@ -259,7 +268,7 @@ class QueryEndpointTest {
 
         silentMvc
                 .perform(
-                        post("/projects/alpha/query")
+                        post("/projects/alpha/query/plans")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(body("SELECT size FROM durations", null)))
                 .andExpect(status().isServiceUnavailable())
@@ -276,15 +285,15 @@ class QueryEndpointTest {
     // A cursor of another generation of the work must not be followed.
     @Test
     void theCursorKeyHoldsTheRevisionAndTheGeneration() {
-        assertThat(QueryController.cursorKey("c1", 1))
-                .isNotEqualTo(QueryController.cursorKey("c1", 2))
-                .isNotEqualTo(QueryController.cursorKey("c2", 1));
+        assertThat(PlanQueryController.cursorKey("c1", 1))
+                .isNotEqualTo(PlanQueryController.cursorKey("c1", 2))
+                .isNotEqualTo(PlanQueryController.cursorKey("c2", 1));
     }
 
     // The durations view reads Porelo's records; without Porelo it claims nothing.
     @Test
     void durationsAnswerNoRowsWithoutPorelo() throws Exception {
-        ask("SELECT repository, size FROM durations")
+        askPlansBody(body("SELECT repository, size FROM durations", null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows.length()").value(0))
                 .andExpect(jsonPath("$.columns.length()").value(2));
@@ -331,10 +340,77 @@ class QueryEndpointTest {
                 .andExpect(jsonPath("$.title").value("PageChanged"));
     }
 
-    // A cursor is the board's revision and the work's generation: a new generation at the same
-    // revision is a changed answer too.
+    /** A run whose row alone is larger than half a page. */
+    private static org.fuin.porelo.planner.core.work.Run run(final String id, final String story) {
+        return new org.fuin.porelo.planner.core.work.Run(
+                id,
+                null,
+                story,
+                "Review",
+                "UNATTENDED",
+                "x".repeat(40000),
+                "coordinator",
+                3,
+                List.of(),
+                List.of(),
+                "2026-11-01T10:00:00Z",
+                List.of(),
+                Map.of(),
+                false,
+                false,
+                null,
+                Map.of(),
+                List.of(),
+                List.of());
+    }
+
+    private boolean plant(final long generation) throws Exception {
+        return work.plant(
+                "alpha",
+                new org.fuin.porelo.planner.core.work.Snapshot(
+                        generation,
+                        Map.of(
+                                "own#900",
+                                run("00000000-0000-4000-8000-000000000001", "own#900"),
+                                "own#1",
+                                run("00000000-0000-4000-8000-000000000002", "own#1")),
+                        Map.of(),
+                        Map.of()));
+    }
+
+    // A cursor of the plans' side is the board's revision and the work's generation: a new
+    // generation at the same revision is a changed answer too.
     @Test
-    void aGenerationOfTheWorkChangedAtTheSameRevisionIsPageChanged() throws Exception {
+    void aGenerationOfTheWorkChangedAtTheSameRevisionIsPageChangedForThePlans() throws Exception {
+        assertThat(plant(1)).as("two runs, a page each").isTrue();
+        final String text = "SELECT id, comment FROM runs ORDER BY id";
+        final JsonNode page =
+                JSON.readTree(
+                        askPlansBody(body(text, null))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.generation").value(1))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
+        final String next = page.get("next").asString();
+        askPlansBody(body(text, next)).andExpect(status().isOk());
+
+        assertThat(plant(2)).as("the next generation of the work").isTrue();
+
+        askPlansBody(body(text, next))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("PageChanged"));
+        askPlansBody(body(text, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value("c1"))
+                .andExpect(jsonPath("$.generation").value(2));
+    }
+
+    // A run's change leaves the board as it was, so a question about the board goes on at its
+    // cursor.
+    @Test
+    void aRunsChangeLeavesACursorOfTheBoardValidAndTheAnswerNamesNoGeneration() throws Exception {
+        // Harm: an agent that pages through the issues starts anew with each step of any run.
         current = board(3000, "c1");
         final String text = "SELECT id, title FROM issues ORDER BY id";
         final JsonNode page =
@@ -344,7 +420,6 @@ class QueryEndpointTest {
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString());
-        final String next = page.get("next").asString();
         assertThat(
                         work.plant(
                                 "alpha",
@@ -353,13 +428,47 @@ class QueryEndpointTest {
                 .as("the record of the project is replaced by one of the next generation")
                 .isTrue();
 
-        askBody(body(text, next))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.title").value("PageChanged"));
-        askBody(body(text, null))
+        askBody(body(text, page.get("next").asString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value("c1"))
-                .andExpect(jsonPath("$.generation").value(1));
+                .andExpect(jsonPath("$.generation").doesNotExist());
+    }
+
+    // Each side answers its own views alone, and a refused question names those it may ask.
+    @Test
+    void aViewOfThePlansIsUnknownToTheBoardAndTheRefusalListsTheBoardsViews() throws Exception {
+        // Harm: a question about the board that reads the runs ties both sides together again.
+        for (final String view :
+                List.of(
+                        "runs",
+                        "runIssues",
+                        "offers",
+                        "plan",
+                        "placements",
+                        "planEvents",
+                        "durations")) {
+            ask("SHOW COLUMNS FROM " + view)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.title").value("UnknownView"))
+                    .andExpect(jsonPath("$.parameters.view").value(view))
+                    .andExpect(
+                            jsonPath(
+                                    "$.parameters.views",
+                                    org.hamcrest.Matchers.contains(
+                                            "issues", "stories", "blockers", "breaches")));
+        }
+    }
+
+    @Test
+    void aViewOfTheBoardIsUnknownToThePlansAndTheRefusalListsThePlansViews() throws Exception {
+        // Harm: a caller asks the plans for the board and reads an answer tied to each run's step.
+        for (final String view : List.of("issues", "stories", "blockers", "breaches")) {
+            askPlansBody(body("SHOW COLUMNS FROM " + view, null))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.title").value("UnknownView"))
+                    .andExpect(jsonPath("$.parameters.views.length()").value(7))
+                    .andExpect(jsonPath("$.parameters.views[0]").value("runs"));
+        }
     }
 
     // A time is its ISO-8601 text; a number is a number and a list an array, in the same row.
@@ -398,12 +507,12 @@ class QueryEndpointTest {
                 .andExpect(jsonPath("$.rows[0][3][1]").value("own#2"));
     }
 
-    // The controller itself states a time as text, whatever the mapper would write of an instant.
+    // The answer itself states a time as text, whatever the mapper would write of an instant.
     @Test
     void aRowsInstantIsItsIsoTextAndEveryOtherCellStaysAsItIs() {
         final List<@Nullable Object> list = List.of("a", "b");
         final List<@Nullable Object> cells =
-                QueryController.cells(
+                QueryCalls.cells(
                         java.util.Arrays.asList(
                                 java.time.Instant.parse("2026-11-01T10:00:00Z"),
                                 7L,

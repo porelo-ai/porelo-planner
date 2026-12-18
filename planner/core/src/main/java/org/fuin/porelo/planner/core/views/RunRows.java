@@ -59,9 +59,9 @@ final class RunRows {
 
     private RunRows() {}
 
-    static List<Run> seen(final Lookup lookup) {
-        return lookup.snapshot.runs().values().stream()
-                .filter(lookup.visibility::sees)
+    static List<Run> seen(final RunLookup lookup) {
+        return lookup.snapshot().runs().values().stream()
+                .filter(lookup.visibility()::sees)
                 .sorted(
                         Comparator.comparing(
                                         (Run run) -> Rows.time(run.since()),
@@ -71,14 +71,14 @@ final class RunRows {
                 .toList();
     }
 
-    static View view(final Lookup lookup, final Held held) {
+    static View view(final RunLookup lookup, final Held held) {
         return new View("runs", "The runs of work you see.", COLUMNS, () -> rows(lookup, held));
     }
 
-    private static List<@Nullable Object[]> rows(final Lookup lookup, final Held held) {
+    private static List<@Nullable Object[]> rows(final RunLookup lookup, final Held held) {
         final List<@Nullable Object[]> rows = Rows.list();
         for (final Run run : seen(lookup)) {
-            final boolean owned = lookup.visibility.owns(run);
+            final boolean owned = lookup.visibility().owns(run);
             rows.add(
                     Rows.row(
                             run.id(),

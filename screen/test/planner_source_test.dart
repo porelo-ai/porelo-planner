@@ -392,11 +392,11 @@ void main() {
     },
   );
 
-  test('the durations are asked of the planner\'s model page by page and read by repository and size', () async {
+  test('the durations are asked of the planner\'s plans page by page and read by repository and size', () async {
     // Harm: the p80 marks ask a question the planner refuses, or read only a first page.
     final (planner, source) = await _started();
     var page = 0;
-    planner.routes['POST /projects/demo/query'] = () => _Reply(200, {
+    planner.routes['POST /projects/demo/query/plans'] = () => _Reply(200, {
       'columns': [
         {'name': 'repository', 'type': 'STRING', 'nullable': true},
         {'name': 'size', 'type': 'STRING', 'nullable': false},
@@ -1163,9 +1163,9 @@ void main() {
     await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', 'S', _seen, worker: IssueWorker.manual);
     expect(jsonDecode(planner.calls.last.body)['size'], 'S', reason: 'a known size is sent');
     expect(jsonDecode(planner.calls.last.body)['worker'], 'MANUAL', reason: 'a person chosen is sent');
-    // Harm: the proposing task's name lost on the way, or an empty member the planner refuses.
-    await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, _seen, task: 't-7.2');
-    expect(jsonDecode(planner.calls.last.body)['task'], 't-7.2', reason: 'the task that proposed it is named');
+    // Harm: the proposing caller's name lost on the way, or an empty member the planner refuses.
+    await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, _seen, proposedBy: 't-7.2');
+    expect(jsonDecode(planner.calls.last.body)['proposedBy'], 't-7.2', reason: 'the caller that proposed it is named');
     // Harm: a warned line written unconfirmed, or a confirmation sent the person never gave.
     expect(jsonDecode(planner.calls.last.body), isNot(contains('confirm')), reason: 'unconfirmed sends no confirm');
     await source.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, _seen, confirm: true);

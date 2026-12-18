@@ -171,7 +171,7 @@ final class BoardChangeRequests {
     static Change change(final HttpServletRequest request, final Supplier<Board> board) {
         final JsonNode body;
         try {
-            body = WorkRequests.read(request, AccessFilter.MOST_LARGE_BODY);
+            body = RequestBodies.read(request, AccessFilter.MOST_LARGE_BODY);
         } catch (final WorkRefusal invalid) {
             throw refused("", "The body is not one JSON object of its size.");
         }

@@ -1,0 +1,153 @@
+package org.fuin.porelo.planner.app;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
+import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.planner.app.answers.ReadingReply;
+import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
+import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
+import org.fuin.porelo.planner.app.answers.StoryWorkReply;
+import org.fuin.porelo.planner.app.answers.TaskEventReply;
+import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.WorkInputs;
+import org.fuin.porelo.planner.store.Ids;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Serves the runs' operations as {@code openapi/planner.yaml} describes them: what is offered and
+ * started for a story, a discussion or a reading, and what its tasks report.
+ */
+@RestController
+public class StoryWorkController {
+
+    private final BoardService boardService;
+
+    private final WorkService work;
+
+    /**
+     * Makes the controller.
+     *
+     * @param boardService writes the person's findings a start names
+     * @param work the runs' use cases
+     */
+    public StoryWorkController(final BoardService boardService, final WorkService work) {
+        this.boardService = boardService;
+        this.work = work;
+    }
+
+    /**
+     * Offers one task that discusses an idea over every repository of the project and starts it;
+     * the reports of the task started with the offer are read and its idea saved, and nothing is
+     * saved or announced on the board.
+     */
+    @PostMapping("/projects/{project}/ideas/discussion")
+    public IdeaDiscussionStarted discussIdea(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        final PlanRequests.Discussion idea = PlanRequests.idea(RequestBodies.read(request));
+        return work.discussIdea(name, idea.idea(), idea.confirm(), idea.agent(), idea.model());
+    }
+
+    /** Computes the proposal from one board without starting or recording work. */
+    @PostMapping("/projects/{project}/stories/{story}/proposal")
+    public StoryWorkProposal proposeStoryWork(
+            @PathVariable("project") final String project,
+            @PathVariable("story") final String id,
+            final HttpServletRequest request) {
+        final String checked = BoardController.storyId(project, id);
+        final PlanRequests.Proposal body = PlanRequests.proposal(RequestBodies.read(request));
+        return work.proposeStoryWork(BoardController.name(project), checked, body);
+    }
+
+    /**
+     * Answers the validated offers and what became of their starts, leaving board state and
+     * revision alone.
+     */
+    @PostMapping("/projects/{project}/stories/{story}/work")
+    public StoryWorkOrder orderStoryWork(
+            @PathVariable("project") final String project,
+            @PathVariable("story") final String id,
+            final HttpServletRequest request) {
+        final String checked = BoardController.storyId(project, id);
+        final JsonNode json = RequestBodies.read(request);
+        return work.orderStoryWork(
+                BoardController.name(project),
+                checked,
+                () -> {
+                    final WorkService.StartBody body = PlanRequests.startBody(json);
+                    if (!project.equals(body.request().project())
+                            || !checked.equals(body.request().story())) {
+                        throw WorkRefusal.invalidSettings();
+                    }
+                    return body;
+                },
+                (given, named, issue, seen, edit) ->
+                        // The person wrote the findings in the start's own field, which confirms
+                        // them.
+                        boardService.setText(given, named, issue, seen, edit, true));
+    }
+
+    /** Records a report against its saved offer and answers still-valid next Start arguments. */
+    @PostMapping("/projects/{project}/tasks/{task}/events")
+    public TaskEventReply taskEvent(
+            @PathVariable("project") final String project,
+            @PathVariable("task") final String task,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        final Report report = PlanRequests.event(RequestBodies.read(request, 131072));
+        WorkInputs.checkedReport(task, report);
+        // An end waits for the result Porelo holds, which the planner takes itself first.
+        if ((report.event() == Event.ENDED || report.event() == Event.STOPPED)
+                && work.resultAwaited(name, report.offer())) {
+            throw WorkRefusal.eventConflict(
+                    task,
+                    report.event().name(),
+                    "The planner takes this task's end after it has taken the task's result.");
+        }
+        return work.taskEvent(name, task, report);
+    }
+
+    /** Reads every run of the project at work or asking the person, in one answer. */
+    @GetMapping("/projects/{project}/work")
+    public ProjectWorkReply getProjectWork(@PathVariable("project") final String project) {
+        return work.getProjectWork(BoardController.name(project));
+    }
+
+    /** Reads the current run, preserving null when no local record exists. */
+    @GetMapping("/projects/{project}/stories/{story}/work")
+    public StoryWorkReply getStoryWork(
+            @PathVariable("project") final String project,
+            @PathVariable("story") final String story) {
+        final String checked = BoardController.storyId(project, story);
+        return work.getStoryWork(BoardController.name(project), checked);
+    }
+
+    /** Cancels follow-ups while leaving active tasks for the window to stop and report. */
+    @PostMapping("/projects/{project}/stories/{story}/work/stop")
+    public StoryWorkReply stopStoryWork(
+            @PathVariable("project") final String project,
+            @PathVariable("story") final String story,
+            final HttpServletRequest request) {
+        final String checked = BoardController.storyId(project, story);
+        final String run = PlanRequests.stop(request);
+        return work.stopStoryWork(BoardController.name(project), checked, run);
+    }
+
+    /** Applies a choice to the exact stopped reading the window saw. */
+    @PostMapping("/projects/{project}/issues/{issue}/reading")
+    public ReadingReply chooseReading(
+            @PathVariable("project") final String project,
+            @PathVariable("issue") final String issue,
+            final HttpServletRequest request) {
+        final String checked = BoardController.checked(project, () -> Ids.issue(issue), "issue");
+        final PlanRequests.ReadingRequest body = PlanRequests.reading(RequestBodies.read(request));
+        BoardController.storyId(project, body.story());
+        return work.chooseReading(BoardController.name(project), checked, body);
+    }
+}

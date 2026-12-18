@@ -9,7 +9,7 @@ import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.CorrectionPreview;
 import org.fuin.porelo.planner.app.answers.CorrectionSaved;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
-import org.fuin.porelo.planner.app.answers.Problem;
+import org.fuin.porelo.planner.app.answers.TrackerProblem;
 import org.fuin.porelo.planner.core.Corrections;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
@@ -116,7 +116,7 @@ public class BoardService {
          * @throws RuntimeException the refusal itself when it is none of the rules' or the
          *     planner's refusals, so a fault is never answered as an item's refusal
          */
-        Problem refused(RuntimeException refusal);
+        TrackerProblem refused(RuntimeException refusal);
 
         /**
          * Answers an item the store refused or failed.
@@ -124,7 +124,7 @@ public class BoardService {
          * @param failure the store's refusal
          * @return the problem
          */
-        Problem failed(StoreException failure);
+        TrackerProblem failed(StoreException failure);
 
         /**
          * Answers an item the store refused or failed, an ItemChanged refusal showing the items it
@@ -134,7 +134,7 @@ public class BoardService {
          * @param changed the items an ItemChanged refusal names, as the board holds them now
          * @return the problem
          */
-        Problem failed(
+        TrackerProblem failed(
                 StoreException failure,
                 Function<StoreException.Changed, List<ChangedItem>> changed);
 
@@ -147,7 +147,8 @@ public class BoardService {
          * @param failure the refusal of the step that failed
          * @return the problem
          */
-        Problem partlySaved(String issue, String repository, List<String> steps, Problem failure);
+        TrackerProblem partlySaved(
+                String issue, String repository, List<String> steps, TrackerProblem failure);
     }
 
     /**
@@ -556,8 +557,8 @@ public class BoardService {
 
     /**
      * Adds an issue with its requested placement, as {@link #addIssue(String,
-     * WorkRequests.IssueRequest)} does, and tells the project's windows of it. A task's new issue
-     * in a closed state is refused as PersonOnly before anything else is judged.
+     * TrackerRequests.IssueRequest)} does, and tells the project's windows of it. A task's new
+     * issue in a closed state is refused as PersonOnly before anything else is judged.
      *
      * @param name the project's checked name
      * @param body the new issue
@@ -565,7 +566,7 @@ public class BoardService {
      * @return the new issue's id and the board after the save
      */
     public AddedIssue createIssue(
-            final String name, final WorkRequests.IssueRequest body, final Caller caller) {
+            final String name, final TrackerRequests.IssueRequest body, final Caller caller) {
         return creation.createIssue(name, body, caller);
     }
 
@@ -578,7 +579,7 @@ public class BoardService {
      * @return the revision after the save, unchanged when the issue had that worker already
      */
     public BoardService.Saved setWorker(
-            final String name, final String issue, final WorkRequests.WorkerRequest body) {
+            final String name, final String issue, final TrackerRequests.WorkerRequest body) {
         return edits.setWorker(name, issue, body);
     }
 
@@ -594,7 +595,7 @@ public class BoardService {
      * @return the revision after the save, unchanged when the story had that priority already
      */
     public PrioritySaved setPriority(
-            final String name, final String story, final WorkRequests.PriorityRequest body) {
+            final String name, final String story, final TrackerRequests.PriorityRequest body) {
         return edits.setPriority(name, story, body);
     }
 
@@ -672,7 +673,7 @@ public class BoardService {
      * @param body the new issue
      * @return the new issue's id and the board after the save
      */
-    AddedIssue addIssue(final String name, final WorkRequests.IssueRequest body) {
+    AddedIssue addIssue(final String name, final TrackerRequests.IssueRequest body) {
         return creation.addIssue(name, body);
     }
 
@@ -692,7 +693,7 @@ public class BoardService {
     AddedIssue addIssue(
             final String name,
             final Projects.Given given,
-            final WorkRequests.IssueRequest body,
+            final TrackerRequests.IssueRequest body,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,
             final java.util.function.Consumer<String> told) {

@@ -403,7 +403,9 @@ public final class AccessFilter implements Filter {
         problem.put("title", name);
         problem.put("status", status);
         problem.put("detail", detail);
-        problem.put("parameters", parameters);
+        if (!parameters.isEmpty()) {
+            problem.put("parameters", parameters);
+        }
         final byte[] bytes = JSON.writeValueAsBytes(problem);
         // Set, never sendError: that would hand the call on to Spring's error page.
         response.setStatus(status);

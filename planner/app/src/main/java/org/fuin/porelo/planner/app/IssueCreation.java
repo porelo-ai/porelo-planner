@@ -63,8 +63,8 @@ public class IssueCreation {
 
     /**
      * Adds an issue with its requested placement, as {@link #addIssue(String,
-     * WorkRequests.IssueRequest)} does, and tells the project's windows of it. A task's new issue
-     * in a closed state is refused as PersonOnly before anything else is judged.
+     * TrackerRequests.IssueRequest)} does, and tells the project's windows of it. A task's new
+     * issue in a closed state is refused as PersonOnly before anything else is judged.
      *
      * @param name the project's checked name
      * @param body the new issue
@@ -72,7 +72,7 @@ public class IssueCreation {
      * @return the new issue's id and the board after the save
      */
     public AddedIssue createIssue(
-            final String name, final WorkRequests.IssueRequest body, final Caller caller) {
+            final String name, final TrackerRequests.IssueRequest body, final Caller caller) {
         try {
             if (caller.principal() != null) {
                 final Refusal refused =
@@ -100,7 +100,7 @@ public class IssueCreation {
      * @param body the new issue
      * @return the new issue's id and the board after the save
      */
-    AddedIssue addIssue(final String name, final WorkRequests.IssueRequest body) {
+    AddedIssue addIssue(final String name, final TrackerRequests.IssueRequest body) {
         if (body.seen() == null) {
             // The body is judged before the project is looked up, as ever.
             throw NewIssues.refused("seen", "The body names no versions seen.");
@@ -124,7 +124,7 @@ public class IssueCreation {
     AddedIssue addIssue(
             final String name,
             final Projects.Given given,
-            final WorkRequests.IssueRequest body,
+            final TrackerRequests.IssueRequest body,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,
             final java.util.function.Consumer<String> told) {
@@ -160,7 +160,7 @@ public class IssueCreation {
             final String name,
             final PlanningStore store,
             final Basis seen,
-            final WorkRequests.IssueRequest body,
+            final TrackerRequests.IssueRequest body,
             final Moves.Runs runs,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,
@@ -174,7 +174,7 @@ public class IssueCreation {
                         body.mustBeTrue(),
                         body.size(),
                         body.worker(),
-                        body.task());
+                        body.proposedBy());
         // The title and What must be true are judged as they are made, before anything is written.
         BoardTextChecks.judge(BoardTextChecks.newIssue(issue), textConfirmed);
         if (!parts.isEmpty()) {
@@ -213,7 +213,7 @@ public class IssueCreation {
                         issue.mustBeTrue(),
                         issue.size(),
                         issue.worker(),
-                        issue.task(),
+                        issue.proposedBy(),
                         priority,
                         story,
                         createsInState ? state : null,

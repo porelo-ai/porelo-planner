@@ -59,7 +59,7 @@ final class DurationRows {
 
     private DurationRows() {}
 
-    static View view(final Lookup lookup, final Records records) {
+    static View view(final RunLookup lookup, final Records records) {
         return new View(
                 "durations",
                 "The minutes a repository's finished issues of each size took, from Porelo's task records.",
@@ -67,10 +67,10 @@ final class DurationRows {
                 () -> rows(lookup, records));
     }
 
-    private static List<@Nullable Object[]> rows(final Lookup lookup, final Records records) {
+    private static List<@Nullable Object[]> rows(final RunLookup lookup, final Records records) {
         final Map<String, Map<String, List<Double>>> samples;
         try {
-            samples = Velocity.samples(records.read(), lookup.board);
+            samples = Velocity.samples(records.read(), lookup.board());
         } catch (final TaskRecords.Unanswered unanswered) {
             throw QueryRefusal.viewUnavailable(
                     "durations", String.valueOf(unanswered.getMessage()));

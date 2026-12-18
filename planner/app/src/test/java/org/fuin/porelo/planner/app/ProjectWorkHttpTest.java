@@ -99,6 +99,14 @@ class ProjectWorkHttpTest {
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT),
+                                        service),
+                                new StoryWorkController(
+                                        BoardService.of(
+                                                projects,
+                                                changes,
+                                                CommandQueues.DIRECT,
+                                                Problems.ITEMS,
+                                                CallBudget.DEFAULT),
                                         service))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
@@ -820,7 +828,7 @@ class ProjectWorkHttpTest {
                 story,
                 () ->
                         new WorkService.StartBody(
-                                new WorkRequests.Request(
+                                new PlanRequests.Request(
                                         "project",
                                         story,
                                         "Building",

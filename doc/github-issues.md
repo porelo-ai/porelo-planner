@@ -311,7 +311,8 @@ Every other item a person edited into something the board cannot hold is shown, 
   repositories, every field and option it sets and each body, so what the project cannot hold is refused with nothing
   made.
 - **New issue:** A new issue is made in its repository with *What must be true* as the lead's paragraph followed by the
-  task that proposed it, or, for a text of several paragraphs, as a section of its own below the task's paragraph, with
+  caller that proposed it (`proposedBy`), or, for a text of several paragraphs, as a section of its own below the
+  caller's paragraph, with
   its `Priority` (Medium, or the idea's priority); it is added to the project, and given the workflow's first state in
   `Status`, its `Size` when given, `Worker` and the `Rank` after the last issue of that priority.
 - **Rejected text:** A *What must be true* holding a heading of the first or second level or leaving a code block open

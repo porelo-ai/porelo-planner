@@ -587,7 +587,7 @@ class MockModeTest {
                         call(
                                         runtime,
                                         "POST",
-                                        "/projects/any/query",
+                                        "/projects/any/query/plans",
                                         "{\"text\": \"SELECT repository, size FROM durations\"}")
                                 .body());
         assertThat(durations.path("rows").size()).as("no Porelo, no durations").isZero();

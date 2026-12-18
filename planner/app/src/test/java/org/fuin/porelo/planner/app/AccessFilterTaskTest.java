@@ -197,6 +197,9 @@ class AccessFilterTaskTest {
                 .isEqualTo("urn:porelo-planner:NotForAgents");
         assertThat(chain.bodies).isEmpty();
         assertThat(asked).as("Porelo never asked").isEmpty();
+        assertThat(problem(response).has("parameters"))
+                .as("the description gives this refusal no parameters")
+                .isFalse();
         assertThat(new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
                 .as("the body left unread")
                 .isEqualTo(sent.get("body").asString());
@@ -386,6 +389,9 @@ class AccessFilterTaskTest {
             assertThat(busy.getHeader("Retry-After")).isEqualTo("1");
             assertThat(problem(busy).get("type").asString())
                     .isEqualTo("urn:porelo-planner:VerifierBusy");
+            assertThat(problem(busy).has("parameters"))
+                    .as("the description gives this refusal no parameters")
+                    .isFalse();
 
             final MockHttpServletRequest window = new MockHttpServletRequest("GET", "/health");
             window.addHeader("Host", "localhost");

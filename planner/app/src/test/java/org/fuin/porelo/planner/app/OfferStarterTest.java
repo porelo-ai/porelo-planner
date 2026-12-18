@@ -134,7 +134,7 @@ class OfferStarterTest {
                 "ST1",
                 () ->
                         new WorkService.StartBody(
-                                new WorkRequests.Request(
+                                new PlanRequests.Request(
                                         "project",
                                         "ST1",
                                         "Building",
@@ -800,7 +800,7 @@ class OfferStarterTest {
                     "ST1",
                     () ->
                             new WorkService.StartBody(
-                                    new WorkRequests.Request(
+                                    new PlanRequests.Request(
                                             "project",
                                             "ST1",
                                             "Building",

@@ -31,6 +31,9 @@ class SaveHoldsTest {
         }
         assertThat(openDuring("GET", "/projects/alpha/board")).as("GET").isFalse();
         assertThat(openDuring("POST", "/projects/alpha/query")).as("a question").isFalse();
+        assertThat(openDuring("POST", "/projects/alpha/query/plans"))
+                .as("a question about the plans")
+                .isFalse();
     }
 
     @Test

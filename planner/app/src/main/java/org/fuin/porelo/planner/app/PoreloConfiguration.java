@@ -163,7 +163,7 @@ public class PoreloConfiguration {
                         new PoreloTaskLook(new PoreloTaskRecords(calls, factors)),
                         new ResultTaking(
                                 new PoreloTaskResults(calls),
-                                WorkRequests::resultFromBytes,
+                                PlanRequests::resultFromBytes,
                                 work::takeStageResult),
                         factors);
         work.owingStops(follower::changed);

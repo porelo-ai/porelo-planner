@@ -595,6 +595,20 @@ public class StoreConfiguration {
     }
 
     /**
+     * The questions over the plans and runs.
+     *
+     * @param projects the projects the planner plans
+     * @param helds the held items of the tasks, as the place watch read them
+     * @param records Porelo's records of the project's tasks
+     * @return the reads
+     */
+    @Bean
+    PlanQueries planQueries(
+            final Projects projects, final TaskHelds helds, final QueryRecords records) {
+        return new PlanQueries(projects::work, helds, records);
+    }
+
+    /**
      * Porelo's records of a project's tasks, which the list of every plan sums each plan's tokens
      * from; in the mock mode none, as its plans are fixed.
      *

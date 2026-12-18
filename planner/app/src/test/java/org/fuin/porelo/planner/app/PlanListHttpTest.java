@@ -153,6 +153,7 @@ class PlanListHttpTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
+                                RunOperations.over(projects, changes),
                                 new PlanListController(
                                         new PlanListService(
                                                 projects,

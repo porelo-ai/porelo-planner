@@ -6,7 +6,6 @@ import java.util.List;
 import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Query;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.junit.jupiter.api.Test;
 
 /** The typical questions over a board of 2,000 issues and 330 stories stay far from slow. */
@@ -27,20 +26,7 @@ class LargeBoardTest {
     // seconds of waiting; the bound is generous, so only such a scan fails it.
     @Test
     void theTypicalQuestionsAnswerWellInsideAFewHundredMilliseconds() {
-        final Catalog catalog =
-                ModelViews.of(
-                        Fakes.large(2000, 330),
-                        new Snapshot(
-                                1,
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of()),
-                        new Caller("me", true),
-                        run -> "me",
-                        task -> null,
-                        List::of);
+        final Catalog catalog = TrackerViews.of(Fakes.large(2000, 330));
         for (final String text : TYPICAL) {
             final long start = System.nanoTime();
             final Answer answer = Query.answer(text, catalog);
@@ -58,20 +44,7 @@ class LargeBoardTest {
     // quadratic; on twenty thousand issues it takes seconds where one pass takes milliseconds.
     @Test
     void theStoriesViewOfATwentyThousandIssueBoardIsBuiltInOnePass() {
-        final Catalog catalog =
-                ModelViews.of(
-                        Fakes.large(20000, 3300),
-                        new Snapshot(
-                                1,
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                java.util.Map.of()),
-                        new Caller("me", true),
-                        run -> "me",
-                        task -> null,
-                        List::of);
+        final Catalog catalog = TrackerViews.of(Fakes.large(20000, 3300));
         final long start = System.nanoTime();
         final Answer answer = Query.answer("SELECT id, issueCount FROM stories", catalog);
         final long millis = (System.nanoTime() - start) / 1_000_000;

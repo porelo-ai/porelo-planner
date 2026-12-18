@@ -12,7 +12,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.app.answers.ItemResult;
-import org.fuin.porelo.planner.app.answers.Problem;
+import org.fuin.porelo.planner.app.answers.TrackerProblem;
 import org.fuin.porelo.planner.core.BoardChanges;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.MoveIssues;
@@ -331,7 +331,7 @@ public class BoardChangeService {
                                 edits.addIssue(
                                         name,
                                         given,
-                                        new WorkRequests.IssueRequest(
+                                        new TrackerRequests.IssueRequest(
                                                 item.repository(),
                                                 item.title(),
                                                 mustBeTrue,
@@ -700,7 +700,7 @@ public class BoardChangeService {
                                         // update stands already beside the stages.
                                         Map.of(issue, List.copyOf(outcome.stands))));
         final ItemResult moved = batch.answer().results().get(0);
-        final @Nullable Problem refusal = moved.refusal();
+        final @Nullable TrackerProblem refusal = moved.refusal();
         if (refusal != null) {
             // A move refused before any stage wrote nothing, so the version an earlier step
             // gave stands; one that wrote a stage left the issue and its stories changed.
@@ -838,7 +838,7 @@ public class BoardChangeService {
         private final Map<String, String> versions = new java.util.TreeMap<>();
 
         /** The refusal of a store that cannot be reached or is busy, which the later items get. */
-        private @Nullable Problem stopped;
+        private @Nullable TrackerProblem stopped;
 
         Call(
                 final String project,
@@ -898,7 +898,7 @@ public class BoardChangeService {
         private final List<String> stands = new ArrayList<>();
         private final List<String> raised = new ArrayList<>();
         private @Nullable String state;
-        private @Nullable Problem problem;
+        private @Nullable TrackerProblem problem;
 
         Outcome(
                 final Call call,
@@ -952,7 +952,7 @@ public class BoardChangeService {
             if (problem != null) {
                 return;
             }
-            final @Nullable Problem stopped = call.stopped;
+            final @Nullable TrackerProblem stopped = call.stopped;
             if (stopped != null) {
                 refuse(stopped);
                 return;
@@ -969,7 +969,7 @@ public class BoardChangeService {
          * planner's refusals is the call's own and goes on.
          */
         void fail(final RuntimeException failure) {
-            final Problem answer;
+            final TrackerProblem answer;
             if (failure instanceof StoreException.NotSavable notSavable) {
                 answer =
                         call.problems.refused(
@@ -1001,16 +1001,16 @@ public class BoardChangeService {
          * Refuses the item; a changed issue some step of which wrote already is refused as
          * PartlySaved, never silently. A new issue that stands shows its id beside its refusal.
          */
-        void refuse(final Problem refusal) {
+        void refuse(final TrackerProblem refusal) {
             refuse(refusal, true);
         }
 
         /**
-         * Refuses the item as {@link #refuse(Problem)} does; a refusal of a move through stages
-         * that is PartlySaved names the steps of the item already, one of a step that failed does
-         * not.
+         * Refuses the item as {@link #refuse(TrackerProblem)} does; a refusal of a move through
+         * stages that is PartlySaved names the steps of the item already, one of a step that failed
+         * does not.
          */
-        private void refuse(final Problem refusal, final boolean named) {
+        private void refuse(final TrackerProblem refusal, final boolean named) {
             problem =
                     stands.isEmpty()
                                     || key != null
@@ -1022,7 +1022,7 @@ public class BoardChangeService {
 
         /** Answers the final version only for an item whose change was not refused. */
         ItemResult result(final Map<String, String> versions) {
-            final @Nullable Problem refused = problem;
+            final @Nullable TrackerProblem refused = problem;
             if (refused != null) {
                 return new ItemResult(
                         item, key, ItemResult.OutcomeEnum.REFUSED, null, null, null, refused);

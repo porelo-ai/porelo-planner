@@ -43,7 +43,7 @@ class _HeldSource extends _Source {
     String? size,
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   }) async {
     await answer.future;
@@ -55,7 +55,7 @@ class _HeldSource extends _Source {
       size,
       seen,
       worker: worker,
-      task: task,
+      proposedBy: proposedBy,
       confirm: confirm,
     );
   }
@@ -121,7 +121,7 @@ class _WarningSource extends _Source {
     String? size,
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   }) {
     if (!confirm) {
@@ -141,7 +141,7 @@ class _WarningSource extends _Source {
       size,
       seen,
       worker: worker,
-      task: task,
+      proposedBy: proposedBy,
       confirm: confirm,
     );
   }

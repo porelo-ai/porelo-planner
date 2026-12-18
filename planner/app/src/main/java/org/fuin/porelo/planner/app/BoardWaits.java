@@ -7,6 +7,7 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.List;
 import org.fuin.porelo.planner.store.PlanningStore;
 
 /**
@@ -16,8 +17,8 @@ import org.fuin.porelo.planner.store.PlanningStore;
  */
 public final class BoardWaits implements Filter {
 
-    /** The one call that changes nothing yet is sent as a POST: the agents' question. */
-    private static final String QUERY = "/query";
+    /** The calls that change nothing yet are sent as a POST: the agents' questions. */
+    private static final List<String> QUERIES = List.of("/query", "/query/plans");
 
     @Override
     public void doFilter(
@@ -43,7 +44,8 @@ public final class BoardWaits implements Filter {
     }
 
     /**
-     * Tells how a call waits: a GET, a HEAD and the agents' question read, every other call writes.
+     * Tells how a call waits: a GET, a HEAD and the agents' questions read, every other call
+     * writes.
      *
      * @param request the call
      * @return how it waits for the board
@@ -54,7 +56,7 @@ public final class BoardWaits implements Filter {
             return PlanningStore.BoardWait.READ;
         }
         final String path = request.getRequestURI();
-        return "POST".equals(method) && path != null && path.endsWith(QUERY)
+        return "POST".equals(method) && path != null && QUERIES.stream().anyMatch(path::endsWith)
                 ? PlanningStore.BoardWait.READ
                 : PlanningStore.BoardWait.WRITE;
     }

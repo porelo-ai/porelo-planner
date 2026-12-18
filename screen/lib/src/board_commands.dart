@@ -24,7 +24,7 @@ extension BoardCommands on PlanningBoard {
     String mustBeTrue,
     String? size, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   }) async {
     if (newIssueUnavailable case final reason?) {
@@ -47,7 +47,7 @@ extension BoardCommands on PlanningBoard {
         size,
         const {},
         worker: worker,
-        task: task,
+        proposedBy: proposedBy,
         confirm: confirm,
       )).id;
     } catch (error) {

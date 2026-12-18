@@ -715,18 +715,18 @@ class IssuesEndpointTest {
     }
 
     @Test
-    void anIdeaATaskProposedIsHandedToTheStoreNamingThatTask() throws Exception {
-        // A task's name lost on the way leaves the person without the task to ask.
+    void anIdeaACallerProposedIsHandedToTheStoreNamingThatCaller() throws Exception {
+        // A caller's name lost on the way leaves the person without the one to ask.
         issue(
                         "{\"repository\": \"porelo-other\", \"title\": \"T\", \"mustBeTrue\":"
-                                + " \"W\", \"task\": \"t-7.2\", \"seen\": "
+                                + " \"W\", \"proposedBy\": \"t-7.2\", \"seen\": "
                                 + Seens.of(current)
                                 + "}")
                 .andExpect(status().isCreated());
 
         assertThat(added)
-                .as("the task handed to the store as it was sent")
-                .extracting(NewIssue::task)
+                .as("the caller handed to the store as it was sent")
+                .extracting(NewIssue::proposedBy)
                 .containsExactly("t-7.2");
     }
 
@@ -810,12 +810,12 @@ class IssuesEndpointTest {
                         "[\"token123secret\"]")) {
             refused(
                     "{\"repository\": \"porelo-other\", \"title\": \"T\", \"mustBeTrue\": \"W\","
-                            + " \"task\": "
+                            + " \"proposedBy\": "
                             + task
                             + ", \"seen\": "
                             + Seens.of(current)
                             + "}",
-                    "task");
+                    "proposedBy");
         }
         refused("{\"revision\": token123secret}", "");
         refused(

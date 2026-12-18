@@ -77,7 +77,7 @@ class AnswerRecordsTest {
         final var parameters =
                 mapper.readValue(
                         "{\"item\":\"AB1\"}",
-                        org.fuin.porelo.planner.app.answers.ProblemParameters.class);
+                        org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class);
         final JsonNode written = mapper.valueToTree(parameters);
         assertThat(names(written))
                 .as("only the named parameter reaches the client")

@@ -126,7 +126,7 @@ final class ManyFieldsRequests {
     static ManyFields read(final HttpServletRequest request, final String project) {
         final JsonNode body;
         try {
-            body = WorkRequests.read(request);
+            body = RequestBodies.read(request);
         } catch (final WorkRefusal invalid) {
             throw Edits.refused("", "", "The body is not one JSON object of its size.");
         }

@@ -122,15 +122,15 @@ class StoryWorkHttpTest {
                 };
         projects = new Projects((project, repository, branch) -> store);
         projects.put("project", "https://example.org/p/project.git", null);
+        final ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        java.time.Duration.ofHours(1),
+                        java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(
-                                        projects,
-                                        new ChangesRegistry(
-                                                projects,
-                                                java.time.Duration.ofHours(1),
-                                                java.util.concurrent.Executors
-                                                        .newSingleThreadScheduledExecutor())))
+                                new BoardController(projects, changes),
+                                RunOperations.over(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -329,7 +329,7 @@ class StoryWorkHttpTest {
                             return new org.fuin.porelo.planner.core.TaskReports.Page(
                                     List.of(), 0, false);
                         },
-                        WorkRequests::ideaText);
+                        PlanRequests::ideaText);
         assertThat(asked)
                 .as("the reports of the task started with the offer answered are read")
                 .containsExactly("porelo-project_talk");

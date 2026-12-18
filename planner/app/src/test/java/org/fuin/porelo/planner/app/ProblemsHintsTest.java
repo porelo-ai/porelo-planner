@@ -3,7 +3,7 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.fuin.porelo.planner.app.answers.ChangedItem;
-import org.fuin.porelo.planner.app.answers.ProblemParameters;
+import org.fuin.porelo.planner.app.answers.TrackerProblemParameters;
 import org.junit.jupiter.api.Test;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.annotation.ReflectiveRuntimeHintsRegistrar;
@@ -29,14 +29,17 @@ class ProblemsHintsTest {
         final RuntimeHints hints = new RuntimeHints();
         new ReflectiveRuntimeHintsRegistrar().registerRuntimeHints(hints, Problems.class);
 
-        assertThat(RuntimeHintsPredicates.reflection().onType(ProblemParameters.class).test(hints))
+        assertThat(
+                        RuntimeHintsPredicates.reflection()
+                                .onType(TrackerProblemParameters.class)
+                                .test(hints))
                 .as("typed problem parameters kept for Jackson")
                 .isTrue();
         for (final String field : java.util.List.of("part", "fault", "found", "key")) {
             assertThat(
                             RuntimeHintsPredicates.reflection()
                                     .onMethodInvocation(
-                                            ProblemParameters.class.getDeclaredMethod(field))
+                                            TrackerProblemParameters.class.getDeclaredMethod(field))
                                     .test(hints))
                     .as("the %s parameter can be written", field)
                     .isTrue();
@@ -44,7 +47,7 @@ class ProblemsHintsTest {
         assertThat(
                         RuntimeHintsPredicates.reflection()
                                 .onType(
-                                        ProblemParameters.class
+                                        TrackerProblemParameters.class
                                                 .getDeclaredMethod("fault")
                                                 .getReturnType())
                                 .test(hints))

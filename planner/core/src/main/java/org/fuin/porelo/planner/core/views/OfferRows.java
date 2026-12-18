@@ -63,14 +63,14 @@ final class OfferRows {
 
     private OfferRows() {}
 
-    static View view(final Lookup lookup) {
+    static View view(final RunLookup lookup) {
         return new View("offers", "The offers of the runs you see.", COLUMNS, () -> rows(lookup));
     }
 
-    private static List<@Nullable Object[]> rows(final Lookup lookup) {
+    private static List<@Nullable Object[]> rows(final RunLookup lookup) {
         final List<@Nullable Object[]> rows = Rows.list();
         for (final Run run : RunRows.seen(lookup)) {
-            final boolean owned = lookup.visibility.owns(run);
+            final boolean owned = lookup.visibility().owns(run);
             for (final Offer offer : run.offers()) {
                 rows.add(
                         Rows.row(

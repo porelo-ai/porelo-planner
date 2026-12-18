@@ -511,7 +511,7 @@ class NativeStartIT {
                                 call(
                                         address,
                                         "POST",
-                                        "/projects/alpha/query",
+                                        "/projects/alpha/query/plans",
                                         "{\"text\": \"SELECT size FROM durations\"}"))
                         .as("a query over Porelo's records")
                         .startsWith("200 ");

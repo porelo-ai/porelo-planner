@@ -293,7 +293,7 @@ class FakePlanningSource implements PlanningSource {
     String? size,
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   }) async {
     addedConfirmed.add(confirm);

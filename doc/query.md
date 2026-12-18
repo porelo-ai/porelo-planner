@@ -1,10 +1,15 @@
-# Asking the planner's model a question
+# Asking the planner a question
 
-An agent asks the planner a question in a small query language and gets typed rows back. The planner computes the
-views from the board and its running work, read together, so a question needs no reading of the whole board.
+An agent asks the planner a question in a small query language and gets typed rows back, so a question needs no reading
+of the whole board. Two operations answer it, each over its own views:
 
-An agent reaches it as the tool `queryModel` of `porelo-mcp planner`; over HTTP it is `POST /projects/{project}/query`
-with a JSON body of `text` and, to follow an answer's pages, `after`.
+| Operation | Over HTTP | Reads |
+|---|---|---|
+| `queryTracker` | `POST /projects/{project}/query` | the board alone |
+| `queryPlans` | `POST /projects/{project}/query/plans` | the plans, the runs and Porelo's records of their tasks, with the board read together with them |
+
+An agent reaches each as the tool of that name of `porelo-mcp planner`; the JSON body holds `text` and, to follow an
+answer's pages, `after`. The language, its bounds, the pages and the refusals are the same for both.
 
 ## The language
 
@@ -29,19 +34,29 @@ SHOW COLUMNS FROM issues
 
 ## The views
 
+`queryTracker` answers these:
+
 | View | One row per |
 |---|---|
-| `issues` | issue, with its story, since when it stands in its state, minutes left, first open blocker, whether it stands behind its story and whether a task works it |
-| `stories` | story, with its issues |
+| `issues` | issue, with its story, since when it stands in its state, minutes left, first open blocker and whether it stands behind its story |
+| `stories` | story, with its issues and minutes left |
 | `blockers` | wait of an issue, on the board or outside it |
 | `breaches` | breach of a story rule, with the issues that stand behind their story |
+
+`queryPlans` answers these:
+
+| View | One row per |
+|---|---|
 | `runs` | run of work the caller sees |
 | `runIssues` | issue a visible run follows, with its reading rounds and kept place |
-| `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `durations` | repository and size, and the project per size: samples, median and 80th percentile of the minutes finished issues took, and their source |
+| `offers` | offer of a visible run, ended ones too, with its role, agent and status |
 | `plan` | the project's newest running plan, else its newest ended one: its id, state, revision, end and token bound, as `getPlan` answers it |
 | `placements` | placement of an issue of the plan, `<story>:<issue>` as `groupId`, with its agent's lane, sub-lane, repository, kind, position and reason, in order |
 | `planEvents` | event the plan's log keeps, with its maker and reason; a task's offer only on a run you own |
+
+A view of one operation is an `UnknownView` to the other, and the refusal names the views there are. `SHOW VIEWS` lists
+the operation's own. Whether a task works an issue is asked of `queryPlans`: `offers` says it per offer.
 
 `stateSince` is the time the issue entered its state, as its store knows it: the GitHub store reads it from the project's Status value, and a store that cannot tell, such as the Git and local stores, answers null, so `WHERE stateSince < '2026-11-01T00:00:00Z'` never matches such an issue.
 
@@ -72,8 +87,9 @@ the offer's task has started. A caller who is no member sees no run.
 
 A page ends at the last whole row under 60,000 JSON characters, including its envelope; a row larger than that
 comes alone. Follow `next` by sending the same `text` with it as `after` until it is null. A cursor belongs to one
-text, one board revision and one generation of the running work; once either moved it is answered `PageChanged`, and
-the question is asked again from the start.
+operation and one text. A cursor of `queryTracker` is tied to the board's `revision` alone, so a run's step leaves it
+valid; one of `queryPlans` is tied to the `revision` and to the `generation` of the running work, which its answer names
+too. Once what it is tied to moved it is answered `PageChanged`, and the question is asked again from the start.
 
 ## Refusals
 
@@ -81,7 +97,7 @@ the question is asked again from the start.
 |---|---|---|
 | `QuerySyntax` | the text is outside the language, or past one of its bounds | `position`, `expected`, `found` |
 | `QueryTooLong` | more than 4000 characters | `characters`, `most` |
-| `UnknownView` | no such view | `view`, `views` |
+| `UnknownView` | the operation has no such view | `view`, `views` |
 | `UnknownColumn` | the view has no such column | `view`, `column`, `columns` |
 | `WrongType` | a value or an operator does not fit the column's type | `view`, `column`, `expected`, `position` |
 | `ViewUnavailable` | a view cannot be built now | `view`, `reason` |

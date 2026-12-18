@@ -140,14 +140,15 @@ class WalkSeedTest {
                     "XDG_STATE_HOME", Files.createDirectory(temp.resolve("state"), OWN).toString());
             final Projects projects =
                     StoreConfiguration.fromGit(StoreConfiguration.gitProjects(environment));
+            final ChangesRegistry changes =
+                    new ChangesRegistry(
+                            projects,
+                            Duration.ofHours(1),
+                            Executors.newSingleThreadScheduledExecutor());
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(
-                                    new BoardController(
-                                            projects,
-                                            new ChangesRegistry(
-                                                    projects,
-                                                    Duration.ofHours(1),
-                                                    Executors.newSingleThreadScheduledExecutor())))
+                                    new BoardController(projects, changes),
+                                    RunOperations.over(projects, changes))
                             .setControllerAdvice(new Problems(projects))
                             .build();
             for (final String name : NAMES) {

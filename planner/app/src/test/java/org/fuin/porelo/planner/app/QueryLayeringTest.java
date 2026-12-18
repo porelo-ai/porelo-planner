@@ -31,7 +31,8 @@ class QueryLayeringTest {
                     QUERY + "Type",
                     QUERY + "Answer",
                     QUERY + "QueryRefusal",
-                    VIEWS + "ModelViews",
+                    VIEWS + "TrackerViews",
+                    VIEWS + "PlanViews",
                     VIEWS + "Caller",
                     VIEWS + "Owners",
                     VIEWS + "Held",
@@ -42,7 +43,7 @@ class QueryLayeringTest {
     // workings, so the language could no longer change behind its boundary.
     @Test
     void theAppUsesOnlyTheBoundaryTypesOfTheLanguageAndTheViews() {
-        assertThat(APP.contain("org.fuin.porelo.planner.app.QueryController"))
+        assertThat(APP.contain("org.fuin.porelo.planner.app.TrackerQueryController"))
                 .as("the app's classes are imported")
                 .isTrue();
 

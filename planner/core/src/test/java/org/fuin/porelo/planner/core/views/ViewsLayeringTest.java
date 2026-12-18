@@ -34,7 +34,7 @@ class ViewsLayeringTest {
     // Harm: a view that reaches the parser's inner types ties the model to the language's workings.
     @Test
     void theViewsDependOnTheModelAndOnTheLanguagesPublicTypesOnly() {
-        assertThat(CLASSES.contain("org.fuin.porelo.planner.core.views.ModelViews"))
+        assertThat(CLASSES.contain("org.fuin.porelo.planner.core.views.TrackerViews"))
                 .as("the views' classes are imported")
                 .isTrue();
 

@@ -65,7 +65,7 @@ final class PlanRows {
      * as {@code getPlan} and {@code getPlanEvents} answer them; a task's offer that made an event
      * only on a run the caller owns. A caller who sees no run sees none of the plan.
      */
-    static List<View> views(final Lookup lookup, final PlanReads plan) {
+    static List<View> views(final RunLookup lookup, final PlanReads plan) {
         return List.of(
                 new View("plan", "The project's plan.", PLAN, () -> head(lookup, plan)),
                 new View(
@@ -80,7 +80,7 @@ final class PlanRows {
                         () -> events(lookup, plan)));
     }
 
-    private static List<@Nullable Object[]> head(final Lookup lookup, final PlanReads reads) {
+    private static List<@Nullable Object[]> head(final RunLookup lookup, final PlanReads reads) {
         final List<@Nullable Object[]> rows = Rows.list();
         final @Nullable Plan plan = read("plan", lookup, reads);
         if (plan != null) {
@@ -95,7 +95,8 @@ final class PlanRows {
         return rows;
     }
 
-    private static List<@Nullable Object[]> placements(final Lookup lookup, final PlanReads reads) {
+    private static List<@Nullable Object[]> placements(
+            final RunLookup lookup, final PlanReads reads) {
         final List<@Nullable Object[]> rows = Rows.list();
         final @Nullable Plan plan = read("placements", lookup, reads);
         if (plan != null) {
@@ -115,9 +116,9 @@ final class PlanRows {
         return rows;
     }
 
-    private static List<@Nullable Object[]> events(final Lookup lookup, final PlanReads reads) {
+    private static List<@Nullable Object[]> events(final RunLookup lookup, final PlanReads reads) {
         final List<@Nullable Object[]> rows = Rows.list();
-        if (!lookup.visibility.seesPlan()) {
+        if (!lookup.visibility().seesPlan()) {
             return rows;
         }
         final List<PlanEvent> events;
@@ -147,8 +148,8 @@ final class PlanRows {
 
     /** The plan for a member, null for anyone else; one that cannot be read refuses the view. */
     private static @Nullable Plan read(
-            final String view, final Lookup lookup, final PlanReads reads) {
-        if (!lookup.visibility.seesPlan()) {
+            final String view, final RunLookup lookup, final PlanReads reads) {
+        if (!lookup.visibility().seesPlan()) {
             return null;
         }
         try {
@@ -159,11 +160,11 @@ final class PlanRows {
     }
 
     /** Whether the caller owns the run that holds an offer; an offer no run holds is no one's. */
-    private static boolean owned(final Lookup lookup, final String offer) {
-        for (final Run run : lookup.snapshot.runs().values()) {
+    private static boolean owned(final RunLookup lookup, final String offer) {
+        for (final Run run : lookup.snapshot().runs().values()) {
             for (final Offer each : run.offers()) {
                 if (each.id().equals(offer)) {
-                    return lookup.visibility.sees(run) && lookup.visibility.owns(run);
+                    return lookup.visibility().sees(run) && lookup.visibility().owns(run);
                 }
             }
         }

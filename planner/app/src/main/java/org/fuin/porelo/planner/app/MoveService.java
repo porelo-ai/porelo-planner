@@ -13,11 +13,11 @@ import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.app.answers.MoveWarning;
 import org.fuin.porelo.planner.app.answers.MovedIssue;
 import org.fuin.porelo.planner.app.answers.MovedStory;
-import org.fuin.porelo.planner.app.answers.Problem;
 import org.fuin.porelo.planner.app.answers.QueuedItem;
 import org.fuin.porelo.planner.app.answers.SaveQueued;
 import org.fuin.porelo.planner.app.answers.StoppedRun;
 import org.fuin.porelo.planner.app.answers.StoppedTask;
+import org.fuin.porelo.planner.app.answers.TrackerProblem;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.MovePreview;
 import org.fuin.porelo.planner.core.Moves;
@@ -719,7 +719,7 @@ public class MoveService {
         final Set<String> moved = new java.util.HashSet<>();
         final Set<String> failed = new LinkedHashSet<>();
         Board held = board;
-        @Nullable Problem stopped = null;
+        @Nullable TrackerProblem stopped = null;
         // The store's refusal that stopped the batch part way, kept for the save's state.
         @Nullable StoreException halted = null;
         // The asks still to be saved, in their order; one refused or failed leaves it.
@@ -767,7 +767,8 @@ public class MoveService {
                     versions.putAll(saved.answer().versions());
                     final Map<String, String> states = new LinkedHashMap<>();
                     for (int i = 0; i < at.size(); i++) {
-                        final @Nullable Problem refusal = saved.answer().results().get(i).refusal();
+                        final @Nullable TrackerProblem refusal =
+                                saved.answer().results().get(i).refusal();
                         final String issue = asks.get(at.get(i)).issue();
                         if (refusal == null) {
                             java.util.Objects.requireNonNull(stood.get(at.get(i))).add(state);
@@ -837,7 +838,7 @@ public class MoveService {
                 continue;
             }
             final String repository = board.issue(ask.issue()).map(Issue::repository).orElse("");
-            final @Nullable Problem refusal = result == null ? stopped : result.refusal();
+            final @Nullable TrackerProblem refusal = result == null ? stopped : result.refusal();
             if (refusal == null && result != null) {
                 results.add(result);
                 moved.add(ask.issue());
@@ -929,7 +930,7 @@ public class MoveService {
             final List<MoveIssues.Ask> asks,
             final int at,
             final Map<Integer, List<String>> stood,
-            final Problem failed,
+            final TrackerProblem failed,
             final Map<Integer, ItemResult> answered,
             final Map<String, List<String>> written) {
         final String issue = asks.get(at).issue();
@@ -949,15 +950,15 @@ public class MoveService {
      * A refusal of an issue some steps of which stood is PartlySaved, naming those steps and what
      * of the issue's change its caller wrote before them.
      */
-    private Problem partly(
+    private TrackerProblem partly(
             final String issue,
             final String repository,
             final List<String> steps,
-            final Problem failure) {
+            final TrackerProblem failure) {
         return steps.isEmpty() ? failure : items.partlySaved(issue, repository, steps, failure);
     }
 
-    private static ItemResult refused(final String issue, final Problem refusal) {
+    private static ItemResult refused(final String issue, final TrackerProblem refusal) {
         return new ItemResult(
                 issue, null, ItemResult.OutcomeEnum.REFUSED, null, null, null, refusal);
     }

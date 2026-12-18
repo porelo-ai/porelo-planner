@@ -207,7 +207,7 @@ class HttpPlanningSource extends ChangeNotifier
       if (pages == 100) throw PlanningRefusal('BadAnswer', const {}, 'the planner answered durations without an end');
       final answer = await _calls.write(
         project,
-        ['query'],
+        ['query', 'plans'],
         {'text': planDurationsQuery, 'after': after},
         revision: false,
       );
@@ -701,7 +701,7 @@ class HttpPlanningSource extends ChangeNotifier
     String? size,
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   }) async {
     final answer = await _calls.write(
@@ -714,7 +714,7 @@ class HttpPlanningSource extends ChangeNotifier
         'size': ?size,
         'worker': worker.wire,
         'seen': PlanningJson.seenOf(seen),
-        'task': ?task,
+        'proposedBy': ?proposedBy,
         if (confirm) 'confirm': true,
       },
     );

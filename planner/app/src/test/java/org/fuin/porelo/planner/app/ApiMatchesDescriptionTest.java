@@ -158,6 +158,9 @@ class ApiMatchesDescriptionTest {
                     Map.entry("TextParts", org.fuin.porelo.planner.app.answers.TextParts.class),
                     Map.entry("Breaches", org.fuin.porelo.planner.app.answers.Breaches.class),
                     Map.entry("QueryAnswer", org.fuin.porelo.planner.app.answers.QueryAnswer.class),
+                    Map.entry(
+                            "PlanQueryAnswer",
+                            org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class),
                     Map.entry("QueryColumn", org.fuin.porelo.planner.app.answers.QueryColumn.class),
                     Map.entry("Breach", org.fuin.porelo.planner.app.answers.Breach.class),
                     Map.entry(
@@ -166,6 +169,16 @@ class ApiMatchesDescriptionTest {
                     Map.entry("BatchSaved", org.fuin.porelo.planner.app.answers.BatchSaved.class),
                     Map.entry("ItemResult", org.fuin.porelo.planner.app.answers.ItemResult.class),
                     Map.entry("Problem", org.fuin.porelo.planner.app.answers.Problem.class),
+                    Map.entry(
+                            "TrackerProblem",
+                            org.fuin.porelo.planner.app.answers.TrackerProblem.class),
+                    Map.entry(
+                            "TrackerProblemParameters",
+                            org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class),
+                    Map.entry("PlanProblem", org.fuin.porelo.planner.app.answers.PlanProblem.class),
+                    Map.entry(
+                            "PlanProblemParameters",
+                            org.fuin.porelo.planner.app.answers.PlanProblemParameters.class),
                     Map.entry("ChangedItem", org.fuin.porelo.planner.app.answers.ChangedItem.class),
                     Map.entry("Refreshed", org.fuin.porelo.planner.app.answers.Refreshed.class),
                     Map.entry("SaveQueued", org.fuin.porelo.planner.app.answers.SaveQueued.class),
@@ -261,25 +274,25 @@ class ApiMatchesDescriptionTest {
                     Map.entry("Level", org.fuin.porelo.planner.app.answers.Level.class),
                     Map.entry("Idea", NewIdeas.Idea.class),
                     Map.entry("IdeaStory", NewIdeas.Story.class),
-                    Map.entry("WorkerRequest", WorkRequests.WorkerRequest.class),
-                    Map.entry("PriorityRequest", WorkRequests.PriorityRequest.class),
-                    Map.entry("StoryWorkProposalRequest", WorkRequests.Proposal.class),
-                    Map.entry("StoryWorkRequest", WorkRequests.Request.class),
+                    Map.entry("WorkerRequest", TrackerRequests.WorkerRequest.class),
+                    Map.entry("PriorityRequest", TrackerRequests.PriorityRequest.class),
+                    Map.entry("StoryWorkProposalRequest", PlanRequests.Proposal.class),
+                    Map.entry("StoryWorkRequest", PlanRequests.Request.class),
                     Map.entry("PassOver", PassOver.class),
-                    Map.entry("StopRequest", WorkRequests.StopRequest.class),
-                    Map.entry("TaskEventRequest", WorkRequests.TaskEventRequest.class),
-                    Map.entry("ReadingRequest", WorkRequests.ReadingRequest.class));
+                    Map.entry("StopRequest", PlanRequests.StopRequest.class),
+                    Map.entry("TaskEventRequest", PlanRequests.TaskEventRequest.class),
+                    Map.entry("ReadingRequest", PlanRequests.ReadingRequest.class));
 
     /** The bodies' own records of schemas an answer carries too, each read by hand. */
     private static final Map<String, Class<?>> READ_BY_HAND =
             Map.ofEntries(
-                    Map.entry("PlanRepositoryWork", WorkRequests.Repository.class),
-                    Map.entry("PlanWorker", WorkRequests.Main.class),
-                    Map.entry("PlanOffer", WorkRequests.Offer.class),
-                    Map.entry("PlanAssignment", WorkRequests.Assignment.class),
-                    Map.entry("IssueReadingRounds", WorkRequests.IssueLimit.class),
-                    Map.entry("TaskEnded", WorkRequests.TaskEnded.class),
-                    Map.entry("TaskRefusal", WorkRequests.TaskRefusal.class),
+                    Map.entry("PlanRepositoryWork", PlanRequests.Repository.class),
+                    Map.entry("PlanWorker", PlanRequests.Main.class),
+                    Map.entry("PlanOffer", PlanRequests.Offer.class),
+                    Map.entry("PlanAssignment", PlanRequests.Assignment.class),
+                    Map.entry("IssueReadingRounds", PlanRequests.IssueLimit.class),
+                    Map.entry("TaskEnded", PlanRequests.TaskEnded.class),
+                    Map.entry("TaskRefusal", PlanRequests.TaskRefusal.class),
                     Map.entry("Landing", NextStep.Landing.class),
                     Map.entry("Level", LogLevelController.Chosen.class),
                     Map.entry("StoryRequest", EditRequests.StoryRequest.class),
@@ -296,7 +309,7 @@ class ApiMatchesDescriptionTest {
                     Map.entry("StoryPrioritySet", ManyFieldsRequests.StoryPrioritySet.class),
                     Map.entry("CommentRequest", EditRequests.CommentRequest.class),
                     Map.entry("ListIssueRequest", EditRequests.ListRequest.class),
-                    Map.entry("QueryRequest", QueryController.QueryRequest.class));
+                    Map.entry("QueryRequest", QueryCalls.QueryRequest.class));
 
     /** Every controller of the planner, found as Spring finds them, so none escapes the check. */
     private static Set<Class<?>> controllers() throws ClassNotFoundException {
@@ -544,8 +557,9 @@ class ApiMatchesDescriptionTest {
                     .isEqualTo(properties);
             final Set<String> always = new TreeSet<>();
             for (final RecordComponent component : components) {
+                final JsonInclude own = component.getAccessor().getAnnotation(JsonInclude.class);
                 final JsonInclude include =
-                        component.getAccessor().getAnnotation(JsonInclude.class);
+                        own != null ? own : entry.getValue().getAnnotation(JsonInclude.class);
                 final boolean leftOut =
                         include != null && include.value() == JsonInclude.Include.NON_NULL;
                 if (!leftOut
@@ -1071,14 +1085,14 @@ class ApiMatchesDescriptionTest {
         assertThat(
                         description
                                 .at(
-                                        "/components/schemas/Problem/properties/parameters/properties/tasks/type")
+                                        "/components/schemas/TrackerProblemParameters/properties/tasks/type")
                                 .asText())
                 .as("running task names are an array rather than a string")
                 .isEqualTo("array");
         assertThat(
                         description
                                 .at(
-                                        "/components/schemas/Problem/properties/parameters/properties/tasks/items/type")
+                                        "/components/schemas/TrackerProblemParameters/properties/tasks/items/type")
                                 .asText())
                 .as("each running task has a string name")
                 .isEqualTo("string");
@@ -1090,20 +1104,20 @@ class ApiMatchesDescriptionTest {
         final JsonNode schemas = description.get("components").get("schemas");
         final Set<Class<?>> workTypes =
                 Set.of(
-                        WorkRequests.Proposal.class,
-                        WorkRequests.Request.class,
+                        PlanRequests.Proposal.class,
+                        PlanRequests.Request.class,
                         PassOver.class,
-                        WorkRequests.StopRequest.class,
-                        WorkRequests.Repository.class,
-                        WorkRequests.Main.class,
-                        WorkRequests.Offer.class,
-                        WorkRequests.Assignment.class,
-                        WorkRequests.IssueLimit.class,
-                        WorkRequests.TaskEventRequest.class,
-                        WorkRequests.TaskEnded.class,
-                        WorkRequests.TaskRefusal.class,
+                        PlanRequests.StopRequest.class,
+                        PlanRequests.Repository.class,
+                        PlanRequests.Main.class,
+                        PlanRequests.Offer.class,
+                        PlanRequests.Assignment.class,
+                        PlanRequests.IssueLimit.class,
+                        PlanRequests.TaskEventRequest.class,
+                        PlanRequests.TaskEnded.class,
+                        PlanRequests.TaskRefusal.class,
                         NextStep.Landing.class,
-                        WorkRequests.ReadingRequest.class);
+                        PlanRequests.ReadingRequest.class);
         final Set<Class<?>> described = new HashSet<>(SCHEMAS.values());
         described.addAll(READ_BY_HAND.values());
         assertThat(workTypes)

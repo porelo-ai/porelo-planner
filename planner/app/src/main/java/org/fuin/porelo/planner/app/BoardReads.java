@@ -16,44 +16,35 @@ import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.SearchIndex;
 import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Query;
-import org.fuin.porelo.planner.core.views.Caller;
-import org.fuin.porelo.planner.core.views.ModelViews;
-import org.fuin.porelo.planner.core.views.PlanReads;
+import org.fuin.porelo.planner.core.views.TrackerViews;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/** Reads agent answers and model queries from the project's held board without HTTP. */
+/**
+ * Reads agent answers and the questions about the board from the project's held board without HTTP.
+ */
 @Service
 public class BoardReads {
-    private static final Caller CALLER = new Caller("planner-person", true);
     private final Projects projects;
     private final AgentReads.Splitter splitter;
-    private final TaskHelds helds;
-    private final QueryRecords records;
     private final ConcurrentMap<String, SearchIndex> indexes = new ConcurrentHashMap<>();
 
-    /** Makes the reads with the application's task context. */
+    /**
+     * Makes the reads.
+     *
+     * @param projects the projects the planner plans
+     */
     @Autowired
-    public BoardReads(final Projects projects, final TaskHelds helds, final QueryRecords records) {
-        this(projects, helds, records, IssueTextSplit.INSTANCE);
+    public BoardReads(final Projects projects) {
+        this(projects, IssueTextSplit.INSTANCE);
     }
 
     /** Makes agent reads with the supplied search splitter. */
     BoardReads(final Projects projects, final AgentReads.Splitter splitter) {
-        this(projects, new TaskHelds(), QueryRecords.none(), splitter);
-    }
-
-    private BoardReads(
-            final Projects projects,
-            final TaskHelds helds,
-            final QueryRecords records,
-            final AgentReads.Splitter splitter) {
         this.projects = projects;
-        this.helds = helds;
-        this.records = records;
         this.splitter = splitter;
         // A project retired or given anew keeps no index, so the indexes held are one for each
         // project given at most.
@@ -140,28 +131,24 @@ public class BoardReads {
         return new SearchRead(board, matches);
     }
 
-    /** The query answer and the two generations that bind its continuation. */
-    public record QueryRead(String revision, long generation, Answer answer) {}
+    /**
+     * The answer to a question and the board's revision, which binds its continuation.
+     *
+     * @param revision the board's revision
+     * @param answer the answer
+     */
+    public record QueryRead(String revision, Answer answer) {}
 
-    /** Answers a model query from one board and run snapshot with its task context. */
+    /**
+     * Answers a question from the board alone; no run, plan or task is read.
+     *
+     * @param project the project's checked name
+     * @param text the question
+     * @return the answer
+     */
     public QueryRead query(final String project, final String text) {
-        final org.fuin.porelo.planner.core.WorkRun work = projects.work(project);
-        final PlanReads plan = PlanReads.of(work::plans);
-        return work.view(
-                (board, snapshot) ->
-                        new QueryRead(
-                                board.revision().value(),
-                                snapshot.generation(),
-                                Query.answer(
-                                        text,
-                                        ModelViews.of(
-                                                board,
-                                                snapshot,
-                                                CALLER,
-                                                run -> CALLER.person(),
-                                                helds.in(project)::of,
-                                                records.of(project),
-                                                plan))));
+        final Board board = projects.store(project).board();
+        return new QueryRead(board.revision().value(), Query.answer(text, TrackerViews.of(board)));
     }
 
     /**

@@ -250,13 +250,10 @@ class BoardReadsServiceTest {
     }
 
     @Test
-    void aQueryReturnsTheBoardRevisionAndRunGenerationItRead() {
-        // Harm: a query continuation could be tied to a different generation than its rows.
+    void aQueryReturnsTheRevisionOfTheBoardItsRowsAreOf() {
+        // Harm: a query's continuation could be tied to another board than its rows.
         final var read = service.query("alpha", "SELECT id FROM issues");
         assertThat(read.revision()).as("the rows' board revision").isEqualTo("r1");
-        assertThat(read.generation())
-                .as("the runs' generation")
-                .isEqualTo(projects.work("alpha").snapshot().generation());
         assertThat(read.answer().rows())
                 .as("the issue on that board")
                 .containsExactly(List.of("AA1"));

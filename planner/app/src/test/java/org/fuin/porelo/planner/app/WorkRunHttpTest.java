@@ -52,7 +52,9 @@ class WorkRunHttpTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
+                MockMvcBuilders.standaloneSetup(
+                                new BoardController(projects, changes),
+                                RunOperations.over(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
     }
@@ -90,6 +92,7 @@ class WorkRunHttpTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
+                                RunOperations.over(projects, changes),
                                 new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();

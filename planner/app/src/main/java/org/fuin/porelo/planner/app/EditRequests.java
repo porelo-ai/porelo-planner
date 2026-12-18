@@ -203,8 +203,8 @@ final class EditRequests {
     static StoryBody story(final HttpServletRequest request, final Runnable fromIssuesOffered) {
         final JsonNode body;
         try {
-            final byte[] bytes = WorkRequests.readBytes(request, AccessFilter.MOST_LARGE_BODY);
-            body = WorkRequests.object(bytes);
+            final byte[] bytes = RequestBodies.readBytes(request, AccessFilter.MOST_LARGE_BODY);
+            body = RequestBodies.object(bytes);
             if (body.has("existing") && bytes.length > 65536) {
                 throw WorkRefusal.invalidSettings();
             }
@@ -231,7 +231,7 @@ final class EditRequests {
                     "body: The body must hold exactly an idea and seen, or exactly a story,"
                             + " the existing issues and seen.");
         }
-        final Basis seen = WorkRequests.seen(body.get("seen"));
+        final Basis seen = TrackerRequests.seen(body.get("seen"));
         if (seen == null) {
             throw noStory(SEEN);
         }
@@ -242,13 +242,13 @@ final class EditRequests {
         final List<String> shape = new ArrayList<>();
         return new NewStory(
                 new StoryRequest(
-                        WorkRequests.idea(idea, shape), seen, confirm ? Boolean.TRUE : null),
+                        TrackerRequests.idea(idea, shape), seen, confirm ? Boolean.TRUE : null),
                 shape);
     }
 
     /** Reads a new story over issues that stand, its members known to be exactly those named. */
     private static FromIssues fromIssues(final JsonNode body, final boolean confirm) {
-        final Basis seen = WorkRequests.seen(body.get("seen"));
+        final Basis seen = TrackerRequests.seen(body.get("seen"));
         if (seen == null) {
             throw noStory(SEEN);
         }
@@ -271,7 +271,7 @@ final class EditRequests {
         final List<String> shape = new ArrayList<>();
         return new FromIssues(
                 new StoryFromIssuesRequest(
-                        WorkRequests.story(body.get("story"), shape),
+                        TrackerRequests.story(body.get("story"), shape),
                         existing,
                         seen,
                         confirm ? Boolean.TRUE : null),
@@ -289,7 +289,7 @@ final class EditRequests {
      *     no change of fields
      */
     static FieldsEdit fields(final HttpServletRequest request, final String issue) {
-        final JsonNode body = object(request, issue, WorkRequests::read);
+        final JsonNode body = object(request, issue, RequestBodies::read);
         members(body, issue, Set.of("size", "estimateMinutes", "priority", "rank", "seen"));
         final Basis seen = seen(body, issue);
         final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
@@ -317,7 +317,7 @@ final class EditRequests {
      *     no issue list
      */
     static StoryIssuesRequest storyIssues(final HttpServletRequest request, final String story) {
-        final JsonNode body = object(request, story, WorkRequests::read);
+        final JsonNode body = object(request, story, RequestBodies::read);
         members(body, story, Set.of("issues", "seen"));
         exactly(body, story, Set.of("issues", "seen"));
         return new StoryIssuesRequest(
@@ -335,7 +335,7 @@ final class EditRequests {
      *     no such add
      */
     static ListRequest listed(final HttpServletRequest request) {
-        final JsonNode body = object(request, "", WorkRequests::read);
+        final JsonNode body = object(request, "", RequestBodies::read);
         exactly(body, "", Set.of("issue", "seen"));
         final JsonNode issue = body.get("issue");
         if (!issue.isString() || !Ids.isReference(issue.asString())) {
@@ -355,7 +355,7 @@ final class EditRequests {
      *     no list of blockers
      */
     static BlockedByRequest blockedBy(final HttpServletRequest request, final String issue) {
-        final JsonNode body = object(request, issue, WorkRequests::read);
+        final JsonNode body = object(request, issue, RequestBodies::read);
         members(body, issue, Set.of("blockedBy", "seen"));
         exactly(body, issue, Set.of("blockedBy", "seen"));
         return new BlockedByRequest(
@@ -376,7 +376,7 @@ final class EditRequests {
     static StateMovesRequest stateMoves(final HttpServletRequest request, final String project) {
         final JsonNode body;
         try {
-            body = WorkRequests.read(request);
+            body = RequestBodies.read(request);
         } catch (final WorkRefusal invalid) {
             throw BoardController.notAllowed(
                     "", "", "The body is not one JSON object of its size.");
@@ -459,7 +459,7 @@ final class EditRequests {
                 object(
                         request,
                         issue,
-                        read -> WorkRequests.read(read, AccessFilter.MOST_TEXT_BODY));
+                        read -> RequestBodies.read(read, AccessFilter.MOST_TEXT_BODY));
         exactly(body, issue, Set.of("text"));
         final JsonNode text = body.get("text");
         if (!text.isString()) {
@@ -484,7 +484,7 @@ final class EditRequests {
     static TextRequest text(
             final HttpServletRequest request, final String id, final TextEdit.Kind kind) {
         final JsonNode body =
-                object(request, id, read -> WorkRequests.read(read, AccessFilter.MOST_TEXT_BODY));
+                object(request, id, read -> RequestBodies.read(read, AccessFilter.MOST_TEXT_BODY));
         final Map<String, TextEdit.Part> parts =
                 kind == TextEdit.Kind.STORY ? STORY_PARTS : ISSUE_PARTS;
         final Set<String> known = new java.util.HashSet<>(parts.keySet());
@@ -726,7 +726,7 @@ final class EditRequests {
     }
 
     private static Basis seen(final JsonNode body, final String item) {
-        final Basis seen = WorkRequests.seen(body.get("seen"));
+        final Basis seen = TrackerRequests.seen(body.get("seen"));
         if (seen == null) {
             throw Edits.refused(
                     item, "seen", "The body names no versions seen by item id, or more than 2000.");

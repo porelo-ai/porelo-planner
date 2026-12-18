@@ -76,7 +76,7 @@ class OfferRowsTest {
 
     private static Catalog catalog(final Caller caller) {
         final Snapshot base = Fakes.snapshot();
-        return ModelViews.of(
+        return PlanViews.of(
                 Fakes.board(),
                 new Snapshot(
                         base.generation(),
@@ -225,7 +225,7 @@ class OfferRowsTest {
                                         null)));
         final Run empty = withOffers(base.runs().get("own#200"), List.of());
         final Catalog catalog =
-                ModelViews.of(
+                PlanViews.of(
                         Fakes.board(),
                         new Snapshot(
                                 base.generation(),
@@ -312,7 +312,7 @@ class OfferRowsTest {
                         run.placeOffers(),
                         run.heldBack());
         final Catalog catalog =
-                ModelViews.of(
+                PlanViews.of(
                         Fakes.board(),
                         new Snapshot(
                                 base.generation(),

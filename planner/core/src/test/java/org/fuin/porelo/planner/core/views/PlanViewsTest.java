@@ -91,7 +91,7 @@ class PlanViewsTest {
     }
 
     private static Catalog catalog(final Caller caller, final PlanReads reads) {
-        return ModelViews.of(
+        return PlanViews.of(
                 Fakes.board(),
                 Fakes.snapshot(),
                 caller,

@@ -32,10 +32,10 @@ class WholeNumbersTest {
     @Test
     void aReadingRoundWrittenWithAZeroFractionIsTakenAsItsWholeNumber() {
         // Harm: a reading choice the contract's integer allows refused as invalid settings.
-        assertThat(WorkRequests.reading(reading("2.0")).round())
+        assertThat(PlanRequests.reading(reading("2.0")).round())
                 .as("the round 2.0 read as 2")
                 .isEqualTo(2);
-        assertThat(WorkRequests.reading(reading("2")).round()).as("the round 2").isEqualTo(2);
+        assertThat(PlanRequests.reading(reading("2")).round()).as("the round 2").isEqualTo(2);
     }
 
     @Test
@@ -44,14 +44,14 @@ class WholeNumbersTest {
         for (final String round : List.of("1.5", "-1", "-1.0", "1e300", "2147483648", "\"2\"")) {
             final WorkRefusal refused =
                     catchThrowableOfType(
-                            WorkRefusal.class, () -> WorkRequests.reading(reading(round)));
+                            WorkRefusal.class, () -> PlanRequests.reading(reading(round)));
             assertThat(refused).as("the round %s is refused", round).isNotNull();
         }
     }
 
     private static @Nullable Long handedEstimate(final String minutes) {
         final HandedResults.HandIn handIn =
-                WorkRequests.resultFromBytes(
+                PlanRequests.resultFromBytes(
                         ("{\"format\":1,\"kind\":\"ESTIMATE\",\"issues\":[{\"id\":\"AA1\","
                                         + "\"estimateMinutes\":"
                                         + minutes

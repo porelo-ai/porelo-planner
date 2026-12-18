@@ -76,10 +76,11 @@ class StageResultHttpTest {
         service = new WorkService(projects, changes);
         taking =
                 new org.fuin.porelo.planner.core.ResultTaking(
-                        porelo, WorkRequests::resultFromBytes, service::takeStageResult);
+                        porelo, PlanRequests::resultFromBytes, service::takeStageResult);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
+                                RunOperations.over(projects, changes),
                                 new EditsController(
                                         BoardService.of(
                                                 projects,
@@ -556,7 +557,7 @@ class StageResultHttpTest {
         final var taking =
                 new org.fuin.porelo.planner.core.ResultTaking(
                         porelo,
-                        WorkRequests::resultFromBytes,
+                        PlanRequests::resultFromBytes,
                         (project, task, key, handIn) -> {
                             statusAtHandIn.add(status(key));
                             return service.takeStageResult(project, task, key, handIn);

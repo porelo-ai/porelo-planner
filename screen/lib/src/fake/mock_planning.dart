@@ -1396,7 +1396,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     String? size,
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   }) async {
     issueCalls.add({
@@ -1407,7 +1407,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
       'size': size,
       'worker': worker.wire,
       'seen': seen,
-      'task': task,
+      'proposedBy': proposedBy,
     });
     final current = board(project);
     // A new issue in no story changes no item that stands.

@@ -85,7 +85,7 @@ final class SerializationCheck {
 
     /** Writes a filled record or answer with the planner's JSON, and reads it back. */
     private static int own(final Class<?> type) {
-        if (type == org.fuin.porelo.planner.app.answers.ProblemParameters.class) {
+        if (type == org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class) {
             sparseParameters();
         }
         final Object sample = sample(type);
@@ -107,8 +107,8 @@ final class SerializationCheck {
      * @return the sparse parameters after the round trip
      */
     static tools.jackson.databind.JsonNode sparseParameters() {
-        final Class<org.fuin.porelo.planner.app.answers.ProblemParameters> type =
-                org.fuin.porelo.planner.app.answers.ProblemParameters.class;
+        final Class<org.fuin.porelo.planner.app.answers.TrackerProblemParameters> type =
+                org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class;
         final Object sample = ANSWERS.readValue("{\"item\":\"AB1\"}", type);
         final String written = ANSWERS.writerFor(type).writeValueAsString(sample);
         final Object read = ANSWERS.readerFor(type).readValue(written);
@@ -135,12 +135,21 @@ final class SerializationCheck {
         if (type == org.fuin.porelo.planner.app.answers.QueryAnswer.class) {
             return queryAnswer();
         }
+        if (type == org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class) {
+            return planQueryAnswer();
+        }
         return type == CommandOutbox.Document.class
                 ? outbox()
                 : type == WorkRecord.Document.class
                         ? workRecord()
                         : Objects.requireNonNull(fill(type, 0), type.getName());
     }
+
+    /** One row with every kind of cell. */
+    private static final List<List<@Nullable Object>> CELLS =
+            List.of(
+                    java.util.Arrays.asList(
+                            "sample", 9_000_000_000L, 1.5, true, null, List.of("a", "b")));
 
     /**
      * A query answer whose row holds every kind of cell: a string, a long beyond an int, a double,
@@ -154,14 +163,27 @@ final class SerializationCheck {
                                 fill(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 0));
         return new org.fuin.porelo.planner.app.answers.QueryAnswer(
                 filled.revision(),
-                filled.generation(),
                 filled.view(),
                 filled.columns(),
-                List.of(
-                        java.util.Arrays.asList(
-                                "sample", 9_000_000_000L, 1.5, true, null, List.of("a", "b"))),
+                CELLS,
                 filled.total(),
                 filled.next());
+    }
+
+    /** The plans' query answer, whose row holds every kind of cell as {@link #queryAnswer()}'s. */
+    private static org.fuin.porelo.planner.app.answers.PlanQueryAnswer planQueryAnswer() {
+        final org.fuin.porelo.planner.app.answers.PlanQueryAnswer filled =
+                (org.fuin.porelo.planner.app.answers.PlanQueryAnswer)
+                        Objects.requireNonNull(
+                                fill(org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class, 0));
+        return new org.fuin.porelo.planner.app.answers.PlanQueryAnswer(
+                filled.revision(),
+                filled.view(),
+                filled.columns(),
+                CELLS,
+                filled.total(),
+                filled.next(),
+                filled.generation());
     }
 
     /** A stream delta with every replacement filled and consecutive connection frames. */

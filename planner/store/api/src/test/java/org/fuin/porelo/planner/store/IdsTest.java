@@ -119,7 +119,7 @@ class IdsTest {
     @ParameterizedTest
     @ValueSource(strings = {"t1", "porelo-planner-task_7.2", "A"})
     void aTaskNameOfPorelosShapeIsTaken(final String task) {
-        assertThat(new NewIssue("porelo-other", "T", "W", null, Worker.AGENT, task).task())
+        assertThat(new NewIssue("porelo-other", "T", "W", null, Worker.AGENT, task).proposedBy())
                 .as("a real task name passes unchanged")
                 .isEqualTo(task);
     }

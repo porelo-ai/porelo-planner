@@ -142,6 +142,7 @@ class TrackerItemsEndpointTest {
         closing.add(changes);
         return MockMvcBuilders.standaloneSetup(
                         new BoardController(projects, changes),
+                        RunOperations.over(projects, changes),
                         new EventsController(changes, Duration.ofSeconds(15), new TaskHelds()),
                         new TrackerController(projects, directories),
                         new EditsController(

@@ -70,7 +70,7 @@ While the window runs, an agent reads and changes the same stories and issues th
 changes show on the board like your own. How to set it up: [Planner MCP](https://porelo-ai.github.io/mcp/planner-mcp/).
 
 An agent that needs more than the reads give asks the planner a question in its own small language:
-[asking the planner's model a question](query.md).
+[asking the planner a question](query.md).
 
 In detail: [how the planner works](how-it-works.md) and
 [stories and issues in GitHub Issues](github-issues.md).

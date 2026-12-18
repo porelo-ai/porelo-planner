@@ -289,8 +289,8 @@ final class OutboxStates {
             if (issue.estimateMinutes() != null) {
                 set.put("estimate", issue.estimateMinutes().toString());
             }
-            if (issue.task() != null) {
-                set.put("task", issue.task());
+            if (issue.proposedBy() != null) {
+                set.put("proposedBy", issue.proposedBy());
             }
             if (issue.priority() != null) {
                 set.put("priority", issue.priority());
@@ -486,7 +486,8 @@ final class OutboxStates {
                 (name, value) -> {
                     if (name.startsWith(PART)) {
                         parts.put(TextEdit.Part.valueOf(name.substring(PART.length())), value);
-                    } else if (!Set.of("size", "estimate", "task", "priority", "story", "state")
+                    } else if (!Set.of(
+                                    "size", "estimate", "proposedBy", "priority", "story", "state")
                             .contains(name)) {
                         throw new IllegalArgumentException("an unknown value");
                     }
@@ -497,7 +498,7 @@ final class OutboxStates {
                 data.mustBeTrue(),
                 set.get("size"),
                 Worker.valueOf(data.worker()),
-                set.get("task"),
+                set.get("proposedBy"),
                 set.get("priority"),
                 set.get("story"),
                 set.get("state"),

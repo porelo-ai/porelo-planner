@@ -443,7 +443,7 @@ class BoardServiceTest {
                         edits.setPriority(
                                         "alpha",
                                         "ST1",
-                                        new WorkRequests.PriorityRequest("Low", seen()))
+                                        new TrackerRequests.PriorityRequest("Low", seen()))
                                 .revision())
                 .as("the revision after the save")
                 .isEqualTo("r2");
@@ -462,7 +462,7 @@ class BoardServiceTest {
                         edits.setWorker(
                                         "alpha",
                                         "AB1",
-                                        new WorkRequests.WorkerRequest(
+                                        new TrackerRequests.WorkerRequest(
                                                 org.fuin.porelo.planner.store.Worker.MANUAL,
                                                 seen()))
                                 .revision())
@@ -484,12 +484,12 @@ class BoardServiceTest {
                                 edits.setPriority(
                                         "alpha",
                                         "ST1",
-                                        new WorkRequests.PriorityRequest("Low", stale())),
+                                        new TrackerRequests.PriorityRequest("Low", stale())),
                         () ->
                                 edits.setWorker(
                                         "alpha",
                                         "AB1",
-                                        new WorkRequests.WorkerRequest(
+                                        new TrackerRequests.WorkerRequest(
                                                 org.fuin.porelo.planner.store.Worker.MANUAL,
                                                 stale())))) {
             assertThat(catchThrowable(write::run))
@@ -583,7 +583,7 @@ class BoardServiceTest {
         final BoardService.AddedIssue added =
                 edits.createIssue(
                         "alpha",
-                        new WorkRequests.IssueRequest(
+                        new TrackerRequests.IssueRequest(
                                 "porelo-store",
                                 "A new one",
                                 "It is there.",
@@ -670,7 +670,7 @@ class BoardServiceTest {
                                 () ->
                                         edits.createIssue(
                                                 "alpha",
-                                                new WorkRequests.IssueRequest(
+                                                new TrackerRequests.IssueRequest(
                                                         "porelo-store",
                                                         "A new one",
                                                         "It is there.",

@@ -59,15 +59,15 @@ final class RunIssueRows {
 
     private RunIssueRows() {}
 
-    static View view(final Lookup lookup) {
+    static View view(final RunLookup lookup) {
         return new View(
                 "runIssues", "The issues of the runs you see.", COLUMNS, () -> rows(lookup));
     }
 
-    private static List<@Nullable Object[]> rows(final Lookup lookup) {
+    private static List<@Nullable Object[]> rows(final RunLookup lookup) {
         final List<@Nullable Object[]> rows = Rows.list();
         for (final Run run : RunRows.seen(lookup)) {
-            final boolean owned = lookup.visibility.owns(run);
+            final boolean owned = lookup.visibility().owns(run);
             run.issues().entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
                     .forEach(
@@ -88,7 +88,7 @@ final class RunIssueRows {
                                                 (long) progress.findings().size(),
                                                 kept == null ? null : kind(kept.place()),
                                                 WorkRun.placeWaits(
-                                                        lookup.board, run, entry.getKey()),
+                                                        lookup.board(), run, entry.getKey()),
                                                 last == null ? null : last.decision().name(),
                                                 last == null ? null : (long) last.pointsTotal(),
                                                 last == null ? null : (long) last.findings(),

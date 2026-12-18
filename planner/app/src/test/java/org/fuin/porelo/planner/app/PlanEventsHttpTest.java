@@ -148,9 +148,15 @@ class PlanEventsHttpTest {
                                         (project, store) ->
                                                 new CallerQueue(
                                                         project, projects.queue(project, store))),
+                                RunOperations.over(projects, changes),
                                 new HeldSavesController(projects, changes, projects::held),
                                 new PlanController(new PlanService(projects, changes)),
-                                new QueryController(projects, new TaskHelds(), QueryRecords.none()))
+                                new TrackerQueryController(new BoardReads(projects)),
+                                new PlanQueryController(
+                                        new PlanQueries(
+                                                projects::work,
+                                                new TaskHelds(),
+                                                QueryRecords.none())))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new PlanNoteHolds(projects))
                         .build();
@@ -775,7 +781,7 @@ class PlanEventsHttpTest {
     }
 
     private static MockHttpServletRequestBuilder query(final String text) {
-        return post("/projects/project/query")
+        return post("/projects/project/query/plans")
                 .contentType("application/json")
                 .content("{\"text\":\"" + text + "\"}");
     }

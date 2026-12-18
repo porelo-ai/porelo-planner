@@ -3,44 +3,34 @@ package org.fuin.porelo.planner.core.views;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.core.WorkProposal;
-import org.fuin.porelo.planner.core.WorkRun;
-import org.fuin.porelo.planner.core.work.Offer;
-import org.fuin.porelo.planner.core.work.Run;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
 import org.jspecify.annotations.Nullable;
 
-/** What the views derive from the board and the work, each computed once and only when asked. */
+/** What the tracker's views derive from the board, each computed once and only when asked. */
 final class Lookup {
 
     /** An open story's issues that stand before its state. */
     record Behind(Story story, List<String> ids, Warning warning) {}
 
     final Board board;
-    final Snapshot snapshot;
-    final QueryVisibility visibility;
 
     private @Nullable Map<String, Issue> byId;
     private @Nullable Map<String, Story> storyOf;
     private @Nullable Map<String, Double> minutesLeft;
     private @Nullable Set<String> done;
     private @Nullable List<Behind> behind;
-    private @Nullable Set<String> atWork;
 
-    Lookup(final Board board, final Snapshot snapshot, final QueryVisibility visibility) {
+    Lookup(final Board board) {
         this.board = board;
-        this.snapshot = snapshot;
-        this.visibility = visibility;
     }
 
     /** The issues by id; the first of an id the board holds twice. */
@@ -158,24 +148,5 @@ final class Lookup {
             behind = found;
         }
         return behind;
-    }
-
-    /** The issues some visible run's offer works now. */
-    Set<String> atWork() {
-        if (atWork == null) {
-            final Set<String> set = new HashSet<>();
-            for (final Run run : snapshot.runs().values()) {
-                if (!visibility.sees(run)) {
-                    continue;
-                }
-                for (final Offer offer : run.offers()) {
-                    if (WorkRun.atWork(run, offer, null)) {
-                        set.addAll(offer.binding().issues());
-                    }
-                }
-            }
-            atWork = set;
-        }
-        return atWork;
     }
 }

@@ -122,6 +122,10 @@ class ProjectsListTest {
                             assertThat(refusal.status())
                                     .as("service unavailable")
                                     .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                            assertThat(new Problems(projects).refused(refusal).getBody())
+                                    .as("the description gives this refusal no parameters")
+                                    .extracting(problem -> problem.getProperties())
+                                    .isNull();
                         });
 
         porelo.set(List.of(project("here", new Host.None(), true)));

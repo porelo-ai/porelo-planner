@@ -1,0 +1,2 @@
+title: The planner's description groups its operations as the tracker's, the plans' and the service's, asks the board through `queryTracker` and the plans and runs through `queryPlans`, answers each side's refusals in its own shape, and takes the proposer of a new issue as `proposedBy`.
+type: changed

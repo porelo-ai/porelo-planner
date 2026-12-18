@@ -104,7 +104,7 @@ class WorkServiceTest {
             final @Nullable List<WorkService.RepositoryChoice> repositories) {
         return () ->
                 new WorkService.StartBody(
-                        new WorkRequests.Request(
+                        new PlanRequests.Request(
                                 "project", "ST1", to, "AGENT", seen, null, null, 1, null, null,
                                 null, null, null),
                         repositories);
@@ -188,7 +188,7 @@ class WorkServiceTest {
     void coresRuleRefusesAnUnavailableTargetWithoutRecordingWork() {
         // Harm: a task would run outside the workflow's working states.
         final var request =
-                new WorkRequests.Request(
+                new PlanRequests.Request(
                         "project",
                         "ST1",
                         "Review",
@@ -526,7 +526,7 @@ class WorkServiceTest {
                                 (project, since) -> records.get()),
                         new org.fuin.porelo.planner.core.ResultTaking(
                                 new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
-                                WorkRequests::resultFromBytes,
+                                PlanRequests::resultFromBytes,
                                 service::takeStageResult));
         records.set(
                 List.of(
@@ -593,7 +593,7 @@ class WorkServiceTest {
                 new org.fuin.porelo.planner.app.porelo.PoreloTaskLook(reading),
                 new org.fuin.porelo.planner.core.ResultTaking(
                         new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
-                        WorkRequests::resultFromBytes,
+                        PlanRequests::resultFromBytes,
                         through::takeStageResult),
                 Duration.ofMillis(20));
     }
@@ -1045,7 +1045,7 @@ class WorkServiceTest {
         // Harm: merely inspecting work must never cause tasks to be offered.
         assertThat(
                         service.proposeStoryWork(
-                                "project", "ST1", new WorkRequests.Proposal("Building", null)))
+                                "project", "ST1", new PlanRequests.Proposal("Building", null)))
                 .as("a valid proposal")
                 .isNotNull();
         assertThat(
@@ -1054,7 +1054,7 @@ class WorkServiceTest {
                                         service.proposeStoryWork(
                                                 "project",
                                                 "ST1",
-                                                new WorkRequests.Proposal("Review", null))))
+                                                new PlanRequests.Proposal("Review", null))))
                 .as("the core rejects unavailable work")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(projects.work("project").snapshot().runs())
@@ -1091,8 +1091,8 @@ class WorkServiceTest {
         return reader;
     }
 
-    private WorkRequests.ReadingRequest choice(final int round, final Basis seen) {
-        return new WorkRequests.ReadingRequest(
+    private PlanRequests.ReadingRequest choice(final int round, final Basis seen) {
+        return new PlanRequests.ReadingRequest(
                 "ST1", round, "REVIEW_ANYWAY", "", seen, null, null, null);
     }
 
@@ -1250,7 +1250,7 @@ class WorkServiceTest {
 
     private String stageOffer(final AnalysisStore stages) {
         final var request =
-                new WorkRequests.Request(
+                new PlanRequests.Request(
                         "project",
                         "ST1",
                         "In analysis",

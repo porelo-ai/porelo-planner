@@ -315,8 +315,9 @@ abstract interface class PlanningSource {
   });
 
   /// Adds an idea as a new issue in state New of [repository], against the versions [seen]; [size] is one of
-  /// `XS` to `XL`, or null when it is not known yet; [task] names the Porelo task that proposed it, null when a person
-  /// did. A line the planner warns of (`TextNeedsConfirm`) is written only when [confirm] says the person confirmed it.
+  /// `XS` to `XL`, or null when it is not known yet; [proposedBy] names the caller that proposed it, null when a
+  /// person did. A line the planner warns of (`TextNeedsConfirm`) is written only when [confirm] says the person
+  /// confirmed it.
   Future<PlanningIssueAdded> createIssue(
     String project,
     String repository,
@@ -325,7 +326,7 @@ abstract interface class PlanningSource {
     String? size,
     Map<String, String> seen, {
     IssueWorker worker = IssueWorker.agent,
-    String? task,
+    String? proposedBy,
     bool confirm = false,
   });
 

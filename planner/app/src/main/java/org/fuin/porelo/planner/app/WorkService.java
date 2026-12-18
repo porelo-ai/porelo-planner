@@ -147,7 +147,7 @@ public class WorkService {
 
     /** A checked start body whose repository role names still need the project's definitions. */
     public record StartBody(
-            WorkRequests.Request request, @Nullable List<RepositoryChoice> repositories) {
+            PlanRequests.Request request, @Nullable List<RepositoryChoice> repositories) {
         /** Copies the checked repository choices so they stay as they were checked. */
         public StartBody {
             repositories = repositories == null ? null : List.copyOf(repositories);
@@ -234,11 +234,11 @@ public class WorkService {
         final Board board = given.store().board();
         WorkViews.found(board, story);
         final StartBody start = body.get();
-        final WorkRequests.Request request = start.request();
+        final PlanRequests.Request request = start.request();
         if (!board.workflow().states().contains(request.to())) {
             throw WorkRefusal.invalidSettings();
         }
-        final WorkOrder.Decision parsed = WorkRequests.decision(request);
+        final WorkOrder.Decision parsed = PlanRequests.decision(request);
         final List<RepositoryChoice> repositories = start.repositories();
         final WorkOrder.Decision chosen =
                 new WorkOrder.Decision(
@@ -254,7 +254,7 @@ public class WorkService {
                         parsed.issueReadingRounds(),
                         parsed.issues(),
                         parsed.findings());
-        final Start begun = WorkRequests.start(request);
+        final Start begun = PlanRequests.start(request);
         if (request.findings() != null) {
             // The findings are written to the tracker before the order: a start the installation
             // would refuse writes none of them first.
@@ -551,7 +551,7 @@ public class WorkService {
 
     /** Proposes work without recording or starting it. */
     public StoryWorkProposal proposeStoryWork(
-            final String project, final String checked, final WorkRequests.Proposal body) {
+            final String project, final String checked, final PlanRequests.Proposal body) {
         return WorkAnswers.proposal(
                 projects.work(project).propose(checked, body.to(), body.issues()), noModel.get());
     }
@@ -1063,7 +1063,7 @@ public class WorkService {
 
     /** Applies a choice to the completed reading the caller saw. */
     public ReadingReply chooseReading(
-            final String project, final String checked, final WorkRequests.ReadingRequest body) {
+            final String project, final String checked, final PlanRequests.ReadingRequest body) {
         final String story = body.story();
         try {
             final Answer answer =

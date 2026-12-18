@@ -7,7 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.views.Caller;
-import org.fuin.porelo.planner.core.views.ModelViews;
+import org.fuin.porelo.planner.core.views.PlanViews;
+import org.fuin.porelo.planner.core.views.TrackerViews;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -311,13 +312,17 @@ class OrderingTest {
                         ProjectRepository.named(List.of("z")),
                         List.of(),
                         null);
-        return ModelViews.of(
-                board,
-                new Snapshot(1, Map.of()),
-                new Caller("me", true),
-                run -> "me",
-                task -> null,
-                List::of);
+        final List<View> views = new ArrayList<>(TrackerViews.of(board).views());
+        views.addAll(
+                PlanViews.of(
+                                board,
+                                new Snapshot(1, Map.of()),
+                                new Caller("me", true),
+                                run -> "me",
+                                task -> null,
+                                List::of)
+                        .views());
+        return Catalog.of(views);
     }
 
     /** Exercises every string column's declared order, including columns that must remain text. */

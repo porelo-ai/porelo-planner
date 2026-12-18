@@ -15,7 +15,7 @@ class QueryVisibilityTest {
     private final List<String> held = new ArrayList<>();
 
     private Catalog catalog(final Caller caller) {
-        return ModelViews.of(
+        return PlanViews.of(
                 Fakes.board(),
                 Fakes.snapshot(),
                 caller,
@@ -74,14 +74,12 @@ class QueryVisibilityTest {
         assertThat(rows(new Caller("out", false), "SELECT run FROM runIssues")).isEmpty();
     }
 
-    // An issue shown at work would tell a non-member that a run exists and what it works.
+    // The columns of a run are the language's, not a run's, so a non-member may ask for them.
     @Test
-    void aNonMemberSeesNoIssueAtWorkYetSeesTheIssues() {
-        final Caller outsider = new Caller("out", false);
+    void aNonMemberSeesTheColumnsOfRuns() {
+        final Catalog outsiders = catalog(new Caller("out", false));
 
-        assertThat(rows(outsider, "SELECT id FROM issues WHERE atWork = TRUE")).isEmpty();
-        assertThat(rows(outsider, "SELECT id FROM issues")).hasSize(6);
-        assertThat(Query.answer("SHOW COLUMNS FROM runs", catalog(outsider)).rows()).hasSize(19);
+        assertThat(Query.answer("SHOW COLUMNS FROM runs", outsiders).rows()).hasSize(19);
     }
 
     // Nothing is asked of the owners lookup or the held counts for a caller who sees no run.
@@ -91,7 +89,6 @@ class QueryVisibilityTest {
 
         rows(outsider, "SELECT id, comment, held FROM runs");
         rows(outsider, "SELECT run, answer FROM runIssues");
-        rows(outsider, "SELECT id FROM issues WHERE atWork = TRUE");
 
         assertThat(owned).isEmpty();
         assertThat(held).isEmpty();

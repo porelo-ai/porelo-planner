@@ -205,13 +205,8 @@ final class WritePathRig implements AutoCloseable {
                 BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(
-                                        projects,
-                                        changes,
-                                        queues,
-                                        ReportReading.idle(),
-                                        new TaskHelds(),
-                                        HOLDING),
+                                new BoardController(projects, changes, queues),
+                                RunOperations.over(projects, changes, queues, HOLDING),
                                 new EditsController(service),
                                 new FieldsOfManyController(projects, changes, queues),
                                 new BoardChangeController(
@@ -224,7 +219,12 @@ final class WritePathRig implements AutoCloseable {
                                 new HeldSavesController(projects, changes, projects::held),
                                 new EventsController(changes, Duration.ofHours(1), new TaskHelds()),
                                 new AgentReadsController(projects),
-                                new QueryController(projects, new TaskHelds(), QueryRecords.none()),
+                                new TrackerQueryController(new BoardReads(projects)),
+                                new PlanQueryController(
+                                        new PlanQueries(
+                                                projects::work,
+                                                new TaskHelds(),
+                                                QueryRecords.none())),
                                 new PlanController(new PlanService(projects, changes)))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
@@ -366,7 +366,7 @@ final class WritePathRig implements AutoCloseable {
     /** Takes the result a task handed back, as the planner does at the task's end. */
     void takeResult(final String task, final String offer, final byte[] bytes) {
         new WorkService(projects, changes, ReportReading.idle(), new TaskHelds(), HOLDING)
-                .takeStageResult(PROJECT, task, offer, WorkRequests.resultFromBytes(bytes));
+                .takeStageResult(PROJECT, task, offer, PlanRequests.resultFromBytes(bytes));
     }
 
     JsonNode call(final String method, final String path, final List<String> ids, final String body)

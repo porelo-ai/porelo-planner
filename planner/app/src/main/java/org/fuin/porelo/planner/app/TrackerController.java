@@ -95,14 +95,14 @@ public class TrackerController {
     private static ItemsDirectoryRequest body(final String name, final HttpServletRequest request) {
         final JsonNode body;
         try {
-            body = WorkRequests.read(request, MOST_BODY);
+            body = RequestBodies.read(request, MOST_BODY);
         } catch (final WorkRefusal invalid) {
             throw malformed(name);
         }
         if (!MEMBERS.equals(Set.copyOf(body.propertyNames()))) {
             throw malformed(name);
         }
-        final Basis seen = WorkRequests.seen(body.get("seen"));
+        final Basis seen = TrackerRequests.seen(body.get("seen"));
         final JsonNode directory = body.get("directory");
         if (seen == null || !(directory.isNull() || directory.isString())) {
             throw malformed(name);

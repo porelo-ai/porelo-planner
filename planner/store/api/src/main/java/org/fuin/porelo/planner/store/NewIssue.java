@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * @param mustBeTrue what must be true, the paragraph its file opens with
  * @param size its size, or null when it is not known yet
  * @param worker who works it
- * @param task the Porelo task that proposed it, or null when none did
+ * @param proposedBy the name of the caller that proposed it, or null when none did
  * @param priority its priority, or null for the store's own
  * @param story the story it is hung into last, or null for none
  * @param state its initial state for a store that creates in a state, or null for the first state
@@ -29,7 +29,7 @@ public record NewIssue(
         String mustBeTrue,
         @Nullable String size,
         Worker worker,
-        @Nullable String task,
+        @Nullable String proposedBy,
         @Nullable String priority,
         @Nullable String story,
         @Nullable String state,
@@ -39,7 +39,7 @@ public record NewIssue(
 
     /**
      * Checks the repository's name, so no store resolves a path from an unchecked one, and the
-     * task's, so none writes a line from a malformed one, and the topic labels.
+     * proposer's, so none writes a line from a malformed one, and the topic labels.
      *
      * @throws IllegalArgumentException for a label outside the topic labels or named twice, an
      *     estimate out of bounds, or a part that is no other part of an issue
@@ -59,8 +59,8 @@ public record NewIssue(
                     "The estimate must be 1 to " + Fields.MOST_ESTIMATE + " minutes.");
         }
         labels = TopicLabels.topic(labels);
-        if (task != null) {
-            Ids.task(task);
+        if (proposedBy != null) {
+            Ids.task(proposedBy);
         }
         if (story != null) {
             Ids.story(story);
@@ -84,7 +84,7 @@ public record NewIssue(
      * @param mustBeTrue what must be true
      * @param size its size, or null when unknown
      * @param worker who works it
-     * @param task the task that proposed it, or null
+     * @param proposedBy the name of the caller that proposed it, or null
      * @param priority its priority, or null for the store's own
      * @param story its story, or null for none
      * @param state its initial state, or null for the first state
@@ -97,7 +97,7 @@ public record NewIssue(
             final String mustBeTrue,
             final @Nullable String size,
             final Worker worker,
-            final @Nullable String task,
+            final @Nullable String proposedBy,
             final @Nullable String priority,
             final @Nullable String story,
             final @Nullable String state,
@@ -109,7 +109,7 @@ public record NewIssue(
                 mustBeTrue,
                 size,
                 worker,
-                task,
+                proposedBy,
                 priority,
                 story,
                 state,
@@ -126,7 +126,7 @@ public record NewIssue(
      * @param mustBeTrue what must be true
      * @param size its size, or null when unknown
      * @param worker who works it
-     * @param task the task that proposed it, or null
+     * @param proposedBy the name of the caller that proposed it, or null
      * @param priority its priority, or null for the store's own
      * @param story its story, or null for none
      * @param state its initial state, or null for the first state
@@ -138,7 +138,7 @@ public record NewIssue(
             final String mustBeTrue,
             final @Nullable String size,
             final Worker worker,
-            final @Nullable String task,
+            final @Nullable String proposedBy,
             final @Nullable String priority,
             final @Nullable String story,
             final @Nullable String state,
@@ -149,7 +149,7 @@ public record NewIssue(
                 mustBeTrue,
                 size,
                 worker,
-                task,
+                proposedBy,
                 priority,
                 story,
                 state,
@@ -165,7 +165,7 @@ public record NewIssue(
      * @param mustBeTrue what must be true
      * @param size its size, or null when unknown
      * @param worker who works it
-     * @param task the task that proposed it, or null
+     * @param proposedBy the name of the caller that proposed it, or null
      * @param priority its priority, or null for the store's own
      * @param story its story, or null for none
      * @param state its initial state, or null for the first state
@@ -176,11 +176,21 @@ public record NewIssue(
             final String mustBeTrue,
             final @Nullable String size,
             final Worker worker,
-            final @Nullable String task,
+            final @Nullable String proposedBy,
             final @Nullable String priority,
             final @Nullable String story,
             final @Nullable String state) {
-        this(repository, title, mustBeTrue, size, worker, task, priority, story, state, List.of());
+        this(
+                repository,
+                title,
+                mustBeTrue,
+                size,
+                worker,
+                proposedBy,
+                priority,
+                story,
+                state,
+                List.of());
     }
 
     /**
@@ -191,7 +201,7 @@ public record NewIssue(
      * @param mustBeTrue what must be true
      * @param size its size, or null when unknown
      * @param worker who works it
-     * @param task the task that proposed it, or null
+     * @param proposedBy the name of the caller that proposed it, or null
      * @param priority its priority, or null for the store's own
      * @param story its story, or null for none
      */
@@ -201,10 +211,10 @@ public record NewIssue(
             final String mustBeTrue,
             final @Nullable String size,
             final Worker worker,
-            final @Nullable String task,
+            final @Nullable String proposedBy,
             final @Nullable String priority,
             final @Nullable String story) {
-        this(repository, title, mustBeTrue, size, worker, task, priority, story, null);
+        this(repository, title, mustBeTrue, size, worker, proposedBy, priority, story, null);
     }
 
     /**
@@ -215,7 +225,7 @@ public record NewIssue(
      * @param mustBeTrue what must be true
      * @param size its size, or null when it is not known yet
      * @param worker who works it
-     * @param task the Porelo task that proposed it, or null when none did
+     * @param proposedBy the name of the caller that proposed it, or null when none did
      */
     public NewIssue(
             final String repository,
@@ -223,12 +233,12 @@ public record NewIssue(
             final String mustBeTrue,
             final @Nullable String size,
             final Worker worker,
-            final @Nullable String task) {
-        this(repository, title, mustBeTrue, size, worker, task, null, null);
+            final @Nullable String proposedBy) {
+        this(repository, title, mustBeTrue, size, worker, proposedBy, null, null);
     }
 
     /**
-     * A new issue no task proposed.
+     * A new issue no caller proposed.
      *
      * @param repository the name of the project's repository it belongs to
      * @param title its title, one line

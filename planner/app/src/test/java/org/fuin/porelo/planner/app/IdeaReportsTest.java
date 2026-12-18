@@ -92,7 +92,7 @@ class IdeaReportsTest {
 
     private ReportTaking.Outcome report(final String text) {
         reports.add(new TaskReport(reports.size() + 1, "idea", text, "2026-11-25T08:00:01Z"));
-        return work.takeReports("alpha", records(), page(), WorkRequests::ideaText);
+        return work.takeReports("alpha", records(), page(), PlanRequests::ideaText);
     }
 
     private TaskRecords records() {
@@ -124,7 +124,7 @@ class IdeaReportsTest {
         // Harm: an idea of several lines refused, or its issues saved for another worker than the
         // person chose.
         final ReportTaking.Outcome outcome = report(IDEA);
-        work.takeReports("alpha", records(), page(), WorkRequests::ideaText);
+        work.takeReports("alpha", records(), page(), PlanRequests::ideaText);
 
         assertThat(outcome.stories()).containsExactly(TASK + "#1 ST1");
         assertThat(added).as("one save").hasSize(1);
@@ -160,7 +160,7 @@ class IdeaReportsTest {
                     .doesNotContain("secret");
         }
         assertThat(added).as("nothing is saved").isEmpty();
-        assertThat(work.takeReports("alpha", records(), page(), WorkRequests::ideaText).refused())
+        assertThat(work.takeReports("alpha", records(), page(), PlanRequests::ideaText).refused())
                 .as("each taken")
                 .isEmpty();
     }
@@ -196,7 +196,7 @@ class IdeaReportsTest {
                 .asString()
                 .contains("The repository's issues give no prefix.");
         failure = null;
-        assertThat(work.takeReports("alpha", records(), page(), WorkRequests::ideaText).stories())
+        assertThat(work.takeReports("alpha", records(), page(), PlanRequests::ideaText).stories())
                 .as("not saved on the next read")
                 .isEmpty();
     }

@@ -55,6 +55,20 @@ security:
   - {}
   - taskSignature: []
 
+tags:
+  - name: tracker
+    description: >-
+      The project's board as its tracker holds it: its workflow, stories and issues, their saves and the questions
+      about them. No answer of this group tells of a plan, a run or a task but where an operation says so.
+  - name: plan
+    description: >-
+      What the planner keeps beside the board: the work rules, plans, runs, the tasks it starts and the questions
+      about them. An operation of this group passes a refusal of the board on as the tracker group answers it.
+  - name: service
+    description: >-
+      What belongs to neither group: the planner's health and log, its list of projects, the stream of changes, the
+      mock mode and this description.
+
 paths:
   /run:
     get:
@@ -65,7 +79,7 @@ paths:
         Answers on tasks.sock alone the 32 random bytes of this start of the planner, not secret and unsigned, whose
         SHA-256 closes a task's signature. Only GET on the raw path /run, without a query, is exempt from the task's
         signature there; over planner.sock it answers 404.
-      tags: [health]
+      tags: [service]
       security: []
       responses:
         '200':
@@ -87,7 +101,7 @@ paths:
       description: >-
         Answers UP while the planner serves calls, with the planner's version, the commit it was built from,
         whether porelod answers the planner, from the state of its connection, and where its log lies.
-      tags: [health]
+      tags: [service]
       responses:
         '200':
           description: The planner serves calls.
@@ -107,7 +121,7 @@ paths:
       summary: The log's level
       description: >-
         Answers the level of the planner's own log in force. Where the log lies is the health answer's `log` field.
-      tags: [log]
+      tags: [service]
       responses:
         '200':
           description: The level in force.
@@ -126,7 +140,7 @@ paths:
       description: >-
         Sets the level of the planner's own log at once and keeps it, so it holds from the next start too. The
         planner's log takes only its own lines; a library's stay out of it at every level.
-      tags: [log]
+      tags: [service]
       requestBody:
         required: true
         content:
@@ -157,7 +171,7 @@ paths:
         moves saved into its own copy of the mock board, so a project asked for again is served the mock board at
         `mock@1` and each test starts alike. Outside the mock mode a POST here
         answers 404, as for a path that does not exist.
-      tags: [mock]
+      tags: [service]
       responses:
         '204':
           description: The mock board is as it was at the start.
@@ -181,7 +195,7 @@ paths:
         it on the mock board as first served. The project's work then holds that run alone, in place of any run it
         held, and its `starts` the reviewer, by its role's name and parts and with the gate push as its place; the
         mock board itself is left as it is, and a reset forgets the run. Outside the mock mode a POST here answers 404, as for a path that does not exist.
-      tags: [mock]
+      tags: [service]
       responses:
         '204':
           description: The project's work holds the reviewer offered.
@@ -217,7 +231,7 @@ paths:
           schema:
             type: boolean
             default: false
-      tags: [mock]
+      tags: [service]
       responses:
         '204':
           description: The project's board carries the held save.
@@ -246,7 +260,7 @@ paths:
         first answers the planner answers ProjectsNotAnswered (503), so that a person with no project is told from
         a list not read yet; once it has, a later silence of Porelo keeps the last list, and nothing is closed. The answer carries an `ETag` of its rows; a request whose `If-None-Match` names it answers 304 with no
         body. The mock mode lists three projects of its own: one open, one elsewhere, one unknown.
-      tags: [projects]
+      tags: [service]
       parameters:
         - name: If-None-Match
           in: header
@@ -294,7 +308,7 @@ paths:
         where its stories and issues are kept.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The project's workflow at the given revision.
@@ -357,7 +371,7 @@ paths:
         and again on each new connection after its board; the stream stays, the board held stands, and its
         `vaultLocked` is true. The planner asks the vault again by itself, at most every 30 s, scaled by its limits;
         once open, it reads the board again and sends it as a `change` with `vaultLocked` false.
-      tags: [board]
+      tags: [service]
       parameters:
         - name: Last-Event-ID
           in: header
@@ -404,7 +418,7 @@ paths:
         project GitHub's tracker keeps, it answers at once, before its first board too, and the read's board follows
         on the stream, with `load` events while the read runs and a failed `load` when it fails; the warnings of its
         repositories' labels follow once the labels are read.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: >-
@@ -445,7 +459,7 @@ paths:
         when no board is held yet or the project's files changed, within the time an agent's POST waits. An item the
         board does not hold, or the tracker no longer holds, answers NoSuchIssue; a project kept in a local
         directory, and the mock mode, answer NotOffered, since refreshProject reads them whole.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The item as the tracker holds it now, at the board's revision.
@@ -484,7 +498,7 @@ paths:
         Local directory and Git stores expose no close times and answer NotOffered, even for an empty board. Any store
         whose completed stories have unknown close times also answers NotOffered instead of an incomplete list.
         A link is null when the store knows none.
-      tags: [board]
+      tags: [tracker]
       parameters:
         - name: after
           in: query
@@ -508,7 +522,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                $ref: '#/components/schemas/TrackerProblem'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -530,14 +544,14 @@ paths:
       description: >-
         Answers a page of the project's stories with all their issues, without descriptions. State and priority
         select the story's own fields; repository selects a story when any of its issues is of that repository.
-        Values within a filter are alternatives; different filters must all match. Follow next until null, keeping the same filters. Each page is read from the board
-        current then: a cursor stays valid when the board's revision moved between pages, so a story that moved
+        Values within a filter are alternatives; different filters must all match. Follow next until null, keeping
+        the same filters. Each page is read from the board current then: a cursor stays valid when the board's revision moved between pages, so a story that moved
         meanwhile may be skipped or answered twice. The window takes its board from the changes stream and pages
         nothing here. The revision identifies store content; live work status may change between pages. Pages contain at most 60,000 JSON characters including their
         envelope, except an indivisible item larger than that bound, which is answered alone.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageAfter'
@@ -604,7 +618,7 @@ paths:
         issue). A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
         65536 bytes. The changes stream announces the new board as it does after any
         save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -653,7 +667,7 @@ paths:
         that one issue the run is worked under, with the issue's title.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The story at the given revision.
@@ -689,7 +703,7 @@ paths:
         that one issue.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The story's issues at the given revision.
@@ -733,7 +747,7 @@ paths:
         while the issue is open and before review; a story the planner cannot set refuses the call (MoveNotAllowed). A
         list equal to the story's saves nothing and answers the current revision. The JSON body is at most 65536 bytes. The changes stream announces
         the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -808,7 +822,7 @@ paths:
         that would grow the body past the 65536 characters GitHub takes, is refused (EditNotAllowed) before anything
         is written; so is a body whose sections cannot be told apart for certain, with the first thing to repair. The
         JSON body is at most 267264 bytes. The changes stream announces the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -869,7 +883,7 @@ paths:
         offers an agent or the brief would exceed 65536 UTF-8 bytes. RecordUnavailable when the offer cannot be
         recorded. A line of the idea that carries a date is refused (TextDated), and one naming who asked for it until
         the body carries `confirm: true` (TextNeedsConfirm); neither records an offer.
-      tags: [work]
+      tags: [plan]
       requestBody:
         required: true
         content:
@@ -917,7 +931,7 @@ paths:
         defaults. Only open issues and open sub-issues in their parent's repository participate. Each sub-issue has
         one helper that builds; reading belongs to the later run. Starts nothing and changes neither state nor revision.
         The JSON body is at most 65536 bytes. An unknown target state is InvalidSettings.
-      tags: [work]
+      tags: [plan]
       requestBody:
         required: true
         content:
@@ -965,7 +979,7 @@ paths:
         certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). Two reads with no change between them are equal.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [work]
+      tags: [plan]
       responses:
         '200':
           description: The project's running work.
@@ -997,7 +1011,7 @@ paths:
         story whose run a released plan works answers that run.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [work]
+      tags: [plan]
       responses:
         '200':
           description: The current work and any still-valid offers.
@@ -1010,7 +1024,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          $ref: '#/components/responses/NoSuchItem'
+          $ref: '#/components/responses/NoSuchWork'
         '409':
           $ref: '#/components/responses/RunConflict'
         '502':
@@ -1059,7 +1073,7 @@ paths:
         refusing the save (502) or busy (503). Findings already written stay on their issues when a later write or
         the order is then refused; an issue whose state moved between the writes and the order is refused as
         ItemChanged, as a version `seen` no longer holds.
-      tags: [work]
+      tags: [plan]
       requestBody:
         required: true
         content:
@@ -1108,7 +1122,7 @@ paths:
         issues share answers NoSuchIssue, since no one issue is meant.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The issue at the given revision.
@@ -1145,7 +1159,7 @@ paths:
         nothing. A sub-issue takes its parent's worker and is refused one of its own; an issue a task of a running work
         owns, itself or through one of its sub-issues, is refused, as a move of it is. An issue a person works is
         refused an agent while it or one of its sub-issues stands in a working state, which no task entered.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1196,7 +1210,7 @@ paths:
         issue's save nothing and answer the current revision. The JSON body is at most 65536 bytes. The changes stream announces
         the new board as it does after any save. The edit also answers WorkRunning, naming the story and its tasks,
         while a save of the item is in flight, a stage result's save of the issue among them.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1245,7 +1259,7 @@ paths:
         a blocker a warning holds back, is refused (EditNotAllowed) before anything is written. A list equal to the issue's saves nothing and answers the
         current revision. The JSON body is at most 65536 bytes. The changes stream announces the new board as it does
         after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1316,7 +1330,7 @@ paths:
         that would grow the body past the 65536 characters GitHub takes, is refused (EditNotAllowed) before anything
         is written; so is a body whose sections cannot be told apart for certain, with the first thing to repair. The
         JSON body is at most 267264 bytes. The changes stream announces the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1366,7 +1380,7 @@ paths:
         `task:<project>:<task>` naming it, and an empty line, before its text; a task's text holding `<!--` anywhere
         is refused as EditNotAllowed, so it neither carries a line that reads as the planner's own record nor hides words
         from the person reading the tracker.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1412,7 +1426,7 @@ paths:
         result's save of one of its issues among them. A story never stands below its open
         issues (those not closed and not in review or later, with the issues under them): a priority below the highest
         of their priorities is refused (MoveNotAllowed, naming the issue), and one above it is saved.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1488,7 +1502,7 @@ paths:
         behind another - for the person to send again or drop. The changes stream announces the board when the save
         is queued, starts and ends. A move whose call failed after it may have written counts as saved when the
         board read after it shows it, and is held otherwise.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1537,7 +1551,7 @@ paths:
         A refusal the save would answer for the batch itself, such as a working state, an unknown item or an open
         story moved to another open state, is answered here too. A planner that does not know this operation answers
         404, and the window then moves nothing.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1598,7 +1612,7 @@ paths:
         The correction is confirmed by the person in the window or by an agent through its tool, which then sends
         the preview's targets back as `seen` with its digest; a Move warning's correction stays with moveIssues for
         an agent, and its preview here answers NotOffered.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1657,7 +1671,7 @@ paths:
         since the preview write nothing (PreviewChanged). A call the forge refuses stops the calls after it and is refused as
         a call that cannot be saved (MoveNotAllowed), named by the forge's status alone, never its words; the calls
         made before it stay made, and the repository's labels are read again at the next Refresh.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1709,7 +1723,7 @@ paths:
         is answered alone.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageAfter'
@@ -1769,7 +1783,7 @@ paths:
         open issues, and the answer names it in `raised`; a story that cannot be set refuses the create instead
         (MoveNotAllowed). A task's new issue in a closed state of the workflow is refused with PersonOnly (403)
         before anything else is judged. The changes stream announces the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1828,7 +1842,7 @@ paths:
         anything is written. A refusal never repeats the tracker's title or text. A failure after GitHub added the issue
         is PartlySaved, and the issue then stands outside the workflow until its state is moved. The JSON body is at
         most 65536 bytes. The changes stream announces the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1887,7 +1901,7 @@ paths:
         planner's state directory is refused as WorkRecordUnavailable, and the project stays as it was. When the
         directory kept is taken but the project's reads stay refused, as for a default directory outside the rule
         an ItemsDirectory follows, the choice is kept and the call answers ItemsDirectoryRefused with 409.
-      tags: [projects]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -1937,7 +1951,7 @@ paths:
         the board the planner holds, as the changes stream's frames are, and the stream tells each change of the
         list as event `saves`. Before the planner holds a board of the project, the read answers
         WorkRecordUnavailable (503) and starts no read of the board.
-      tags: [work]
+      tags: [tracker]
       responses:
         '200':
           description: The held saves, in their line order.
@@ -1984,7 +1998,7 @@ paths:
         board already holds what it would write is answered as NoSuchSave; a resend that takes the group first is
         left to run, and the planner does not drop it beside it. A held state change with `movesBack` would set its
         issue back to an earlier state.
-      tags: [work]
+      tags: [tracker]
       responses:
         '200':
           description: Every command of the group is written.
@@ -2026,7 +2040,7 @@ paths:
         It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
         save is kept to be read, the newest 1000 of the project; NoSuchSave means the save is no longer kept, or
         was never taken.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The save's state.
@@ -2051,7 +2065,7 @@ paths:
         removes a held group, a window's whose every change the board already holds, as `GET /projects/{project}/saves` says; a save it
         removed so is answered as NoSuchSave. A group that is not refused or held, because it runs or another window
         resent it, is refused as SaveNotHeld. Of a line of folded saves, every group of the line is dropped.
-      tags: [work]
+      tags: [tracker]
       responses:
         '204':
           description: The group left the outbox.
@@ -2113,7 +2127,7 @@ paths:
         refusal halts the run and voids unstarted work. A late end after cancellation only clears activity. An ENDED
         of a task whose rule hands back a result moves none of its issues, whatever its outcome: a saved result
         moved them already, and without one they stay with NEXT_STEP_UNAVAILABLE and one line why.
-      tags: [work]
+      tags: [plan]
       requestBody:
         required: true
         content:
@@ -2134,7 +2148,7 @@ paths:
         '403':
           $ref: '#/components/responses/NotForAgents'
         '404':
-          $ref: '#/components/responses/NoSuchItem'
+          $ref: '#/components/responses/NoSuchWork'
         '409':
           $ref: '#/components/responses/RunConflict'
         '422':
@@ -2166,7 +2180,7 @@ paths:
         answer is said the same way on the offer (`startRefusal` named StopPending) and asked again by the planner
         after a pause, also after a restart, without a second call. A task of another container that carries an
         offer's key is never stopped. Repeatable; a repeat asks a task that holds work again.
-      tags: [work]
+      tags: [plan]
       requestBody:
         required: false
         content:
@@ -2187,7 +2201,7 @@ paths:
         '403':
           $ref: '#/components/responses/NotForAgents'
         '404':
-          $ref: '#/components/responses/NoSuchItem'
+          $ref: '#/components/responses/NoSuchWork'
         '409':
           $ref: '#/components/responses/RunConflict'
         '502':
@@ -2219,7 +2233,7 @@ paths:
         keeps no findings, as no other stopped reading does, so it is known by that once a failed choice has renamed
         its reason NEXT_STEP_UNAVAILABLE. Neither counts a reading. Stopped or halted runs refuse choices. The body
         is at most 65536 bytes.
-      tags: [work]
+      tags: [plan]
       requestBody:
         required: true
         content:
@@ -2240,7 +2254,7 @@ paths:
         '403':
           $ref: '#/components/responses/NotForAgents'
         '404':
-          $ref: '#/components/responses/NoSuchItem'
+          $ref: '#/components/responses/NoSuchWork'
         '409':
           $ref: '#/components/responses/RunConflict'
         '422':
@@ -2265,7 +2279,7 @@ paths:
         string opening with `false` and the reason it is not offered to agents. A build whose description holds an
         operation without one marker fails. A task reads it in the task form too; its signature is judged for the
         project its certificate's principal names, as there is none in the path.
-      tags: [planner]
+      tags: [service]
       responses:
         '200':
           description: The description the planner was built with.
@@ -2299,7 +2313,7 @@ paths:
         characters including their envelope, except an indivisible larger item, which is answered alone.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageAfter'
@@ -2346,7 +2360,7 @@ paths:
         `fault`. An id two issues share answers NoSuchIssue.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The issue at the given revision.
@@ -2373,12 +2387,12 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Project'
     post:
-      operationId: queryModel
+      operationId: queryTracker
       x-mcp: true
-      summary: Ask the planner's model a question
+      summary: Ask the board a question
       description: >-
-        Answers a question in the planner's own small language over views the planner computes from the board and its
-        running work, read together: `SELECT column, ... FROM view [WHERE condition] [ORDER BY column [ASC|DESC], ...]`.
+        Answers a question in the planner's own small language over views the planner computes from the board
+        alone - issues, stories, blockers and breaches: `SELECT column, ... FROM view [WHERE condition] [ORDER BY column [ASC|DESC], ...]`.
         `SHOW VIEWS` and `SHOW COLUMNS FROM view` list the views and the columns with their types. Conditions take
         `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `[NOT] IN (...)`, `[NOT] BETWEEN a AND b`, `IS [NOT] NULL` and
         `[NOT] LIKE 'x%'` or `'%x'`, joined by `AND`, `OR`, `NOT` and parentheses; a comparison with a missing value is
@@ -2386,14 +2400,12 @@ paths:
         read at most 4000 characters; a refusal names the position and what was expected there. Rows come as arrays
         in the order of `columns`. A page ends at the last whole row under 60,000 JSON characters including its
         envelope, one row larger than that alone; follow `next` by sending the same `text` with it as `after` until it
-        is null. A cursor is tied to the board's revision and the work record's generation and is answered
-        PageChanged once either moved. The views over running work show the caller what the caller may see, decided
-        before the text runs. The view durations reads Porelo's records of the project's tasks, asked of
-        porelod, and answers no rows in the mock mode. A body that is no JSON object
+        is null. A cursor is tied to the board's revision and is answered PageChanged once it moved. A
+        view of queryPlans is refused UnknownView. A body that is no JSON object
         of a non-empty `text` and at most an `after`, or holds another member, is refused InvalidSettings.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -2424,6 +2436,54 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/query/plans:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    post:
+      operationId: queryPlans
+      x-mcp: true
+      summary: Ask the plans and runs a question
+      description: >-
+        Answers a question in the language of queryTracker, with the same limits, pages and refusals, over views the
+        planner computes from its plans, its runs and Porelo's records of the project's tasks: runs, runIssues,
+        offers, plan, placements, planEvents and durations. `SHOW VIEWS` lists these views alone, and a view of
+        queryTracker is refused UnknownView. A cursor is tied to the board's revision and the work record's generation
+        and is answered PageChanged once either moved. The views show the caller what the caller may see, decided
+        before the text runs. The view durations reads Porelo's records of the project's tasks, asked of porelod, and
+        answers no rows in the mock mode.
+        While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
+        the read's progress and a Retry-After header: ask again after those seconds.
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+      responses:
+        '200':
+          description: The answer at the given revision and generation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanQueryAnswer'
+        '400':
+          $ref: '#/components/responses/QueryRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchProject'
+        '409':
+          $ref: '#/components/responses/PageConflict'
+        '422':
+          $ref: '#/components/responses/PageTooLarge'
+        '502':
+          $ref: '#/components/responses/StoreRefused'
+        '503':
+          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/breaches:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2437,7 +2497,7 @@ paths:
         the board's order. An empty list means the board breaks none.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       responses:
         '200':
           description: The breaches at the given revision.
@@ -2477,7 +2537,7 @@ paths:
         larger match, which is answered alone. Nothing is read from the store anew.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
-      tags: [board]
+      tags: [tracker]
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageAfter'
@@ -2547,7 +2607,7 @@ paths:
         `GET /projects/{project}/saves` with its own reason. An agent's and a window's save of the same item are written in the order
         taken. The JSON body is at most 65536 bytes. The changes stream announces the board when the save is queued,
         starts and ends.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -2612,7 +2672,7 @@ paths:
         carries `confirm: true`. A task's item, new or changed, whose state is a closed state of the workflow is
         REFUSED with PersonOnly (403, item and to) before it is judged, and the others go on. The JSON body is at most
         1048576 bytes. The changes stream announces the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -2672,7 +2732,7 @@ paths:
         in flight, a stage result's save among them: of an issue named, of an issue of a story named, of a story named,
         of a story an issue joins or of a story holding an issue named. The JSON body
         is at most 65536 bytes. The changes stream announces the new board as it does after any save.
-      tags: [board]
+      tags: [tracker]
       requestBody:
         required: true
         content:
@@ -3462,7 +3522,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
     QueryRefused:
       description: >-
         QuerySyntax(position,expected,found) for a text outside the language, a bound of it or a word it does not
@@ -3477,7 +3537,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             QuerySyntax:
               value:
@@ -3528,7 +3588,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
     WorkRefused:
       description: >-
         InvalidName for an invalid path id (only a checked project may be echoed); InvalidSettings for malformed JSON,
@@ -3542,7 +3602,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
     WorkConflict:
       description: >-
         ItemChanged names the story when it changed since the version `seen` holds for it, with the story as it stands;
@@ -3557,7 +3617,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
     Unauthorized:
       description: >-
         A call over tasks.sock carries no one valid task's signature, carries an Authorization header or a Host other
@@ -3577,7 +3637,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:NotCertified
             title: NotCertified
@@ -3606,7 +3666,6 @@ components:
             title: VerifierBusy
             status: 503
             detail: Porelo is verifying as many task calls as it may at once; try again.
-            parameters: {}
     ProjectsNotAnswered:
       description: >-
         The list of projects while Porelo has not answered it once (ProjectsNotAnswered); the caller asks again.
@@ -3619,7 +3678,6 @@ components:
             title: ProjectsNotAnswered
             status: 503
             detail: Porelo has not listed the projects yet; ask again.
-            parameters: {}
     NotForAgents:
       description: >-
         A task's call of an operation not marked `x-mcp: true`, or marked so with a path that names no project
@@ -3633,7 +3691,6 @@ components:
             title: NotForAgents
             status: 403
             detail: Only the person's window calls this operation, never a task.
-            parameters: {}
     PersonOnly:
       description: >-
         A task's call would put an issue or a story into a closed state of the workflow (PersonOnly), which only the
@@ -3641,7 +3698,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:PersonOnly
             title: PersonOnly
@@ -3664,11 +3721,11 @@ components:
     PageTooLarge:
       description: >-
         Mandatory page metadata alone exceeds 60,000 JSON characters (PageTooLarge); for full story lists, use
-        getOutline, which answers no details of an issue. No incomplete or oversized metadata is returned.
+        getOutline, whose entries are smaller. No incomplete or oversized metadata is returned.
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:PageTooLarge
             title: PageTooLarge
@@ -3677,14 +3734,14 @@ components:
             parameters: {}
     PageConflict:
       description: >-
-        PageChanged when the store revision (and, for queryModel, the work record's generation) differs from the
+        PageChanged when the store revision (and, for queryPlans, the work record's generation) differs from the
         cursor's; discard all pages and read again
         from the start. ItemsDirectoryRefused retains the directory refusal described by ItemsDirectoryRefused
         when the local store cannot be read.
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             PageChanged:
               value:
@@ -3700,7 +3757,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:InvalidName
             title: InvalidName
@@ -3713,7 +3770,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:NoSuchProject
             title: NoSuchProject
@@ -3726,7 +3783,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             NoSuchProject:
               value:
@@ -3749,7 +3806,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             NoSuchProject:
               value:
@@ -3776,7 +3833,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             WorkflowMissing:
               value:
@@ -3816,7 +3873,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:Unreachable
             title: Unreachable
@@ -3833,7 +3890,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             NoSuchProject:
               value:
@@ -3851,12 +3908,36 @@ components:
                 detail: The issue porelo-lib#7 is not offered to add to the project.
                 parameters:
                   issue: porelo-lib#7
-    NoSuchItem:
+    NoSuchWork:
       description: NoSuchProject(project), NoSuchStory(story), NoSuchIssue(issue), or TaskNotAnswered(task,offer) for an unknown, void or foreign offer.
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
+          examples:
+            NoSuchStory:
+              value:
+                type: urn:porelo-planner:NoSuchStory
+                title: NoSuchStory
+                status: 404
+                detail: There is no story ST9.
+                parameters:
+                  story: ST9
+            TaskNotAnswered:
+              value:
+                type: urn:porelo-planner:TaskNotAnswered
+                title: TaskNotAnswered
+                status: 404
+                detail: The planner asked for no such task.
+                parameters:
+                  task: example-build
+                  offer: offer-1
+    NoSuchItem:
+      description: NoSuchProject(project), NoSuchStory(story) or NoSuchIssue(issue).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             NoSuchStory:
               value:
@@ -3886,7 +3967,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             ItemChanged:
               value:
@@ -3924,7 +4005,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             ItemChanged:
               value:
@@ -3966,7 +4047,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:CorrectionRefused
             title: CorrectionRefused
@@ -3990,7 +4071,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             EnteredOnlyByWork:
               value:
@@ -4038,7 +4119,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             PartlySaved:
               value:
@@ -4088,7 +4169,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             ItemChanged:
               value:
@@ -4147,7 +4228,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             ItemChanged:
               value:
@@ -4200,7 +4281,7 @@ components:
     IssueRefused:
       description: >-
         A new issue is refused (IssueNotAllowed): the body is no new issue or is larger than 1048576 bytes (field
-        empty), or a field is out of bounds (field repository, title, mustBeTrue, size, worker, seen, task,
+        empty), or a field is out of bounds (field repository, title, mustBeTrue, size, worker, seen, proposedBy,
         priority, story, confirm or labels, a name outside the topic labels among them), or the store cannot write it in its repository, such as a repository whose
         issues give no prefix (field empty) or a body longer than GitHub takes (field mustBeTrue, final: the same
         text is refused again). A GitHub create's initial placement is refused before creation with
@@ -4213,7 +4294,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             IssueNotAllowed:
               value:
@@ -4251,7 +4332,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             Malformed:
               value:
@@ -4297,7 +4378,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             EditNotAllowed:
               value:
@@ -4348,7 +4429,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             InvalidName:
               value:
@@ -4383,7 +4464,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:ItemsDirectoryRefused
             title: ItemsDirectoryRefused
@@ -4405,7 +4486,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             TextDated:
               value:
@@ -4429,7 +4510,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             TextNeedsConfirm:
               value:
@@ -4449,7 +4530,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
     NoPlan:
       description: >-
         The project is not known (NoSuchProject), or it holds no plan of the id the path names (NoPlan): getPlan and
@@ -4459,7 +4540,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             NoPlan:
               value:
@@ -4475,7 +4556,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             PlanChanged:
               value:
@@ -4496,7 +4577,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             DraftNotReady:
               value:
@@ -4538,7 +4619,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             MoveNotAllowed:
               value:
@@ -4560,7 +4641,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             RevisionGone:
               value:
@@ -4580,7 +4661,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             InvalidInput:
               value:
@@ -4600,7 +4681,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/PlanProblem'
           examples:
             InvalidInput:
               value:
@@ -4625,7 +4706,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:NotOffered
             title: NotOffered
@@ -4658,7 +4739,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:Busy
             title: Busy
@@ -4687,7 +4768,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           example:
             type: urn:porelo-planner:BoardLoading
             title: BoardLoading
@@ -4718,7 +4799,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
     NoSuchSave:
       description: >-
         The project is not known (NoSuchProject), or its outbox holds no group of that id (NoSuchSave, naming it), as
@@ -4726,7 +4807,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             NoSuchProject:
               value:
@@ -4756,7 +4837,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: '#/components/schemas/Problem'
+            $ref: '#/components/schemas/TrackerProblem'
           examples:
             SaveNotHeld:
               value:
@@ -6094,7 +6175,7 @@ components:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: Why the move is refused; present exactly when REFUSED.
           allOf:
-            - $ref: '#/components/schemas/Problem'
+            - $ref: '#/components/schemas/TrackerProblem'
     HeldSaveList:
       description: >-
         The saves the project's outbox keeps refused or held for the person, as `GET /projects/{project}/saves`
@@ -6321,12 +6402,12 @@ components:
             - $ref: '#/components/schemas/Worker'
         seen:
           $ref: '#/components/schemas/Seen'
-        task:
+        proposedBy:
           description: >-
-            The Porelo task that proposed the idea, named in the new issue's file under what must be true; left out
-            when no task did. An empty or malformed name is refused, never taken as none.
+            The name of the caller that proposed the idea, written into the new issue's text under what must be true;
+            left out when the person did. An empty or malformed name is refused, never taken as none.
           allOf:
-            - $ref: '#/components/schemas/TaskLabel'
+            - $ref: '#/components/schemas/CallerLabel'
         priority:
           description: The new issue's priority; Medium when it is left out.
           allOf:
@@ -8179,6 +8260,9 @@ components:
         text:
           type: string
           description: The issue's text, at most 65536 UTF-8 bytes.
+    CallerLabel:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
     TaskLabel:
       type: string
       pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
@@ -8888,9 +8972,11 @@ components:
           maxLength: 4000
 
     Problem:
-      description: A refusal; the last part of its type is the refusal's name.
+      description: >-
+        What every refusal has; the last part of its type is the refusal's name. A refusal of the board is a
+        TrackerProblem, one of the plans and runs a PlanProblem.
       type: object
-      required: [type, title, status, detail, parameters]
+      required: [type, title, status, detail]
       properties:
         type:
           type: string
@@ -8902,119 +8988,205 @@ components:
         detail:
           type: string
           description: The planner's words for the refusal, never a credential or a local path.
-        parameters:
-          type: object
-          x-class-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
-          description: >-
-            Typed subjects and checked words describing the refusal; only the members the refusal names are present,
-            never one written as null.
+    TrackerProblem:
+      description: >-
+        A refusal of the board: what it names is an item, a save, a text or the tracker.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [parameters]
           properties:
-            project:
-              type: string
-            story:
-              type: string
-            issue:
-              type: string
-            repository:
-              type: string
-            branch:
-              type: string
-              description: The branch of the source a SaveFromElsewhere refusal names, when it named one.
-            save:
-              allOf:
-                - $ref: '#/components/schemas/SaveId'
-              description: The held save a resend or a drop is refused for.
-            address:
-              type: string
-              description: A forge's https origin, for NoForgeAccess.
-            right:
-              type: string
-              description: The right a forge names as missing, for NoForgeAccess, when it names one.
-            directory:
-              allOf:
-                - $ref: '#/components/schemas/ItemsDirectory'
-              description: >-
-                The directory an ItemsDirectoryRefused refusal names, absolute: the person's own choice, named to
-                them over the person's socket, unlike a path in a refusal's reason.
-            item:
-              type: string
+            parameters:
+              $ref: '#/components/schemas/TrackerProblemParameters'
+    TrackerProblemParameters:
+      type: object
+      x-class-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+      description: >-
+        Typed subjects and checked words describing the refusal; only the members the refusal names are present,
+        never one written as null.
+      properties:
+        project:
+          type: string
+        story:
+          type: string
+        issue:
+          type: string
+        repository:
+          type: string
+        branch:
+          type: string
+          description: The branch of the source a SaveFromElsewhere refusal names, when it named one.
+        save:
+          allOf:
+            - $ref: '#/components/schemas/SaveId'
+          description: The held save a resend or a drop is refused for.
+        address:
+          type: string
+          description: A forge's https origin, for NoForgeAccess.
+        right:
+          type: string
+          description: The right a forge names as missing, for NoForgeAccess, when it names one.
+        directory:
+          allOf:
+            - $ref: '#/components/schemas/ItemsDirectory'
+          description: >-
+            The directory an ItemsDirectoryRefused refusal names, absolute: the person's own choice, named to
+            them over the person's socket, unlike a path in a refusal's reason.
+        item:
+          type: string
+        line:
+          type: integer
+          minimum: 1
+          description: The number of the line a TextDated refusal names in the text sent, counted from 1.
+        text:
+          type: string
+          description: The line a TextDated refusal names, as sent.
+        warnings:
+          type: array
+          description: >-
+            Each line a TextNeedsConfirm refusal names as naming who asked for it, as `<part> line <n>: <line>`.
+          items:
+            type: string
+        changed:
+          type: array
+          description: The targets an ItemChanged refusal names, each once.
+          items:
+            type: string
+        items:
+          type: array
+          description: Each target an ItemChanged refusal names, as the store holds it now or gone.
+          items:
+            $ref: '#/components/schemas/ChangedItem'
+        missing:
+          type: array
+          description: The targets a BasisIncomplete refusal names, for which `seen` holds no version.
+          items:
+            type: string
+        field:
+          type: string
+          description: The member of a new issue's or an edit's body a refusal is about, or empty.
+        from:
+          type: string
+          description: A move's state it left, or for BoardLoading the place the board is read from, such as GitHub.
+        to:
+          type: string
+        read:
+          type: integer
+          minimum: 0
+          description: The entries a BoardLoading read has read so far.
+        total:
+          type: integer
+          minimum: 0
+          description: The entries the last read held, for BoardLoading, when one was read before.
+        since:
+          type: string
+          format: date-time
+          description: When a BoardLoading read began.
+        retryAfter:
+          type: integer
+          minimum: 1
+          description: >-
+            The seconds a VaultLocked refusal asks the caller to wait before asking again, the same as its
+            Retry-After header, so a caller reading either is told the same.
+        until:
+          type: string
+          format: date-time
+          description: >-
+            For Busy, the time in UTC after which the planner sends itself a save the tracker turned away for its
+            rate limit; present only for such a save.
+        reason:
+          type: string
+        issues:
+          type: string
+          description: Comma-joined, each issue with its state.
+        pushed:
+          type: string
+          description: Comma-joined repositories.
+        failed:
+          type: string
+        detail:
+          type: string
+        tasks:
+          type: array
+          items:
+            type: string
+        faults:
+          type: array
+          description: An idea's or a stage result's faults, each starting with the field it names, in fixed words.
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 1000
+        part:
+          type: string
+          description: >-
+            The text part a refused text write is about, by its heading as the text writes it (What must be true,
+            Plan), or `title`; empty when the write names no one part. For TextDated also a section's own heading,
+            `paragraph` for a loose paragraph, or `idea` for a discussion's words.
+            For an InvalidName refusal of a page's continuation that belongs to another selection, `next`, beside
+            the project.
+        fault:
+          type: string
+          description: What is wrong in the part a refused text write names.
+          enum: [HEADING, LEAD, BLANK_LINE, CODE_BLOCK, HTML_COMMENT, OPEN_BLOCK, LENGTH, SECTIONS]
+        found:
+          type: string
+          description: >-
+            The line of the part that holds the fault, at most its first 200 characters, each control or
+            text-turning character in it shown as U+FFFD; empty for LENGTH and SECTIONS. For a QuerySyntax
+            refusal, the offending token.
+        key:
+          type: string
+          description: The key of a new issue of a board change a KeyRefused or NoSuchKey refusal names.
+        position:
+          type: integer
+          description: Where in the text a QuerySyntax or WrongType refusal stands, counted from 1 in characters.
+        expected:
+          type: array
+          description: What a QuerySyntax refusal expected, or the type a WrongType refusal names, as words.
+          items:
+            type: string
+        view:
+          type: string
+          description: The view an UnknownView, UnknownColumn, WrongType or ViewUnavailable refusal names, at most 200 characters.
+        views:
+          type: array
+          items:
+            type: string
+        column:
+          type: string
+          description: The column an UnknownColumn or WrongType refusal names, at most 200 characters.
+        columns:
+          type: array
+          items:
+            type: string
+        characters:
+          type: integer
+          description: How many characters a QueryTooLong text has.
+        most:
+          type: integer
+          description: How many characters a text may have.
+    PlanProblem:
+      description: >-
+        A refusal of the plans and runs, which may also name what a refusal of the board names.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [parameters]
+          properties:
+            parameters:
+              $ref: '#/components/schemas/PlanProblemParameters'
+    PlanProblemParameters:
+      x-class-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+      allOf:
+        - $ref: '#/components/schemas/TrackerProblemParameters'
+        - type: object
+          properties:
             oldest:
               type: integer
               format: int64
               minimum: 1
               description: The oldest revision of the plan's events kept, for RevisionGone.
-            line:
-              type: integer
-              minimum: 1
-              description: The number of the line a TextDated refusal names in the text sent, counted from 1.
-            text:
-              type: string
-              description: The line a TextDated refusal names, as sent.
-            warnings:
-              type: array
-              description: >-
-                Each line a TextNeedsConfirm refusal names as naming who asked for it, as `<part> line <n>: <line>`.
-              items:
-                type: string
-            changed:
-              type: array
-              description: The targets an ItemChanged refusal names, each once.
-              items:
-                type: string
-            items:
-              type: array
-              description: Each target an ItemChanged refusal names, as the store holds it now or gone.
-              items:
-                $ref: '#/components/schemas/ChangedItem'
-            missing:
-              type: array
-              description: The targets a BasisIncomplete refusal names, for which `seen` holds no version.
-              items:
-                type: string
-            field:
-              type: string
-              description: The member of a new issue's or an edit's body a refusal is about, or empty.
-            from:
-              type: string
-              description: A move's state it left, or for BoardLoading the place the board is read from, such as GitHub.
-            to:
-              type: string
-            read:
-              type: integer
-              minimum: 0
-              description: The entries a BoardLoading read has read so far.
-            total:
-              type: integer
-              minimum: 0
-              description: The entries the last read held, for BoardLoading, when one was read before.
-            since:
-              type: string
-              format: date-time
-              description: When a BoardLoading read began.
-            retryAfter:
-              type: integer
-              minimum: 1
-              description: >-
-                The seconds a VaultLocked refusal asks the caller to wait before asking again, the same as its
-                Retry-After header, so a caller reading either is told the same.
-            until:
-              type: string
-              format: date-time
-              description: >-
-                For Busy, the time in UTC after which the planner sends itself a save the tracker turned away for its
-                rate limit; present only for such a save.
-            reason:
-              type: string
-            issues:
-              type: string
-              description: Comma-joined, each issue with its state.
-            pushed:
-              type: string
-              description: Comma-joined repositories.
-            failed:
-              type: string
-            detail:
-              type: string
             task:
               type: string
             offer:
@@ -9025,72 +9197,12 @@ components:
               enum: [STARTED, ENDED, STOPPED, LANDED]
             rounds:
               type: integer
-            tasks:
-              type: array
-              items:
-                type: string
             checks:
               type: array
               description: For DraftNotReady, each open check of the draft, as getDraft names it.
               maxItems: 3000
               items:
                 $ref: '#/components/schemas/PlanDraftCheck'
-            faults:
-              type: array
-              description: An idea's or a stage result's faults, each starting with the field it names, in fixed words.
-              maxItems: 100
-              items:
-                type: string
-                maxLength: 1000
-            part:
-              type: string
-              description: >-
-                The text part a refused text write is about, by its heading as the text writes it (What must be true,
-                Plan), or `title`; empty when the write names no one part. For TextDated also a section's own heading,
-                `paragraph` for a loose paragraph, or `idea` for a discussion's words.
-                For an InvalidName refusal of a page's continuation that belongs to another selection, `next`, beside
-                the project.
-            fault:
-              type: string
-              description: What is wrong in the part a refused text write names.
-              enum: [HEADING, LEAD, BLANK_LINE, CODE_BLOCK, HTML_COMMENT, OPEN_BLOCK, LENGTH, SECTIONS]
-            found:
-              type: string
-              description: >-
-                The line of the part that holds the fault, at most its first 200 characters, each control or
-                text-turning character in it shown as U+FFFD; empty for LENGTH and SECTIONS. For a QuerySyntax
-                refusal, the offending token.
-            key:
-              type: string
-              description: The key of a new issue of a board change a KeyRefused or NoSuchKey refusal names.
-            position:
-              type: integer
-              description: Where in the text a QuerySyntax or WrongType refusal stands, counted from 1 in characters.
-            expected:
-              type: array
-              description: What a QuerySyntax refusal expected, or the type a WrongType refusal names, as words.
-              items:
-                type: string
-            view:
-              type: string
-              description: The view an UnknownView, UnknownColumn, WrongType or ViewUnavailable refusal names, at most 200 characters.
-            views:
-              type: array
-              items:
-                type: string
-            column:
-              type: string
-              description: The column an UnknownColumn or WrongType refusal names, at most 200 characters.
-            columns:
-              type: array
-              items:
-                type: string
-            characters:
-              type: integer
-              description: How many characters a QueryTooLong text has.
-            most:
-              type: integer
-              description: How many characters a text may have.
     Outline:
       description: The board in short, as getOutline answers it.
       type: object
@@ -9265,15 +9377,10 @@ components:
     QueryAnswer:
       description: One page of an answer of the planner's language.
       type: object
-      required: [revision, generation, view, columns, rows, total, next]
+      required: [revision, view, columns, rows, total, next]
       properties:
         revision:
           $ref: '#/components/schemas/Revision'
-        generation:
-          type: integer
-          format: int64
-          minimum: 0
-          description: The work record's generation the answer was read at.
         view:
           type: string
         columns:
@@ -9295,6 +9402,18 @@ components:
         next:
           description: The next page's cursor, or null when the answer is complete.
           type: [string, 'null']
+    PlanQueryAnswer:
+      description: One page of an answer over the plans and runs.
+      allOf:
+        - $ref: '#/components/schemas/QueryAnswer'
+        - type: object
+          required: [generation]
+          properties:
+            generation:
+              type: integer
+              format: int64
+              minimum: 0
+              description: The work record's generation the answer was read at.
     Breaches:
       description: The breaches of the stories' rules at a revision.
       type: object
@@ -9624,7 +9743,7 @@ components:
         refusal:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           allOf:
-            - $ref: '#/components/schemas/Problem'
+            - $ref: '#/components/schemas/TrackerProblem'
     PlanReason:
       description: A reason as a fixed code and its text.
       type: object

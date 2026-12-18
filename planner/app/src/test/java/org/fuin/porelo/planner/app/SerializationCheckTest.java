@@ -48,10 +48,12 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.IssueAdded.class, 4),
                     Map.entry(org.fuin.porelo.planner.app.answers.CorrectionSaved.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.ItemRefreshed.class, 3),
-                    Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 7),
+                    Map.entry(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 6),
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
-                    Map.entry(org.fuin.porelo.planner.app.answers.Problem.class, 5),
-                    Map.entry(org.fuin.porelo.planner.app.answers.ProblemParameters.class, 49),
+                    Map.entry(org.fuin.porelo.planner.app.answers.TrackerProblem.class, 5),
+                    Map.entry(
+                            org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class, 43),
                     Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 19),
                     Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 26),
                     Map.entry(org.fuin.porelo.planner.app.answers.Plan.class, 10),
@@ -98,7 +100,7 @@ class SerializationCheckTest {
                                 "2026-11-01T10:00:00Z"));
         final org.fuin.porelo.planner.app.answers.QueryAnswer answer =
                 new org.fuin.porelo.planner.app.answers.QueryAnswer(
-                        "r1", 3L, "issues", List.of(), rows, 1, null);
+                        "r1", "issues", List.of(), rows, 1, null);
 
         final tools.jackson.databind.JsonNode read =
                 json.readTree(json.writeValueAsString(answer)).get("rows").get(0);
@@ -121,23 +123,27 @@ class SerializationCheckTest {
         // list, read back as another kind while the check holds only strings.
         final tools.jackson.databind.json.JsonMapper json =
                 tools.jackson.databind.json.JsonMapper.builder().build();
-        final Class<?> type = org.fuin.porelo.planner.app.answers.QueryAnswer.class;
-        final Object sample = SerializationCheck.sample(type);
+        for (final Class<?> type :
+                List.of(
+                        org.fuin.porelo.planner.app.answers.QueryAnswer.class,
+                        org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class)) {
+            final Object sample = SerializationCheck.sample(type);
 
-        final Object read =
-                json.readerFor(type).readValue(json.writerFor(type).writeValueAsString(sample));
+            final Object read =
+                    json.readerFor(type).readValue(json.writerFor(type).writeValueAsString(sample));
 
-        assertThat(read).as("read back equal, every cell as written").isEqualTo(sample);
-        final tools.jackson.databind.JsonNode row = json.valueToTree(read).get("rows").get(0);
-        assertThat(row.size()).isEqualTo(6);
-        assertThat(row.get(0).isString()).isTrue();
-        assertThat(row.get(1).isLong()).as("a long beyond an int").isTrue();
-        assertThat(row.get(1).asLong()).isEqualTo(9_000_000_000L);
-        assertThat(row.get(2).isDouble()).isTrue();
-        assertThat(row.get(3).isBoolean()).isTrue();
-        assertThat(row.get(4).isNull()).isTrue();
-        assertThat(row.get(5).isArray()).isTrue();
-        assertThat(row.get(5).get(1).asText()).isEqualTo("b");
+            assertThat(read).as("read back equal, every cell as written").isEqualTo(sample);
+            final tools.jackson.databind.JsonNode row = json.valueToTree(read).get("rows").get(0);
+            assertThat(row.size()).isEqualTo(6);
+            assertThat(row.get(0).isString()).isTrue();
+            assertThat(row.get(1).isLong()).as("a long beyond an int").isTrue();
+            assertThat(row.get(1).asLong()).isEqualTo(9_000_000_000L);
+            assertThat(row.get(2).isDouble()).isTrue();
+            assertThat(row.get(3).isBoolean()).isTrue();
+            assertThat(row.get(4).isNull()).isTrue();
+            assertThat(row.get(5).isArray()).isTrue();
+            assertThat(row.get(5).get(1).asText()).isEqualTo("b");
+        }
     }
 
     @Test

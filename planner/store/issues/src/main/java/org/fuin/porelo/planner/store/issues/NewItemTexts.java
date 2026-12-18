@@ -42,10 +42,10 @@ public final class NewItemTexts {
                     "what must be true holds a heading of the first or second level or leaves a"
                             + " code block open");
         }
-        final String task = issue.task();
-        final String proposed = "Proposed by Porelo task `" + task + "`.";
+        final String proposedBy = issue.proposedBy();
+        final String proposed = "Proposed by Porelo task `" + proposedBy + "`.";
         final String body;
-        if (task == null) {
+        if (proposedBy == null) {
             body = what;
         } else if (BodySections.read(what)
                 .section(BodySections.WHAT_MUST_BE_TRUE_SECTION)

@@ -741,7 +741,7 @@ public class ItemEditService {
     }
 
     /**
-     * Sets who works an issue, as {@link #workerOf(String, String, WorkRequests.WorkerRequest)}
+     * Sets who works an issue, as {@link #workerOf(String, String, TrackerRequests.WorkerRequest)}
      * does, and tells the project's windows of it.
      *
      * @param name the project's checked name
@@ -750,7 +750,7 @@ public class ItemEditService {
      * @return the revision after the save, unchanged when the issue had that worker already
      */
     public BoardService.Saved setWorker(
-            final String name, final String issue, final WorkRequests.WorkerRequest body) {
+            final String name, final String issue, final TrackerRequests.WorkerRequest body) {
         try {
             return workerOf(name, issue, body);
         } finally {
@@ -770,7 +770,7 @@ public class ItemEditService {
      * @return the revision after the save, unchanged when the story had that priority already
      */
     public PrioritySaved setPriority(
-            final String name, final String story, final WorkRequests.PriorityRequest body) {
+            final String name, final String story, final TrackerRequests.PriorityRequest body) {
         try {
             final Projects.Given given = projects.given(name);
             // A stage result's save is matched through its issues, so the story's are named with
@@ -796,7 +796,7 @@ public class ItemEditService {
      * @return the revision after the save, unchanged when the issue had that worker already
      */
     BoardService.Saved workerOf(
-            final String name, final String issue, final WorkRequests.WorkerRequest body) {
+            final String name, final String issue, final TrackerRequests.WorkerRequest body) {
         return workerOf(name, projects.given(name), issue, body);
     }
 
@@ -813,7 +813,7 @@ public class ItemEditService {
             final String name,
             final Projects.Given given,
             final String issue,
-            final WorkRequests.WorkerRequest body) {
+            final TrackerRequests.WorkerRequest body) {
         return given.work()
                 .gate()
                 .worker(issue, () -> saveWorker(name, given.store(), issue, body));
@@ -823,7 +823,7 @@ public class ItemEditService {
             final String name,
             final PlanningStore store,
             final String issue,
-            final WorkRequests.WorkerRequest body) {
+            final TrackerRequests.WorkerRequest body) {
         final Board board = store.board();
         Edits.unchanged(board, body.seen(), Targets.of(board, new Operation.SetWorker(issue)));
         final Writes writes = Workers.check(board, issue, body.worker());
@@ -859,7 +859,7 @@ public class ItemEditService {
             final String name,
             final PlanningStore store,
             final String story,
-            final WorkRequests.PriorityRequest body) {
+            final TrackerRequests.PriorityRequest body) {
         final Board board = store.board();
         Edits.unchanged(
                 board, body.seen(), Targets.of(board, new Operation.SetStoryPriority(story)));

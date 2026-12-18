@@ -64,7 +64,7 @@ public class PlanController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
-        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
         if (!body.isObject() || body.size() != 1 || body.get("issues") == null) {
             throw draftRefused();
         }
@@ -107,7 +107,7 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
         if (!body.isObject()
                 || body.size() != 2
                 || body.get("issues") == null
@@ -163,7 +163,7 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
         if (!body.isObject() || body.size() != 1 || body.get("seen") == null) {
             throw WorkRefusal.invalidSettings("A release names the revision seen alone.");
         }
@@ -253,7 +253,7 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        return plans.end(name, id, seen(WorkRequests.read(request)));
+        return plans.end(name, id, seen(RequestBodies.read(request)));
     }
 
     /**
@@ -291,7 +291,7 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
         return plans.setInputs(name, id, revision(body.get("seen")), inputs(body));
     }
 
@@ -313,7 +313,7 @@ public class PlanController {
         plans.requireInstallation(name);
         final String id = id(plan, name);
         final boolean placements = placements(request.getParameterValues("placements"), name);
-        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
         if (!body.isObject()
                 || body.propertyNames().stream().anyMatch(m -> !PREVIEW_MEMBERS.contains(m))) {
             throw previewRefused();
@@ -364,7 +364,7 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = WorkRequests.read(request);
+        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
         if (!body.isObject()
                 || body.propertyNames().stream()
                         .anyMatch(m -> !"name".equals(m) && !"seen".equals(m))

@@ -217,7 +217,11 @@ previewMoves
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
-queryModel (four: 4 calls)
+queryTracker (four: 4 calls)
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
+queryPlans (four: 4 calls)
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 

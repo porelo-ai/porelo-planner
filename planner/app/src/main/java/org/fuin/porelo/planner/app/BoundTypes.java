@@ -9,8 +9,7 @@ import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.app.answers.Outline;
 import org.fuin.porelo.planner.app.answers.OutlineIssue;
 import org.fuin.porelo.planner.app.answers.OutlineStory;
-import org.fuin.porelo.planner.app.answers.Problem;
-import org.fuin.porelo.planner.app.answers.ProblemParameters;
+import org.fuin.porelo.planner.app.answers.PlanQueryAnswer;
 import org.fuin.porelo.planner.app.answers.QueryAnswer;
 import org.fuin.porelo.planner.app.answers.QueryColumn;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
@@ -18,6 +17,8 @@ import org.fuin.porelo.planner.app.answers.SearchAnswer;
 import org.fuin.porelo.planner.app.answers.SearchMatch;
 import org.fuin.porelo.planner.app.answers.TaskEventReply;
 import org.fuin.porelo.planner.app.answers.TextParts;
+import org.fuin.porelo.planner.app.answers.TrackerProblem;
+import org.fuin.porelo.planner.app.answers.TrackerProblemParameters;
 import org.jspecify.annotations.Nullable;
 import org.springframework.aot.hint.BindingReflectionHintsRegistrar;
 import org.springframework.aot.hint.RuntimeHints;
@@ -49,6 +50,7 @@ final class BoundTypes {
                     Breaches.class,
                     Breach.class,
                     QueryAnswer.class,
+                    PlanQueryAnswer.class,
                     org.fuin.porelo.planner.app.answers.FinishedStory.class,
                     QueryColumn.class,
                     SearchAnswer.class,
@@ -62,8 +64,8 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.HeldSaveList.class,
                     org.fuin.porelo.planner.app.answers.SaveQueued.class,
                     org.fuin.porelo.planner.app.answers.QueuedItem.class,
-                    Problem.class,
-                    ProblemParameters.class,
+                    TrackerProblem.class,
+                    TrackerProblemParameters.class,
                     org.fuin.porelo.planner.app.answers.EditSaved.class,
                     org.fuin.porelo.planner.app.answers.StoryAdded.class,
                     org.fuin.porelo.planner.app.answers.WorkerSaved.class,

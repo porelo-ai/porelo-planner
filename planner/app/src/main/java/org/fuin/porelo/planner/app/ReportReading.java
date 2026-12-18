@@ -81,7 +81,7 @@ public final class ReportReading implements AutoCloseable {
         this(
                 project -> {
                     final WorkRun work = projects.work(project);
-                    return work.takeReports(project, records, reports, WorkRequests::ideaText);
+                    return work.takeReports(project, records, reports, PlanRequests::ideaText);
                 },
                 changes::followedNames,
                 changes::saved,

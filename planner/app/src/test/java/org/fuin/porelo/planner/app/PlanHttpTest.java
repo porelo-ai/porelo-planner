@@ -154,6 +154,7 @@ class PlanHttpTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
+                                RunOperations.over(projects, changes),
                                 new PlanController(new PlanService(projects, changes)))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))

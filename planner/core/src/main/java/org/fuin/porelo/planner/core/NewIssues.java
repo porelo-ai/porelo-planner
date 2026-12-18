@@ -56,7 +56,7 @@ public final class NewIssues {
     }
 
     /**
-     * Checks the fields, the proposing task's name too, and answers the issue the store writes.
+     * Checks the fields, the proposer's name too, and answers the issue the store writes.
      *
      * @param board the board the window shows
      * @param repository the repository's name
@@ -64,7 +64,8 @@ public final class NewIssues {
      * @param mustBeTrue what must be true
      * @param size the size, or null
      * @param worker who works it, {@code AGENT} or {@code MANUAL}; null for {@code AGENT}
-     * @param task the Porelo task that proposed it, as it was sent, or null when none did
+     * @param proposedBy the name of the caller that proposed it, as it was sent, or null when none
+     *     did
      * @return the issue, its title without the spaces around it
      * @throws Moves.Refused {@code IssueNotAllowed} naming the first field out of bounds
      */
@@ -75,7 +76,7 @@ public final class NewIssues {
             final @Nullable String mustBeTrue,
             final @Nullable String size,
             final @Nullable String worker,
-            final @Nullable String task) {
+            final @Nullable String proposedBy) {
         if (repository == null || !board.names().contains(repository)) {
             throw refused("repository", "The repository is no repository of the project.");
         }
@@ -96,10 +97,10 @@ public final class NewIssues {
             throw refused("size", "The size must be one of " + String.join(", ", SIZES) + ".");
         }
         // Taken as sent, never stripped: the name is written into the file as it stands.
-        if (task != null && !Ids.isTask(task)) {
-            throw refused("task", "The task must be a Porelo task's name.");
+        if (proposedBy != null && !Ids.isTask(proposedBy)) {
+            throw refused("proposedBy", "The member proposedBy must be a caller's name.");
         }
-        return new NewIssue(repository, line, mustBeTrue, size, worker(worker), task);
+        return new NewIssue(repository, line, mustBeTrue, size, worker(worker), proposedBy);
     }
 
     private static Worker worker(final @Nullable String worker) {

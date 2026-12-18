@@ -16,7 +16,6 @@ import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkProposal;
-import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Query;
@@ -31,45 +30,50 @@ import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Worker;
 import org.junit.jupiter.api.Test;
 
-/** Each view says of the model what the model says of itself. */
-class ModelViewsTest {
+/** Each view of both sides says of the model what the model says of itself. */
+class ViewsTest {
 
     private static final Caller ME = new Caller("me", true);
 
-    private static Catalog catalog(final Caller caller, final Held held, final Records records) {
-        return ModelViews.of(
+    private static Catalog plans(final Held held, final Records records) {
+        return PlanViews.of(
                 Fakes.board(),
                 Fakes.snapshot(),
-                caller,
+                ME,
                 run -> run.id().equals(Fakes.RUN_ME) ? "me" : "you",
                 held,
                 records);
     }
 
-    private static Catalog catalog() {
-        return catalog(ME, task -> 2, List::of);
+    private static Catalog plans() {
+        return plans(task -> 2, List::of);
+    }
+
+    private static Catalog tracker() {
+        return TrackerViews.of(Fakes.board());
     }
 
     private static List<List<Object>> rows(final String text) {
-        return List.copyOf(Query.answer(text, catalog()).rows());
+        return List.copyOf(Query.answer(text, tracker()).rows());
     }
 
     private static Object cell(final String text) {
         return rows(text).getFirst().getFirst();
     }
 
-    // A change of a column must fail a test, since an agent's saved question reads it by name.
-    @Test
-    void theTwelveViewsListTheirColumnsAndTypes() {
-        final Answer views = Query.answer("SHOW VIEWS", catalog());
+    private static List<Object> names(final Catalog catalog) {
+        return Query.answer("SHOW VIEWS", catalog).rows().stream()
+                .map(row -> (Object) row.get(0))
+                .toList();
+    }
 
-        assertThat(views.rows())
-                .extracting(row -> row.get(0))
+    // Harm: a question of one side that reads the other's views ties the two together again, and a
+    // refused question that lists views its side lacks sends the caller the wrong way.
+    @Test
+    void eachSideListsItsOwnViewsAndRefusesTheOthersNamingTheOnesThereAre() {
+        assertThat(names(tracker())).containsExactly("issues", "stories", "blockers", "breaches");
+        assertThat(names(plans()))
                 .containsExactly(
-                        "issues",
-                        "stories",
-                        "blockers",
-                        "breaches",
                         "runs",
                         "runIssues",
                         "durations",
@@ -77,23 +81,18 @@ class ModelViewsTest {
                         "plan",
                         "placements",
                         "planEvents");
-        final List<String> described = new ArrayList<>();
-        for (final View view : catalog().views()) {
-            view.columns().stream()
-                    .map(Column::name)
-                    .forEach(name -> described.add(view.name() + "." + name));
+        for (final var sides : List.of(List.of(tracker(), plans()), List.of(plans(), tracker()))) {
+            for (final Object other : names(sides.get(1))) {
+                final QueryRefusal refusal =
+                        catchThrowableOfType(
+                                QueryRefusal.class,
+                                () -> Query.answer("SHOW COLUMNS FROM " + other, sides.get(0)));
+                assertThat(refusal.name()).as("%s", other).isEqualTo("UnknownView");
+                assertThat(refusal.parameters())
+                        .containsEntry("view", other)
+                        .containsEntry("views", names(sides.get(0)));
+            }
         }
-        assertThat(described)
-                .contains(
-                        "issues.minutesLeft",
-                        "issues.openBlocker",
-                        "issues.behindStory",
-                        "issues.atWork",
-                        "blockers.open",
-                        "breaches.rule",
-                        "runs.held",
-                        "runIssues.placeWaits",
-                        "durations.p80");
     }
 
     // A story named only through a parent must still show on the child, as the story rules reach
@@ -152,29 +151,20 @@ class ModelViewsTest {
                 .containsExactly(List.of("own#100", 3L, true));
     }
 
-    // An issue a started task works must show as at work, so an agent does not start it twice.
-    @Test
-    void atWorkIsTrueForTheIssueAStartedOfferWorks() {
-        assertThat(rows("SELECT id FROM issues WHERE atWork = TRUE"))
-                .extracting(row -> row.get(0))
-                .containsExactly("own#2");
-    }
-
     // The records are Porelo's: without any, nothing is claimed; when Porelo is silent, say so.
     @Test
     void durationsAreEmptyWithoutRecordsAndUnavailableOnlyWhenReadAndUnanswered() {
-        assertThat(Query.answer("SELECT size FROM durations", catalog()).rows()).isEmpty();
+        assertThat(Query.answer("SELECT size FROM durations", plans()).rows()).isEmpty();
         final AtomicInteger read = new AtomicInteger();
         final Catalog silent =
-                catalog(
-                        ME,
+                plans(
                         task -> 0,
                         () -> {
                             read.incrementAndGet();
                             throw new TaskRecords.Unanswered("Porelo gave no answer");
                         });
 
-        assertThat(Query.answer("SELECT id FROM issues", silent).rows()).hasSize(6);
+        assertThat(Query.answer("SELECT id FROM runs", silent).rows()).hasSize(2);
         assertThat(read).hasValue(0);
         final QueryRefusal refusal =
                 catchThrowableOfType(
@@ -184,10 +174,6 @@ class ModelViewsTest {
         assertThat(refusal.getMessage())
                 .isEqualTo("The view durations cannot be built: Porelo gave no answer.");
         assertThat(refusal.parameters()).containsEntry("view", "durations");
-    }
-
-    private static Catalog catalogOf(final Board board, final Snapshot snapshot) {
-        return ModelViews.of(board, snapshot, ME, run -> "me", task -> null, List::of);
     }
 
     private static Snapshot noRuns() {
@@ -212,7 +198,7 @@ class ModelViewsTest {
                                 Fakes.story("own#102", "own#2", "own#4")));
 
         final var rows =
-                Query.answer("SELECT id, story FROM issues ORDER BY id", catalogOf(board, noRuns()))
+                Query.answer("SELECT id, story FROM issues ORDER BY id", TrackerViews.of(board))
                         .rows();
 
         assertThat(rows)
@@ -252,7 +238,7 @@ class ModelViewsTest {
         final var rows =
                 Query.answer(
                                 "SELECT issue, blocker, blockerState, outside, open FROM blockers",
-                                catalogOf(board, noRuns()))
+                                TrackerViews.of(board))
                         .rows();
 
         assertThat(rows)
@@ -262,9 +248,7 @@ class ModelViewsTest {
                         java.util.Arrays.asList(
                                 "own#1", "other-org/elsewhere#8", null, true, false));
         assertThat(
-                        Query.answer(
-                                        "SELECT id, openBlocker FROM issues",
-                                        catalogOf(board, noRuns()))
+                        Query.answer("SELECT id, openBlocker FROM issues", TrackerViews.of(board))
                                 .rows())
                 .containsExactly(List.of("own#1", "own#99"));
     }
@@ -293,7 +277,7 @@ class ModelViewsTest {
                             List.of()));
         }
         final Catalog catalog =
-                ModelViews.of(
+                PlanViews.of(
                         Fakes.boardOf(issues, List.of()),
                         noRuns(),
                         ME,
@@ -385,7 +369,7 @@ class ModelViewsTest {
                 Query.answer(
                                 "SELECT issue, placeKind, place, decision, openPoints, reviewFindings,"
                                         + " reviewHeld, again FROM runIssues ORDER BY issue",
-                                ModelViews.of(
+                                PlanViews.of(
                                         Fakes.board(),
                                         snapshot,
                                         ME,
@@ -444,7 +428,7 @@ class ModelViewsTest {
         final var rows =
                 Query.answer(
                                 "SELECT id FROM runs",
-                                ModelViews.of(
+                                PlanViews.of(
                                         Fakes.board(),
                                         snapshot,
                                         ME,
@@ -466,7 +450,7 @@ class ModelViewsTest {
                         Fakes.issue("own#2", "Backlog", "S", null, null),
                         Fakes.issue("own#3", "Backlog", "S", null, null)
                                 .withStateSince(Instant.parse("2026-11-20T08:00:00Z")));
-        final Catalog catalog = catalogOf(Fakes.boardOf(issues, List.of()), noRuns());
+        final Catalog catalog = TrackerViews.of(Fakes.boardOf(issues, List.of()));
 
         assertThat(
                         Query.answer(
@@ -493,7 +477,9 @@ class ModelViewsTest {
     @Test
     void everyColumnOfEveryViewHasItsNameTypeAndNullability() {
         final List<String> described = new ArrayList<>();
-        for (final View view : catalog().views()) {
+        final List<View> views = new ArrayList<>(tracker().views());
+        views.addAll(plans().views());
+        for (final View view : views) {
             for (final Column column : view.columns()) {
                 described.add(
                         view.name()
@@ -525,7 +511,6 @@ class ModelViewsTest {
                         "issues.minutesLeft:DECIMAL:null",
                         "issues.openBlocker:STRING:null",
                         "issues.behindStory:BOOLEAN:required",
-                        "issues.atWork:BOOLEAN:required",
                         "issues.labels:LIST:required",
                         "stories.id:STRING:required",
                         "stories.title:STRING:required",

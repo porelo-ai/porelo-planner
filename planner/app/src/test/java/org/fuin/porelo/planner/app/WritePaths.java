@@ -880,8 +880,8 @@ final class WritePaths {
                         }));
         all.add(
                 each(
-                        "queryModel",
-                        "queryModel",
+                        "queryTracker",
+                        "queryTracker",
                         "",
                         (rig, n) ->
                                 () -> {
@@ -891,6 +891,21 @@ final class WritePaths {
                                                 "/query",
                                                 List.of(),
                                                 "{\"text\":\"select id from issues\"}");
+                                    }
+                                }));
+        all.add(
+                each(
+                        "queryPlans",
+                        "queryPlans",
+                        "",
+                        (rig, n) ->
+                                () -> {
+                                    for (int at = 0; at < n; at++) {
+                                        rig.call(
+                                                "POST",
+                                                "/query/plans",
+                                                List.of(),
+                                                "{\"text\":\"select id from runs\"}");
                                     }
                                 }));
         all.add(
