@@ -20,6 +20,8 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.SaveOrder;
+import org.fuin.porelo.planner.store.SaveTurns;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +35,8 @@ public final class WorkRecordGate {
     private final RunSaves run;
     private final MoveSaves moves;
     private final PlanningStore store;
-    private final WorkRun.Record record;
+    private final Locks record;
+    private final SaveTurns turns;
 
     /**
      * Supplies the run whose record is locked, the store and the record.
@@ -41,17 +44,109 @@ public final class WorkRecordGate {
      * @param run the run
      * @param moves the run's saves of moved issues
      * @param store the planning store
-     * @param record the durable work record
+     * @param record the lock of the durable work record
+     * @param turns the places of the saves written on the call
      */
     WorkRecordGate(
             final RunSaves run,
             final MoveSaves moves,
             final PlanningStore store,
-            final WorkRun.Record record) {
+            final Locks record,
+            final SaveTurns turns) {
         this.run = run;
         this.moves = moves;
         this.store = store;
         this.record = record;
+        this.turns = turns;
+    }
+
+    /** The work record's lock as a save takes it. */
+    interface Locks {
+
+        /** Runs the action under the lock. */
+        <T extends @Nullable Object> T locked(WorkRun.Action<T> action);
+
+        /** Waits, at most the record's own bound, until the save in flight of that id ended. */
+        boolean awaitEnded(String id);
+    }
+
+    /** The lock alone. */
+    record Plain(WorkRun.Record record) implements Locks {
+
+        @Override
+        public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
+            return record.locked(action);
+        }
+
+        @Override
+        public boolean awaitEnded(final String id) {
+            return record.awaitEnded(id);
+        }
+    }
+
+    /**
+     * The lock of a save that has its place among the project's saves: it is had only together with
+     * the save's turn. Where the turn is not the save's once the lock is had, the lock is given
+     * back, so whoever holds the save back can end.
+     */
+    private record InTurn(Locks record, SaveTurns.Turn turn, Supplier<SaveOrder.Names> names)
+            implements Locks {
+
+        @Override
+        public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
+            while (true) {
+                turn.await();
+                final List<Answer<T>> answered =
+                        record.locked(
+                                session -> {
+                                    if (!turn.start(names.get())) {
+                                        return List.of();
+                                    }
+                                    try {
+                                        return List.of(new Answer<>(action.apply(session)));
+                                    } finally {
+                                        turn.pause();
+                                    }
+                                });
+                if (!answered.isEmpty()) {
+                    return answered.getFirst().value();
+                }
+            }
+        }
+
+        @Override
+        public boolean awaitEnded(final String id) {
+            return record.awaitEnded(id);
+        }
+
+        private record Answer<T extends @Nullable Object>(T value) {}
+    }
+
+    /**
+     * Makes a save that is written while its caller waits: it takes its place behind every save
+     * that came before, waits there without the record's lock while one of those touches what it
+     * touches, and is then judged and written under the lock as the gate handed to it does. All
+     * that the call writes through that gate is one save in the order, such as a move through
+     * stages.
+     *
+     * @param names what the request touches, told from the board as it stands, and told anew once
+     *     the lock is had
+     * @param save the save, made through the gate it is given
+     * @param <T> what the save answers
+     * @return what the save answered
+     * @throws StoreException.Busy when the save waited as long as a caller may; nothing is written
+     */
+    public <T> T inTurn(
+            final Function<Board, SaveOrder.Names> names, final Function<WorkRecordGate, T> save) {
+        if (turns == SaveTurns.NONE) {
+            return save.apply(this);
+        }
+        final Supplier<SaveOrder.Names> now = () -> names.apply(store.board());
+        try (SaveTurns.Turn turn = turns.admit(now.get())) {
+            return save.apply(
+                    new WorkRecordGate(
+                            run, moves, store, new InTurn(record, turn, now), SaveTurns.NONE));
+        }
     }
 
     /**

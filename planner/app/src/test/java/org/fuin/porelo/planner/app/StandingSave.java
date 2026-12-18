@@ -33,7 +33,7 @@ final class StandingSave implements AutoCloseable {
     private static final long LIMIT_SECONDS = 60;
 
     /** How long one call takes at most to be seen waiting, and to end after that. */
-    private static final long EACH_SECONDS = 15;
+    private static final long EACH_SECONDS = 60;
 
     /** Where a save is held. */
     enum Hold {
@@ -199,6 +199,9 @@ final class StandingSave implements AutoCloseable {
         }
         if (inside(thread, ".WorkRecord$", "awaitEnded")) {
             return SAVE;
+        }
+        if (inside(thread, ".CommandRunner", "awaitTurn")) {
+            return TURN;
         }
         return inside(thread, ".TrackerStore", "apart") ? STORE : null;
     }

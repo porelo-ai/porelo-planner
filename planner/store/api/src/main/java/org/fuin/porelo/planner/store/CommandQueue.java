@@ -64,6 +64,16 @@ public interface CommandQueue {
     }
 
     /**
+     * The places of the saves written while their callers wait. A queue that keeps no groups has
+     * nothing a save could wait behind.
+     *
+     * @return the turns
+     */
+    default SaveTurns turns() {
+        return SaveTurns.NONE;
+    }
+
+    /**
      * Gives up a group refused before any of it was sent again, whose caller judges what of it does
      * not stand anew and sends that in a group of its own: nothing of it is kept for the owner
      * account, so no copy of a command is sent later beside the one sent again. A queue that keeps

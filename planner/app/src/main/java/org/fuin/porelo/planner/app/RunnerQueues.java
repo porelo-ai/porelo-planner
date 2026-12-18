@@ -206,6 +206,7 @@ final class RunnerQueues implements ProjectQueues {
             // Its windows see a queued save start, as they see it end.
             runner.onBegun(saved);
             runner.timedBy(nanos);
+            runner.callsWait(limits.services(CommandRunner.CALL_WAIT));
             final java.util.concurrent.locks.@Nullable Lock taken = turn;
             if (taken != null) {
                 runner.takesTurns(taken);
@@ -383,6 +384,11 @@ final class RunnerQueues implements ProjectQueues {
                 final org.fuin.porelo.planner.store.Basis seen,
                 final Board board) {
             return runner.seenBy(window, seen, board);
+        }
+
+        @Override
+        public org.fuin.porelo.planner.store.SaveTurns turns() {
+            return runner.turns();
         }
 
         /** Runs the groups waiting at open, then tells the windows what it wrote. */

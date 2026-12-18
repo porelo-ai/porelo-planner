@@ -119,28 +119,43 @@ public class HeldSavesService {
                 final BoardService.Saved saved =
                         given.work()
                                 .gate()
-                                .aloneAfter(
-                                        now ->
-                                                Touched.by(
+                                .inTurn(
+                                        on ->
+                                                Touched.restored(
                                                         OutboxStates.unwritten(group.commands()),
-                                                        now),
-                                        () -> {
-                                            final Board before = store.board();
-                                            final var done =
-                                                    CommandGroups.done(
-                                                            lost(
-                                                                    name,
-                                                                    saves,
-                                                                    newest,
-                                                                    () -> saves.resend(newest)),
-                                                            store);
-                                            final @Nullable Board read = done.board();
-                                            return new BoardService.Saved(
-                                                    read == null ? store.board() : read,
-                                                    read == null
-                                                            ? Map.of()
-                                                            : versions(before, read, group, done));
-                                        });
+                                                        on),
+                                        gate ->
+                                                gate.aloneAfter(
+                                                        now ->
+                                                                Touched.by(
+                                                                        OutboxStates.unwritten(
+                                                                                group.commands()),
+                                                                        now),
+                                                        () -> {
+                                                            final Board before = store.board();
+                                                            final var done =
+                                                                    CommandGroups.done(
+                                                                            lost(
+                                                                                    name,
+                                                                                    saves,
+                                                                                    newest,
+                                                                                    () ->
+                                                                                            saves
+                                                                                                    .resend(
+                                                                                                            newest)),
+                                                                            store);
+                                                            final @Nullable Board read =
+                                                                    done.board();
+                                                            return new BoardService.Saved(
+                                                                    read == null
+                                                                            ? store.board()
+                                                                            : read,
+                                                                    read == null
+                                                                            ? Map.of()
+                                                                            : versions(
+                                                                                    before, read,
+                                                                                    group, done));
+                                                        }));
                 board = saved.board();
                 known = saved.versions();
             }

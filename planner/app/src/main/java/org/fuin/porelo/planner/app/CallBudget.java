@@ -28,6 +28,9 @@ public final class CallBudget {
     /** A budget at the default factors on the monotonic clock. */
     static final CallBudget DEFAULT = new CallBudget(LimitFactors.DEFAULT, System::nanoTime);
 
+    /** The budget of the call this thread answers, which a save's wait for its turn counts in. */
+    static final ScopedValue<Started> CALL = ScopedValue.newInstance();
+
     private final long budget;
 
     private final LongSupplier nanos;
@@ -97,6 +100,15 @@ public final class CallBudget {
         boolean spent() {
             // A difference of two readings, so a wrap of the counter does no harm.
             return nanos.getAsLong() - begun >= budget;
+        }
+
+        /**
+         * How much of the call's time is left.
+         *
+         * @return the time in nanoseconds, none once it is spent
+         */
+        long left() {
+            return Math.max(0, budget - (nanos.getAsLong() - begun));
         }
     }
 }

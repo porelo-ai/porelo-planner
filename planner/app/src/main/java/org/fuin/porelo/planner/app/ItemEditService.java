@@ -169,32 +169,55 @@ public class ItemEditService {
             final Added added =
                     given.work()
                             .gate()
-                            .newStory(
-                                    board -> {
-                                        Edits.unchanged(
-                                                board,
-                                                seen,
-                                                Targets.of(board, new Operation.StoryFromIdea()));
-                                        final NewIdea checked = NewIdeas.check(board, idea, shape);
-                                        BoardTextChecks.judge(
-                                                BoardTextChecks.idea(checked), confirm);
-                                        return checked;
-                                    },
-                                    (board, checked) ->
-                                            added(
+                            .inTurn(
+                                    board ->
+                                            SaveNames.made(
                                                     board,
-                                                    Targets.of(
-                                                            board, new Operation.StoryFromIdea()),
-                                                    written(
-                                                            project,
-                                                            given.store(),
-                                                            id ->
-                                                                    new Command.CreateIdea(
-                                                                            id,
-                                                                            checked,
-                                                                            seen,
-                                                                            Recheck.none())),
-                                                    seen));
+                                                    idea.issues().stream()
+                                                            .map(
+                                                                    each ->
+                                                                            each == null
+                                                                                    ? null
+                                                                                    : each
+                                                                                            .repository())
+                                                            .toList(),
+                                                    Set.of()),
+                                    gate ->
+                                            gate.newStory(
+                                                    board -> {
+                                                        Edits.unchanged(
+                                                                board,
+                                                                seen,
+                                                                Targets.of(
+                                                                        board,
+                                                                        new Operation
+                                                                                .StoryFromIdea()));
+                                                        final NewIdea checked =
+                                                                NewIdeas.check(board, idea, shape);
+                                                        BoardTextChecks.judge(
+                                                                BoardTextChecks.idea(checked),
+                                                                confirm);
+                                                        return checked;
+                                                    },
+                                                    (board, checked) ->
+                                                            added(
+                                                                    board,
+                                                                    Targets.of(
+                                                                            board,
+                                                                            new Operation
+                                                                                    .StoryFromIdea()),
+                                                                    written(
+                                                                            project,
+                                                                            given.store(),
+                                                                            id ->
+                                                                                    new Command
+                                                                                            .CreateIdea(
+                                                                                            id,
+                                                                                            checked,
+                                                                                            seen,
+                                                                                            Recheck
+                                                                                                    .none())),
+                                                                    seen)));
             LOG.info(
                     "Made story {} in project {} as revision {}",
                     LogText.of(added.story()),
@@ -245,40 +268,64 @@ public class ItemEditService {
             final Added added =
                     given.work()
                             .gate()
-                            .newStory(
-                                    existing,
-                                    board -> {
-                                        final StoryFromIssues checked =
-                                                NewIdeas.checkFromIssues(
-                                                        board, story, existing, shape);
-                                        Edits.unchanged(
-                                                board,
-                                                seen,
-                                                Targets.of(
-                                                        board,
-                                                        new Operation.CreateStoryFromIssues(
-                                                                checked)));
-                                        BoardTextChecks.judge(
-                                                BoardTextChecks.story(checked), confirm);
-                                        return checked;
-                                    },
-                                    (board, checked) ->
-                                            added(
-                                                    board,
-                                                    Targets.of(
-                                                            board,
-                                                            new Operation.CreateStoryFromIssues(
-                                                                    checked)),
-                                                    written(
-                                                            project,
-                                                            given.store(),
-                                                            id ->
-                                                                    new Command.CreateStory(
-                                                                            id,
-                                                                            checked,
-                                                                            seen,
-                                                                            Recheck.none())),
-                                                    seen));
+                            .inTurn(
+                                    board -> SaveNames.newStory(board, existing),
+                                    gate ->
+                                            gate.newStory(
+                                                    existing,
+                                                    board -> {
+                                                        final Basis judged =
+                                                                SaveNames.seen(
+                                                                        queues.queue(
+                                                                                project,
+                                                                                given.store()),
+                                                                        given.store(),
+                                                                        seen);
+                                                        final StoryFromIssues checked =
+                                                                NewIdeas.checkFromIssues(
+                                                                        board, story, existing,
+                                                                        shape);
+                                                        Edits.unchanged(
+                                                                board,
+                                                                judged,
+                                                                Targets.of(
+                                                                        board,
+                                                                        new Operation
+                                                                                .CreateStoryFromIssues(
+                                                                                checked)));
+                                                        BoardTextChecks.judge(
+                                                                BoardTextChecks.story(checked),
+                                                                confirm);
+                                                        return checked;
+                                                    },
+                                                    (board, checked) -> {
+                                                        final Basis judged =
+                                                                SaveNames.seen(
+                                                                        queues.queue(
+                                                                                project,
+                                                                                given.store()),
+                                                                        given.store(),
+                                                                        seen);
+                                                        return added(
+                                                                board,
+                                                                Targets.of(
+                                                                        board,
+                                                                        new Operation
+                                                                                .CreateStoryFromIssues(
+                                                                                checked)),
+                                                                written(
+                                                                        project,
+                                                                        given.store(),
+                                                                        id ->
+                                                                                new Command
+                                                                                        .CreateStory(
+                                                                                        id,
+                                                                                        checked,
+                                                                                        judged,
+                                                                                        Recheck
+                                                                                                .none())),
+                                                                judged);
+                                                    }));
             LOG.info(
                     "Made story {} of {} issues in project {} as revision {}",
                     LogText.of(added.story()),
@@ -321,42 +368,58 @@ public class ItemEditService {
         try {
             return given.work()
                     .gate()
-                    .aloneBeside(
-                            Set.of(issue),
-                            Set.of(),
-                            () -> {
-                                final PlanningStore store = given.store();
-                                final Board board = store.board();
-                                Edits.unchanged(
-                                        board,
-                                        seen,
-                                        Targets.of(board, new Operation.SetFields(issue)));
-                                Edits.fields(board, issue, fields);
-                                final Map<String, String> raised =
-                                        Edits.raisedByFields(board, issue, fields);
-                                final Saved saved =
-                                        saved(
-                                                board,
-                                                written(
+                    .inTurn(
+                            board -> SaveNames.fields(board, issue, fields),
+                            gate ->
+                                    gate.aloneBeside(
+                                            Set.of(issue),
+                                            Set.of(),
+                                            () -> {
+                                                final PlanningStore store = given.store();
+                                                final Board board = store.board();
+                                                final Basis judged =
+                                                        SaveNames.seen(
+                                                                queues.queue(
+                                                                        project, given.store()),
+                                                                given.store(),
+                                                                seen);
+                                                Edits.unchanged(
+                                                        board,
+                                                        judged,
+                                                        Targets.of(
+                                                                board,
+                                                                new Operation.SetFields(issue)));
+                                                Edits.fields(board, issue, fields);
+                                                final Map<String, String> raised =
+                                                        Edits.raisedByFields(board, issue, fields);
+                                                final Saved saved =
+                                                        saved(
+                                                                board,
+                                                                written(
+                                                                        project,
+                                                                        given.store(),
+                                                                        id ->
+                                                                                new Command
+                                                                                        .SetFields(
+                                                                                        id,
+                                                                                        issue,
+                                                                                        fields,
+                                                                                        judged,
+                                                                                        Recheck
+                                                                                                .none()),
+                                                                        raised,
+                                                                        Basis.of(board)),
+                                                                store,
+                                                                new Operation.SetFields(issue),
+                                                                judged,
+                                                                raised.keySet());
+                                                BoardSaves.logged(
+                                                        "the fields of issue",
+                                                        issue,
                                                         project,
-                                                        given.store(),
-                                                        id ->
-                                                                new Command.SetFields(
-                                                                        id,
-                                                                        issue,
-                                                                        fields,
-                                                                        seen,
-                                                                        Recheck.none()),
-                                                        raised,
-                                                        Basis.of(board)),
-                                                store,
-                                                new Operation.SetFields(issue),
-                                                seen,
-                                                raised.keySet());
-                                BoardSaves.logged(
-                                        "the fields of issue", issue, project, saved.revision());
-                                return saved;
-                            });
+                                                        saved.revision());
+                                                return saved;
+                                            }));
         } finally {
             changes.saved(project, given);
         }
@@ -393,56 +456,78 @@ public class ItemEditService {
         try {
             return given.work()
                     .gate()
-                    .storyIssues(
-                            story,
-                            issues,
-                            board -> {
-                                Edits.unchanged(
-                                        board,
-                                        seen,
-                                        Targets.of(
-                                                board,
-                                                new Operation.SetStoryIssues(story, issues)));
-                                Edits.storyIssues(board, story, issues);
-                            },
-                            board -> {
-                                if (board.story(story)
-                                        .map(Story::issues)
-                                        .orElseThrow()
-                                        .equals(issues)) {
-                                    return saved(
-                                            board,
-                                            board,
-                                            new Operation.SetStoryIssues(story, issues),
-                                            seen);
-                                }
-                                final Map<String, String> raised =
-                                        Edits.raisedByStoryIssues(board, story, issues);
-                                final CommandGroups.Written wrote =
-                                        written(
-                                                project,
-                                                given.store(),
-                                                id ->
-                                                        new Command.SetStoryIssues(
-                                                                id,
-                                                                story,
-                                                                issues,
-                                                                seen,
-                                                                Recheck.none()),
-                                                raised,
-                                                Basis.of(board));
-                                final Saved saved =
-                                        saved(
-                                                board,
-                                                wrote,
-                                                given.store(),
-                                                new Operation.SetStoryIssues(story, issues),
-                                                seen,
-                                                raised.keySet());
-                                BoardSaves.logged(
-                                        "the issues of story", story, project, saved.revision());
-                                return saved;
-                            });
+                    .inTurn(
+                            board -> SaveNames.storyIssues(board, story, issues),
+                            gate ->
+                                    gate.storyIssues(
+                                            story,
+                                            issues,
+                                            board -> {
+                                                final Basis judged =
+                                                        SaveNames.seen(
+                                                                queues.queue(
+                                                                        project, given.store()),
+                                                                given.store(),
+                                                                seen);
+                                                Edits.unchanged(
+                                                        board,
+                                                        judged,
+                                                        Targets.of(
+                                                                board,
+                                                                new Operation.SetStoryIssues(
+                                                                        story, issues)));
+                                                Edits.storyIssues(board, story, issues);
+                                            },
+                                            board -> {
+                                                final Basis judged =
+                                                        SaveNames.seen(
+                                                                queues.queue(
+                                                                        project, given.store()),
+                                                                given.store(),
+                                                                seen);
+                                                if (board.story(story)
+                                                        .map(Story::issues)
+                                                        .orElseThrow()
+                                                        .equals(issues)) {
+                                                    return saved(
+                                                            board,
+                                                            board,
+                                                            new Operation.SetStoryIssues(
+                                                                    story, issues),
+                                                            judged);
+                                                }
+                                                final Map<String, String> raised =
+                                                        Edits.raisedByStoryIssues(
+                                                                board, story, issues);
+                                                final CommandGroups.Written wrote =
+                                                        written(
+                                                                project,
+                                                                given.store(),
+                                                                id ->
+                                                                        new Command.SetStoryIssues(
+                                                                                id,
+                                                                                story,
+                                                                                issues,
+                                                                                judged,
+                                                                                Recheck.none()),
+                                                                raised,
+                                                                Basis.of(board));
+                                                final Saved saved =
+                                                        saved(
+                                                                board,
+                                                                wrote,
+                                                                given.store(),
+                                                                new Operation.SetStoryIssues(
+                                                                        story, issues),
+                                                                judged,
+                                                                raised.keySet());
+                                                BoardSaves.logged(
+                                                        "the issues of story",
+                                                        story,
+                                                        project,
+                                                        saved.revision());
+                                                return saved;
+                                            }));
         } finally {
             changes.saved(project, given);
         }
@@ -483,42 +568,64 @@ public class ItemEditService {
         try {
             return given.work()
                     .gate()
-                    .alone(
-                            () -> {
-                                final PlanningStore store = given.store();
-                                final Board board = store.board();
-                                Edits.unchanged(
-                                        board,
-                                        seen,
-                                        Targets.of(board, new Operation.SetBlockedBy(issue)));
-                                if (!Edits.blockedBy(board, issue, blockedBy)) {
-                                    return saved(
-                                            board, board, new Operation.SetBlockedBy(issue), seen);
-                                }
-                                final Recheck blockers =
-                                        new Recheck(
-                                                Set.of(Recheck.Need.BLOCKERS),
-                                                Set.of(issue),
-                                                dependencies ->
-                                                        Rules.blockedBy(
-                                                                dependencies, issue, blockedBy));
-                                final Saved saved =
-                                        saved(
-                                                board,
-                                                written(
+                    .inTurn(
+                            board -> SaveNames.blockers(board, issue, blockedBy),
+                            gate ->
+                                    gate.alone(
+                                            () -> {
+                                                final PlanningStore store = given.store();
+                                                final Board board = store.board();
+                                                final Basis judged =
+                                                        SaveNames.seen(
+                                                                queues.queue(
+                                                                        project, given.store()),
+                                                                given.store(),
+                                                                seen);
+                                                Edits.unchanged(
+                                                        board,
+                                                        judged,
+                                                        Targets.of(
+                                                                board,
+                                                                new Operation.SetBlockedBy(issue)));
+                                                if (!Edits.blockedBy(board, issue, blockedBy)) {
+                                                    return saved(
+                                                            board,
+                                                            board,
+                                                            new Operation.SetBlockedBy(issue),
+                                                            judged);
+                                                }
+                                                final Recheck blockers =
+                                                        new Recheck(
+                                                                Set.of(Recheck.Need.BLOCKERS),
+                                                                Set.of(issue),
+                                                                dependencies ->
+                                                                        Rules.blockedBy(
+                                                                                dependencies,
+                                                                                issue,
+                                                                                blockedBy));
+                                                final Saved saved =
+                                                        saved(
+                                                                board,
+                                                                written(
+                                                                        project,
+                                                                        given.store(),
+                                                                        id ->
+                                                                                new Command
+                                                                                        .SetBlockers(
+                                                                                        id, issue,
+                                                                                        blockedBy,
+                                                                                        judged,
+                                                                                        blockers)),
+                                                                store,
+                                                                new Operation.SetBlockedBy(issue),
+                                                                judged);
+                                                BoardSaves.logged(
+                                                        "the blockers of issue",
+                                                        issue,
                                                         project,
-                                                        given.store(),
-                                                        id ->
-                                                                new Command.SetBlockers(
-                                                                        id, issue, blockedBy, seen,
-                                                                        blockers)),
-                                                store,
-                                                new Operation.SetBlockedBy(issue),
-                                                seen);
-                                BoardSaves.logged(
-                                        "the blockers of issue", issue, project, saved.revision());
-                                return saved;
-                            });
+                                                        saved.revision());
+                                                return saved;
+                                            }));
         } finally {
             changes.saved(project, given);
         }
@@ -571,57 +678,79 @@ public class ItemEditService {
             // result was judged against the text the edit would change.
             return given.work()
                     .gate()
-                    .aloneBeside(
-                            story ? Set.of() : Set.of(id),
-                            story ? Set.of(id) : Set.of(),
-                            () -> {
-                                final PlanningStore store = given.store();
-                                final Board board = store.board();
-                                Edits.unchanged(
-                                        board,
-                                        seen,
-                                        Targets.of(
-                                                board,
-                                                edit.kind() == TextEdit.Kind.STORY
-                                                        ? new Operation.SetStoryText(id)
-                                                        : new Operation.SetIssueText(id)));
-                                final TextEdit checked = Edits.text(board, id, edit);
-                                // Only the lines the edit adds are judged, against the board read
-                                // under the lock, before anything is written.
-                                BoardTextChecks.judge(
-                                        BoardTextChecks.edit(board, id, checked), confirm);
-                                final Saved saved;
-                                try {
-                                    saved =
-                                            saved(
-                                                    board,
-                                                    written(
-                                                            project,
-                                                            given.store(),
-                                                            command ->
-                                                                    new Command.SetText(
-                                                                            command,
-                                                                            id,
-                                                                            checked,
-                                                                            seen,
-                                                                            Recheck.none())),
-                                                    store,
-                                                    edit.kind() == TextEdit.Kind.STORY
-                                                            ? new Operation.SetStoryText(id)
-                                                            : new Operation.SetIssueText(id),
-                                                    seen);
-                                } catch (final TextEdit.Refused refused) {
-                                    throw Edits.refused(refused, "");
-                                }
-                                BoardSaves.logged(
-                                        edit.kind() == TextEdit.Kind.STORY
-                                                ? "the text of story"
-                                                : "the text of issue",
-                                        id,
-                                        project,
-                                        saved.revision());
-                                return saved;
-                            });
+                    .inTurn(
+                            board -> SaveNames.items(board, Set.of(id)),
+                            gate ->
+                                    gate.aloneBeside(
+                                            story ? Set.of() : Set.of(id),
+                                            story ? Set.of(id) : Set.of(),
+                                            () -> {
+                                                final PlanningStore store = given.store();
+                                                final Board board = store.board();
+                                                final Basis judged =
+                                                        SaveNames.seen(
+                                                                queues.queue(
+                                                                        project, given.store()),
+                                                                given.store(),
+                                                                seen);
+                                                Edits.unchanged(
+                                                        board,
+                                                        judged,
+                                                        Targets.of(
+                                                                board,
+                                                                edit.kind() == TextEdit.Kind.STORY
+                                                                        ? new Operation
+                                                                                .SetStoryText(id)
+                                                                        : new Operation
+                                                                                .SetIssueText(id)));
+                                                final TextEdit checked =
+                                                        Edits.text(board, id, edit);
+                                                // Only the lines the edit adds are judged, against
+                                                // the board read
+                                                // under the lock, before anything is written.
+                                                BoardTextChecks.judge(
+                                                        BoardTextChecks.edit(board, id, checked),
+                                                        confirm);
+                                                final Saved saved;
+                                                try {
+                                                    saved =
+                                                            saved(
+                                                                    board,
+                                                                    written(
+                                                                            project,
+                                                                            given.store(),
+                                                                            command ->
+                                                                                    new Command
+                                                                                            .SetText(
+                                                                                            command,
+                                                                                            id,
+                                                                                            checked,
+                                                                                            judged,
+                                                                                            Recheck
+                                                                                                    .none())),
+                                                                    store,
+                                                                    edit.kind()
+                                                                                    == TextEdit.Kind
+                                                                                            .STORY
+                                                                            ? new Operation
+                                                                                    .SetStoryText(
+                                                                                    id)
+                                                                            : new Operation
+                                                                                    .SetIssueText(
+                                                                                    id),
+                                                                    judged);
+                                                } catch (final TextEdit.Refused refused) {
+                                                    throw Edits.refused(refused, "");
+                                                }
+                                                BoardSaves.logged(
+                                                        edit.kind() == TextEdit.Kind.STORY
+                                                                ? "the text of story"
+                                                                : "the text of issue",
+                                                        id,
+                                                        project,
+                                                        saved.revision());
+                                                return saved;
+                                            }));
         } finally {
             changes.saved(project, given);
         }
@@ -646,50 +775,68 @@ public class ItemEditService {
         try {
             return given.work()
                     .gate()
-                    .alone(
-                            () -> {
-                                final PlanningStore store = given.store();
-                                if (!store.addsUnlistedIssues()) {
-                                    throw new UnsupportedOperationException(
-                                            PlanningStore.NOT_OFFERED);
-                                }
-                                final Board board = store.board();
-                                Edits.unlisted(board, issue);
-                                Edits.unchanged(
-                                        board,
-                                        seen,
-                                        Targets.of(board, new Operation.AddUnlistedIssue(issue)));
-                                final Saved saved;
-                                try {
-                                    saved =
-                                            saved(
-                                                    board,
-                                                    written(
-                                                            project,
-                                                            given.store(),
-                                                            id ->
-                                                                    new Command.AddUnlisted(
-                                                                            id,
-                                                                            issue,
-                                                                            seen,
-                                                                            Recheck.none())),
-                                                    store,
-                                                    new Operation.AddUnlistedIssue(issue),
-                                                    seen);
-                                } catch (final StoreException.NoSuchIssue gone) {
-                                    throw Edits.notUnlisted(issue);
-                                } catch (final StoreException.NotSavable refused) {
-                                    // The store's words are fixed and never repeat the tracker's.
-                                    throw Edits.refused(
-                                            issue, "issue", String.valueOf(refused.getMessage()));
-                                }
-                                BoardSaves.logged(
-                                        "the issue made outside the project",
-                                        issue,
-                                        project,
-                                        saved.revision());
-                                return saved;
-                            });
+                    .inTurn(
+                            board -> SaveNames.items(board, Set.of(issue)),
+                            gate ->
+                                    gate.alone(
+                                            () -> {
+                                                final PlanningStore store = given.store();
+                                                if (!store.addsUnlistedIssues()) {
+                                                    throw new UnsupportedOperationException(
+                                                            PlanningStore.NOT_OFFERED);
+                                                }
+                                                final Board board = store.board();
+                                                final Basis judged =
+                                                        SaveNames.seen(
+                                                                queues.queue(
+                                                                        project, given.store()),
+                                                                given.store(),
+                                                                seen);
+                                                Edits.unlisted(board, issue);
+                                                Edits.unchanged(
+                                                        board,
+                                                        judged,
+                                                        Targets.of(
+                                                                board,
+                                                                new Operation.AddUnlistedIssue(
+                                                                        issue)));
+                                                final Saved saved;
+                                                try {
+                                                    saved =
+                                                            saved(
+                                                                    board,
+                                                                    written(
+                                                                            project,
+                                                                            given.store(),
+                                                                            id ->
+                                                                                    new Command
+                                                                                            .AddUnlisted(
+                                                                                            id,
+                                                                                            issue,
+                                                                                            judged,
+                                                                                            Recheck
+                                                                                                    .none())),
+                                                                    store,
+                                                                    new Operation.AddUnlistedIssue(
+                                                                            issue),
+                                                                    judged);
+                                                } catch (final StoreException.NoSuchIssue gone) {
+                                                    throw Edits.notUnlisted(issue);
+                                                } catch (final StoreException.NotSavable refused) {
+                                                    // The store's words are fixed and never repeat
+                                                    // the tracker's.
+                                                    throw Edits.refused(
+                                                            issue,
+                                                            "issue",
+                                                            String.valueOf(refused.getMessage()));
+                                                }
+                                                BoardSaves.logged(
+                                                        "the issue made outside the project",
+                                                        issue,
+                                                        project,
+                                                        saved.revision());
+                                                return saved;
+                                            }));
         } finally {
             changes.saved(project, given);
         }
@@ -709,35 +856,45 @@ public class ItemEditService {
         final Caller caller = Caller.current();
         given.work()
                 .gate()
-                .alone(
-                        () -> {
-                            final PlanningStore store = given.store();
-                            final Board board = store.board();
-                            Edits.comment(board, issue, text);
-                            if (caller.task() && text.contains("<!--")) {
-                                // A record line or words hidden from the person, in a task's
-                                // own words: refused, never rewritten behind its back.
-                                throw Edits.refused(
-                                        issue,
-                                        "text",
-                                        "A task's comment does not hold an HTML comment.");
-                            }
-                            // A task's comment opens with its name, so a reader of the tracker
-                            // tells it from the person's; checked again with it, for its length.
-                            final String body =
-                                    caller.task() ? caller.name() + "\n\n" + text : text;
-                            Edits.comment(board, issue, body);
-                            written(
-                                    project,
-                                    given.store(),
-                                    id -> new Command.Comment(id, issue, body));
-                            // Its words are the person's, so only that it was written is logged.
-                            LOG.info(
-                                    "Wrote a comment on issue {} of project {}",
-                                    LogText.of(issue),
-                                    LogText.of(project));
-                            return issue;
-                        });
+                .inTurn(
+                        board -> SaveNames.items(board, Set.of(issue)),
+                        gate ->
+                                gate.alone(
+                                        () -> {
+                                            final PlanningStore store = given.store();
+                                            final Board board = store.board();
+                                            Edits.comment(board, issue, text);
+                                            if (caller.task() && text.contains("<!--")) {
+                                                // A record line or words hidden from the person, in
+                                                // a task's
+                                                // own words: refused, never rewritten behind its
+                                                // back.
+                                                throw Edits.refused(
+                                                        issue,
+                                                        "text",
+                                                        "A task's comment does not hold an HTML comment.");
+                                            }
+                                            // A task's comment opens with its name, so a reader of
+                                            // the tracker
+                                            // tells it from the person's; checked again with it,
+                                            // for its length.
+                                            final String body =
+                                                    caller.task()
+                                                            ? caller.name() + "\n\n" + text
+                                                            : text;
+                                            Edits.comment(board, issue, body);
+                                            written(
+                                                    project,
+                                                    given.store(),
+                                                    id -> new Command.Comment(id, issue, body));
+                                            // Its words are the person's, so only that it was
+                                            // written is logged.
+                                            LOG.info(
+                                                    "Wrote a comment on issue {} of project {}",
+                                                    LogText.of(issue),
+                                                    LogText.of(project));
+                                            return issue;
+                                        }));
     }
 
     /**
@@ -777,11 +934,15 @@ public class ItemEditService {
             // their sub-issues, read under the lock.
             return given.work()
                     .gate()
-                    .aloneBeside(
-                            board ->
-                                    new WorkRecordGate.Items(
-                                            StoryRules.issuesOf(board, story), Set.of(story)),
-                            () -> savePriority(name, given.store(), story, body));
+                    .inTurn(
+                            board -> SaveNames.items(board, Set.of(story)),
+                            gate ->
+                                    gate.aloneBeside(
+                                            board ->
+                                                    new WorkRecordGate.Items(
+                                                            StoryRules.issuesOf(board, story),
+                                                            Set.of(story)),
+                                            () -> savePriority(name, given.store(), story, body)));
         } finally {
             changes.saved(name);
         }
@@ -816,7 +977,11 @@ public class ItemEditService {
             final TrackerRequests.WorkerRequest body) {
         return given.work()
                 .gate()
-                .worker(issue, () -> saveWorker(name, given.store(), issue, body));
+                .inTurn(
+                        board -> SaveNames.items(board, Set.of(issue)),
+                        gate ->
+                                gate.worker(
+                                        issue, () -> saveWorker(name, given.store(), issue, body)));
     }
 
     private BoardService.Saved saveWorker(
@@ -825,12 +990,13 @@ public class ItemEditService {
             final String issue,
             final TrackerRequests.WorkerRequest body) {
         final Board board = store.board();
-        Edits.unchanged(board, body.seen(), Targets.of(board, new Operation.SetWorker(issue)));
+        final Basis judged = SaveNames.seen(queues.queue(name, store), store, body.seen());
+        Edits.unchanged(board, judged, Targets.of(board, new Operation.SetWorker(issue)));
         final Writes writes = Workers.check(board, issue, body.worker());
         if (writes.none()) {
             // Nothing changes, so no repository is locked or asked.
             return new BoardService.Saved(
-                    board, WrittenVersions.of(board, board, Set.of(issue), body.seen()));
+                    board, WrittenVersions.of(board, board, Set.of(issue), judged));
         }
         try {
             final BoardService.Saved saved =
@@ -839,11 +1005,11 @@ public class ItemEditService {
                             name,
                             store,
                             writes,
-                            body.seen(),
+                            judged,
                             Rules.workerRecheck(issue, body.worker()),
                             board,
                             Set.of(issue),
-                            body.seen(),
+                            judged,
                             Map.of());
             LOG.info(
                     "Saved the worker of issue {} of project {} as revision {}",
@@ -862,14 +1028,14 @@ public class ItemEditService {
             final String story,
             final TrackerRequests.PriorityRequest body) {
         final Board board = store.board();
-        Edits.unchanged(
-                board, body.seen(), Targets.of(board, new Operation.SetStoryPriority(story)));
+        final Basis judged = SaveNames.seen(queues.queue(name, store), store, body.seen());
+        Edits.unchanged(board, judged, Targets.of(board, new Operation.SetStoryPriority(story)));
         final Writes writes = Priorities.check(board, story, body.priority());
         if (writes.none()) {
             // Nothing changes, so no repository is locked or asked.
             return new PrioritySaved(
                     board.revision().value(),
-                    WrittenVersions.of(board, board, Set.of(story), body.seen()));
+                    WrittenVersions.of(board, board, Set.of(story), judged));
         }
         try {
             final BoardService.Saved saved =
@@ -878,11 +1044,11 @@ public class ItemEditService {
                             name,
                             store,
                             writes,
-                            body.seen(),
+                            judged,
                             Recheck.none(),
                             board,
                             Set.of(story),
-                            body.seen(),
+                            judged,
                             Map.of());
             LOG.info(
                     "Saved the priority of story {} of project {} as revision {}",

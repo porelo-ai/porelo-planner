@@ -354,11 +354,12 @@ class WriteBlockingTest {
                     "the take of an offer's issues before its Start");
             all(
                     SAME_ITEM,
-                    RECORD,
+                    StandingSave.TURN,
                     "setIssueFields (four: 4 calls)",
                     "setIssueText (four: 4 calls)",
-                    "moveIssues",
                     "comment (four: 4 calls)");
+            // Queues its save, which gets its turn later.
+            all(SAME_ITEM, RECORD, "moveIssues");
             all(SAME_ITEM, GOES_ON, "refreshItem (four: 4 calls)");
             all(IN_FLIGHT, SAVE, "an item of the run");
             all(IN_FLIGHT, GOES_ON, "another item", "the board");

@@ -92,25 +92,31 @@ public class CorrectionService {
             final BoardService.Saved saved =
                     given.work()
                             .gate()
-                            .correction(
-                                    asked,
-                                    basis,
-                                    digest,
-                                    given.repository(),
-                                    given.branch(),
-                                    (before, after) ->
-                                            new BoardService.Saved(
-                                                    after == null ? given.store().board() : after,
-                                                    after == null
-                                                            ? Map.of()
-                                                            : WrittenVersions.of(
-                                                                    before,
-                                                                    after,
-                                                                    Targets.of(
-                                                                            before,
-                                                                            new Operation.Correct(
-                                                                                    asked)),
-                                                                    basis)));
+                            .inTurn(
+                                    board -> SaveNames.items(board, java.util.Set.of(asked.id())),
+                                    gate ->
+                                            gate.correction(
+                                                    asked,
+                                                    basis,
+                                                    digest,
+                                                    given.repository(),
+                                                    given.branch(),
+                                                    (before, after) ->
+                                                            new BoardService.Saved(
+                                                                    after == null
+                                                                            ? given.store().board()
+                                                                            : after,
+                                                                    after == null
+                                                                            ? Map.of()
+                                                                            : WrittenVersions.of(
+                                                                                    before,
+                                                                                    after,
+                                                                                    Targets.of(
+                                                                                            before,
+                                                                                            new Operation
+                                                                                                    .Correct(
+                                                                                                    asked)),
+                                                                                    basis))));
             LOG.info(
                     "Saved a correction of {} in project {} as revision {}",
                     LogText.of(asked.id()),
@@ -169,7 +175,21 @@ public class CorrectionService {
         final Projects.Given given = projects.given(name);
         try {
             final Board saved =
-                    given.work().gate().labels(asked, digest, given.repository(), given.branch());
+                    given.work()
+                            .gate()
+                            .inTurn(
+                                    board ->
+                                            SaveNames.items(
+                                                    board,
+                                                    java.util.Set.of(
+                                                            org.fuin.porelo.planner.store.Touched
+                                                                    .labels(asked.repository()))),
+                                    gate ->
+                                            gate.labels(
+                                                    asked,
+                                                    digest,
+                                                    given.repository(),
+                                                    given.branch()));
             LOG.info(
                     "Set the labels of repository {} right in project {}",
                     LogText.of(asked.repository()),

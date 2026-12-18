@@ -479,6 +479,144 @@ class CommandRunnerTest {
         assertThat(store.calls).contains("write c2").doesNotContain("write c1");
     }
 
+    private static org.fuin.porelo.planner.store.SaveOrder.Names on(final String... items) {
+        return new org.fuin.porelo.planner.store.SaveOrder.Names(Set.of(items), Set.of());
+    }
+
+    @Test
+    void aSaveOnTheCallThatWaitedAsLongAsItMayIsBusyAndLeavesTheOrder() throws Exception {
+        // Harm: a caller hangs behind a save that never ends, or is written after it gave up.
+        final CommandRunner runner = new CommandRunner(outbox(), new Fake());
+        runner.callsWait(Duration.ofMillis(50));
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        try (var turn = runner.turns().admit(on("AA1"))) {
+            assertThatThrownBy(turn::await).isInstanceOf(StoreException.Busy.class);
+            assertThatThrownBy(() -> turn.start(on("AB2")))
+                    .as("started late, though nothing holds it back any more")
+                    .isInstanceOf(StoreException.Busy.class);
+        }
+
+        assertThat(runner.ordered()).as("the saves still in the order").isEqualTo(1);
+    }
+
+    @Test
+    void theSavesOfOneCallWaitTogetherNoLongerThanTheCallHasTimeLeft() throws Exception {
+        // Harm: a call of many items waits for each as long as for one, past its caller's end; or
+        // an item begun is cut though nothing holds it back.
+        final CommandRunner runner = new CommandRunner(outbox(), new Fake());
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        final CallBudget.Started spent = new CallBudget.Started(() -> 100L, 0L, 100L);
+
+        ScopedValue.where(CallBudget.CALL, spent)
+                .run(
+                        () -> {
+                            try (var turn = runner.turns().admit(on("AA1"))) {
+                                assertThatThrownBy(turn::await)
+                                        .as("held back with no time left")
+                                        .isInstanceOf(StoreException.Busy.class);
+                            }
+                            try (var turn = runner.turns().admit(on("AB2"))) {
+                                turn.await();
+                                assertThat(turn.start(on("AB2")))
+                                        .as("one that nothing holds back goes on")
+                                        .isTrue();
+                            }
+                        });
+    }
+
+    @Test
+    void aStopEndsTheWaitOfASaveOnTheCallAtOnce() throws Exception {
+        // Harm: a project that is closed waits for a save that can never start.
+        final CommandRunner runner = new CommandRunner(outbox(), new Fake());
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        final CompletableFuture<Boolean> ended =
+                CompletableFuture.supplyAsync(
+                        () -> {
+                            try (var turn = runner.turns().admit(on("AA1"))) {
+                                turn.await();
+                                return false;
+                            } catch (final StoreException.Busy busy) {
+                                return true;
+                            }
+                        });
+        until(() -> runner.ordered() == 2);
+        runner.drain(Duration.ofSeconds(5));
+
+        assertThat(ended.get(10, TimeUnit.SECONDS)).as("ended as busy").isTrue();
+    }
+
+    @Test
+    void aRunsSaveAndAPersonsSaveOfOneIssueEndInBothOrders() throws Exception {
+        // Harm: the run's save waits behind the person's, which waits for the run's mark to end,
+        // and both end as busy.
+        final Fake store = new Fake();
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        final CommandGroup first = new CommandGroup("g1", List.of(move("c1", "AA1", "Building")));
+        try (var turn = runner.turns().admit(on("AA1"))) {
+            turn.await();
+            assertThat(turn.start(on("AA1"))).as("the person's save has its turn").isTrue();
+            // It finds the run's mark, gives the lock back and waits for the run's save to end.
+            turn.pause();
+            assertThat(
+                            CompletableFuture.supplyAsync(() -> runner.submit(first))
+                                    .get(10, TimeUnit.SECONDS))
+                    .as("the run's save beside the waiting one")
+                    .isInstanceOf(CommandOutcome.Done.class);
+            turn.await();
+            assertThat(turn.start(on("AA1"))).as("the person's save goes on").isTrue();
+            assertThat(runner.submit(new CommandGroup("g2", List.of(move("c2", "AA1", "Review")))))
+                    .isInstanceOf(CommandOutcome.Done.class);
+            turn.pause();
+        }
+
+        final Inside inside = new Inside();
+        store.onWrite = command -> inside.write(command, "c3");
+        final CompletableFuture<CommandOutcome> run =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g3", List.of(move("c3", "AA1", "Building")))));
+        assertThat(inside.reached.await(10, TimeUnit.SECONDS)).as("the run's is inside").isTrue();
+        try (var turn = runner.turns().admit(on("AA1"))) {
+            assertThat(turn.start(on("AA1"))).as("the person's save while the run's is").isFalse();
+            inside.release.countDown();
+            turn.await();
+            assertThat(turn.start(on("AA1"))).as("once the run's save ended").isTrue();
+            turn.pause();
+        }
+        assertThat(run.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+        assertThat(runner.ordered()).as("every save has left the order").isZero();
+    }
+
+    @Test
+    void everyStepOfOneSaveIsWrittenBeforeALaterSaveOfItsIssueThoughThatOneWaits()
+            throws Exception {
+        // Harm: a later save lands between two stages of one move, or the move waits for a save
+        // that waits for the move.
+        final Fake store = new Fake();
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        final CompletableFuture<CommandOutcome> later;
+        try (var turn = runner.turns().admit(on("AA1"))) {
+            turn.await();
+            assertThat(turn.start(on("AA1"))).isTrue();
+            runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+            later =
+                    CompletableFuture.supplyAsync(
+                            () ->
+                                    runner.submit(
+                                            new CommandGroup(
+                                                    "g3", List.of(move("c3", "AA1", "Ready")))));
+            until(() -> runner.waits("g3"));
+            runner.submit(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))));
+            turn.pause();
+        }
+        later.get(10, TimeUnit.SECONDS);
+
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
+                .containsExactly("write c1", "write c2", "write c3");
+    }
+
     @Test
     void aNewSaveAfterARestartWaitsForTheOneLeftWaitingFromBefore() throws Exception {
         // Harm: a save made right after a restart written first, and the older one then over it.

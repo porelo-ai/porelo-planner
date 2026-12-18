@@ -170,7 +170,13 @@ public final class WorkRun implements RefusedEventResave {
         this.moveSaves = new MoveSaves(store, record, parts.saves);
         this.results = new StageResults(store, record, told, parts.saves);
         this.choices = new ReadingChoices(store, rules, record, parts.saves);
-        this.gate = new WorkRecordGate(parts.saves, moveSaves, store, record);
+        this.gate =
+                new WorkRecordGate(
+                        parts.saves,
+                        moveSaves,
+                        store,
+                        new WorkRecordGate.Plain(record),
+                        queue.turns());
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
         this.takes =

@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.SaveOrder;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -89,19 +90,37 @@ public class FieldsOfManyService {
         try {
             return given.work()
                     .gate()
-                    .movingIssuesBeside(
-                            board ->
-                                    new WorkRecordGate.Items(
-                                            issuesOf(board, issues, stories),
-                                            storiesOf(board, issues, stories)),
-                            (running, runs) ->
-                                    saved(name, given.store(), issues, stories, running));
+                    .inTurn(
+                            board -> names(board, issues, stories),
+                            gate ->
+                                    gate.movingIssuesBeside(
+                                            board ->
+                                                    new WorkRecordGate.Items(
+                                                            issuesOf(board, issues, stories),
+                                                            storiesOf(board, issues, stories)),
+                                            (running, runs) ->
+                                                    saved(
+                                                            name,
+                                                            given.store(),
+                                                            issues,
+                                                            stories,
+                                                            running)));
         } catch (final UnsupportedOperationException e) {
             throw WorkRefusal.notOffered(
                     name, "This planner does not set the fields of many issues.");
         } finally {
             changes.saved(name);
         }
+    }
+
+    /** What the call may write: the issues and stories asked, joined and raised. */
+    private static SaveOrder.Names names(
+            final Board board,
+            final List<FieldsOfMany.IssueAsk> issues,
+            final List<FieldsOfMany.StoryAsk> stories) {
+        final Set<String> written = new LinkedHashSet<>(storiesOf(board, issues, stories));
+        issues.forEach(ask -> written.add(ask.issue()));
+        return SaveNames.items(board, written);
     }
 
     /**

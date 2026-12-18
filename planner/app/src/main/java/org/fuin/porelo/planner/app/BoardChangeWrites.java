@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Rebasing;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.SaveOrder;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
@@ -199,19 +200,47 @@ final class BoardChangeWrites {
         }
         given.work()
                 .gate()
-                .alone(
-                        () -> {
-                            final List<Step> steps = new ArrayList<>();
-                            final String group = UUID.randomUUID().toString();
-                            final RuntimeException refusal = judge(group, item, steps);
-                            if (!steps.isEmpty()) {
-                                submit(group, item, steps, progress);
-                            }
-                            if (refusal != null) {
-                                throw refusal;
-                            }
-                            return Boolean.TRUE;
-                        });
+                .inTurn(
+                        board -> names(board, item),
+                        gate ->
+                                gate.alone(
+                                        () -> {
+                                            final List<Step> steps = new ArrayList<>();
+                                            final String group = UUID.randomUUID().toString();
+                                            final RuntimeException refusal =
+                                                    judge(group, item, steps);
+                                            if (!steps.isEmpty()) {
+                                                submit(group, item, steps, progress);
+                                            }
+                                            if (refusal != null) {
+                                                throw refusal;
+                                            }
+                                            return Boolean.TRUE;
+                                        }));
+    }
+
+    /** What an item's parts may write, the stories its priority may raise included. */
+    private static SaveOrder.Names names(final Board board, final Item item) {
+        final List<SaveOrder.Names> parts = new ArrayList<>();
+        parts.add(SaveNames.items(board, Set.of(item.issue())));
+        final Fields set = item.fields();
+        if (set != null) {
+            parts.add(SaveNames.fields(board, item.issue(), set));
+        }
+        final List<String> by = item.blockers();
+        if (by != null) {
+            parts.add(SaveNames.blockers(board, item.issue(), by));
+        }
+        return SaveNames.all(parts);
+    }
+
+    /** What a story's list with the issues that join it writes. */
+    private static SaveOrder.Names joined(
+            final Board board, final String story, final List<Joining> joining) {
+        final Set<String> list =
+                new LinkedHashSet<>(board.story(story).map(Story::issues).orElse(List.of()));
+        joining.forEach(each -> list.add(each.issue()));
+        return SaveNames.storyIssues(board, story, List.copyOf(list));
     }
 
     /** One part of an item's group. */
@@ -497,7 +526,14 @@ final class BoardChangeWrites {
                 tried =
                         given.work()
                                 .gate()
-                                .alone(() -> storyWritten(story, trying, raises, refused));
+                                .inTurn(
+                                        board -> joined(board, story, trying),
+                                        gate ->
+                                                gate.alone(
+                                                        () ->
+                                                                storyWritten(
+                                                                        story, trying, raises,
+                                                                        refused)));
             } catch (final RuntimeException failure) {
                 // A lock not had or a queue that drains refuses the items, never the whole call.
                 return new StoryWritten(refused, Set.of(), Set.of(), failure);

@@ -731,9 +731,14 @@ public final class ChangesRegistry implements AutoCloseable {
         return projects.given(project)
                 .work()
                 .gate()
-                .aloneAfter(
-                        board -> org.fuin.porelo.planner.store.Touched.by(left, board),
-                        () -> saves.resendUntold(group.id(), tried));
+                .inTurn(
+                        board -> org.fuin.porelo.planner.store.Touched.restored(left, board),
+                        gate ->
+                                gate.aloneAfter(
+                                        board ->
+                                                org.fuin.porelo.planner.store.Touched.by(
+                                                        left, board),
+                                        () -> saves.resendUntold(group.id(), tried)));
     }
 
     /**

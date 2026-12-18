@@ -85,6 +85,63 @@ class SavesThroughTheQueueTest {
                 .containsExactly("StageResults.land -> saveResult");
     }
 
+    /** The gate's ways to the work record's lock that a save is written under. */
+    private static final Set<String> LOCKS =
+            Set.of(
+                    "alone",
+                    "aloneBeside",
+                    "aloneAfter",
+                    "withRuns",
+                    "newStory",
+                    "storyIssues",
+                    "movingIssues",
+                    "movingIssuesBeside",
+                    "worker",
+                    "correction",
+                    "labels");
+
+    @Test
+    void noSaveOnTheCallTakesTheLockWithoutItsTurn() {
+        // Harm: a save that takes the lock at once passes an earlier one of its issue that waits,
+        // which is then refused as changed or undoes it.
+        final List<String> past = new ArrayList<>();
+        final List<String> turns = new ArrayList<>();
+        for (final JavaClass type :
+                new ClassFileImporter()
+                        .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                        .importPackages("org.fuin.porelo.planner.app")) {
+            for (final var method : type.getMethods()) {
+                final Set<String> gate =
+                        method.getMethodCallsFromSelf().stream()
+                                .filter(
+                                        call ->
+                                                call.getTargetOwner()
+                                                        .getSimpleName()
+                                                        .equals("WorkRecordGate"))
+                                .map(JavaAccess::getName)
+                                .collect(java.util.stream.Collectors.toSet());
+                final String name = type.getSimpleName() + "." + method.getName();
+                if (gate.contains("inTurn")) {
+                    turns.add(name);
+                } else if (gate.stream().anyMatch(LOCKS::contains)) {
+                    past.add(name);
+                }
+            }
+        }
+
+        assertThat(turns).as("the saves that wait for their turn").hasSizeGreaterThan(15);
+        assertThat(past)
+                .as("who takes the lock without a turn of its own")
+                .containsExactlyInAnyOrder(
+                        // Both run inside the turn of the item's and of the story's save.
+                        "BoardChangeWrites.judge",
+                        "BoardChangeWrites.storyWritten",
+                        // Queues its save, which gets its place then; nothing is written there.
+                        "MoveService.queuedIssues",
+                        // The worker, whose group has its own turn, asked for under the lock.
+                        "Runner.around");
+    }
+
     @Test
     void theRunnerRunsNoGroupWhoseTurnItIsNot() {
         // Harm: a new way to a run that passes the order, so two saves of one item pass each other.

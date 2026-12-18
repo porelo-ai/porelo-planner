@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.SaveOrder;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
 import org.jspecify.annotations.Nullable;
@@ -98,8 +99,10 @@ final class BoardChangeCreates {
         if (blocked.isEmpty()) {
             return;
         }
-        // Sent again on the versions first judged, so what a person changed since is refused still.
-        final Basis seen = Basis.of(store.board());
+        // Judged on what the earlier saves left once its turn came, and sent again on those same
+        // versions, so what a person changed since is refused still.
+        final java.util.concurrent.atomic.AtomicReference<@Nullable Basis> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
         final List<Blocked> again = sent(blocked, seen).again();
         for (int at = 0; at < again.size(); at++) {
             final RuntimeException stop = sent(again.subList(at, at + 1), seen).stop();
@@ -111,9 +114,23 @@ final class BoardChangeCreates {
         }
     }
 
-    private Sent sent(final List<Blocked> trying, final Basis seen) {
+    private Sent sent(
+            final List<Blocked> trying,
+            final java.util.concurrent.atomic.AtomicReference<@Nullable Basis> seen) {
         try {
-            return given.work().gate().alone(() -> blockedOnce(trying, seen));
+            return given.work()
+                    .gate()
+                    .inTurn(
+                            board -> names(board, trying),
+                            gate ->
+                                    gate.alone(
+                                            () -> {
+                                                seen.compareAndSet(null, Basis.of(store.board()));
+                                                return blockedOnce(
+                                                        trying,
+                                                        java.util.Objects.requireNonNull(
+                                                                seen.get()));
+                                            }));
         } catch (final RuntimeException failure) {
             trying.forEach(
                     each -> {
@@ -122,6 +139,15 @@ final class BoardChangeCreates {
                     });
             return new Sent(List.of(), failure);
         }
+    }
+
+    private static SaveOrder.Names names(final Board board, final List<Blocked> trying) {
+        final List<SaveOrder.Names> parts = new ArrayList<>();
+        for (final Blocked each : trying) {
+            parts.add(SaveNames.items(board, Set.of(each.issue())));
+            parts.add(SaveNames.blockers(board, each.issue(), each.blockers()));
+        }
+        return SaveNames.all(parts);
     }
 
     /** Sends one group and tells what became of each issue but those to be sent again. */

@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -22,6 +23,7 @@ import org.fuin.porelo.planner.store.Judgment;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Rebasing;
 import org.fuin.porelo.planner.store.SaveOrder;
+import org.fuin.porelo.planner.store.SaveTurns;
 import org.fuin.porelo.planner.store.StatesBefore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Touched;
@@ -51,6 +53,12 @@ final class CommandRunner implements CommandQueue {
 
     /** The shortest wait before a save the tracker limited is sent again, at the factor 1. */
     static final Duration SHORTEST_WAIT = Duration.ofSeconds(1);
+
+    /**
+     * How long a save on the call waits for its turn at the services factor 1: its caller, an
+     * agent's tool among them, hears the answer before it gives up after 90 seconds.
+     */
+    static final Duration CALL_WAIT = Duration.ofSeconds(60);
 
     /** How often the pause before a group's next try doubles: to about a minute. */
     private static final int MOST_DOUBLINGS = 6;
@@ -100,6 +108,11 @@ final class CommandRunner implements CommandQueue {
 
     /** Told when the worker's group is marked begun, so its windows see it saving. */
     private volatile Runnable begun = () -> {};
+
+    /** The save on the call whose place this thread has, or null. */
+    private final ThreadLocal<@Nullable String> own = new ThreadLocal<>();
+
+    private volatile Duration callWait = CALL_WAIT;
 
     /** The threads that wait for a group's lock, which a drain wakes; guarded by the gate. */
     private final Set<Thread> waiting = new HashSet<>();
@@ -983,9 +996,14 @@ final class CommandRunner implements CommandQueue {
      */
     private CommandOutcome ahead(final String group, final boolean answered, final boolean read) {
         final SaveOrder.Names names = names(group);
+        final @Nullable String within = own.get();
         boolean interrupted = false;
         synchronized (gate) {
-            order.admitAhead(group, names);
+            if (within == null) {
+                order.admitAhead(group, names);
+            } else {
+                order.admitWithin(group, names, within);
+            }
             while (order.start(group, names, outbox.clock().instant())
                     != SaveOrder.Answer.RUNNING) {
                 try {
@@ -1001,6 +1019,111 @@ final class CommandRunner implements CommandQueue {
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** Sets how long a save on the call waits for its turn. */
+    void callsWait(final Duration most) {
+        callWait = most;
+    }
+
+    @Override
+    public SaveTurns turns() {
+        return this::admitted;
+    }
+
+    private SaveTurns.Turn admitted(final SaveOrder.Names names) {
+        if (own.get() != null) {
+            // A save inside one of this thread's own: it has that one's place.
+            return SaveTurns.NONE.admit(names);
+        }
+        final CallTurn turn = new CallTurn("call:" + java.util.UUID.randomUUID());
+        synchronized (gate) {
+            if (draining) {
+                throw new StoreException.Busy(outbox.source().repository());
+            }
+            order.admitKept(turn.id, names);
+        }
+        own.set(turn.id);
+        return turn;
+    }
+
+    /** The place of a save that its caller waits for. */
+    private final class CallTurn implements SaveTurns.Turn {
+
+        private final String id;
+        private final long until = System.nanoTime() + callWait.toNanos();
+
+        /** Until when it waits: no longer than its call has time left, however many saves it is. */
+        private final long patience =
+                System.nanoTime()
+                        + Math.min(
+                                callWait.toNanos(),
+                                CallBudget.CALL.isBound()
+                                        ? CallBudget.CALL.get().left()
+                                        : Long.MAX_VALUE);
+
+        private CallTurn(final String id) {
+            this.id = id;
+        }
+
+        @Override
+        public void await() {
+            awaitTurn(id, patience);
+        }
+
+        @Override
+        public boolean start(final SaveOrder.Names names) {
+            synchronized (gate) {
+                if (draining || System.nanoTime() - until >= 0) {
+                    throw new StoreException.Busy(outbox.source().repository());
+                }
+                return order.start(id, names, outbox.clock().instant()) == SaveOrder.Answer.RUNNING;
+            }
+        }
+
+        @Override
+        public void pause() {
+            synchronized (gate) {
+                order.paused(id);
+                gate.notifyAll();
+            }
+        }
+
+        @Override
+        public void close() {
+            own.remove();
+            CallTimes.forgetWaits();
+            left(id);
+        }
+    }
+
+    /** Waits until nothing holds a save on the call back, at most until its wait is over. */
+    private void awaitTurn(final String id, final long until) {
+        final long started = nanos.getAsLong();
+        boolean waited = false;
+        try {
+            synchronized (gate) {
+                while (!order.ready(outbox.clock().instant()).contains(id)) {
+                    final long left = until - System.nanoTime();
+                    if (draining || left <= 0) {
+                        LOG.info(
+                                "A save of project {} gave up its wait for its turn after {} ms",
+                                LogText.of(outbox.project()),
+                                TimeUnit.NANOSECONDS.toMillis(nanos.getAsLong() - started));
+                        throw new StoreException.Busy(outbox.source().repository());
+                    }
+                    waited = true;
+                    TimeUnit.NANOSECONDS.timedWait(gate, left);
+                }
+            }
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new StoreException.Busy(outbox.source().repository());
+        } finally {
+            if (waited) {
+                CallTimes.waitedBefore("its turn", nanos.getAsLong() - started);
             }
         }
     }

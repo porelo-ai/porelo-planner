@@ -52,8 +52,14 @@ class WritePathsWholeTest {
         // A try for the lock is a use of it too; the record's own methods that call one another
         // are the lock, not a user of it.
         return Set.of("locked", "tryLocked").contains(access.getTarget().getName())
-                && access.getTargetOwner().isAssignableTo(WorkRun.Record.class)
-                && !access.getOrigin().getOwner().isAssignableTo(WorkRun.Record.class);
+                && lock(access.getTargetOwner())
+                && !lock(access.getOrigin().getOwner());
+    }
+
+    /** Whether a class is the record, or the gate's own way to its lock. */
+    private static boolean lock(final com.tngtech.archunit.core.domain.JavaClass type) {
+        return type.isAssignableTo(WorkRun.Record.class)
+                || type.isAssignableTo("org.fuin.porelo.planner.core.WorkRecordGate$Locks");
     }
 
     private static String user(final JavaCodeUnit origin) {

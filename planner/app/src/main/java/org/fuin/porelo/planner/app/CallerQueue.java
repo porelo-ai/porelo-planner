@@ -85,6 +85,11 @@ final class CallerQueue implements CommandQueue {
         return queue.readAfter(written);
     }
 
+    @Override
+    public org.fuin.porelo.planner.store.SaveTurns turns() {
+        return queue.turns();
+    }
+
     private CommandOutcome submitted(
             final CommandGroup group,
             final java.util.function.Function<CommandGroup, CommandOutcome> submit) {

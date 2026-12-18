@@ -299,6 +299,35 @@ class BoardChangeCreatesTest {
     }
 
     @Test
+    void anIssueBlockedByOneAnEarlierSaveStillChangesIsSavedAfterIt() throws Exception {
+        // Harm: a new issue stands without its blocker, refused as changed for the person's own
+        // save queued before it.
+        rig.close();
+        rig = WritePathRig.sideBySide(state.resolve("beside"));
+        final String blocker = WritePathRig.free(0);
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        create(body, "one").withArray("blockedBy").add(blocker);
+        final JsonNode[] results = new JsonNode[1];
+        final java.util.concurrent.CompletableFuture<Void> done =
+                new java.util.concurrent.CompletableFuture<>();
+        rig.holdWorker();
+        try {
+            rig.call("POST", "/states", List.of(), WritePaths.moves(List.of(blocker)));
+            final Thread call = StandingSave.started(() -> results[0] = applied(body), done);
+            call.start();
+            assertThat(StandingSave.seen(rig, call, done, null))
+                    .as("the link waits for the blocker's save")
+                    .isEqualTo(StandingSave.TURN);
+        } finally {
+            rig.releaseWorker();
+        }
+        done.get(60, java.util.concurrent.TimeUnit.SECONDS);
+
+        is(results[0].get(0), "SAVED");
+        assertThat(made(results[0].get(0)).blockers()).as("its blocker").containsExactly(blocker);
+    }
+
+    @Test
     void theNewIssuesOfAStoryRaiseItOnce() throws Exception {
         // Harm: the story is written once for each new issue, or stands below them.
         final ObjectNode body = WritePathRig.JSON.createObjectNode();

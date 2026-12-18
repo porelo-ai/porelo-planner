@@ -37,31 +37,30 @@ final class SavesSideBySideGoals {
                     StandingSave.Hold.BEFORE_ITS_CALL,
                     table(
                             besides(EDIT, RECORD, RECORD, RECORD, RECORD, RECORD),
-                            besides(CREATE, RECORD, RECORD, RECORD, RECORD, RECORD),
+                            besides(CREATE, RECORD, TURN, RECORD, RECORD, RECORD),
                             besides(MOVE, RECORD, RECORD, RECORD, RECORD, RECORD),
                             besides(STAGE_RESULT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
                             besides(CORRECTION, RECORD, RECORD, RECORD, RECORD, RECORD)),
                     StandingSave.Hold.AT_ITS_CALL,
                     table(
                             besides(EDIT, RECORD, RECORD, RECORD, RECORD, RECORD),
-                            besides(CREATE, RECORD, RECORD, RECORD, RECORD, RECORD),
+                            besides(CREATE, RECORD, TURN, RECORD, RECORD, RECORD),
                             besides(MOVE, RECORD, RECORD, RECORD, RECORD, RECORD),
                             besides(STAGE_RESULT, STORE, STORE, STORE, STORE, STORE),
                             besides(CORRECTION, RECORD, RECORD, RECORD, RECORD, RECORD)));
 
     /**
      * What is written of a queued move and an edit of its issue sent after it, in that order, and
-     * how the move ends. Today the edit passes the move, whose issue is then no longer as it was
-     * seen, so the move waits for a person.
+     * how the move ends.
      */
     static final String ORDER_GOAL = "the move, then the edit; the move ends SAVED";
 
-    static final String ORDER_TODAY = "the edit; the move ends HELD";
+    static final String ORDER_TODAY = ORDER_GOAL;
 
     /** What that edit does while the move waits in the queue. */
     static final String BEHIND_QUEUED_GOAL = TURN;
 
-    static final String BEHIND_QUEUED_TODAY = GOES_ON;
+    static final String BEHIND_QUEUED_TODAY = TURN;
 
     /**
      * What an edit of a story does beside a held save that takes an issue out of that story into
@@ -69,7 +68,7 @@ final class SavesSideBySideGoals {
      */
     static final String OLD_PARENT_GOAL = TURN;
 
-    static final String OLD_PARENT_TODAY = RECORD;
+    static final String OLD_PARENT_TODAY = TURN;
 
     /**
      * The paths that ask the tracker while the work record is locked, for one item and for four, in

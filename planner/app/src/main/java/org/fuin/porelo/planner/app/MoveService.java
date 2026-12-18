@@ -652,17 +652,41 @@ public class MoveService {
         try {
             return given.work()
                     .gate()
-                    .movingIssues(
-                            board -> touched(board, asks),
-                            (running, runs) -> {
-                                if (started.spent()) {
-                                    // The time went before the lock was had: nothing is written.
-                                    return notStarted(given.store().board(), asks);
-                                }
-                                return asks.stream().allMatch(ask -> ask.through().isEmpty())
-                                        ? movedIssues(name, given.store(), asks, running, runs)
-                                        : staged(name, given.store(), asks, running, runs, written);
-                            });
+                    .inTurn(
+                            board ->
+                                    SaveNames.items(
+                                            board,
+                                            asks.stream()
+                                                    .map(MoveIssues.Ask::issue)
+                                                    .collect(java.util.stream.Collectors.toSet())),
+                            gate ->
+                                    gate.movingIssues(
+                                            board -> touched(board, asks),
+                                            (running, runs) -> {
+                                                if (started.spent()) {
+                                                    // The time went before the lock was had:
+                                                    // nothing is written.
+                                                    return notStarted(given.store().board(), asks);
+                                                }
+                                                return asks.stream()
+                                                                .allMatch(
+                                                                        ask ->
+                                                                                ask.through()
+                                                                                        .isEmpty())
+                                                        ? movedIssues(
+                                                                name,
+                                                                given.store(),
+                                                                asks,
+                                                                running,
+                                                                runs)
+                                                        : staged(
+                                                                name,
+                                                                given.store(),
+                                                                asks,
+                                                                running,
+                                                                runs,
+                                                                written);
+                                            }));
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }

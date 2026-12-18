@@ -70,6 +70,25 @@ class CallTimesTest {
     }
 
     @Test
+    void aWaitBeforeTheLockStandsInTheLineOfTheCallThatFollowsIt() {
+        // Harm: a save that stood a minute behind another reads as a quick one in the log.
+        CallTimes.waitedBefore("its turn", 7_000_000_000L);
+        final CallTimes times = Objects.requireNonNull(CallTimes.open("moves"));
+        CallTimes.forge("GitHubGraphQl.issueBoard", 200, 1_000_000L);
+
+        assertThat(times.end())
+                .contains("moves took 7")
+                .contains("; waited for its turn 7000 ms")
+                .doesNotContain("the work record");
+
+        CallTimes.waitedBefore("its turn", 7_000_000_000L);
+        CallTimes.forgetWaits();
+        final CallTimes next = Objects.requireNonNull(CallTimes.open("moves"));
+        CallTimes.forge("GitHubGraphQl.issueBoard", 200, 1_000_000L);
+        assertThat(next.end()).as("the wait of a call that gave up").doesNotContain("its turn");
+    }
+
+    @Test
     void aFailedPhaseIsNamedAndItsFailurePassesOn() {
         final CallTimes times = Objects.requireNonNull(CallTimes.open("moves"));
 

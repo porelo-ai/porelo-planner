@@ -78,6 +78,8 @@ class ProjectsListTest {
                         project("later", new Host.Unknown(), false)));
         follow.start();
         until(() -> listed(controller).size() == 3);
+        // The list names a project before its first opening ended.
+        until(() -> row("here").orElseThrow().state() != ProjectRow.StateEnum.OPENING);
 
         assertThat(row("here").orElseThrow().state())
                 .as("a project planned here, its vault locked in this fixture")

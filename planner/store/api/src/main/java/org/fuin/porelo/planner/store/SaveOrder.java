@@ -78,6 +78,7 @@ public final class SaveOrder {
         private boolean running;
         private final boolean kept;
         private boolean ahead;
+        private @Nullable String within;
         private int growths;
 
         private Entry(
@@ -156,6 +157,23 @@ public final class SaveOrder {
      */
     public synchronized Answer admitAhead(final String save, final Names names) {
         return admitted(save, new Entry(names, null, true, true));
+    }
+
+    /**
+     * Admits a save made inside a running one by its own caller, as each step of a move through
+     * stages: the running one holds its names already, so this waits only for the other running
+     * ones that share a name with it.
+     *
+     * @param save the save's id, no other save's in the table
+     * @param names what it touches
+     * @param within the running save it is made in
+     * @return waiting or closed
+     */
+    public synchronized Answer admitWithin(
+            final String save, final Names names, final String within) {
+        final Entry entry = new Entry(names, null, true, true);
+        entry.within = within;
+        return admitted(save, entry);
     }
 
     private Answer admitted(final String save, final Entry entry) {
@@ -252,6 +270,19 @@ public final class SaveOrder {
     }
 
     /**
+     * Stops a running save that gives up what it needs to run, such as a lock, for a while: it
+     * waits at its old place, so no later save of its names passes it.
+     *
+     * @param save the save's id
+     * @return waiting or closed
+     * @throws IllegalStateException if the save does not run
+     */
+    public synchronized Answer paused(final String save) {
+        running(save).running = false;
+        return closed ? left(save, Answer.CLOSED) : Answer.WAITING;
+    }
+
+    /**
      * Stops a running save the tracker turned away for its rate before it wrote anything: it keeps
      * its place, so no later save of its names passes it, and starts no earlier than told.
      *
@@ -268,6 +299,7 @@ public final class SaveOrder {
         entry.notBefore = notBefore;
         entry.until = until;
         entry.ahead = false;
+        entry.within = null;
         return closed ? left(save, Answer.CLOSED) : Answer.WAITING;
     }
 
@@ -325,8 +357,11 @@ public final class SaveOrder {
         for (final Map.Entry<String, Entry> each : saves.entrySet()) {
             if (each.getKey().equals(save)) {
                 earlier = false;
-            } else if ((each.getValue().running
-                            || earlier && (!entry.ahead || each.getValue().ahead))
+            } else if (!each.getKey().equals(entry.within)
+                    && (each.getValue().running
+                            || earlier
+                                    && entry.within == null
+                                    && (!entry.ahead || each.getValue().ahead))
                     && each.getValue().names.meets(entry.names)) {
                 return false;
             }

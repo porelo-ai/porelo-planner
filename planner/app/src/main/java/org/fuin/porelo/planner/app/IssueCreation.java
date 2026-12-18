@@ -135,17 +135,28 @@ public class IssueCreation {
         try {
             return given.work()
                     .gate()
-                    .withRuns(
-                            runs ->
-                                    createIssue(
-                                            name,
-                                            given.store(),
-                                            seen,
-                                            body,
-                                            runs,
-                                            textConfirmed,
-                                            parts,
-                                            told));
+                    .inTurn(
+                            board ->
+                                    SaveNames.made(
+                                            board,
+                                            java.util.Collections.singleton(body.repository()),
+                                            body.story() == null ? Set.of() : Set.of(body.story())),
+                            gate ->
+                                    gate.withRuns(
+                                            runs ->
+                                                    createIssue(
+                                                            name,
+                                                            given.store(),
+                                                            SaveNames.seen(
+                                                                    queues.queue(
+                                                                            name, given.store()),
+                                                                    given.store(),
+                                                                    seen),
+                                                            body,
+                                                            runs,
+                                                            textConfirmed,
+                                                            parts,
+                                                            told)));
         } catch (final StoreException.NotSavable e) {
             if (e.getCause() instanceof TextEdit.Refused part) {
                 throw Edits.refused(part, "");

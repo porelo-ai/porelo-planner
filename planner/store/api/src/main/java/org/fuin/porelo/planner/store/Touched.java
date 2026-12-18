@@ -69,6 +69,31 @@ public final class Touched {
     }
 
     /**
+     * Answers the names of a save whose commands are made only once it is judged, from what its
+     * request names: the items it writes, and all that a rule may read around them but the chain of
+     * their blockers.
+     *
+     * @param written the items and other names the save may write
+     * @param board the board as it stands
+     * @return the names written and the names read
+     */
+    public static SaveOrder.Names asked(final Collection<String> written, final Board board) {
+        final Set<String> items = new LinkedHashSet<>();
+        written.stream().filter(name -> name.indexOf(':') < 0).forEach(items::add);
+        final Set<String> read = new LinkedHashSet<>();
+        reads(
+                new Recheck(
+                        EnumSet.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                        items,
+                        dependencies -> {}),
+                board,
+                Map.of(),
+                read);
+        written.forEach(read::remove);
+        return new SaveOrder.Names(Set.copyOf(written), read);
+    }
+
+    /**
      * As {@link #names}, for commands a restart read back from disk. Their rules are gone and only
      * the versions they were judged on are left, often those of the whole board, which would hold
      * back every other save: what any rule reads around the items written is named instead.
@@ -105,7 +130,17 @@ public final class Touched {
 
     /** The name of the items made in a repository; no issue's id holds a colon. */
     private static String made(final NewIssue issue) {
-        return "made:" + issue.repository();
+        return made(issue.repository());
+    }
+
+    /**
+     * Answers the name of the items made in a repository, which equals no issue's id.
+     *
+     * @param repository the repository's name
+     * @return the name
+     */
+    public static String made(final String repository) {
+        return "made:" + repository;
     }
 
     /** What a rule reads afresh, by the same links the store walks for it. */

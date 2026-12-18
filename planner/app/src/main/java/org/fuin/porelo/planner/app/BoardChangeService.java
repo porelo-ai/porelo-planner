@@ -95,7 +95,8 @@ public class BoardChangeService {
         final Projects.Given given = projects.given(name);
         final BoardChangeRequests.Change asked = change.apply(() -> given.store().board());
         try {
-            return applied(name, given, asked, caller, started);
+            return ScopedValue.where(CallBudget.CALL, started)
+                    .call(() -> applied(name, given, asked, caller, started));
         } finally {
             changes.saved(name, given);
         }

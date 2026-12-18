@@ -21,6 +21,12 @@ public final class CallTimes {
 
     private static final ThreadLocal<@Nullable CallTimes> OPEN = new ThreadLocal<>();
 
+    /** What this thread waited for before its call opened, taken by the next one opened. */
+    private static final ThreadLocal<List<Before>> BEFORE = ThreadLocal.withInitial(ArrayList::new);
+
+    /** One wait before a call opened. */
+    private record Before(String lock, long nanos) {}
+
     /** The parts of one line beyond which further forge calls are only counted. */
     static final int MOST_CALLS = 40;
 
@@ -34,10 +40,10 @@ public final class CallTimes {
     private boolean forge;
     private boolean phased;
 
-    private CallTimes(final String call, final LongSupplier nanos) {
+    private CallTimes(final String call, final LongSupplier nanos, final long before) {
         this.call = call;
         this.nanos = nanos;
-        this.started = nanos.getAsLong();
+        this.started = nanos.getAsLong() - before;
     }
 
     /**
@@ -62,7 +68,11 @@ public final class CallTimes {
         if (OPEN.get() != null) {
             return null;
         }
-        final CallTimes times = new CallTimes(call, nanos);
+        final List<Before> before = List.copyOf(BEFORE.get());
+        BEFORE.remove();
+        final CallTimes times =
+                new CallTimes(call, nanos, before.stream().mapToLong(Before::nanos).sum());
+        before.forEach(wait -> times.locks.add(wait.lock() + " " + millis(wait.nanos())));
         OPEN.set(times);
         return times;
     }
@@ -81,6 +91,27 @@ public final class CallTimes {
                 times.locks.add(lock + " " + millis(nanos));
             }
         }
+    }
+
+    /**
+     * Notes a wait that comes before the lock a call opens its times with: the next call opened on
+     * this thread names it and counts it as its own time. A call open already takes it at once.
+     *
+     * @param what what was waited for, a name the code chose
+     * @param nanos the wait in nanoseconds
+     */
+    public static void waitedBefore(final String what, final long nanos) {
+        if (OPEN.get() != null) {
+            waited(what, nanos);
+            return;
+        }
+        CallPhases.locked(nanos);
+        BEFORE.get().add(new Before(what, nanos));
+    }
+
+    /** Forgets the waits no call was opened after, such as one that ended as busy. */
+    public static void forgetWaits() {
+        BEFORE.remove();
     }
 
     /**
