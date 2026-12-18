@@ -372,6 +372,7 @@ class TrackerStoreReadsTest {
         return boards.memory.execute(
                 new Batch(
                         new BatchId("b1"),
-                        List.of(new Command.MoveTo(new CommandId("c1"), boards.issue, "Backlog"))));
+                        List.of(new Command.MoveTo(new CommandId("c1"), boards.issue, "Backlog"))),
+                TrackerStore.WRITE_WITHIN);
     }
 }

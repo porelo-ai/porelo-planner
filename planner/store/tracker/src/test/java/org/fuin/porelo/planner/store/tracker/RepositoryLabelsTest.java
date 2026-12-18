@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.store.tracker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -35,7 +36,7 @@ class RepositoryLabelsTest {
         }
 
         @Override
-        public List<BatchResult> execute(final List<Batch> batches) {
+        public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
             throw new IllegalArgumentException("nothing is written here");
         }
     }
@@ -69,7 +70,8 @@ class RepositoryLabelsTest {
                                     await(release);
                                     throw new IllegalStateException("slow tracker");
                                 }),
-                        RepositoryLabelsTest::scope);
+                        RepositoryLabelsTest::scope,
+                        TrackerStore.WRITE_WITHIN);
         final CompletableFuture<?> read =
                 CompletableFuture.runAsync(() -> labels.read(List.of("alpha"), () -> false));
         assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read is at the tracker").isTrue();
@@ -112,7 +114,8 @@ class RepositoryLabelsTest {
                                     await(release);
                                     return List.of();
                                 }),
-                        RepositoryLabelsTest::scope);
+                        RepositoryLabelsTest::scope,
+                        TrackerStore.WRITE_WITHIN);
         final List<CompletableFuture<?>> answers = new ArrayList<>();
         for (int answer = 0; answer < 4; answer++) {
             answers.add(
@@ -147,7 +150,8 @@ class RepositoryLabelsTest {
                                             new org.fuin.porelo.issues.api.Failure.RateLimited(
                                                     java.time.Duration.ofSeconds(90), "limit"));
                                 }),
-                        RepositoryLabelsTest::scope);
+                        RepositoryLabelsTest::scope,
+                        TrackerStore.WRITE_WITHIN);
 
         labels.read(List.of("alpha", "beta"), () -> false);
 
@@ -173,11 +177,14 @@ class RepositoryLabelsTest {
                     }
 
                     @Override
-                    public List<BatchResult> execute(final List<Batch> batches) {
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
                         return List.of();
                     }
                 };
-        final RepositoryLabels labels = new RepositoryLabels(tracker, RepositoryLabelsTest::scope);
+        final RepositoryLabels labels =
+                new RepositoryLabels(
+                        tracker, RepositoryLabelsTest::scope, TrackerStore.WRITE_WITHIN);
         labels.read(List.of("alpha"), () -> false);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(

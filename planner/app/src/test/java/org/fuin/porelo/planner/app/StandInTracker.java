@@ -947,7 +947,7 @@ final class StandInTracker implements IssueTracker {
     // ---- writes ----
 
     @Override
-    public List<BatchResult> execute(final List<Batch> batches) {
+    public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
         final List<List<String>> told = batches.stream().map(StandInTracker::described).toList();
         return asked(
                 EXECUTE,
@@ -1050,7 +1050,9 @@ final class StandInTracker implements IssueTracker {
                 continue;
             }
             if (unknownCommand.test(described(command))) {
-                results.add(new CommandResult.Unknown(command.id()));
+                results.add(
+                        new CommandResult.Unknown(
+                                command.id(), new Failure.Unreachable("The answer was lost")));
                 cut = true;
                 continue;
             }

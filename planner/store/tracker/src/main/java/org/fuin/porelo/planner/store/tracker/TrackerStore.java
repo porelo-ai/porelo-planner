@@ -87,6 +87,7 @@ public final class TrackerStore implements PlanningStore {
      * @param labels the repositories' labels, read right after the project's first board and at
      *     each reload
      * @param nanos the monotonic clock of what a save holds and waits for, in nanoseconds
+     * @param within how long the tracker may take for one write
      */
     public record Parts(
             BoardReader reader,
@@ -95,7 +96,8 @@ public final class TrackerStore implements PlanningStore {
             StageMetrics metrics,
             StoryStates storyStates,
             RepositoryLabels labels,
-            LongSupplier nanos) {
+            LongSupplier nanos,
+            Duration within) {
 
         /**
          * Parts that only read, knowing no change probe and no stage numbers.
@@ -112,7 +114,8 @@ public final class TrackerStore implements PlanningStore {
                     StageMetrics.NONE,
                     storyStates,
                     RepositoryLabels.NONE,
-                    System::nanoTime);
+                    System::nanoTime,
+                    WRITE_WITHIN);
         }
 
         /**
@@ -122,7 +125,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts probe(final ChangeProbe other) {
-            return new Parts(reader, other, refusals, metrics, storyStates, labels, nanos);
+            return new Parts(reader, other, refusals, metrics, storyStates, labels, nanos, within);
         }
 
         /**
@@ -132,7 +135,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts refusals(final AccessRefusals other) {
-            return new Parts(reader, probe, other, metrics, storyStates, labels, nanos);
+            return new Parts(reader, probe, other, metrics, storyStates, labels, nanos, within);
         }
 
         /**
@@ -142,7 +145,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts metrics(final StageMetrics other) {
-            return new Parts(reader, probe, refusals, other, storyStates, labels, nanos);
+            return new Parts(reader, probe, refusals, other, storyStates, labels, nanos, within);
         }
 
         /**
@@ -152,7 +155,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts labels(final RepositoryLabels other) {
-            return new Parts(reader, probe, refusals, metrics, storyStates, other, nanos);
+            return new Parts(reader, probe, refusals, metrics, storyStates, other, nanos, within);
         }
 
         /**
@@ -162,7 +165,17 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts nanos(final LongSupplier other) {
-            return new Parts(reader, probe, refusals, metrics, storyStates, labels, other);
+            return new Parts(reader, probe, refusals, metrics, storyStates, labels, other, within);
+        }
+
+        /**
+         * The same parts giving the tracker another time for one write.
+         *
+         * @param time how long the tracker may take, its lookup of a lost answer included
+         * @return the parts
+         */
+        public Parts within(final Duration time) {
+            return new Parts(reader, probe, refusals, metrics, storyStates, labels, nanos, time);
         }
     }
 
@@ -197,6 +210,12 @@ public final class TrackerStore implements PlanningStore {
             return new Holding(bound, nanos, REFRESHES, Thread::sleep);
         }
     }
+
+    /**
+     * How long the tracker may take for one write unless the opener says otherwise, its lookup of a
+     * lost answer included: below the two minutes the adapter's own line gives up after.
+     */
+    public static final Duration WRITE_WITHIN = Duration.ofSeconds(90);
 
     /** How old a value held may be unless the opener says otherwise. */
     public static final Duration HOLD_BOUND = Duration.ofSeconds(30);
@@ -1358,7 +1377,8 @@ public final class TrackerStore implements PlanningStore {
         try {
             // From here the batches may be sent: a fault of the planner's own in the run or after
             // it is no refusal before writing.
-            final PlanRun.Ran ran = told(now, new PlanRun(reader.tracker()).run(plan));
+            final PlanRun.Ran ran =
+                    told(now, new PlanRun(reader.tracker(), parts.within()).run(plan));
             refuseLimited(now, ran);
             // Read before the ids are told, so a made issue is named repository#number and laid
             // with its version. The read runs outside `holding`, which only marking unread and
@@ -1445,7 +1465,8 @@ public final class TrackerStore implements PlanningStore {
                         held.board(),
                         comments(reader, batches.commentsNeeded(result, stage)));
         final SaveMark mark = beginSave();
-        final PlanRun.Ran ran = told(held.config(), new PlanRun(reader.tracker()).run(plan));
+        final PlanRun.Ran ran =
+                told(held.config(), new PlanRun(reader.tracker(), parts.within()).run(plan));
         refuseLimited(held.config(), ran);
         final Board board = ran.issues().isEmpty() ? held.board() : answered(mark, ran.issues());
         for (final org.fuin.porelo.planner.store.CommandWritten each :
@@ -1575,7 +1596,7 @@ public final class TrackerStore implements PlanningStore {
         final ProjectConfig now = current().config();
         final List<org.fuin.porelo.issues.api.command.BatchResult> answered;
         try {
-            answered = reader.tracker().execute(List.of(batch));
+            answered = reader.tracker().execute(List.of(batch), parts.within());
         } catch (final org.fuin.porelo.issues.api.TrackerException e) {
             throw writeRefused(now, e.failure());
         }

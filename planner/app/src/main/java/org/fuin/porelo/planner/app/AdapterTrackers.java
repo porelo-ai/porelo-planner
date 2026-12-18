@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Supplier;
 import org.fuin.porelo.build.api.BuildReaderException;
@@ -53,8 +54,8 @@ final class AdapterTrackers implements IssueTrackers, AutoCloseable {
             }
 
             @Override
-            public List<BatchResult> execute(final List<Batch> batches) {
-                return started().open(access, board).execute(batches);
+            public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
+                return started().open(access, board).execute(batches, within);
             }
         };
     }

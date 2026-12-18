@@ -1,0 +1,2 @@
+title: Each write tells the issue tracker adapter how long it may take, 90 seconds times the services factor, so the adapter can look for a write whose answer was lost within that time.
+type: changed

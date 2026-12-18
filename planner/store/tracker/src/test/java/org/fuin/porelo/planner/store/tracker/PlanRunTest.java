@@ -33,7 +33,7 @@ class PlanRunTest {
 
     private final CountingTracker counting = new CountingTracker(rig.tracker);
 
-    private final PlanRun run = new PlanRun(counting);
+    private final PlanRun run = new PlanRun(counting, TrackerStore.WRITE_WITHIN);
 
     // Harm: a move that reads before it writes, or answers no issue to lay on the board, costs a
     // request the target of a move forbids and leaves the board showing the move unsaved.
@@ -241,7 +241,8 @@ class PlanRunTest {
                         throwing(
                                 new TrackerException(
                                         new Failure.RateLimited(
-                                                Duration.ofSeconds(7), "Rate limit reached."))));
+                                                Duration.ofSeconds(7), "Rate limit reached."))),
+                        TrackerStore.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -249,6 +250,19 @@ class PlanRunTest {
                 .as("not sent")
                 .containsExactly(new CommandWritten.NotSent("move-" + ref.value()));
         assertThat(ran.retryAfter()).as("the wait is kept").contains(Duration.ofSeconds(7));
+    }
+
+    // Harm: a write given no time, or another than the planner was set to, is given up by the
+    // tracker before its lookup of a lost answer ended, and stays unknown for a person.
+    @Test
+    void theTrackerIsGivenTheTimeOfTheRunForItsWrite() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Backlog");
+        final Batches.Plan plan =
+                new BatchesRig.Plans(rig, ref).plan(BatchesRig.move(ref.value(), "Doing"));
+
+        new PlanRun(counting, Duration.ofSeconds(180)).run(plan);
+
+        assertThat(counting.times()).as("the run's own time").containsOnly(Duration.ofSeconds(180));
     }
 
     // Harm: a call that broke after it may have been sent, answered as not sent, is sent again
@@ -259,7 +273,9 @@ class PlanRunTest {
         final Batches.Plan plan =
                 new BatchesRig.Plans(rig, ref).plan(BatchesRig.move(ref.value(), "Doing"));
         final PlanRun throwing =
-                new PlanRun(throwing(new IllegalStateException("The connection broke.")));
+                new PlanRun(
+                        throwing(new IllegalStateException("The connection broke.")),
+                        TrackerStore.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -327,7 +343,8 @@ class PlanRunTest {
                                         Basis.none(),
                                         Recheck.none()));
         final Failure unreachable = new Failure.Unreachable("The answer timed out.");
-        final PlanRun throwing = new PlanRun(throwing(new TrackerException(unreachable)));
+        final PlanRun throwing =
+                new PlanRun(throwing(new TrackerException(unreachable)), TrackerStore.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -350,8 +367,8 @@ class PlanRunTest {
                 new BatchesRig.Plans(rig, ref).plan(BatchesRig.move(ref.value(), "Doing"));
         final PlanRun throwing =
                 new PlanRun(
-                        throwing(
-                                new TrackerException(new Failure.Internal("The adapter failed."))));
+                        throwing(new TrackerException(new Failure.Internal("The adapter failed."))),
+                        TrackerStore.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -382,7 +399,8 @@ class PlanRunTest {
                                                 List.of(),
                                                 java.util.Map.of(),
                                                 java.util.Map.of(),
-                                                List.of())));
+                                                List.of())),
+                        TrackerStore.WRITE_WITHIN);
 
         final PlanRun.Ran ran = silent.run(plan);
 
@@ -444,7 +462,7 @@ class PlanRunTest {
             }
 
             @Override
-            public List<BatchResult> execute(final List<Batch> batches) {
+            public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
                 return batches.stream().map(answer).toList();
             }
         };
@@ -458,7 +476,7 @@ class PlanRunTest {
             }
 
             @Override
-            public List<BatchResult> execute(final List<Batch> batches) {
+            public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
                 throw thrown;
             }
         };

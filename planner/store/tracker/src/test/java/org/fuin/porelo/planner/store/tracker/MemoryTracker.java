@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -918,7 +919,7 @@ public final class MemoryTracker implements IssueTracker {
     // ------------------------------------------------------------------ writes
 
     @Override
-    public List<BatchResult> execute(final List<Batch> batches) {
+    public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
         lock.lock();
         try {
             final Failure failure = nextExecuteFails;

@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -78,9 +79,9 @@ final class FilledCache implements IssueTracker {
     }
 
     @Override
-    public List<BatchResult> execute(final List<Batch> batches) {
+    public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
         final long sent = filledSoFar();
-        final List<BatchResult> results = tracker.execute(batches);
+        final List<BatchResult> results = tracker.execute(batches, within);
         final List<Integer> unloaded = new ArrayList<>();
         for (int at = 0; at < results.size(); at++) {
             if (notLoaded(results.get(at))) {
@@ -112,7 +113,8 @@ final class FilledCache implements IssueTracker {
         final List<Batch> again = unloaded.stream().map(batches::get).toList();
         final List<BatchResult> resent;
         try {
-            resent = tracker.execute(again);
+            // With the whole time again: what the fill took was none of the tracker's write.
+            resent = tracker.execute(again, within);
         } catch (final RuntimeException e) {
             if (none) {
                 throw e;
@@ -283,10 +285,11 @@ final class FilledCache implements IssueTracker {
         if (e instanceof TrackerException refused && PlanRun.unsent(refused.failure())) {
             return notWritten(batch, refused.failure());
         }
+        final Failure why = failureOf(e);
         return new BatchResult.Written(
                 batch.id(),
                 batch.commands().stream()
-                        .<CommandResult>map(command -> new CommandResult.Unknown(command.id()))
+                        .<CommandResult>map(command -> new CommandResult.Unknown(command.id(), why))
                         .toList(),
                 Map.of(),
                 Map.of(),

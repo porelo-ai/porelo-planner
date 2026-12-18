@@ -522,9 +522,10 @@ class TrackerStoreTest {
 
                     @Override
                     public List<org.fuin.porelo.issues.api.command.BatchResult> execute(
-                            final List<org.fuin.porelo.issues.api.command.Batch> batches) {
+                            final List<org.fuin.porelo.issues.api.command.Batch> batches,
+                            final java.time.Duration within) {
                         carried.add(tokens.token(URI.create("https://github.com")));
-                        return memory.execute(batches);
+                        return memory.execute(batches, within);
                     }
                 };
         final TrackerStore store =

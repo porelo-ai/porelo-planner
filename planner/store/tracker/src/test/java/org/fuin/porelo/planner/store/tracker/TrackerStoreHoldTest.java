@@ -120,7 +120,8 @@ class TrackerStoreHoldTest {
 
                     @Override
                     public List<org.fuin.porelo.issues.api.command.BatchResult> execute(
-                            final List<org.fuin.porelo.issues.api.command.Batch> batches) {
+                            final List<org.fuin.porelo.issues.api.command.Batch> batches,
+                            final java.time.Duration within) {
                         carried.add(tokens.token(GITHUB));
                         final RuntimeException failure = writeFailure;
                         if (overtaken) {
@@ -129,7 +130,7 @@ class TrackerStoreHoldTest {
                         if (failure != null) {
                             throw failure;
                         }
-                        return memory.execute(batches);
+                        return memory.execute(batches, within);
                     }
                 };
         final TrackerBoardReader reader =

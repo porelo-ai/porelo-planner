@@ -97,8 +97,9 @@ class TrackerStoreLabelsTest {
                         }
 
                         @Override
-                        public List<BatchResult> execute(final List<Batch> batches) {
-                            return memory.execute(batches);
+                        public List<BatchResult> execute(
+                                final List<Batch> batches, final Duration within) {
+                            return memory.execute(batches, within);
                         }
                     });
 
@@ -242,8 +243,8 @@ class TrackerStoreLabelsTest {
         }
 
         @Override
-        public List<BatchResult> execute(final List<Batch> batches) {
-            return tracker.execute(batches);
+        public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
+            return tracker.execute(batches, within);
         }
 
         void asked() throws InterruptedException {
@@ -304,7 +305,9 @@ class TrackerStoreLabelsTest {
     }
 
     private TrackerStore store() {
-        return store(new RepositoryLabels(tracker, TrackerStoreLabelsTest::scope));
+        return store(
+                new RepositoryLabels(
+                        tracker, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
     }
 
     /**
@@ -463,7 +466,8 @@ class TrackerStoreLabelsTest {
                                 new Command.DeleteLabel(
                                         new org.fuin.porelo.issues.api.model.CommandId("d"),
                                         scope(OWN),
-                                        "wontfix"))));
+                                        "wontfix"))),
+                TrackerStore.WRITE_WITHIN);
         tracker.reset();
 
         final Board board = store.rereadLabels(OWN);
@@ -602,11 +606,15 @@ class TrackerStoreLabelsTest {
                     }
 
                     @Override
-                    public List<BatchResult> execute(final List<Batch> batches) {
-                        return tracker.execute(batches);
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
+                        return tracker.execute(batches, within);
                     }
                 };
-        final TrackerStore store = store(new RepositoryLabels(held, TrackerStoreLabelsTest::scope));
+        final TrackerStore store =
+                store(
+                        new RepositoryLabels(
+                                held, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
         final AtomicInteger toldTimes = new AtomicInteger();
         final CountDownLatch told = new CountDownLatch(1);
         store.whenChanged(
@@ -664,7 +672,10 @@ class TrackerStoreLabelsTest {
         // the retire ended, logs one warning per repository and tells followers of a store no one
         // holds any more.
         final Gate gate = new Gate(1, call -> {});
-        final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
+        final TrackerStore store =
+                store(
+                        new RepositoryLabels(
+                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
         final CompletableFuture<Void> ended = readEnds(store);
         final AtomicInteger toldTimes = new AtomicInteger();
         store.whenChanged(toldTimes::incrementAndGet);
@@ -691,7 +702,10 @@ class TrackerStoreLabelsTest {
         // Harm: a person's Refresh waits for one call to the tracker per repository, drops the
         // label warnings until they are read again, or needs a second Refresh to show a new one.
         final Gate gate = new Gate(3, call -> {});
-        final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
+        final TrackerStore store =
+                store(
+                        new RepositoryLabels(
+                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
         final RepositoryWarning before = warningOf(labelled(store), OWN);
         memory.label(scope(LIB), new Label("bug", "d73a4a", "Something isn't working"));
         final CountDownLatch told = toldTimes(store, 1);
@@ -738,7 +752,11 @@ class TrackerStoreLabelsTest {
                         });
         final List<Runnable> begun = new java.util.concurrent.CopyOnWriteArrayList<>();
         final TrackerStore store =
-                store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope))
+                store(
+                                new RepositoryLabels(
+                                        gate,
+                                        TrackerStoreLabelsTest::scope,
+                                        TrackerStore.WRITE_WITHIN))
                         .labelReads(
                                 task -> {
                                     begun.add(task);
@@ -771,7 +789,10 @@ class TrackerStoreLabelsTest {
         // retire ended, for this read or the one asked meanwhile, logs a warning per repository or
         // tells followers of a board no one holds any more.
         final Gate gate = new Gate(3, call -> {});
-        final TrackerStore store = store(new RepositoryLabels(gate, TrackerStoreLabelsTest::scope));
+        final TrackerStore store =
+                store(
+                        new RepositoryLabels(
+                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
         labelled(store);
         final AtomicInteger begun = new AtomicInteger();
         final CompletableFuture<Void> ended = new CompletableFuture<>();
@@ -844,7 +865,8 @@ class TrackerStoreLabelsTest {
         final AtomicBoolean lent = new AtomicBoolean(true);
         final TrackerStore store =
                 store(
-                        new RepositoryLabels(gate, TrackerStoreLabelsTest::scope),
+                        new RepositoryLabels(
+                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN),
                         origin -> {
                             if (!lent.get()) {
                                 throw new StoreException.NoForgeAccess(FORGE.toString(), null);
@@ -884,7 +906,8 @@ class TrackerStoreLabelsTest {
         final AtomicBoolean lent = new AtomicBoolean();
         final TrackerStore store =
                 store(
-                        new RepositoryLabels(tracker, TrackerStoreLabelsTest::scope),
+                        new RepositoryLabels(
+                                tracker, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN),
                         origin -> {
                             if (!lent.get()) {
                                 throw new StoreException.NoForgeAccess(FORGE.toString(), null);

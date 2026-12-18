@@ -42,8 +42,9 @@ class CountingTrackerTest {
         final ChangeToken token = tracker.read(whole).token();
         tracker.read(issues);
         tracker.read(issues);
-        final List<BatchResult> results = tracker.execute(List.of(first, second));
-        tracker.execute(third);
+        final List<BatchResult> results =
+                tracker.execute(List.of(first, second), TrackerStore.WRITE_WITHIN);
+        tracker.execute(third, TrackerStore.WRITE_WITHIN);
         final View.ChangedSince since = new View.ChangedSince(token);
         tracker.read(since);
 
@@ -71,7 +72,7 @@ class CountingTrackerTest {
         final IssueRef ref = memory.seed("Plan", "Todo");
 
         tracker.read(new View.BoardSchema());
-        tracker.execute(moveBatch("b1", ref, "Doing"));
+        tracker.execute(moveBatch("b1", ref, "Doing"), TrackerStore.WRITE_WITHIN);
 
         assertThat(tracker.reads()).as("one read").hasSize(1);
         assertThat(tracker.executes()).as("one call").hasSize(1);
@@ -83,7 +84,7 @@ class CountingTrackerTest {
     void resetForgetsEveryReadAndCall() {
         final IssueRef ref = memory.seed("Plan", "Todo");
         tracker.read(new View.WholeBoard());
-        tracker.execute(moveBatch("b1", ref, "Doing"));
+        tracker.execute(moveBatch("b1", ref, "Doing"), TrackerStore.WRITE_WITHIN);
 
         tracker.reset();
 

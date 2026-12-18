@@ -26,6 +26,7 @@ import org.fuin.porelo.issues.api.view.BoardContent;
 import org.fuin.porelo.issues.api.view.Changes;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.junit.jupiter.api.Test;
 
 /** The app tests' stand-in tracker behind the issues interface, over its seeding API. */
@@ -67,7 +68,8 @@ class StandInTrackerTest {
                                 List.of(Expectation.unchanged(ref, byName(held).version())),
                                 List.of(
                                         new Command.MoveTo(id("m"), ref, "Building"),
-                                        new Command.SetTitle(id("t"), ref, "Written"))));
+                                        new Command.SetTitle(id("t"), ref, "Written"))),
+                        TrackerStore.WRITE_WITHIN);
 
         assertThat(result).as("the batch's result").isInstanceOf(BatchResult.Written.class);
         assertThat(((BatchResult.Written) result).whole()).as("every command stands").isTrue();
@@ -86,7 +88,8 @@ class StandInTrackerTest {
         tracker.read(new View.WholeBoard());
         locked.set(true);
         tracker.execute(
-                batch(new Command.SetBody(id("b"), new IssueRef(held.reference()), "A text.")));
+                batch(new Command.SetBody(id("b"), new IssueRef(held.reference()), "A text.")),
+                TrackerStore.WRITE_WITHIN);
 
         assertThat(tracker.take())
                 .as("the requests noted, in their order")
@@ -114,7 +117,8 @@ class StandInTrackerTest {
                 tracker.execute(
                         batch(
                                 new Command.SetTitle(id("t"), ref, "Half"),
-                                new Command.MoveTo(id("m"), ref, "No such column")));
+                                new Command.MoveTo(id("m"), ref, "No such column")),
+                        TrackerStore.WRITE_WITHIN);
 
         assertThat(result)
                 .as("the batch's result")
@@ -142,7 +146,8 @@ class StandInTrackerTest {
                                         id("p"),
                                         ref,
                                         new IssueRef(StandInTracker.scope(REPOSITORY) + "#99")),
-                                new Command.SetBody(id("b"), ref, "Never sent")));
+                                new Command.SetBody(id("b"), ref, "Never sent")),
+                        TrackerStore.WRITE_WITHIN);
 
         assertThat(result)
                 .as("the batch's result")
@@ -166,9 +171,11 @@ class StandInTrackerTest {
         // store keeps an issue as it was before a save that changed it.
         final StandInTracker.Held held = tracker.add(REPOSITORY, null, "Backlog");
         final IssueRef ref = new IssueRef(held.reference());
-        tracker.execute(batch(new Command.SetTitle(id("a"), ref, "Aa")));
+        tracker.execute(batch(new Command.SetTitle(id("a"), ref, "Aa")), TrackerStore.WRITE_WITHIN);
 
-        final BatchResult result = tracker.execute(batch(new Command.SetTitle(id("b"), ref, "BB")));
+        final BatchResult result =
+                tracker.execute(
+                        batch(new Command.SetTitle(id("b"), ref, "BB")), TrackerStore.WRITE_WITHIN);
 
         assertThat(((BatchResult.Written) result).commands())
                 .as("\"Aa\" and \"BB\" share a hash code, yet the title changed")
@@ -189,13 +196,15 @@ class StandInTrackerTest {
                         new Command.SetLabels(
                                 id("l"), ref, new Members.Exactly<>(List.of("old", "gone"))),
                         new Command.SetLabels(
-                                id("m"), otherRef, new Members.Exactly<>(List.of("old")))));
+                                id("m"), otherRef, new Members.Exactly<>(List.of("old")))),
+                TrackerStore.WRITE_WITHIN);
 
         tracker.execute(
                 batch(
                         new Command.UpdateLabel(
                                 id("u"), scope, "old", new LabelEdit("new", null, null)),
-                        new Command.DeleteLabel(id("d"), scope, "gone")));
+                        new Command.DeleteLabel(id("d"), scope, "gone")),
+                TrackerStore.WRITE_WITHIN);
 
         assertThat(byName(held).labels())
                 .as("the renamed label under its new name, the deleted one gone")
@@ -230,7 +239,8 @@ class StandInTrackerTest {
                         new Batch(
                                 new BatchId("b"),
                                 List.of(Expectation.unchanged(ref, seen.version())),
-                                List.of(new Command.SetBody(id("b"), ref, "Mine."))));
+                                List.of(new Command.SetBody(id("b"), ref, "Mine."))),
+                        TrackerStore.WRITE_WITHIN);
 
         assertThat(result).as("the batch's result").isInstanceOf(BatchResult.Conflict.class);
         assertThat(held.body()).as("the body of a batch in conflict").isEmpty();
@@ -292,7 +302,8 @@ class StandInTrackerTest {
                                         "Added",
                                         "Its text.",
                                         null),
-                                new Command.MoveTo(id("m"), made, "Idea")));
+                                new Command.MoveTo(id("m"), made, "Idea")),
+                        TrackerStore.WRITE_WITHIN);
 
         assertThat(((BatchResult.Written) result).created())
                 .as("the issue made, by its local id")
@@ -317,7 +328,8 @@ class StandInTrackerTest {
                         new Command.CreateLabel(
                                 id("c"),
                                 scope,
-                                new Label(first.name(), first.color(), first.description()))));
+                                new Label(first.name(), first.color(), first.description()))),
+                TrackerStore.WRITE_WITHIN);
         assertThat(tracker.labels(REPOSITORY))
                 .as("the labels after the create")
                 .hasSize(TopicLabels.ALL.size());
@@ -336,7 +348,8 @@ class StandInTrackerTest {
                                 new Command.SetBlockers(
                                         id("l"),
                                         new IssueRef(held.reference()),
-                                        Members.add(new IssueRef(blocker.reference())))));
+                                        Members.add(new IssueRef(blocker.reference())))),
+                        TrackerStore.WRITE_WITHIN);
         tracker.refuseIssue(held.id());
 
         assertThat(result)
@@ -363,7 +376,8 @@ class StandInTrackerTest {
         tracker.execute(
                 batch(
                         new Command.CreateLabel(
-                                id("c"), new ScopeRef("s"), new Label("x", null, null))));
+                                id("c"), new ScopeRef("s"), new Label("x", null, null))),
+                TrackerStore.WRITE_WITHIN);
 
         assertThat(Duration.ofNanos(clock.nanos() - before))
                 .as("a read and a write on the clock")

@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.fuin.porelo.issues.api.IssueTracker;
@@ -18,6 +19,7 @@ public final class CountingTracker implements IssueTracker {
     private final IssueTracker inner;
     private final List<View<?>> reads = new CopyOnWriteArrayList<>();
     private final List<List<Batch>> executes = new CopyOnWriteArrayList<>();
+    private final List<Duration> times = new CopyOnWriteArrayList<>();
 
     /**
      * Wraps a tracker.
@@ -35,9 +37,10 @@ public final class CountingTracker implements IssueTracker {
     }
 
     @Override
-    public List<BatchResult> execute(final List<Batch> batches) {
+    public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
         executes.add(List.copyOf(batches));
-        return inner.execute(batches);
+        times.add(within);
+        return inner.execute(batches, within);
     }
 
     /**
@@ -69,9 +72,19 @@ public final class CountingTracker implements IssueTracker {
         return List.copyOf(executes);
     }
 
+    /**
+     * The time each call of execute was given, in the order made.
+     *
+     * @return the times
+     */
+    public List<Duration> times() {
+        return List.copyOf(times);
+    }
+
     /** Forgets every read and call counted so far. */
     public void reset() {
         reads.clear();
         executes.clear();
+        times.clear();
     }
 }

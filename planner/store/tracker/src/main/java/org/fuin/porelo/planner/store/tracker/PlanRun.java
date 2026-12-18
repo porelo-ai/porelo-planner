@@ -28,10 +28,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Runs a plan's batches through one call of {@link IssueTracker#execute(List)} and answers each
- * planner command's outcome, with no read of its own: what the tracker's answer carries is all it
- * knows. The batches of a plan are independent of each other, so they go in one call and the
- * tracker may send them side by side.
+ * Runs a plan's batches through one call of {@link IssueTracker#execute(List, Duration)} and
+ * answers each planner command's outcome, with no read of its own: what the tracker's answer
+ * carries is all it knows. The batches of a plan are independent of each other, so they go in one
+ * call and the tracker may send them side by side.
  *
  * <p>How the tracker's answer becomes a planner command's outcome:
  *
@@ -148,13 +148,17 @@ final class PlanRun {
 
     private final IssueTracker tracker;
 
+    private final Duration within;
+
     /**
      * Makes the run for one tracker.
      *
      * @param tracker the tracker the batches go to
+     * @param within how long the tracker may take for them, its lookup of a lost answer included
      */
-    PlanRun(final IssueTracker tracker) {
+    PlanRun(final IssueTracker tracker, final Duration within) {
         this.tracker = tracker;
+        this.within = within;
     }
 
     /**
@@ -174,7 +178,7 @@ final class PlanRun {
             List<BatchResult> answered;
             RuntimeException caught = null;
             try {
-                answered = tracker.execute(batches);
+                answered = tracker.execute(batches, within);
             } catch (final RuntimeException e) {
                 // A tracker answers its failures in the results; a throw is the call itself.
                 answered = List.of();

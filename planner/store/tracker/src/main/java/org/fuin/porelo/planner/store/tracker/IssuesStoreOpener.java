@@ -42,6 +42,9 @@ public final class IssuesStoreOpener implements TrackedStores {
 
     private final Duration lockWait;
 
+    /** How long the tracker may take for one write. */
+    private final Duration within;
+
     private final LongSupplier nanos;
 
     private final Executor refreshes;
@@ -80,6 +83,7 @@ public final class IssuesStoreOpener implements TrackedStores {
         this(
                 tokens,
                 lockWait,
+                TrackerStore.WRITE_WITHIN,
                 System::nanoTime,
                 TrackerStore.Holding.REFRESHES,
                 TrackerStore.LABEL_READS,
@@ -89,16 +93,35 @@ public final class IssuesStoreOpener implements TrackedStores {
     private IssuesStoreOpener(
             final TokenSource tokens,
             final Duration lockWait,
+            final Duration within,
             final LongSupplier nanos,
             final Executor refreshes,
             final Executor labelReads,
             final Trackers trackers) {
         this.tokens = tokens;
         this.lockWait = lockWait;
+        this.within = within;
         this.nanos = nanos;
         this.refreshes = refreshes;
         this.labelReads = labelReads;
         this.trackers = trackers;
+    }
+
+    /**
+     * The same opener whose stores give the tracker another time for one write.
+     *
+     * @param time how long the tracker may take for one write, its lookup of a lost answer included
+     * @return the opener
+     */
+    public IssuesStoreOpener writing(final Duration time) {
+        return new IssuesStoreOpener(
+                tokens,
+                lockWait,
+                Objects.requireNonNull(time),
+                nanos,
+                refreshes,
+                labelReads,
+                trackers);
     }
 
     /**
@@ -110,7 +133,13 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     public IssuesStoreOpener timed(final LongSupplier clock) {
         return new IssuesStoreOpener(
-                tokens, lockWait, Objects.requireNonNull(clock), refreshes, labelReads, trackers);
+                tokens,
+                lockWait,
+                within,
+                Objects.requireNonNull(clock),
+                refreshes,
+                labelReads,
+                trackers);
     }
 
     /**
@@ -122,7 +151,13 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     public IssuesStoreOpener refreshing(final Executor threads) {
         return new IssuesStoreOpener(
-                tokens, lockWait, nanos, Objects.requireNonNull(threads), labelReads, trackers);
+                tokens,
+                lockWait,
+                within,
+                nanos,
+                Objects.requireNonNull(threads),
+                labelReads,
+                trackers);
     }
 
     /**
@@ -135,7 +170,13 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     public IssuesStoreOpener labelling(final Executor threads) {
         return new IssuesStoreOpener(
-                tokens, lockWait, nanos, refreshes, Objects.requireNonNull(threads), trackers);
+                tokens,
+                lockWait,
+                within,
+                nanos,
+                refreshes,
+                Objects.requireNonNull(threads),
+                trackers);
     }
 
     @Override
@@ -154,7 +195,8 @@ public final class IssuesStoreOpener implements TrackedStores {
                 new RepositoryLabels(
                         lent,
                         repository ->
-                                new ScopeRef(instance + "/" + project.owner() + "/" + repository));
+                                new ScopeRef(instance + "/" + project.owner() + "/" + repository),
+                        within);
         return new TrackerStore(
                         first,
                         () -> {
@@ -181,6 +223,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                                 // the whole board.
                                 .probe(reader.probe())
                                 .labels(labels)
+                                .within(within)
                                 .nanos(nanos),
                         tokens,
                         lockWait,
@@ -223,9 +266,9 @@ public final class IssuesStoreOpener implements TrackedStores {
         }
 
         @Override
-        public List<BatchResult> execute(final List<Batch> batches) {
+        public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
             final IssueTracker tracker = opened();
-            return CallPhases.tracker("execute", () -> tracker.execute(batches));
+            return CallPhases.tracker("execute", () -> tracker.execute(batches, within));
         }
     }
 

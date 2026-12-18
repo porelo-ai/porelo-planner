@@ -3,13 +3,20 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.issues.api.IssueTracker;
+import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.command.Batch;
+import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenHold;
@@ -152,6 +159,49 @@ class StoreConfigurationTest {
         try (Stream<Path> files = Files.list(state)) {
             assertThat(files.toList()).as("a start with no saves persists no state").isEmpty();
         }
+    }
+
+    // Harm: a person who set longer limits for a slow line still has each write given up after the
+    // plain time, before the tracker's lookup of a lost answer ended.
+    @Test
+    void aWriteIsGivenNinetySecondsTimesTheServicesFactor() {
+        final List<Duration> given = new ArrayList<>();
+        final StandInTracker board =
+                new StandInTracker(new VirtualClock(), StandInBoard.WORKFLOW.states(), () -> false);
+        StandInBoard.fill(board);
+        final IssueTracker tracker =
+                new IssueTracker() {
+                    @Override
+                    public <R> R read(final View<R> view, final Progress progress) {
+                        return board.read(view, progress);
+                    }
+
+                    @Override
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
+                        given.add(within);
+                        return board.execute(batches, within);
+                    }
+                };
+        for (final LimitFactors limits :
+                List.of(
+                        LimitFactors.DEFAULT,
+                        new LimitFactors(
+                                BigDecimal.TWO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE))) {
+            final TrackedProject project = StandInBoard.project();
+            final PlanningStore store =
+                    StoreConfiguration.adapters(
+                                    new TokenHold(
+                                            origin -> "invented-token-0123456789",
+                                            Duration.ofMinutes(1)),
+                                    adapter -> (access, ref) -> tracker,
+                                    limits)
+                            .open(project, () -> project);
+            store.comment(store.board().issues().getFirst().id(), "A word.");
+            store.retire();
+        }
+
+        assertThat(given).containsExactly(Duration.ofSeconds(90), Duration.ofSeconds(180));
     }
 
     @Test

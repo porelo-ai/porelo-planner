@@ -102,14 +102,14 @@ final class TrackerBoards {
                 }
 
                 @Override
-                public List<BatchResult> execute(final List<Batch> batches) {
+                public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
                     final RuntimeException fails = executeThrows.getAndSet(null);
                     if (fails != null) {
                         throw fails;
                     }
                     final java.util.function.UnaryOperator<List<BatchResult>> answers =
                             executeAnswered.getAndSet(null);
-                    final List<BatchResult> results = counting.execute(batches);
+                    final List<BatchResult> results = counting.execute(batches, within);
                     return answers == null ? results : answers.apply(results);
                 }
             };

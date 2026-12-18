@@ -55,6 +55,8 @@ public final class RepositoryLabels {
 
     private final Function<String, ScopeRef> scopes;
 
+    private final Duration within;
+
     /** Each repository's labels as last read, by repository, then by lower-cased label name. */
     private final Map<String, Map<String, Kept>> kept = new LinkedHashMap<>();
 
@@ -75,13 +77,19 @@ public final class RepositoryLabels {
      *
      * @param tracker the board's tracker, lent the person's token at each call
      * @param scopes the scope of a repository of the project, by its name
+     * @param within how long the tracker may take for one write
      */
-    public RepositoryLabels(final IssueTracker tracker, final Function<String, ScopeRef> scopes) {
+    public RepositoryLabels(
+            final IssueTracker tracker,
+            final Function<String, ScopeRef> scopes,
+            final Duration within) {
+        this.within = Objects.requireNonNull(within);
         this.tracker = Objects.requireNonNull(tracker);
         this.scopes = Objects.requireNonNull(scopes);
     }
 
     private RepositoryLabels() {
+        this.within = TrackerStore.WRITE_WITHIN;
         this.tracker = null;
         this.scopes =
                 repository -> {
@@ -437,7 +445,7 @@ public final class RepositoryLabels {
         }
         final List<BatchResult> results;
         try {
-            results = made.execute(batches);
+            results = made.execute(batches, within);
         } catch (final TrackerException e) {
             return switch (e.failure()) {
                 // The call may have been sent before it broke.

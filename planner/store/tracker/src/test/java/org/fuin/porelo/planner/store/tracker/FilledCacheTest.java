@@ -84,7 +84,7 @@ class FilledCacheTest {
         }
 
         @Override
-        public List<BatchResult> execute(final List<Batch> batches) {
+        public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
             calls.add("Execute");
             sent.add(batches.stream().map(batch -> batch.id().value()).toList());
             final Failure fails = resendFails;
@@ -220,7 +220,10 @@ class FilledCacheTest {
         adapter.unloaded = Set.of("b");
 
         final List<BatchResult> answer =
-                new FilledCache(adapter).execute(List.of(batch("a"), batch("b"), batch("c")));
+                new FilledCache(adapter)
+                        .execute(
+                                List.of(batch("a"), batch("b"), batch("c")),
+                                TrackerStore.WRITE_WITHIN);
 
         assertThat(adapter.calls).containsExactly("Execute", "WholeBoard", "Execute");
         assertThat(adapter.sent)
@@ -240,7 +243,10 @@ class FilledCacheTest {
         final EmptyAtFirst adapter = new EmptyAtFirst();
         adapter.neverFills = true;
 
-        assertThatThrownBy(() -> new FilledCache(adapter).execute(List.of(batch("a"))))
+        assertThatThrownBy(
+                        () ->
+                                new FilledCache(adapter)
+                                        .execute(List.of(batch("a")), TrackerStore.WRITE_WITHIN))
                 .isInstanceOf(TrackerException.class)
                 .satisfies(e -> assertThat(failure(e)).isInstanceOf(Failure.Internal.class));
         assertThat(adapter.calls).containsExactly("Execute", "WholeBoard", "Execute");
@@ -255,7 +261,8 @@ class FilledCacheTest {
         adapter.unloaded = Set.of("b");
 
         final List<BatchResult> answer =
-                new FilledCache(adapter).execute(List.of(batch("a"), batch("b")));
+                new FilledCache(adapter)
+                        .execute(List.of(batch("a"), batch("b")), TrackerStore.WRITE_WITHIN);
 
         assertThat(answer.get(0)).as("the batch written").isInstanceOf(BatchResult.Written.class);
         assertThat(answer.get(1))
@@ -276,7 +283,8 @@ class FilledCacheTest {
         adapter.wholeFails = limit;
 
         final List<BatchResult> answer =
-                new FilledCache(adapter).execute(List.of(batch("a"), batch("b")));
+                new FilledCache(adapter)
+                        .execute(List.of(batch("a"), batch("b")), TrackerStore.WRITE_WITHIN);
 
         assertThat(answer.get(0)).as("the batch written").isInstanceOf(BatchResult.Written.class);
         assertThat(answer.get(1))
@@ -295,7 +303,8 @@ class FilledCacheTest {
         adapter.resendFails = new Failure.Unreachable("broke");
 
         final List<BatchResult> answer =
-                new FilledCache(adapter).execute(List.of(batch("a"), batch("b")));
+                new FilledCache(adapter)
+                        .execute(List.of(batch("a"), batch("b")), TrackerStore.WRITE_WITHIN);
 
         assertThat(answer.get(0)).as("the batch written").isInstanceOf(BatchResult.Written.class);
         assertThat(answer.get(1))
@@ -322,7 +331,9 @@ class FilledCacheTest {
                 CompletableFuture.supplyAsync(() -> cache.read(new View.BoardSchema()), threads);
         awaitCalls(adapter.calls, "WholeBoard", 1);
         final CompletableFuture<List<BatchResult>> save =
-                CompletableFuture.supplyAsync(() -> cache.execute(List.of(batch("a"))), threads);
+                CompletableFuture.supplyAsync(
+                        () -> cache.execute(List.of(batch("a")), TrackerStore.WRITE_WITHIN),
+                        threads);
         final CompletableFuture<?> other =
                 CompletableFuture.supplyAsync(() -> cache.read(new View.Unlisted()), threads);
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);

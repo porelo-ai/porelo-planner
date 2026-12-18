@@ -150,9 +150,10 @@ class IssuesStoreOpenerTest {
                     }
 
                     @Override
-                    public List<BatchResult> execute(final List<Batch> batches) {
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
                         nanos.addAndGet(13_000);
-                        return adapter.execute(batches);
+                        return adapter.execute(batches, within);
                     }
                 };
         final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");

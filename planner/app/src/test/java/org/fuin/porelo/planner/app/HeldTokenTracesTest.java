@@ -62,7 +62,8 @@ class HeldTokenTracesTest {
 
                                                     @Override
                                                     public List<BatchResult> execute(
-                                                            final List<Batch> batches) {
+                                                            final List<Batch> batches,
+                                                            final Duration within) {
                                                         carried.add(access.token());
                                                         throw new IllegalStateException(
                                                                 "echo " + access.token());

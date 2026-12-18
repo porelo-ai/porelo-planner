@@ -223,8 +223,8 @@ class BatchesRefusalsTest {
         final Batch batch = BatchesRig.only(plans(x).plan(reasoned(x, "Rejected")));
 
         assertThat(whole(batch, x)).as("the whole issue is expected as seen").isTrue();
-        rig.tracker.execute(batch);
-        final BatchResult again = rig.tracker.execute(batch);
+        rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        final BatchResult again = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
 
         assertThat(again).as("the resend conflicts").isInstanceOf(BatchResult.Conflict.class);
         assertThat(rig.tracker.read(new View.Comments(x))).as("the reason stands once").hasSize(1);
@@ -241,8 +241,8 @@ class BatchesRefusalsTest {
                         List.of(new StageResult.Verdict(x.value(), "Doing", "Doing", "No plan")));
         final Batch batch = BatchesRig.only(plans(x).planResult(result, null));
 
-        rig.tracker.execute(batch);
-        final BatchResult again = rig.tracker.execute(batch);
+        rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        final BatchResult again = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
 
         assertThat(whole(batch, x)).as("the whole issue is expected as seen").isTrue();
         assertThat(again).as("the resend conflicts").isInstanceOf(BatchResult.Conflict.class);

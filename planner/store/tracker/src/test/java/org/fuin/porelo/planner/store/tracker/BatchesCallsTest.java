@@ -40,7 +40,7 @@ class BatchesCallsTest {
         RuleReads.view(rechecks, plans.seen, planned, plans.board()).ifPresent(counting::read);
         final List<Batch> batches = new ArrayList<>();
         plans.plan(commands).batches().forEach(each -> batches.add(each.batch()));
-        counting.execute(batches);
+        counting.execute(batches, TrackerStore.WRITE_WITHIN);
     }
 
     // Harm: a plain move that reads before it writes costs a request the person waits for.

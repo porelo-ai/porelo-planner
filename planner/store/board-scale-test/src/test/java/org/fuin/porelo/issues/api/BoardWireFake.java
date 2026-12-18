@@ -63,7 +63,8 @@ public final class BoardWireFake implements AutoCloseable {
                     }
 
                     @Override
-                    public List<BatchResult> execute(final List<Batch> batches) {
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
                         throw new IllegalStateException("The growth fixture writes nothing");
                     }
                 };

@@ -33,7 +33,8 @@ class RepositoryLabelsCorrectTest {
     private final CountingTracker counting = new CountingTracker(memory);
 
     private final RepositoryLabels labels =
-            new RepositoryLabels(counting, RepositoryLabelsCorrectTest::scope);
+            new RepositoryLabels(
+                    counting, RepositoryLabelsCorrectTest::scope, TrackerStore.WRITE_WITHIN);
 
     private static ScopeRef scope(final String repository) {
         return new ScopeRef("https://github.com/o/" + repository);
@@ -82,7 +83,8 @@ class RepositoryLabelsCorrectTest {
     /** The warnings a fresh store shows from the labels the tracker holds now. */
     private List<RepositoryWarning> warningsAsTheTrackerHolds(final String repository) {
         final RepositoryLabels fresh =
-                new RepositoryLabels(memory, RepositoryLabelsCorrectTest::scope);
+                new RepositoryLabels(
+                        memory, RepositoryLabelsCorrectTest::scope, TrackerStore.WRITE_WITHIN);
         fresh.read(List.of(repository), () -> false);
         return fresh.warnings(List.of(repository));
     }

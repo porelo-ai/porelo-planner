@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.time.Duration;
 import java.util.List;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
@@ -48,7 +49,7 @@ final class ColdCache implements IssueTracker {
     }
 
     @Override
-    public List<BatchResult> execute(final List<Batch> batches) {
+    public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
         if (!held) {
             return batches.stream()
                     .<BatchResult>map(
@@ -57,6 +58,6 @@ final class ColdCache implements IssueTracker {
                                             batch.id(), null, new Failure.NotLoaded("no cache")))
                     .toList();
         }
-        return inner.execute(batches);
+        return inner.execute(batches, within);
     }
 }
