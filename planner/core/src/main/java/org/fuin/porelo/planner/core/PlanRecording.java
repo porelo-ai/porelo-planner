@@ -183,6 +183,18 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     /**
+     * Refuses a draft's release while the homeserver its plan needs is missing or being taken out,
+     * on an answer asked for now; it waits for that answer, so it is never called under the work
+     * record's lock.
+     *
+     * @param project the project's name, for the refusal
+     * @throws WorkRefusal when no plan may be released now
+     */
+    void requireRelease(final String project) {
+        setup.installation().readForRelease().requireRelease(project);
+    }
+
+    /**
      * The plan of a run an order makes: the plan of the run it replaces while that plan runs, else
      * the plan the Start names, which only a draft's release names; none for a Start on a story,
      * which makes no plan and joins none, and none without the homeserver. A run never moves to

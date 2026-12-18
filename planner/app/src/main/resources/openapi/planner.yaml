@@ -3274,9 +3274,11 @@ paths:
         Busy (503) when the project stayed busy; Unreachable (504) when the tracker did not answer. Read the draft
         again and release anew. A release refused after its marks were written still tells the project's windows of
         the board it changed. Answers NoPlan (404) for a plan the project does not hold, one that is no draft, and a
-        deleted draft. Without the Matrix homeserver it answers PlansNeedHomeserver (403) to the person, and
-        while the installation cannot be read InstallationUnreadable (503), before its request is read, changing
-        nothing. The mock mode keeps no draft and answers NoPlan (404).
+        deleted draft. While the Matrix homeserver is being removed from this computer, as Porelo answers it when asked
+        for this release, it answers HomeserverBeingRemoved (409): the draft stays a draft, no issue is marked and no
+        order is made. Without the homeserver it answers PlansNeedHomeserver (403) to the person, and while the
+        installation cannot be read InstallationUnreadable (503), changing nothing. The mock mode keeps no draft and
+        answers NoPlan (404).
       tags: [plan]
       requestBody:
         required: true
@@ -4478,7 +4480,8 @@ components:
         that holds no issue, or DraftNotReady(project,checks) while a check of the draft is open, each check in
         `parameters.checks` as getDraft names it; read the draft again, settle its checks and release anew. None of them
         changes anything. ItemChanged(changed,items) when an issue of the draft changed on the tracker since the board
-        was read, so its field Plan was not written; the draft stays a draft.
+        was read, so its field Plan was not written; the draft stays a draft. HomeserverBeingRemoved(project) when the
+        Matrix homeserver is being removed from this computer, so no draft is released.
       content:
         application/problem+json:
           schema:
@@ -4496,6 +4499,16 @@ components:
                     - kind: NO_ESTIMATE
                       issue: 'example#12'
                       settles: [LEAVE_OUT]
+            HomeserverBeingRemoved:
+              value:
+                type: urn:porelo-planner:HomeserverBeingRemoved
+                title: HomeserverBeingRemoved
+                status: 409
+                detail: >-
+                  The Matrix homeserver is being removed from this computer, so no plan is released. The draft stays as
+                  it is.
+                parameters:
+                  project: example
             DraftEmpty:
               value:
                 type: urn:porelo-planner:DraftEmpty
@@ -4985,7 +4998,8 @@ components:
     Installation:
       description: >-
         Whether this computer, the WSL distribution on Windows, has what plans need, as Porelo reads it. READY, the
-        Matrix homeserver is installed: the planner makes plans. HOMESERVER_MISSING, it is not installed, or not
+        Matrix homeserver is installed: the planner makes plans. HOMESERVER_REMOVING, it is being removed: plans are
+        read and go on until it is gone, and no draft is released. HOMESERVER_MISSING, it is not installed, or not
         completely: a story's tasks run one after the other with no plan, whatever else is installed. UNREADABLE
         names why it cannot be read: the planner then makes no plan write and the board still reads and moves. The
         mock mode answers READY.
@@ -4994,7 +5008,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [READY, HOMESERVER_MISSING, UNREADABLE]
+          enum: [READY, HOMESERVER_REMOVING, HOMESERVER_MISSING, UNREADABLE]
         reason:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string

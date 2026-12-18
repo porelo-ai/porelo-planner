@@ -396,6 +396,21 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses the release of a drafted plan while the Matrix homeserver is being taken out, since
+     * the plan's agents could not write to each other.
+     *
+     * @param project the project's name
+     * @return the refusal
+     */
+    public static WorkRefusal homeserverBeingRemoved(final String project) {
+        return new WorkRefusal(
+                "HomeserverBeingRemoved",
+                "The Matrix homeserver is being removed from this computer, so no plan is released."
+                        + " The draft stays as it is.",
+                Map.of("project", project));
+    }
+
+    /**
      * Refuses a plan write when its installation fact cannot be read.
      *
      * @param reason the provider's reason, free of secrets

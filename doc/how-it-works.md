@@ -27,11 +27,13 @@ and its run carries no plan id. Without the homeserver no run enters a plan at a
 bounds a start. Each write of a run of a plan reads the installation anew, so a run started without a plan stays without
 one until it ends. Every plan route, a task's plan tools among them, answers `PlansNeedHomeserver` without it, and the
 window leads to the machine's Installation entry. A homeserver still being installed, or without its gate, group or
-settings, counts as not installed. While Porelo cannot say whether it is installed, a plan route and a new run of a plan
-are refused as `InstallationUnreadable` with the reason, and the board still reads and moves. The workflow and the board
-carry the installation for the window. The planner asks Porelo once, then serves its last answer and asks again beside
-the work once that answer is a few seconds old, so no write waits on Porelo; a plan route such an old answer would
-refuse asks first, so plans are there with the first look after the homeserver is. The mock mode always has it.
+settings, counts as not installed. While it is being removed, plans are read, drafts change and what runs goes on, but
+no draft is released: each release asks Porelo anew, and one refused as `HomeserverBeingRemoved` changes nothing. While
+Porelo cannot say whether it is installed, a plan route and a new run of a plan are refused as `InstallationUnreadable`
+with the reason, and the board still reads and moves. The workflow and the board carry the installation for the window.
+The planner asks Porelo once, then serves its last answer and asks again beside the work once that answer is a few
+seconds old, so no write waits on Porelo; a plan route such an old answer would refuse asks first, so plans are there
+with the first look after the homeserver is. The mock mode always has it.
 
 ## The planning repository's settings
 

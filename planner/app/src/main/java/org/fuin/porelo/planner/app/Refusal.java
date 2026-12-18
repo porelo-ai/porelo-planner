@@ -83,7 +83,8 @@ public final class Refusal extends RuntimeException {
                             "PlanChanged",
                             "PlanRunning",
                             "DraftNotReady",
-                            "DraftEmpty" ->
+                            "DraftEmpty",
+                            "HomeserverBeingRemoved" ->
                             HttpStatus.CONFLICT;
                     case "RevisionGone" -> HttpStatus.GONE;
                     case "WorkRecordUnavailable", "InstallationUnreadable" ->

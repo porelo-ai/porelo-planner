@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * first read waits for Porelo: after it the last answer is served at once, since plan routes,
  * writes under the work record's lock and the board's frames all ask, and one that is a few seconds
  * old is asked again beside the caller, one ask at a time. A call of a plan that an old answer
- * would refuse waits for a new one.
+ * would refuse waits for a new one, and so does every release of a drafted plan.
  */
 public final class InstallationOverCalls implements Installation {
 
@@ -98,11 +98,16 @@ public final class InstallationOverCalls implements Installation {
         final Fact fact = read();
         final @Nullable Read kept = last;
         // Only a refusal waits for Porelo: an old answer that allows plans is asked beside.
-        if (fact.kind() == Kind.READY || kept == null) {
+        if (fact.plansGoOn() || kept == null) {
             return fact;
         }
         // The ask beside this call may have ended meanwhile: its answer is the newer one.
         return old(kept) ? ask() : kept.fact();
+    }
+
+    @Override
+    public Fact readForRelease() {
+        return mock.getAsBoolean() ? Fact.ready() : ask();
     }
 
     private boolean old(final Read kept) {
@@ -162,7 +167,8 @@ public final class InstallationOverCalls implements Installation {
         final String state = String.valueOf(feature.get("state"));
         return switch (state) {
             case "installed" -> Fact.ready();
-            case "absent", "installing", "removing", "partial" -> Fact.homeserverMissing();
+            case "removing" -> Fact.homeserverRemoving();
+            case "absent", "installing", "partial" -> Fact.homeserverMissing();
             case "unread" ->
                     Fact.unreadable(
                             feature.get("reason") instanceof String reason && !reason.isBlank()

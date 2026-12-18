@@ -9,8 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -42,6 +44,13 @@ class PlanDraftHttpTest {
     private MockMvc mvc;
     private Board board;
     private Projects projects;
+
+    /** What the planner holds of the installation, and what Porelo answers when asked anew. */
+    private final AtomicReference<Installation.Fact> installation =
+            new AtomicReference<>(Installation.Fact.ready());
+
+    private final AtomicReference<Installation.Fact> installationNow =
+            new AtomicReference<>(Installation.Fact.ready());
 
     @BeforeEach
     void serveAFakeBoardThroughTheRealControllersAndAdvice() {
@@ -112,7 +121,23 @@ class PlanDraftHttpTest {
                         return board;
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects =
+                new Projects(
+                        (project, repository, branch) -> store,
+                        new WorkRecord(Map.of(), true),
+                        new RunnerQueues(),
+                        Projects.Velocities.NONE,
+                        new Installation() {
+                            @Override
+                            public Fact read() {
+                                return installation.get();
+                            }
+
+                            @Override
+                            public Fact readForRelease() {
+                                return installationNow.get();
+                            }
+                        });
         projects.put("project", "https://example.org/p/project.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
@@ -218,6 +243,75 @@ class PlanDraftHttpTest {
         assertThat(released.path("plan").path("state").asString())
                 .as("released")
                 .isEqualTo("RUNNING");
+    }
+
+    @Test
+    void aReleaseWhileTheHomeserverIsBeingRemovedIsRefusedAndChangesNothingThenGoesOnceItIsBack()
+            throws Exception {
+        // Harm: a plan starts whose agents lose the homeserver they write to each other over, or
+        // a refused release leaves a mark, an order or half a plan behind.
+        final String running = released("{\"issues\":[{\"issue\":\"AA5\",\"story\":\"ST3\"}]}");
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final long seen = made.path("revision").asLong();
+        final List<String> kinds = kinds(id);
+        final Board before = board;
+
+        // The answer kept from before still says it is there.
+        installationNow.set(Installation.Fact.homeserverRemoving());
+        refusedAndUnchanged(id, seen, 409, "HomeserverBeingRemoved", kinds, before);
+
+        installation.set(Installation.Fact.homeserverRemoving());
+        refusedAndUnchanged(id, seen, 409, "HomeserverBeingRemoved", kinds, before);
+        assertThat(listed("RUNNING")).as("what runs goes on").containsExactly(running);
+        final JsonNode changed =
+                json(
+                        putDraft(
+                                id,
+                                "{\"issues\":[{\"issue\":\"AA2\",\"story\":\"ST2\"}],"
+                                        + "\"seen\":{\"revision\":"
+                                        + seen
+                                        + "}}"),
+                        200);
+
+        installationNow.set(Installation.Fact.unreadable("The installation answer is missing."));
+        refusedAndUnchanged(
+                id,
+                changed.path("revision").asLong(),
+                503,
+                "InstallationUnreadable",
+                kinds(id),
+                before);
+        installationNow.set(Installation.Fact.homeserverMissing());
+        refusedAndUnchanged(
+                id,
+                changed.path("revision").asLong(),
+                403,
+                "PlansNeedHomeserver",
+                kinds(id),
+                before);
+
+        installation.set(Installation.Fact.ready());
+        installationNow.set(Installation.Fact.ready());
+        json(release(id, changed.path("revision").asLong()), 200);
+        assertThat(listed("RUNNING")).as("released once it is back").contains(id);
+    }
+
+    private void refusedAndUnchanged(
+            final String id,
+            final long seen,
+            final int status,
+            final String name,
+            final List<String> kinds,
+            final Board before)
+            throws Exception {
+        assertThat(json(release(id, seen), status).path("title").asString())
+                .as("the refusal")
+                .isEqualTo(name);
+        assertThat(listed("DRAFT")).as("still a draft").containsExactly(id);
+        assertThat(kinds(id)).as("no event written").isEqualTo(kinds);
+        assertThat(board).as("no issue marked").isEqualTo(before);
+        assertThat(projects.work("project").work("ST1")).as("no order made").isNull();
     }
 
     @Test

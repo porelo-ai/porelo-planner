@@ -116,7 +116,7 @@ public final class Plans {
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     public @Nullable Plan plan() {
-        if (setup.installation().read().kind() != Installation.Kind.READY) {
+        if (!setup.installation().read().plansGoOn()) {
             return null;
         }
         return current(record.latest(), clock.instant());
@@ -138,7 +138,7 @@ public final class Plans {
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     public @Nullable Listed listed() {
-        if (setup.installation().read().kind() != Installation.Kind.READY) {
+        if (!setup.installation().read().plansGoOn()) {
             return null;
         }
         final Snapshot work = record.latest();
@@ -645,7 +645,7 @@ public final class Plans {
      * @param standing the reasons that stand now
      */
     public void held(final List<PlanHeld> standing) {
-        if (setup.installation().read().kind() != Installation.Kind.READY) {
+        if (!setup.installation().read().plansGoOn()) {
             return;
         }
         final List<Reason> now = new ArrayList<>();
@@ -1297,7 +1297,7 @@ public final class Plans {
      * @throws PlanStore.Unavailable when the plan's log cannot be read
      */
     public List<PlanEvent> kept() {
-        if (setup.installation().read().kind() != Installation.Kind.READY) {
+        if (!setup.installation().read().plansGoOn()) {
             return List.of();
         }
         long since = 1;

@@ -165,7 +165,8 @@ public final class PlanReleases {
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
-     *     DraftEmpty} when it holds no issue
+     *     DraftEmpty} when it holds no issue, {@code HomeserverBeingRemoved} while the homeserver
+     *     is being taken out
      * @throws StoreException when a mark was refused: the draft is not released
      */
     public Released release(final Plans draft, final long seen, final String project) {
@@ -173,7 +174,9 @@ public final class PlanReleases {
         if (own == null) {
             throw WorkRefusal.noPlan(project, "The project keeps no plan.");
         }
-        final String host = plans(project).host();
+        final PlanRecording plans = plans(project);
+        plans.requireRelease(project);
+        final String host = plans.host();
         final Board board = store.board();
         // Judged before any mark is written, so a draft that is not released marks nothing.
         final Plan judged = draft.draft(project);

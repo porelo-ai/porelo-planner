@@ -117,6 +117,35 @@ class InstallationOverCallsTest {
     }
 
     @Test
+    void aHomeserverBeingTakenOutIsNeitherThereNorMissing() {
+        // Harm: a plan is released on a homeserver that is going, or the plans that run vanish
+        // while it still stands.
+        assertThat(
+                        InstallationOverCalls.fact(answer("local", feature("matrix", "removing")))
+                                .kind())
+                .as("a homeserver being taken out")
+                .isEqualTo(Installation.Kind.HOMESERVER_REMOVING);
+    }
+
+    @Test
+    void aReleaseNeverTrustsTheAnswerKeptFromBefore() {
+        // Harm: the removal began a second ago, and the kept answer still lets a plan start.
+        final AtomicReference<String> state = new AtomicReference<>("installed");
+        final FakeCalls calls =
+                new FakeCalls(method -> answer("local", feature("matrix", state.get())));
+        final InstallationOverCalls installation = new InstallationOverCalls(calls, () -> false);
+        assertThat(installation.read().kind())
+                .as("the answer kept from before the removal")
+                .isEqualTo(Installation.Kind.READY);
+
+        state.set("removing");
+
+        assertThat(installation.readForRelease().kind())
+                .as("asked anew within the time an answer is kept")
+                .isEqualTo(Installation.Kind.HOMESERVER_REMOVING);
+    }
+
+    @Test
     void aSlowAnswerToAnEarlierAskNeverReplacesALaterOne() throws Exception {
         // Harm: plans are refused right after the homeserver was installed, since an answer from
         // before came in last.

@@ -32,10 +32,22 @@ public interface Installation {
         return read();
     }
 
+    /**
+     * Reads the fact for the release of a drafted plan: always asked anew and waited for, since a
+     * kept answer may be older than the start of the homeserver's removal.
+     *
+     * @return the fact
+     */
+    default Fact readForRelease() {
+        return read();
+    }
+
     /** What plans need, or the absence of a readable fact. */
     enum Kind {
         /** The homeserver is installed: plans are available. */
         READY,
+        /** The homeserver is being taken out: plans are read and go on, and none is released. */
+        HOMESERVER_REMOVING,
         /** No homeserver, or one not completely installed: work runs without plans. */
         HOMESERVER_MISSING,
         /** It cannot be determined. */
@@ -70,6 +82,13 @@ public interface Installation {
         }
 
         /**
+         * @return an installation whose homeserver is being taken out
+         */
+        public static Fact homeserverRemoving() {
+            return new Fact(Kind.HOMESERVER_REMOVING, null);
+        }
+
+        /**
          * @return an installation without the homeserver
          */
         public static Fact homeserverMissing() {
@@ -85,6 +104,15 @@ public interface Installation {
         }
 
         /**
+         * Whether plans are kept on this fact: with the homeserver, and until its removal ended.
+         *
+         * @return whether they are, {@code false} as well when it is unreadable
+         */
+        public boolean plansGoOn() {
+            return kind == Kind.READY || kind == Kind.HOMESERVER_REMOVING;
+        }
+
+        /**
          * @return whether the fact permits plans
          * @throws WorkRefusal when it is unreadable
          */
@@ -92,7 +120,7 @@ public interface Installation {
             if (kind == Kind.UNREADABLE) {
                 throw WorkRefusal.installationUnreadable(Objects.requireNonNull(reason));
             }
-            return kind == Kind.READY;
+            return plansGoOn();
         }
 
         /**
@@ -104,6 +132,21 @@ public interface Installation {
         public void requirePlans(final String project) {
             if (!plansAllowed()) {
                 throw WorkRefusal.plansNeedHomeserver(project);
+            }
+        }
+
+        /**
+         * Refuses the release of a drafted plan unless this read permits it: the homeserver must be
+         * there and stay.
+         *
+         * @param project the project's name
+         * @throws WorkRefusal when plans are unavailable, while the homeserver is being taken out,
+         *     or with the failure reason
+         */
+        public void requireRelease(final String project) {
+            requirePlans(project);
+            if (kind == Kind.HOMESERVER_REMOVING) {
+                throw WorkRefusal.homeserverBeingRemoved(project);
             }
         }
 
