@@ -774,7 +774,8 @@ class PlanScheduleTest {
                                 null,
                                 null,
                                 List.of(),
-                                true),
+                                true,
+                                false),
                         new Placement(
                                 "ST1:AA2",
                                 "alpha",
@@ -789,7 +790,8 @@ class PlanScheduleTest {
                                 null,
                                 null,
                                 List.of(),
-                                true),
+                                true,
+                                false),
                         new Placement(
                                 "ST2:BB1",
                                 "alpha",
@@ -804,7 +806,8 @@ class PlanScheduleTest {
                                 null,
                                 null,
                                 List.of(),
-                                true));
+                                true,
+                                false));
     }
 
     @Test

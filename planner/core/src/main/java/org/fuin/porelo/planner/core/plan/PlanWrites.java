@@ -473,7 +473,8 @@ public final class PlanWrites {
                 || !java.util.Objects.equals(then.parent(), now.parent())
                 || !java.util.Objects.equals(then.step(), now.step())
                 || !then.needs().equals(now.needs())
-                || then.critical() != now.critical()) {
+                || then.critical() != now.critical()
+                || then.unestimated() != now.unestimated()) {
             return true;
         }
         final @Nullable Instant start = now.start();

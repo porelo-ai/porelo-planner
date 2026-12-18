@@ -118,18 +118,37 @@ public final class PlanDrafts {
         if (!checks.isEmpty()) {
             return new DraftNotReady(checks);
         }
+        return new Started(start(draft, rules, maker, reason, now));
+    }
+
+    /**
+     * The start a release of a draft writes, its checks not judged: for the release once they are
+     * settled, and for a draft's picture, which an open check does not stop.
+     *
+     * @param draft the draft
+     * @param rules the work rules' bounds
+     * @param maker who releases
+     * @param reason the reason the maker gave, or null for none
+     * @param now the time
+     * @return the start, not yet numbered
+     */
+    public static PlanEvent start(
+            final Plan draft,
+            final PlanRules rules,
+            final Maker maker,
+            final @Nullable Reason reason,
+            final Instant now) {
         final Map<String, String> change = bounds(rules, now);
         change.put(PlanFold.SCOPE, PlanFold.scope(draft.scope()));
-        return new Started(
-                new PlanEvent(
-                        0,
-                        now,
-                        EventKind.PLAN_STARTED,
-                        maker,
-                        PlanReasons.given(maker, reason, PlanReasons.RELEASED),
-                        null,
-                        draft.id(),
-                        change));
+        return new PlanEvent(
+                0,
+                now,
+                EventKind.PLAN_STARTED,
+                maker,
+                PlanReasons.given(maker, reason, PlanReasons.RELEASED),
+                null,
+                draft.id(),
+                change);
     }
 
     /** The end, usage bound and owners the work rules give a plan now. */

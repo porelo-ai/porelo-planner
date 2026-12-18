@@ -72,19 +72,23 @@ public class PlanController {
     }
 
     /**
-     * Answers a plan's draft with its open checks.
+     * Answers a plan's draft with its open checks and its plan placed.
      *
      * @param project the project's name
      * @param plan the plan's id
+     * @param request the request, whose {@code placements=false} leaves the placements out
      * @return the draft
      */
     @GetMapping("/projects/{project}/plans/{plan}/draft")
     public PlanDraft getDraft(
             @PathVariable("project") final String project,
-            @PathVariable("plan") final String plan) {
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
-        return plans.draft(name, id(plan, name));
+        final String @Nullable [] placements = request.getParameterValues("placements");
+        return plans.draft(
+                name, id(plan, name), placements == null || placements(placements, name));
     }
 
     /**

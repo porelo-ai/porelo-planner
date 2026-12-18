@@ -169,12 +169,22 @@ public final class PlanSchedule implements PlanPlacements {
     @Override
     public Schedule place(
             final Plan plan, final Snapshot work, final String host, final Instant now) {
+        return placeOn(board.get(), plan, work, host, now);
+    }
+
+    @Override
+    public Schedule placeOn(
+            final Board on,
+            final Plan plan,
+            final Snapshot work,
+            final String host,
+            final Instant now) {
         final @Nullable Map<String, Map<String, List<Double>>> read = samples.get();
         if (read == null) {
-            return schedule(plan, PlanFacts.facts(plan, work, board.get(), host, Map.of()), now)
+            return schedule(plan, PlanFacts.facts(plan, work, on, host, Map.of()), now)
                     .withVelocityUnread();
         }
-        return schedule(plan, PlanFacts.facts(plan, work, board.get(), host, read), now);
+        return schedule(plan, PlanFacts.facts(plan, work, on, host, read), now);
     }
 
     /**
@@ -224,7 +234,8 @@ public final class PlanSchedule implements PlanPlacements {
                             group.parent,
                             group.step,
                             needs,
-                            critical.contains(group.id)));
+                            critical.contains(group.id),
+                            !group.estimated));
         }
         final Map<String, Ends> ends = new LinkedHashMap<>();
         for (final String story : plan.scope().byRun().keySet()) {
@@ -233,7 +244,10 @@ public final class PlanSchedule implements PlanPlacements {
             boolean timed = true;
             boolean measured = true;
             for (final Group group : groups) {
-                if (!group.story.equals(story) || group.state == State.AT_GATE) {
+                if (!group.story.equals(story)
+                        || group.state == State.AT_GATE
+                        // It counts zero minutes: its turn says nothing of the story's end.
+                        || !group.estimated) {
                     continue;
                 }
                 final Instant last = byEstimates.end.get(group.id);

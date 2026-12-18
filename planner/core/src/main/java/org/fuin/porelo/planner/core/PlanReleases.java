@@ -61,10 +61,11 @@ public final class PlanReleases {
     /**
      * A draft with the checks that stand against it on the board read now.
      *
-     * @param plan the draft
+     * @param plan the draft as a release now would start it, placed on that board
      * @param checks its open checks, empty when it may be released
+     * @param board that board, for what an answer names of its issues
      */
-    public record Draft(Plan plan, List<DraftCheck.Check> checks) {
+    public record Draft(Plan plan, List<DraftCheck.Check> checks, Board board) {
 
         /** Keeps the checks as they are. */
         public Draft {
@@ -119,7 +120,7 @@ public final class PlanReleases {
     public Draft create(final Scope scope, final String project) {
         final PlanRecording plans = plans(project);
         final Plans made = plans.plans(plans.newId());
-        return checked(made.setDraft(null, scope, project), project);
+        return checked(made, made.setDraft(null, scope, project), project);
     }
 
     /**
@@ -131,7 +132,7 @@ public final class PlanReleases {
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft
      */
     public Draft read(final Plans draft, final String project) {
-        return checked(draft.draft(project), project);
+        return checked(draft, draft.draft(project), project);
     }
 
     /**
@@ -146,15 +147,16 @@ public final class PlanReleases {
      *     revision is not the one seen
      */
     public Draft set(final Plans draft, final long seen, final Scope scope, final String project) {
-        return checked(draft.setDraft(seen, scope, project), project);
+        return checked(draft, draft.setDraft(seen, scope, project), project);
     }
 
-    /** The draft with the checks that stand against it on the board as the store holds it. */
-    private Draft checked(final Plan draft, final String project) {
+    /** The draft placed and checked, both on the one board the store holds now. */
+    private Draft checked(final Plans plans, final Plan draft, final String project) {
+        final Board board = store.board();
         return new Draft(
-                draft,
-                DraftCheck.check(
-                        draft, store.board(), plans(project).host(), store.keepsPlanMarks()));
+                plans.placedDraft(draft, board),
+                DraftCheck.check(draft, board, plans(project).host(), store.keepsPlanMarks()),
+                board);
     }
 
     /**

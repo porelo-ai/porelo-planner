@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  * @param step for such a step, the sub-issue it is, by its id; null otherwise
  * @param needs the groups whose end it waits for, a step's end being its issue's early delivery
  * @param critical whether it lies on the chain of waits that sets the plan's last end
+ * @param unestimated whether its issue has no estimate, so it counts zero minutes and its times say
+ *     only when its turn comes
  */
 public record Placement(
         String group,
@@ -42,7 +44,8 @@ public record Placement(
         @Nullable String parent,
         @Nullable String step,
         List<String> needs,
-        boolean critical) {
+        boolean critical,
+        boolean unestimated) {
 
     /** The one kind placed now. */
     public static final String GROUP = "GROUP";
@@ -74,7 +77,7 @@ public record Placement(
             final @Nullable Instant end) {
         this(
                 group, lane, null, null, kind, order, reason, startsNow, start, end, null, null,
-                List.of(), false);
+                List.of(), false, false);
     }
 
     /**
@@ -117,6 +120,7 @@ public record Placement(
                 null,
                 null,
                 List.of(),
+                false,
                 false);
     }
 
@@ -152,7 +156,7 @@ public record Placement(
             final boolean critical) {
         this(
                 group, lane, null, null, kind, order, reason, startsNow, start, end, parent, step,
-                needs, critical);
+                needs, critical, false);
     }
 
     /** Refuses an order below 1, an empty group and an end before the start; keeps the needs. */

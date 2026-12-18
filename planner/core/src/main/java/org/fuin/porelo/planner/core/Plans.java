@@ -18,7 +18,9 @@ import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.plan.PlanMakers;
+import org.fuin.porelo.planner.core.plan.PlanPlacements;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
@@ -633,12 +635,60 @@ public final class Plans {
                 placed(running, work, now), placed(given, work, now));
     }
 
+    /**
+     * A draft as its release now would start it, placed on a board over a copy: nothing is written,
+     * no event, no revision, no mark and no order. The bounds and owners are that board's too.
+     *
+     * @param draft the draft
+     * @param board the board to place it on
+     * @return the draft at its revision, with the bounds, placements and forecasts of that start
+     */
+    Plan placedDraft(final Plan draft, final Board board) {
+        final Instant now = clock.instant();
+        final Plan started =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                draft,
+                                PlanDrafts.start(
+                                                draft,
+                                                PlanRules.of(board.work().plan()),
+                                                Maker.PERSON,
+                                                null,
+                                                now)
+                                        .withRevision(draft.revision())),
+                        "started");
+        // The start runs the copy; as the draft it still is, its issues count as ready unmarked.
+        final Plan copy =
+                new Plan(
+                        started.id(),
+                        PlanState.DRAFT,
+                        draft.revision(),
+                        draft.started(),
+                        started.scope(),
+                        started.bounds(),
+                        started.inputs(),
+                        started.placements(),
+                        started.baselines(),
+                        started.forecasts(),
+                        started.held(),
+                        started.ended(),
+                        started.name());
+        return placed(
+                copy,
+                setup.placements().placeOn(board, copy, record.latest(), setup.host(), now),
+                now);
+    }
+
     /** A plan with its groups placed anew as at a time, folded over a copy and never written. */
     private Plan placed(final Plan plan, final Snapshot work, final Instant now) {
+        return placed(plan, setup.placements().place(plan, work, setup.host(), now), now);
+    }
+
+    /** A plan with a schedule folded over a copy. */
+    private static Plan placed(
+            final Plan plan, final PlanPlacements.Schedule schedule, final Instant now) {
         Plan placed = plan;
-        for (final PlanEvent event :
-                PlanWrites.placements(
-                        plan, setup.placements().place(plan, work, setup.host(), now), 0, now)) {
+        for (final PlanEvent event : PlanWrites.placements(plan, schedule, 0, now)) {
             placed =
                     java.util.Objects.requireNonNull(
                             PlanFold.apply(placed, event.withRevision(plan.revision())), "placed");

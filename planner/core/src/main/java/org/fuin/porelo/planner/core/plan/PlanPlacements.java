@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 
 /** Places a plan's groups and forecasts its stories' ends. */
@@ -22,6 +23,26 @@ public interface PlanPlacements {
      * @return the schedule
      */
     Schedule place(Plan plan, Snapshot work, String host, Instant now);
+
+    /**
+     * The same over a board given, so that what else is judged on that board agrees with the
+     * placements; a placer that reads no board places as {@link #place} does.
+     *
+     * @param board the board
+     * @param plan the plan; a draft's issues all count as ready to start
+     * @param work the work record as it is written
+     * @param host this planner's host id
+     * @param now the time the placements are computed for
+     * @return the schedule
+     */
+    default Schedule placeOn(
+            final Board board,
+            final Plan plan,
+            final Snapshot work,
+            final String host,
+            final Instant now) {
+        return place(plan, work, host, now);
+    }
 
     /**
      * A story's two forecast ends.

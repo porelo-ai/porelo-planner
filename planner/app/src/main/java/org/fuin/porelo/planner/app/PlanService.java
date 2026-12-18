@@ -266,6 +266,11 @@ public class PlanService {
         } catch (final org.fuin.porelo.planner.store.StoreException unread) {
             return Facts.NONE;
         }
+        return facts(board);
+    }
+
+    /** A board's issues and stories by their ids. */
+    private static Facts facts(final org.fuin.porelo.planner.store.Board board) {
         final Map<String, org.fuin.porelo.planner.store.Issue> issues = new LinkedHashMap<>();
         board.issues().forEach(issue -> issues.put(issue.id(), issue));
         final Map<String, org.fuin.porelo.planner.store.Story> stories = new LinkedHashMap<>();
@@ -516,33 +521,34 @@ public class PlanService {
      *
      * @param project the project's checked name
      * @param scope the issues chosen
-     * @return the new draft with its open checks
+     * @return the new draft with its open checks, its plan placed
      * @throws WorkRefusal {@code NoPlan} in the mock mode, which keeps no draft, {@code
      *     WorkRecordUnavailable} when the plan's log cannot be written
      */
     public PlanDraft createDraft(final String project, final Scope scope) {
         refuseMockDraft(project);
         try {
-            return draft(projects.work(project).releases().create(scope, project));
+            return draft(projects.work(project).releases().create(scope, project), true);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
     }
 
     /**
-     * A plan's draft with its open checks on the board as last read.
+     * A plan's draft with its open checks and its plan placed, on the board as last read.
      *
      * @param project the project's checked name
      * @param id the plan's checked id
+     * @param placements whether the plan names its placements
      * @return the draft
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
      *     draft, {@code WorkRecordUnavailable} when the plan's log cannot be read
      */
-    public PlanDraft draft(final String project, final String id) {
+    public PlanDraft draft(final String project, final String id, final boolean placements) {
         refuseMockDraft(project);
         try {
             final WorkRun work = projects.work(project);
-            return draft(work.releases().read(plans(project, id), project));
+            return draft(work.releases().read(plans(project, id), project), placements);
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -557,7 +563,7 @@ public class PlanService {
      * @param id the plan's checked id
      * @param seen the revision the person saw
      * @param scope the issues chosen
-     * @return the draft with its open checks
+     * @return the draft with its open checks, its plan placed
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
      *     draft, {@code PlanChanged} when the revision is not the one seen, {@code
      *     WorkRecordUnavailable} when the plan's log cannot be written
@@ -567,7 +573,7 @@ public class PlanService {
         refuseMockDraft(project);
         try {
             final WorkRun work = projects.work(project);
-            return draft(work.releases().set(plans(project, id), seen, scope, project));
+            return draft(work.releases().set(plans(project, id), seen, scope, project), true);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -649,10 +655,11 @@ public class PlanService {
     /**
      * A draft as the description answers it.
      *
-     * @param draft the draft with its checks
+     * @param draft the draft, placed, with its checks
+     * @param placements whether its plan names the placements
      * @return the answer
      */
-    static PlanDraft draft(final PlanReleases.Draft draft) {
+    static PlanDraft draft(final PlanReleases.Draft draft, final boolean placements) {
         final org.fuin.porelo.planner.core.plan.Plan plan = draft.plan();
         return new PlanDraft(
                 plan.id(),
@@ -674,7 +681,8 @@ public class PlanService {
                                                                         PlanDraftSettle.fromValue(
                                                                                 settle.name()))
                                                         .toList()))
-                        .toList());
+                        .toList(),
+                answer(plan, placements, facts(draft.board())));
     }
 
     /**
@@ -808,6 +816,7 @@ public class PlanService {
                 // Absent where it says nothing, as the contract writes no null.
                 placed.needs().isEmpty() ? null : placed.needs(),
                 placed.critical() ? Boolean.TRUE : null,
+                placed.unestimated() ? Boolean.TRUE : null,
                 issue == null ? null : issue.title(),
                 size == null || !SIZES.contains(size)
                         ? null

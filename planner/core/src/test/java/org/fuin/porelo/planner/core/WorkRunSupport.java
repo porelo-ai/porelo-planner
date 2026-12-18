@@ -2313,7 +2313,9 @@ abstract class WorkRunSupport {
                                                                 i.link(),
                                                                 i.text(),
                                                                 i.worker(),
-                                                                i.risk())
+                                                                i.risk(),
+                                                                i.estimate(),
+                                                                i.minutes())
                                                         // The field Plan stays, or takes the
                                                         // text written; an empty one frees it.
                                                         .withPlan(planOf(writes, i));

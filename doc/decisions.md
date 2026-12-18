@@ -440,6 +440,16 @@ settle by leaving it out. A release is refused while a check is open, by a value
 an exception, so the caller answers each check. Without the homeserver every plan route is refused by the
 installation's own check, so the release adds none of its own.
 
+## A draft's answer carries its plan, placed at each read
+
+The person drafts to see the plan before it runs, so the draft's answer holds the plan itself, its placements included,
+and not a second request: the checks and the picture are then judged on one board, and no window shows the checks of one
+revision beside the picture of another. The planner places it, with the start a release would write and the running
+plan's scheduler, because a window that placed it would promise a picture the release does not keep. It is computed at
+each answer and never kept: the board changes under a draft, and a kept placement would need an event for a change
+nobody made. An open check stops no placement, since the person settles the checks while looking at the picture. A
+reader that needs the checks alone asks for `placements=false`, as a plan is read.
+
 ## A new draft is made by POST, and a release orders its stories one by one
 
 A new draft is made by `POST /projects/{project}/plans`, which answers the id the planner made for it, and not by a

@@ -121,13 +121,17 @@ final class PlanFacts {
         final String id = issue.id();
         final @Nullable Double minutes = minutes(plan.inputs(), issue);
         final List<String> blockers = new ArrayList<>();
+        final boolean draft = plan.state() == PlanState.DRAFT;
         boolean held = plan.inputs().waits().containsKey(id);
         final Set<String> named = new LinkedHashSet<>(issue.blockedBy());
         named.addAll(plan.inputs().blockers().getOrDefault(id, List.of()));
         for (final String blocker : named) {
             if (inPlan.contains(blocker)) {
                 blockers.add(blocker);
-            } else if (board.issue(blocker).map(b -> !closed(board, b)).orElse(false)) {
+            } else if (board.issue(blocker)
+                    .map(b -> !closed(board, b))
+                    // Unknown to the board, it holds a draft's issue, as the draft's check says.
+                    .orElse(draft)) {
                 held = true;
             }
         }
@@ -135,8 +139,12 @@ final class PlanFacts {
             held |= !Boolean.TRUE.equals(wait.done());
         }
         final Instant[] since = new Instant[1];
+        // A draft's issue carries no mark and has no run yet: it counts as its release leaves it,
+        // ordered and not started.
         final PlanSchedule.State state =
-                state(board, issue, run, marked(plan, board, host, issue), since);
+                draft
+                        ? closed(board, issue) ? PlanSchedule.State.DONE : PlanSchedule.State.OPEN
+                        : state(board, issue, run, marked(plan, board, host, issue), since);
         return new PlanSchedule.Item(
                 id,
                 story,

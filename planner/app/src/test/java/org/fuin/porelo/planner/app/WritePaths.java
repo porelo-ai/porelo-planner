@@ -1177,14 +1177,14 @@ final class WritePaths {
                 undriven(
                         "createDraft",
                         "It writes one event to a new plan's log alone, under the record's lock,"
-                                + " reads the board as last read for the draft's checks and asks"
-                                + " no store or tracker."));
+                                + " reads the board as last read for the draft's checks and its"
+                                + " placement and asks no store or tracker."));
         all.add(
                 undriven(
                         "putDraft",
                         "It writes one event to the plan's log alone, under the record's lock, reads"
-                                + " the board as last read for the draft's checks and asks no"
-                                + " store or tracker."));
+                                + " the board as last read for the draft's checks and its placement"
+                                + " and asks no store or tracker."));
         all.add(
                 undriven(
                         "deleteDraft",

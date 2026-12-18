@@ -507,6 +507,7 @@ void main() {
           'settles': ['TAKE_IN', 'LEAVE_OUT'],
         },
       ],
+      'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
     };
     planner.routes['POST /projects/demo/plans'] = () => _Reply(200, draft);
     planner.routes['GET /projects/demo/plans/d1/draft'] = () => _Reply(200, draft);
@@ -609,6 +610,7 @@ void main() {
           'settles': ['SOME_LATER_WAY', 'LEAVE_OUT'],
         },
       ],
+      'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
     });
     expect([for (final check in draft.checks) check.kind], ['NO_PLAN_FIELD', 'NO_ESTIMATE']);
     expect(draft.checks.first.settles, isEmpty, reason: 'settled outside the planner');

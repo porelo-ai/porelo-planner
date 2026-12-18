@@ -27,6 +27,7 @@ import 'plan_draft_view.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_gantt.dart';
+import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
@@ -487,6 +488,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         project: widget.board.project,
         plan: shown,
         board: widget.board.snapshot,
+        now: widget.now,
+        openLink: widget.openLink,
         onGone: () {
           setState(() => _draftShown = null);
           widget.onPlansChanged?.call();
@@ -547,7 +550,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                   ? Stack(
                       children: [
                         Positioned.fill(
-                          child: _PlanList(plan: plan, onOpen: _open),
+                          child: SingleChildScrollView(
+                            key: const Key('plan-list'),
+                            child: PlanList(plan: plan, onOpen: _open),
+                          ),
                         ),
                         if (_story != null) Positioned.fill(child: _panel(theme, box.maxWidth, narrow: true)),
                       ],
@@ -760,69 +766,6 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The plan as a list, for a narrow window: each lane with its placements in time, each a line that opens it.
-class _PlanList extends StatelessWidget {
-  const _PlanList({required this.plan, required this.onOpen});
-
-  final PlanRead plan;
-  final ValueChanged<PlanPlaced> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final built = [for (final p in plan.placements) ?p.end]
-        .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
-    return SingleChildScrollView(
-      key: const Key('plan-list'),
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(plan.name ?? 'Plan ${plan.id}', style: theme.textTheme.titleMedium),
-          if (built != null) Text('all built ${planClock(built)}', style: muted),
-          for (final row in planRows(plan)) ...[
-            const SizedBox(height: 12),
-            Text(row.subLane == null ? row.lane : '${row.lane}, ${row.subLane}', style: theme.textTheme.titleSmall),
-            for (final placed in [
-              ...row.placements,
-            ]..sort((a, b) => (a.start ?? DateTime(0)).compareTo(b.start ?? DateTime(0))))
-              InkWell(
-                key: Key('plan-list ${placed.group}'),
-                onTap: () => onOpen(placed),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(placed.parent == null ? 12 : 28, 4, 0, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        [placed.title, ?placed.issueTitle].join('  '),
-                        style: placed.critical ? const TextStyle(fontWeight: FontWeight.bold) : null,
-                      ),
-                      Text(
-                        [
-                          [
-                            if (placed.start case final start?) planClock(start),
-                            if (placed.end case final end?) planClock(end),
-                          ].join(' – '),
-                          ?placed.size,
-                          ?placed.priority,
-                          if (placed.waits) 'waits',
-                          if (placed.critical) 'critical path',
-                        ].join(' · '),
-                        style: muted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
         ],
       ),
     );

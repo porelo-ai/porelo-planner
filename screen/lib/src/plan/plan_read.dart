@@ -331,14 +331,21 @@ class PlanRead {
 
   /// Reads getPlan's answer.
   factory PlanRead.from(Map<String, dynamic> json) {
-    final placements = _list(json, 'placements', optional: true);
+    final state = _string(json, 'state');
+    final placements = [
+      for (final placement in _list(json, 'placements', optional: true))
+        PlanPlaced.from(_object(placement, 'placements[]')),
+    ];
     return PlanRead(
       id: _string(json, 'id'),
       name: _optional(json, 'name'),
       revision: _int(json, 'revision'),
-      state: _string(json, 'state'),
-      stories: [for (final story in _list(json, 'stories')) PlanStoryEnd.from(_object(story, 'stories[]'))],
-      placements: [for (final placement in placements) PlanPlaced.from(_object(placement, 'placements[]'))],
+      state: state,
+      stories: [
+        for (final story in _list(json, 'stories'))
+          PlanStoryEnd.from(_object(story, 'stories[]'))._shownIn(placements, draft: state == 'DRAFT'),
+      ],
+      placements: placements,
       subAgentsMost: {
         for (final lane in _list(json, 'lanes', optional: true))
           _string(_object(lane, 'lanes[]'), 'lane'):
@@ -359,6 +366,24 @@ class PlanRead {
   }
 
   final String id;
+
+  /// When the last issue with a time ends; null while none has one.
+  DateTime? get built => [
+    for (final placed in placements)
+      if (!placed.untimed) placed.end!,
+  ].fold(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+
+  /// What [built] leaves out, in words that follow it: the issues without a time; null where each has its time.
+  String? get leftOut {
+    final untimed = placements.where((placed) => placed.untimed).length;
+    return untimed == 0 ? null : 'not counting $untimed ${untimed == 1 ? 'issue' : 'issues'} without a time';
+  }
+
+  /// The stories, and issues of no story, with an issue that has no estimate: their ends count only what is estimated.
+  Set<String> get partlyEstimated => {
+    for (final placed in placements)
+      if (placed.unestimated) placed.story,
+  };
 
   /// The plan's name as the person gave it, or null while it has none.
   final String? name;
@@ -440,15 +465,29 @@ class PlanStoryEnd {
   /// The story on the tracker, where the plan names it.
   final Uri? link;
 
-  /// When it is built.
-  final DateTime end;
+  /// When it is built; null while no end is forecast.
+  final DateTime? end;
 
   /// The end the plan promised it when it joined, frozen then; absent before it joined.
   final DateTime? baseline;
 
-  /// This story built at [end].
-  PlanStoryEnd built(DateTime end) =>
-      PlanStoryEnd(story: story, end: end, title: title, link: link, baseline: baseline, alone: alone);
+  /// This story as a plan of [placements] shows it: without an end where the planner answers the plan's own in place of
+  /// a forecast, and in a [draft], which promised nothing yet, without a baseline.
+  PlanStoryEnd _shownIn(List<PlanPlaced> placements, {required bool draft}) {
+    final own = placements.where((placed) => placed.story == story);
+    final estimated = own.where((placed) => !placed.unestimated);
+    final forecast = draft
+        ? estimated.isNotEmpty && estimated.every((placed) => placed.end != null)
+        : own.isEmpty || estimated.isNotEmpty;
+    return PlanStoryEnd(
+      story: story,
+      end: forecast ? end : null,
+      title: title,
+      link: link,
+      baseline: draft ? null : baseline,
+      alone: alone,
+    );
+  }
 }
 
 /// One group's place: its lane (the agent), its sub-lane (the agent's sub-agent), why it stands there and its times.
@@ -468,6 +507,7 @@ class PlanPlaced {
     this.parent,
     this.step,
     this.critical = false,
+    this.unestimated = false,
     this.issueTitle,
     this.size,
     this.priority,
@@ -497,11 +537,8 @@ class PlanPlaced {
       size: _optional(json, 'size'),
       priority: _optional(json, 'priority'),
       link: _link(json),
-      critical: switch (json['critical']) {
-        null => false,
-        final bool critical => critical,
-        _ => throw const FormatException('critical is not true or false'),
-      },
+      critical: _flag(json, 'critical'),
+      unestimated: _flag(json, 'unestimated'),
     );
   }
 
@@ -528,6 +565,9 @@ class PlanPlaced {
 
   /// Whether it is on the critical path.
   final bool critical;
+
+  /// Whether its issue has no estimate: it counts zero minutes, so its times say only when its turn comes.
+  final bool unestimated;
 
   /// The title of its issue, where the plan names it.
   final String? issueTitle;
@@ -562,6 +602,7 @@ class PlanPlaced {
     end: end,
     needs: needs,
     critical: critical ?? this.critical,
+    unestimated: unestimated,
     issueTitle: issueTitle,
     parent: parent,
     step: step,
@@ -584,6 +625,23 @@ class PlanPlaced {
     final short = issue.startsWith('porelo-') ? issue.substring('porelo-'.length) : issue;
     return step == null ? short : '$short · $step';
   }
+
+  /// Whether it has no time to show: none was forecast, or its issue has no estimate and its bar would have no width.
+  bool get untimed => switch ((start, end)) {
+    (final start?, final end?) => unestimated && !end.isAfter(start),
+    _ => true,
+  };
+
+  /// Why it has no time, in short: no estimate, what holds it, or both.
+  String get untimedWords => [
+    if (unestimated) 'no estimate',
+    if (start == null || end == null)
+      switch (reasonCode) {
+        'BLOCKED_BY' => 'waits, no time',
+        'WAITS_AT_GATE' => 'at its gate',
+        _ => unestimated ? null : 'no time yet',
+      },
+  ].nonNulls.join(', ');
 
   /// Whether it waits for something other than its lane.
   bool get waits => !const {'AT_WORK', 'LANE_FREE', 'LANE_BUSY'}.contains(reasonCode);
@@ -621,3 +679,9 @@ int _int(Map<String, dynamic> json, String name) =>
 
 DateTime _time(Map<String, dynamic> json, String name) =>
     DateTime.tryParse(_string(json, name))?.toUtc() ?? (throw FormatException('$name is not a time'));
+
+bool _flag(Map<String, dynamic> json, String name) => switch (json[name]) {
+  null => false,
+  final bool flag => flag,
+  _ => throw FormatException('$name is not true or false'),
+};

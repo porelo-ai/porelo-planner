@@ -401,13 +401,19 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     return read;
   }
 
-  /// [draft] as getDraft answers it, with its open checks on [project]'s board.
+  /// [draft] as getDraft answers it, with its open checks on [project]'s board and its plan placed on it.
   Map<String, dynamic> _draftAnswer(String project, Map<String, dynamic> draft) => {
     'id': draft['id'],
     'name': ?draft['name'],
     'revision': draft['revision'],
     'issues': draft['issues'],
     'checks': _draftChecks(project, draft),
+    'plan': {
+      ..._placed(project, draft['id'] as String, [
+        for (final issue in (draft['issues'] as List).cast<Map<String, dynamic>>()) PlanDraftIssue.from(issue),
+      ], draft['revision'] as int),
+      'state': 'DRAFT',
+    },
   };
 
   /// The board's issues of [project] by their ids, each with the story that holds it, or none.
@@ -504,9 +510,10 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
     return checks;
   }
 
-  /// [issues] placed as the planner places a released draft before an analysis: each issue of the board on the lane
-  /// of its repository's agent, one after the other from the project's plan's start, for its size's rough minutes,
-  /// marked as not analyzed.
+  /// [issues] placed as the planner places a draft, released or not, before an analysis: each open issue of the board
+  /// on the lane of its repository's agent, after what it waits for, one after the other from the project's plan's
+  /// start, for its size's rough minutes, marked as not analyzed. One without a size counts as not estimated, for zero
+  /// minutes; one that waits on an open issue not among [issues] has no time, nor has what waits for it.
   Map<String, dynamic> _placed(String project, String id, List<PlanDraftIssue> issues, int revision) {
     final current = board(project);
     final found = _boardIssues(project);
@@ -523,28 +530,70 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
         DateTime.utc(2026, 1, 1, 8);
     final free = <String, DateTime>{};
     final placements = <Map<String, dynamic>>[];
-    final ends = <String, (DateTime, Map<String, dynamic>)>{};
-    for (final each in issues) {
+    final bound = begin.add(const Duration(hours: 12));
+    final closed = {
+      for (final state in (current['states'] as List? ?? const []).cast<Map<String, dynamic>>())
+        if (state['kind'] == 'CLOSED') state['name'] as String,
+    };
+    bool open(String id) => !closed.contains(found[id]?.$2['state']);
+    final placed = [
+      for (final each in issues)
+        if (found.containsKey(each.issue) && open(each.issue)) each,
+    ];
+    final groups = {
+      for (final each in placed) each.issue: each.story == null ? each.issue : '${each.story}:${each.issue}',
+    };
+    List<String> waitsFor(String id) => [
+      for (final by in (found[id]!.$2['blockedBy'] as List? ?? const []).cast<String>())
+        if (open(by)) by,
+    ];
+    String laneFor(String repository) =>
+        laneOf[repository] ??
+        repository.replaceFirst('porelo-', '').replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase());
+
+    // Each issue's start and end, after what it waits for; one that waits on what has none gets none.
+    final times = <String, (DateTime, DateTime)>{};
+    for (var left = [for (final each in placed) each.issue]; left.isNotEmpty;) {
+      final next = left.where((id) => waitsFor(id).every(times.containsKey)).firstOrNull;
+      if (next == null) break;
+      final lane = laneFor(found[next]!.$2['repository'] as String? ?? 'porelo');
+      final start = [
+        free[lane] ?? begin,
+        for (final by in waitsFor(next)) times[by]!.$2,
+      ].reduce((a, b) => b.isAfter(a) ? b : a);
+      final size = found[next]!.$2['size'];
+      final end = start.add(Duration(minutes: size == null ? 0 : _roughMinutes(size)));
+      times[next] = (start, end);
+      free[lane] = end;
+      left = [
+        for (final id in left)
+          if (id != next) id,
+      ];
+    }
+    final ends = <String, (DateTime?, Map<String, dynamic>)>{};
+    for (final each in placed) {
       final id = each.issue;
-      final issue = found[id]?.$2;
-      if (issue == null) continue;
+      final issue = found[id]!.$2;
       final story = each.story;
       final repository = issue['repository'] as String? ?? 'porelo';
-      final lane =
-          laneOf[repository] ??
-          repository.replaceFirst('porelo-', '').replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase());
-      final start = free[lane] ?? begin;
-      final end = start.add(Duration(minutes: _roughMinutes(issue['size'])));
-      free[lane] = end;
+      final time = times[id];
+      final estimated = issue['size'] != null;
+      final needs = [for (final by in waitsFor(id)) ?groups[by]];
       placements.add({
-        'group': story == null ? id : '$story:$id',
-        'lane': lane,
+        'group': groups[id],
+        'lane': laneFor(repository),
         'repository': repository,
         'kind': 'GROUP',
         'order': placements.length,
-        'reason': {'code': 'NOT_ANALYZED', 'text': 'Not analyzed yet: its length is its size\'s rough minutes. $id.'},
-        'start': start.toIso8601String(),
-        'end': end.toIso8601String(),
+        'reason': time == null
+            ? {'code': 'BLOCKED_BY', 'text': 'Waits until its blocker or wait is done.'}
+            : !estimated
+            ? {'code': 'UNESTIMATED', 'text': 'Its issues have no estimate, so it counts zero minutes.'}
+            : {'code': 'NOT_ANALYZED', 'text': 'Not analyzed yet: its length is its size\'s rough minutes. $id.'},
+        if (!estimated) 'unestimated': true,
+        if (needs.isNotEmpty) 'needs': needs,
+        'start': ?time?.$1.toIso8601String(),
+        'end': ?time?.$2.toIso8601String(),
         if (issue['title'] case final String title) 'title': title,
         if (issue['size'] case final String size) 'size': size,
         if (issue['priority'] case final String priority) 'priority': priority,
@@ -556,7 +605,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
           known?.$2 ??
           {
             if (story == null) 'issue': id else 'story': story,
-            'baseline': null,
+            'baseline': {'at': begin.toIso8601String(), 'end': bound.toIso8601String()},
             'milestones': const <String>[],
             if (story == null)
               if (issue['title'] case final String title) 'title': title,
@@ -565,14 +614,19 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
                 if (each['id'] == story)
                   if (each['title'] case final String title) 'title': title,
           };
-      ends[owner] = (known == null || end.isAfter(known.$1) ? end : known.$1, entry);
+      // A story with nothing timed and estimated keeps the plan's end as its own, as the planner answers it.
+      final end = time == null ? bound : (estimated ? time.$2 : null);
+      final last = [?known?.$1, ?end].fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+      ends[owner] = (last, entry);
     }
     return {
       'id': id,
       'state': 'RUNNING',
       'revision': revision,
+      'bounds': {'end': bound.toIso8601String(), 'tokens': 600000000},
+      'held': const <Object>[],
       'stories': [
-        for (final (end, entry) in ends.values) {...entry, 'endByEstimates': end.toIso8601String()},
+        for (final (end, entry) in ends.values) {...entry, 'endByEstimates': (end ?? bound).toIso8601String()},
       ],
       'placements': placements,
     };

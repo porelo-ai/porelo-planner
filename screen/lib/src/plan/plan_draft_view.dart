@@ -1,8 +1,8 @@
-/// A plan's draft, by its id, as the planner's draft routes answer it: its issues by story, with a group for the
-/// issues of no story, each open check with the ways the planner names to settle it, and the release into a plan of
-/// its own with what became of each story's order.
+/// A plan's draft, by its id, as the planner's draft routes answer it: each open check with the ways the planner names
+/// to settle it, the plan's picture as the planner placed it, an empty one too, its issues by story, with a group for
+/// the issues of no story, and the release into a plan of its own with what became of each story's order.
 ///
-/// The view computes no check: each change the person makes - issues added through the picker, a story or an issue
+/// The view computes no check and no placement: each change the person makes - issues added through the picker, a story or an issue
 /// removed, a check settled by taking the issue it names in or leaving the checked one out - is sent to the planner
 /// as the draft's issues, and the draft it answers is shown. Nothing of a draft runs, and removing an issue from it
 /// leaves the board and the tracker as they are.
@@ -13,8 +13,11 @@ import 'package:flutter/material.dart';
 import '../client.dart';
 import '../models.dart';
 import 'plan_draft.dart';
+import 'plan_gantt.dart';
+import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
+import 'plan_view.dart';
 
 /// The draft [plan] of [project], read and changed through [source].
 class PlanDraftView extends StatefulWidget {
@@ -24,6 +27,8 @@ class PlanDraftView extends StatefulWidget {
     required this.project,
     required this.plan,
     this.board,
+    this.now,
+    this.openLink,
     this.onGone,
     this.onShowPlan,
   });
@@ -36,6 +41,12 @@ class PlanDraftView extends StatefulWidget {
 
   /// The board the picker offers issues of and the issues' titles, states and dependencies are read from.
   final PlanningSnapshot? board;
+
+  /// The time the picture's now line marks; the clock's when absent.
+  final DateTime Function()? now;
+
+  /// Opens a story's or an issue's page on the tracker; without it no link is offered.
+  final Future<void> Function(Uri link)? openLink;
 
   /// Called when the planner answers that [plan] is no draft, or none it keeps, and after the person deleted it.
   final VoidCallback? onGone;
@@ -300,6 +311,13 @@ class _PlanDraftViewState extends State<PlanDraftView> {
         },
       );
     }
+    return LayoutBuilder(
+      builder: (context, box) => _page(theme, muted, draft, narrow: box.maxWidth < PlanningPlanView.narrow),
+    );
+  }
+
+  /// The draft's page; a [narrow] one lists the placed issues instead of drawing them.
+  Widget _page(ThemeData theme, TextStyle? muted, PlanDraft draft, {required bool narrow}) {
     final released = _released;
     return SingleChildScrollView(
       key: const Key('plan-draft-view'),
@@ -377,6 +395,13 @@ class _PlanDraftViewState extends State<PlanDraftView> {
               Text('Open checks', style: theme.textTheme.titleSmall),
               for (final check in draft.checks) _check(theme, check),
             ],
+            const SizedBox(height: 16),
+            Text('The plan as a release now would start it', style: theme.textTheme.titleSmall),
+            // Read only: the planner takes an order, inputs and a name of a running plan alone.
+            if (narrow)
+              PlanList(plan: draft.plan)
+            else
+              PlanGantt(plan: draft.plan, now: (widget.now ?? () => DateTime.now().toUtc())(), onLink: widget.openLink),
             const SizedBox(height: 16),
             Text('Issues', style: theme.textTheme.titleSmall),
             if (draft.issues.isEmpty)

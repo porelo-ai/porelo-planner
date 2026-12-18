@@ -190,6 +190,65 @@ class PlanDraftHttpTest {
     }
 
     @Test
+    void aDraftIsAnsweredWithItsPlanPlacedEmptyOrNotAndEachChangeWithTheNewOne() throws Exception {
+        // Harm: the window shows no picture of a draft, or the one of another revision, or shows a
+        // time for an issue nobody estimated.
+        final JsonNode empty = json(create("{\"issues\":[]}"), 200);
+
+        final JsonNode none = empty.path("plan");
+        assertThat(none.path("state").asString()).as("a draft's plan").isEqualTo("DRAFT");
+        assertThat(none.path("stories").isArray()).as("stories named").isTrue();
+        assertThat(none.path("stories")).as("no story").isEmpty();
+        assertThat(none.path("placements").isArray()).as("placements always named").isTrue();
+        assertThat(none.path("placements")).as("no placement").isEmpty();
+
+        final String id = empty.path("id").asString();
+        final JsonNode set =
+                json(
+                        putDraft(
+                                id,
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA4\",\"story\":\"ST4\"}],"
+                                        + "\"seen\":{\"revision\":"
+                                        + empty.path("revision").asLong()
+                                        + "}}"),
+                        200);
+
+        final JsonNode plan = set.path("plan");
+        assertThat(plan.path("id").asString()).as("the draft's id").isEqualTo(id);
+        assertThat(plan.path("revision").asLong())
+                .as("the revision the change made")
+                .isEqualTo(set.path("revision").asLong());
+        assertThat(set.path("checks").get(0).path("kind").asString())
+                .as("the open check stops no picture")
+                .isEqualTo("NO_ESTIMATE");
+        final Map<String, JsonNode> placed = new java.util.LinkedHashMap<>();
+        plan.path("placements").forEach(each -> placed.put(each.path("group").asString(), each));
+        assertThat(placed.keySet())
+                .as("both issues placed")
+                .containsExactlyInAnyOrder("ST1:AA1", "ST4:AA4");
+        assertThat(placed.get("ST1:AA1").path("title").asString())
+                .as("with its title")
+                .isEqualTo("Issue AA1");
+        assertThat(placed.get("ST1:AA1").has("start")).as("with its time").isTrue();
+        assertThat(placed.get("ST1:AA1").has("unestimated")).as("absent for AA1").isFalse();
+        assertThat(placed.get("ST4:AA4").path("unestimated").asBoolean(false))
+                .as("AA4 marked")
+                .isTrue();
+        assertThat(
+                        json(read(PLANS + "/" + id + "/draft"), 200)
+                                .path("plan")
+                                .path("placements")
+                                .size())
+                .as("read again")
+                .isEqualTo(2);
+        final JsonNode brief = json(read(PLANS + "/" + id + "/draft?placements=false"), 200);
+        assertThat(brief.path("plan").has("placements")).as("left out when asked").isFalse();
+        assertThat(brief.path("checks")).as("its checks stay").hasSize(1);
+        assertThat(kinds(id)).as("no event but the two changes").hasSize(2);
+    }
+
+    @Test
     void aDraftNamesAnIssueARunningPlanHoldsAndHowItIsSettled() throws Exception {
         // Harm: a released plan takes an issue another plan works, so two tasks build it.
         final String running = released(ONE);

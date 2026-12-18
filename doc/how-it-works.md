@@ -230,11 +230,15 @@ baselines and forecasts are kept per story, and per issue of no story.
   estimate, a dependency not done that neither the draft nor a running plan holds (settled by taking it in or leaving
   the issue out, nothing else), and an issue another running plan of the project holds (settled only by leaving it out);
   a sub-issue counts as held with its parent, and an issue as held with an open sub-issue of it, which the draft's plan
-  would place as its step. The release is refused as DraftEmpty for a draft of no issue, and as DraftNotReady with the
-  open checks while one is open; neither changes anything. Otherwise it is one PLAN_STARTED under the draft's own id
-  that names the whole scope and the work rules' bounds from the release on, never a SCOPE_CHANGED: the released plan
-  keeps the draft's name and never joins another plan. A plan that is no longer a draft is not released again. A
-  DRAFT_CHANGED changes nothing of a plan that is no draft.
+  would place as its step. A draft's answer also carries its plan as a release now would start it: the start the release
+  would write is folded over a copy and placed by the running plan's scheduler, on the one board the checks are judged
+  on. An open issue of a draft counts as ready to start; an open check stops no placement, and an issue that waits for
+  one outside the draft, on the board or not, has no time. Nothing is written for it. The release is refused as
+  DraftEmpty for a draft of no issue, and as DraftNotReady with the open checks while one is open; neither changes
+  anything. Otherwise it is one PLAN_STARTED under the draft's own id that names the whole scope and the work rules'
+  bounds from the release on, never a SCOPE_CHANGED: the released plan keeps the draft's name and never joins another
+  plan. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
+  draft.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
   id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last

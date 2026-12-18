@@ -373,7 +373,17 @@ class _PlanGanttState extends State<PlanGantt> {
   final List<_Change> _undo = [];
 
   static List<String> _ranked(PlanRead plan) => [
-    for (final story in [...plan.stories]..sort((a, b) => a.end.compareTo(b.end))) story.story,
+    for (final story
+        in [...plan.stories]..sort(
+          (a, b) => switch ((a.end, b.end)) {
+            (final a?, final b?) => a.compareTo(b),
+            // One without a forecast end stands last.
+            (null, null) => 0,
+            (null, _) => 1,
+            (_, null) => -1,
+          },
+        ))
+      story.story,
   ];
 
   static List<String> _lanesOf(PlanRead plan, List<String> known) => [
@@ -396,6 +406,15 @@ class _PlanGanttState extends State<PlanGantt> {
       _lanes = _lanesOf(widget.plan, _lanes);
       // A plan read again carries the name the planner keeps, the person's own rename included.
       _renamed = null;
+      // A story the plan no longer holds would dim every bar, and a tip would name what is gone.
+      final stories = {for (final story in widget.plan.stories) story.story};
+      final groups = {for (final placed in widget.plan.placements) placed.group};
+      if (!stories.contains(_story)) _story = null;
+      _hovered = switch (_hovered) {
+        _BarHit(:final placed) || _WaitHit(:final placed) when !groups.contains(placed.group) => null,
+        _StoryHit(:final story) when !stories.contains(story.story) => null,
+        final hit => hit,
+      };
     }
   }
 
@@ -755,35 +774,48 @@ class _PlanGanttState extends State<PlanGantt> {
         );
         final total = constraints.maxHeight.isFinite ? constraints.maxHeight : 1000.0;
         final stories = _storiesHeight.clamp(60.0, math.max(60.0, total - 160)).toDouble();
-        final plan = ListView(
-          children: [
-            _summary(theme),
-            _toolbar(theme, viewport),
-            if (_orderRefused case final refused?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                child: Text(
-                  refused,
-                  key: const Key('plan-order-refused'),
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-                ),
+        // A page that scrolls gives no height: the plan is then as tall as it needs and the page scrolls it.
+        final bounded = constraints.maxHeight.isFinite;
+        final parts = <Widget>[
+          _summary(theme),
+          _toolbar(theme, viewport),
+          if (_orderRefused case final refused?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+              child: Text(
+                refused,
+                key: const Key('plan-order-refused'),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
               ),
-            const Divider(height: 1),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _labels(theme, rows, height),
-                Container(width: 1, height: height, color: theme.dividerColor),
-                Expanded(child: _chart(theme, layout, height, viewport)),
-              ],
             ),
-            const Divider(height: 1),
-            _legend(theme),
-          ],
-        );
+          const Divider(height: 1),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _labels(theme, rows, height),
+              Container(width: 1, height: height, color: theme.dividerColor),
+              Expanded(child: _chart(theme, layout, height, viewport)),
+            ],
+          ),
+          if (_plan.placements.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Text(
+                'Nothing is placed in this plan yet.',
+                key: const Key('plan-empty'),
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          const Divider(height: 1),
+          _legend(theme),
+        ];
         return Column(
+          mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            Expanded(child: plan),
+            if (bounded)
+              Expanded(child: ListView(children: parts))
+            else
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: parts),
             if (_details) ...[
               _splitter(theme, total),
               SizedBox(
@@ -791,7 +823,7 @@ class _PlanGanttState extends State<PlanGantt> {
                 child: SingleChildScrollView(child: _storiesTable(theme)),
               ),
             ],
-            if (_events) ...[
+            if (_events && widget.events != null) ...[
               _eventsSplitter(theme, total),
               SizedBox(
                 key: const Key('plan-events'),
@@ -899,7 +931,8 @@ class _PlanGanttState extends State<PlanGantt> {
         _check('plan-show-critical', 'Critical path', _critical, (on) => setState(() => _critical = on)),
         _check('plan-show-timeline', 'Story timeline', _timeline, (on) => setState(() => _timeline = on)),
         _check('plan-show-details', 'Story details', _details, (on) => setState(() => _details = on)),
-        _check('plan-show-events', 'Plan events', _events, (on) => setState(() => _events = on)),
+        if (widget.events != null)
+          _check('plan-show-events', 'Plan events', _events, (on) => setState(() => _events = on)),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -953,10 +986,8 @@ class _PlanGanttState extends State<PlanGantt> {
     ],
   );
 
-  static DateTime? _later(DateTime? a, DateTime b) => a == null || b.isAfter(a) ? b : a;
-
   Widget _summary(ThemeData theme) {
-    final built = [for (final p in _plan.placements) ?p.end].fold<DateTime?>(null, _later);
+    final built = _plan.built;
     final steps = _plan.placements.where((p) => p.critical).length;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     // When the plan is built: its last issue's end, and how many issues set that end.
@@ -968,7 +999,8 @@ class _PlanGanttState extends State<PlanGantt> {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _name(theme),
+          // A draft's page names it above.
+          if (_plan.state != 'DRAFT') _name(theme),
           // New stories or issues in the plan, or a running analysis: the plan is analyzed anew by every agent with
           // a lane before its times hold.
           if (widget.onAnalyze != null && (_unanalyzed.isNotEmpty || _analyzing)) ...[
@@ -991,7 +1023,7 @@ class _PlanGanttState extends State<PlanGantt> {
           ],
           Text(
             [
-              if (built != null) 'all built ${planClock(built)}',
+              if (built != null) ['all built ${planClock(built)}', ?_plan.leftOut].join(', '),
               'critical path: $steps ${steps == 1 ? 'issue' : 'issues'}',
             ].join(' · '),
             key: const Key('plan-summary'),
@@ -1302,7 +1334,7 @@ class _PlanGanttState extends State<PlanGantt> {
           .copyWith(dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad}),
       child: Scrollbar(
         controller: _across,
-        thumbVisibility: _zoom > 1,
+        thumbVisibility: layout.width > viewport,
         child: SingleChildScrollView(
           controller: _across,
           scrollDirection: Axis.horizontal,
@@ -1310,7 +1342,9 @@ class _PlanGanttState extends State<PlanGantt> {
             onHover: (event) => _hover(layout.hitAt(event.localPosition), event.localPosition),
             onExit: (_) => _hover(null, Offset.zero),
             cursor: switch (_hovered) {
-              _BarHit() => widget.onOrder == null ? SystemMouseCursors.click : SystemMouseCursors.grab,
+              _BarHit() when widget.onOrder != null => SystemMouseCursors.grab,
+              _BarHit() when widget.onOpen == null => MouseCursor.defer,
+              _BarHit() => SystemMouseCursors.click,
               _StoryHit() => SystemMouseCursors.click,
               _ => MouseCursor.defer,
             },
@@ -1375,6 +1409,17 @@ class _PlanGanttState extends State<PlanGantt> {
                         unanalyzed: _unanalyzed,
                       ),
                     ),
+                    for (final (placed, rect) in layout.untimed)
+                      Positioned.fromRect(
+                        rect: rect,
+                        child: IgnorePointer(
+                          child: _UntimedMark(
+                            placed,
+                            color: _laneColor(placed.lane),
+                            shown: _story == null || _story == placed.story,
+                          ),
+                        ),
+                      ),
                     if (_dragged case final placed?) ..._ghostOf(theme, layout, placed),
                     // Where the marks a pointer reads stand, for the window's tests and its readers.
                     for (final (story, rect) in layout.marks)
@@ -1454,7 +1499,11 @@ class _PlanGanttState extends State<PlanGantt> {
         late: _late[placed.group],
       ),
       _WaitHit(:final placed, :final from, :final until) => _WaitFacts(placed, from, until, _plan.placements),
-      _StoryHit(:final story) => _StoryFacts(story, _shifts[story.story]),
+      _StoryHit(:final story) => _StoryFacts(
+        story,
+        _shifts[story.story],
+        partly: _plan.partlyEstimated.contains(story.story),
+      ),
     };
     return Positioned(
       left: left,
@@ -1512,6 +1561,11 @@ class _PlanGanttState extends State<PlanGantt> {
             'critical path',
           ),
           entry(CustomPaint(size: const Size(18, 10), painter: _HatchSwatch()), 'lane waits (dependency)'),
+          if (_plan.leftOut != null)
+            entry(
+              CustomPaint(size: const Size(18, 10), painter: _UntimedPainter(_storyColors.first)),
+              'no time (the mark says why)',
+            ),
           entry(
             CustomPaint(size: const Size(24, 10), painter: _LineSwatch(dashed: true)),
             'needs a sub-issue (early delivery)',
@@ -1675,12 +1729,16 @@ class _PlanGanttState extends State<PlanGantt> {
                             const Text(''),
                             const Text(''),
                             // A story's duration: from its first issue's start to its last one's end.
-                            Text(start == null ? '–' : _duration(end.end.difference(start))),
+                            Text(start == null || end.end == null ? '–' : _duration(end.end!.difference(start))),
                             // Issues alone; a sub-issue's step is a part of its issue.
                             Text('${issues[story]?.where((p) => p.parent == null).length ?? 0}'),
                             Text(clock(start)),
-                            Text(planClock(end.end)),
-                            const Text(''),
+                            Text(clock(end.end)),
+                            Text(
+                              end.end != null && _plan.partlyEstimated.contains(story) ? 'partly estimated' : '',
+                              style: muted,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ];
                         }(),
                       ),
@@ -1725,18 +1783,17 @@ class _PlanGanttState extends State<PlanGantt> {
                             [
                               Text(placed.parent == null ? placed.size ?? '–' : ''),
                               Text(placed.priority ?? '–'),
-                              Text(
-                                placed.start != null && placed.end != null
-                                    ? _duration(placed.end!.difference(placed.start!))
-                                    : '–',
-                              ),
+                              Text(!placed.untimed ? _duration(placed.end!.difference(placed.start!)) : '–'),
                               const Text(''),
-                              Text(clock(placed.start)),
-                              Text(clock(placed.end)),
+                              Text(clock(placed.untimed ? null : placed.start)),
+                              Text(clock(placed.untimed ? null : placed.end)),
                               Text(
                                 [
                                   placed.subLane == null ? placed.lane : '${placed.lane}, ${placed.subLane}',
-                                  if (placed.waits) 'waits for ${_needsOf(placed)}',
+                                  if (placed.untimed)
+                                    placed.untimedWords
+                                  else if (placed.waits)
+                                    'waits for ${_needsOf(placed)}',
                                   if (placed.critical) 'critical path',
                                 ].join(' · '),
                                 style: muted,
@@ -1946,6 +2003,10 @@ class PlanPlacedFacts extends StatelessWidget {
         if (placed.size != null || placed.priority != null)
           Text(['Size ${placed.size ?? '–'}', 'priority ${placed.priority ?? '–'}'].join(' · ')),
         Text(storyWords),
+        if (placed.untimed) ...[
+          Text('No time: ${placed.untimedWords}', style: style.copyWith(fontWeight: FontWeight.bold)),
+          if (placed.start == null || placed.end == null) Text(placed.reasonText),
+        ],
         if (placed.critical) Text('On the critical path', style: style.copyWith(fontWeight: FontWeight.bold)),
         if (late case final late?)
           Text(
@@ -1980,8 +2041,75 @@ class _WaitFacts extends StatelessWidget {
   );
 }
 
+/// The mark of an issue without a time: hatched in its lane, with its number and why it has none.
+class _UntimedMark extends StatelessWidget {
+  const _UntimedMark(this.placed, {required this.color, required this.shown});
+
+  final PlanPlaced placed;
+  final Color color;
+
+  /// Whether it is drawn in full; another story chosen lets it step back.
+  final bool shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
+      fontSize: 10,
+      height: 1.2,
+      color: theme.colorScheme.onSurface,
+    );
+    Widget line(String words, TextStyle style) =>
+        Text(words, style: style, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling);
+    return Opacity(
+      key: Key('plan-untimed ${placed.group}'),
+      opacity: shown ? 1 : 0.18,
+      child: CustomPaint(
+        painter: _UntimedPainter(color),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              line(placed.title, style.copyWith(fontWeight: FontWeight.bold)),
+              line(placed.untimedWords, style),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The ground of the mark of an issue without a time: hatched and edged in its lane's color, so it never reads as a bar.
+class _UntimedPainter extends CustomPainter {
+  _UntimedPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    _hatched(canvas, rect, color.withValues(alpha: 0.18));
+    canvas.drawRect(
+      rect.deflate(0.75),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_UntimedPainter old) => old.color != color;
+}
+
 class _StoryFacts extends StatelessWidget {
-  const _StoryFacts(this.story, this.shift);
+  const _StoryFacts(this.story, this.shift, {required this.partly});
+
+  /// Whether an issue of it has no estimate.
+  final bool partly;
 
   final PlanStoryEnd story;
 
@@ -1995,7 +2123,11 @@ class _StoryFacts extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Built: ${planClock(story.end)}', style: style.copyWith(fontWeight: FontWeight.bold)),
+        Text(switch (story.end) {
+          final end? => 'Built: ${planClock(end)}',
+          null => 'No end forecast',
+        }, style: style.copyWith(fontWeight: FontWeight.bold)),
+        if (partly && story.end != null) const Text('The end counts only what is estimated.'),
         Text([story.short, ?story.title].join(' ')),
         if (shift case final shift?) ...[
           Text('Planned when it joined: ${planClock(shift.baseline)}'),
@@ -2013,13 +2145,15 @@ class _StoryFacts extends StatelessWidget {
   }
 }
 
-/// Where everything of the chart stands for a chart [width] wide.
+/// Where everything of the chart stands for a time axis [span] wide.
 class _GanttLayout {
-  _GanttLayout(this.plan, this.rows, this.now, this.width, this.order, this.line, this.shown, this.scroll) {
+  _GanttLayout(this.plan, this.rows, this.now, this.span, this.order, this.line, this.shown, this.scroll) {
     final times = [
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
-      for (final story in plan.stories) ...[story.end, ?story.baseline],
+      for (final story in plan.stories) ...[?story.end, ?story.baseline],
       now,
+      // Where nothing has a time, the axis shows a working day, not the minutes left of this hour.
+      if (plan.placements.every((placed) => placed.untimed)) now.add(const Duration(hours: 8)),
     ];
     final first = times.reduce((a, b) => a.isBefore(b) ? a : b);
     final last = times.reduce((a, b) => a.isAfter(b) ? a : b);
@@ -2033,7 +2167,7 @@ class _GanttLayout {
       for (final placed in row.placements) {
         final start = placed.start;
         final end = placed.end;
-        if (start == null || end == null) continue;
+        if (placed.untimed || start == null || end == null) continue;
         final left = x(start);
         final right = x(end);
         // A gap on each side, so two bars one after the other stand apart.
@@ -2048,11 +2182,20 @@ class _GanttLayout {
         }
         laneFree = end;
       }
+      // What has no time stands after the row's last bar, one after the other, where it covers none.
+      var left = laneFree == null ? x(planStart) : x(laneFree) + 4;
+      for (final placed in row.placements.where((placed) => placed.untimed)) {
+        final rect = Rect.fromLTWH(left, top + 5, untimedWidth, PlanGantt.rowHeight - 10);
+        untimed.add((placed, rect));
+        barOf[placed] = rect;
+        left = rect.right + 4;
+        width = math.max(width, left + 4);
+      }
     }
     for (final story in line == 0 ? const <PlanStoryEnd>[] : plan.stories) {
       final y = storyY(story.story);
       if (!inTimeline(y)) continue;
-      final ends = [x(story.end), if (story.baseline case final baseline?) x(baseline)];
+      final ends = [x(story.end ?? planStart), if (story.baseline case final baseline?) x(baseline)];
       marks.add((
         story,
         Rect.fromLTRB(ends.reduce(math.min) - 8, y - line / 2, ends.reduce(math.max) + 8, y + line / 2),
@@ -2090,16 +2233,28 @@ class _GanttLayout {
   final PlanRead plan;
   final List<PlanRow> rows;
   final DateTime now;
-  final double width;
+
+  /// The width of the time axis.
+  final double span;
+
+  /// The chart's width: its time axis, and past it the marks of issues without a time that need more room.
+  late double width = span;
+
+  /// The width of the mark of an issue without a time.
+  static const double untimedWidth = 132;
+
   late final DateTime planStart;
   late final DateTime from;
   late final DateTime until;
   final List<(PlanPlaced, Rect)> bars = [];
+
+  /// The marks of the issues without a time.
+  final List<(PlanPlaced, Rect)> untimed = [];
   final Map<PlanPlaced, Rect> barOf = {};
   final List<(PlanPlaced, DateTime, DateTime, Rect)> waits = [];
   final List<(PlanStoryEnd, Rect)> marks = [];
 
-  double x(DateTime at) => 4 + (width - 12) * at.difference(from).inSeconds / until.difference(from).inSeconds;
+  double x(DateTime at) => 4 + (span - 12) * at.difference(from).inSeconds / until.difference(from).inSeconds;
 
   double rowTop(int index) => header + index * PlanGantt.rowHeight;
 
@@ -2109,7 +2264,7 @@ class _GanttLayout {
   }
 
   _Hit? hitAt(Offset point) {
-    for (final (placed, rect) in bars) {
+    for (final (placed, rect) in [...bars, ...untimed]) {
       if (rect.inflate(1).contains(point)) return _BarHit(placed);
     }
     for (final (placed, from, until, rect) in waits) {
@@ -2210,7 +2365,17 @@ class _ChartPainter extends CustomPainter {
     for (final end in timeline) {
       final y = layout.storyY(end.story);
       final alpha = shown(end.story);
-      final built = layout.x(end.end);
+      final ends = end.end;
+      if (ends == null) {
+        _text(
+          canvas,
+          '${end.short}  no end forecast',
+          Offset(layout.x(layout.planStart) + 10, y - 7),
+          small.copyWith(fontSize: 10, color: muted.withValues(alpha: alpha)),
+        );
+        continue;
+      }
+      final built = layout.x(ends);
       var after = built;
       // The end the plan promised when the story joined: a hollow mark, joined to the built one by a line colored
       // for late or early.
@@ -2263,8 +2428,10 @@ class _ChartPainter extends CustomPainter {
     // What each group needs, as a curve from the needed group's end to the group's start: dashed where the needed
     // group is a sub-issue (an early delivery), solid for a whole issue; blue and heavier on the critical path.
     if (needs) {
-      final byGroup = {for (final (placed, rect) in layout.bars) placed.group: (placed, rect)};
-      for (final (placed, rect) in layout.bars) {
+      final byGroup = {
+        for (final (placed, rect) in [...layout.bars, ...layout.untimed]) placed.group: (placed, rect),
+      };
+      for (final (placed, rect) in [...layout.bars, ...layout.untimed]) {
         for (final need in placed.needs) {
           final (source, from) = byGroup[need] ?? (null, null);
           if (source == null || from == null) continue;

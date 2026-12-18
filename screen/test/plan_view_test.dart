@@ -126,7 +126,7 @@ void main() {
     await tester.tap(find.byKey(const Key('plan-show-details')));
     await settle(tester);
     final before = PlanRead.from(_plan());
-    final first = ([...before.stories]..sort((a, b) => a.end.compareTo(b.end))).first.story;
+    final first = ([...before.stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
     final reads = source.planReads;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -151,7 +151,7 @@ void main() {
     await settle(tester);
     // Another writer moved the plan on since the view read it.
     source.plans['demo']!['revision'] = (source.plans['demo']!['revision'] as int) + 5;
-    final first = ([...PlanRead.from(_plan()).stories]..sort((a, b) => a.end.compareTo(b.end))).first.story;
+    final first = ([...PlanRead.from(_plan()).stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
     final reads = source.planReads;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -424,6 +424,127 @@ void main() {
       await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
       await settle(tester);
       expect(find.byKey(const Key('plan-pick-story no story')), findsOneWidget, reason: 'B900 of the ended plan');
+    });
+
+    // Harm: the person drafts blind: no picture of the plan before its release, an issue added missing from it, or
+    // drawn in another agent's lane.
+    testWidgets('a draft shows the plan\'s picture, empty first, then each issue added in its agent\'s lane', (
+      tester,
+    ) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const []);
+      await _show(tester, board, at: at, plan: draft.id);
+      expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the picture of a draft of no issue');
+      expect(find.byKey(const Key('plan-empty')), findsOneWidget);
+      for (final (issue, story) in [('B871', 'ST296'), ('F444', 'ST292')]) {
+        await tester.tap(find.byKey(const Key('plan-draft-add')));
+        await settle(tester);
+        await _pickIssue(tester, issue, story);
+        await tester.tap(find.byKey(const Key('plan-pick-add')));
+        await _answered(tester);
+      }
+      expect(find.byKey(const Key('plan-empty')), findsNothing);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      for (final (lane, title) in [
+        ('Porelo', board.snapshot!.stories.expand((s) => s.issues).firstWhere((i) => i.id == 'B871').title),
+        ('Frontend', board.snapshot!.stories.expand((s) => s.issues).firstWhere((i) => i.id == 'F444').title),
+      ]) {
+        final chart = tester.getTopLeft(find.byKey(const Key('plan-gantt')));
+        await mouse.moveTo(Offset(chart.dx + 10, tester.getCenter(find.text(lane)).dy));
+        await settle(tester);
+        final tip = find.byKey(const Key('plan-tip'));
+        expect(
+          find.descendant(of: tip, matching: find.text(title)),
+          findsOneWidget,
+          reason: 'the bar in $lane',
+        );
+      }
+    });
+
+    // Harm: an issue without a time is missing from the picture, so the person releases or drops it unseen, or reads a
+    // time for it that nobody estimated; or the draft can be dragged as a running plan, which the planner refuses.
+    testWidgets('an issue without an estimate and one waiting outside the draft stand in their lanes with why', (
+      tester,
+    ) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [
+        PlanDraftIssue(issue: 'B871', story: 'ST296'),
+        PlanDraftIssue(issue: 'B885', story: 'ST296'),
+        PlanDraftIssue(issue: 'F445', story: 'ST292'),
+      ]);
+      await _show(tester, board, at: at, plan: draft.id);
+      for (final (group, lane, why) in [
+        ('ST296:B885', 'Porelo', 'no estimate'),
+        ('ST292:F445', 'Frontend', 'waits, no time'),
+      ]) {
+        final mark = find.byKey(Key('plan-untimed $group'));
+        expect(mark, findsOneWidget, reason: group);
+        expect(
+          find.descendant(of: mark, matching: find.text(why)),
+          findsOneWidget,
+          reason: group,
+        );
+        final row = tester.getCenter(mark).dy - tester.getCenter(find.text(lane)).dy;
+        expect(row.abs(), lessThan(PlanGantt.rowHeight / 2), reason: '$group in $lane');
+      }
+      expect(find.byKey(const Key('plan-untimed ST296:B871')), findsNothing, reason: 'it has a time');
+      for (final key in ['plan-inputs', 'plan-add', 'plan-name-edit', 'plan-show-events']) {
+        expect(find.byKey(Key(key)), findsNothing, reason: 'a draft takes no $key');
+      }
+    });
+
+    // Harm: the picture of a draft names an end nobody forecast, or calls a story early or late against a promise that
+    // was never made.
+    test('a draft names no end of a story without an estimated issue in time, and no shift', () {
+      final json = smallPlanJson()..['state'] = 'DRAFT';
+      for (final story in json['stories'] as List) {
+        (story as Map<String, dynamic>)['baseline'] = {'at': '2026-01-01T08:00:00Z', 'end': '2026-01-01T20:00:00Z'};
+      }
+      final a1 = (json['placements'] as List).last as Map<String, dynamic>;
+      Map<String, DateTime?> ends() => {for (final story in PlanRead.from(json).stories) story.story: story.end};
+      expect([for (final story in PlanRead.from(json).stories) ?story.baseline], isEmpty);
+      expect(ends()['ST9'], DateTime.utc(2026, 1, 1, 10), reason: 'A1 is estimated and has its time');
+      a1['unestimated'] = true;
+      expect(ends()['ST9'], isNull, reason: 'nothing of it is estimated');
+      a1
+        ..remove('unestimated')
+        ..remove('start')
+        ..remove('end');
+      expect(ends()['ST9'], isNull, reason: 'its issue has no time');
+      expect(ends()['B900'], DateTime.utc(2026, 1, 1, 9), reason: 'the other keeps its own');
+    });
+
+    // Harm: in a narrow window the person sees no picture of the draft, or no reason beside an issue without a time.
+    testWidgets('a narrow window lists the draft\'s placed issues with why one has no time', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [
+        PlanDraftIssue(issue: 'B871', story: 'ST296'),
+        PlanDraftIssue(issue: 'B885', story: 'ST296'),
+      ]);
+      await _show(tester, board, width: 390, at: at, plan: draft.id);
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+      expect(find.byKey(const Key('plan-gantt')), findsNothing);
+      expect(find.byKey(const Key('plan-list ST296:B871')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('plan-list ST296:B885')),
+          matching: find.textContaining('no estimate'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    // Harm: an issue of a running plan without a time, such as one at its gate, is left out of the picture.
+    testWidgets('a running plan marks an issue without a time in its lane', (tester) async {
+      final plan = smallPlanJson();
+      ((plan['placements'] as List).last as Map<String, dynamic>)
+        ..remove('start')
+        ..remove('end')
+        ..['reason'] = {'code': 'WAITS_AT_GATE', 'text': 'Its work waits at its gate, for no known time.'};
+      final (_, board) = await _board(tester, plan: plan);
+      await _show(tester, board, at: at);
+      expect(find.byKey(const Key('plan-untimed ST9:A1')), findsOneWidget);
     });
 
     // Harm: an issue of no story added to a draft is shown under some story, or lost.

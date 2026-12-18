@@ -2792,10 +2792,11 @@ paths:
         DRAFT, kept in that plan's log across a restart, so a project holds several drafts beside its running plans.
         Its bounds are the work rules' `plan`, else the planner's defaults, as a plan started by a run takes them. The
         change is one DRAFT_CHANGED event of the person's; nothing runs, nothing is written on the board, and no store
-        or tracker is asked beside the board as last read, on which the answer names the draft's open checks. An issue
-        named twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Without the Matrix
-        homeserver it answers PlansNeedHomeserver (403) to the person, and while the installation cannot be read
-        InstallationUnreadable (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
+        or tracker is asked beside the board as last read, on which the answer names the draft's open checks and places
+        its plan as getDraft does. An issue named twice, an id of no form, or more than 500 issues are refused as
+        InvalidSettings (400). Without the Matrix homeserver it answers PlansNeedHomeserver (403) to the person, and
+        while the installation cannot be read InstallationUnreadable (503), before its request is read. The mock mode
+        keeps no draft and answers NoPlan (404).
       tags: [plan]
       requestBody:
         required: true
@@ -2805,7 +2806,7 @@ paths:
               $ref: '#/components/schemas/PlanDraftCreateRequest'
       responses:
         '200':
-          description: The new draft with its open checks.
+          description: The new draft with its open checks and its plan placed.
           content:
             application/json:
               schema:
@@ -3128,7 +3129,7 @@ paths:
     get:
       operationId: getDraft
       x-mcp: true
-      summary: Read a plan's draft with its open checks
+      summary: Read a plan's draft with its open checks and its plan placed
       description: >-
         Answers the draft the path names: its id, its name where the person gave one, its revision, its issues in the
         person's order, each with its story or none, and each open check on the board as last read: a project whose
@@ -3140,15 +3141,25 @@ paths:
         done that neither the draft nor a running plan holds (DEPENDENCY_OUTSIDE, settled by taking that issue in or
         leaving the checked one out), and one whose field Plan, its parent's or an open sub-issue's names another plan
         of any computer, or holds a text that is no plan's mark (HELD_BY_PLAN), each with what it names and how the
-        person settles it. A draft is the person's choice in the making: nothing of it runs, and it is not to be acted
-        on, by a task least of all, until the person releases it. Answers NoPlan (404) for a plan the project does not
-        hold, one that is no draft, and a deleted draft. Without the Matrix homeserver it answers
+        person settles it. It also answers the plan a release now would start, placed as a running plan is, each open
+        issue counted as ready to start: an open check stops no placement, and placing it writes nothing, no event, no
+        mark on the board and no order. A draft is the person's choice in the making: nothing of it runs, and it is not
+        to be acted on, by a task least of all, until the person releases it. Answers NoPlan (404) for a plan the
+        project does not hold, one that is no draft, and a deleted draft. Without the Matrix homeserver it answers
         PlansNeedHomeserver (403), a task's tool call as well, and while the installation cannot be read
         InstallationUnreadable (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
+      parameters:
+        - name: placements
+          in: query
+          required: false
+          description: Whether the draft's plan names its placements; `false` leaves them out, for a short answer.
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
-          description: The draft with its open checks.
+          description: The draft with its open checks and its plan placed.
           content:
             application/json:
               schema:
@@ -3171,12 +3182,12 @@ paths:
         Sets the issues of the draft the path names as the person chose them, each with its story or none, in the
         person's order. `seen` names the draft's revision the person saw; another revision is refused as PlanChanged
         (409). The change is one DRAFT_CHANGED event of the person's, which sets the draft's bounds anew from the work
-        rules; nothing runs and nothing is written on the board. Answers the draft with its open checks. An issue named
-        twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Answers NoPlan (404) for
-        a plan the project does not hold, one that is no draft, and a deleted draft; a new draft is made by createDraft.
-        Without the Matrix homeserver it answers PlansNeedHomeserver (403) to the person, and while the
-        installation cannot be read InstallationUnreadable (503), before its request is read. The mock mode keeps no
-        draft and answers NoPlan (404).
+        rules; nothing runs and nothing is written on the board. Answers the draft with its open checks and its plan
+        placed, as getDraft does. An issue named twice, an id of no form, or more than 500 issues are refused as
+        InvalidSettings (400). Answers NoPlan (404) for a plan the project does not hold, one that is no draft, and a
+        deleted draft; a new draft is made by createDraft. Without the Matrix homeserver it answers
+        PlansNeedHomeserver (403) to the person, and while the installation cannot be read InstallationUnreadable
+        (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       requestBody:
         required: true
@@ -3186,7 +3197,7 @@ paths:
               $ref: '#/components/schemas/PlanDraftRequest'
       responses:
         '200':
-          description: The draft with its open checks.
+          description: The draft with its open checks and its plan placed.
           content:
             application/json:
               schema:
@@ -9882,6 +9893,13 @@ components:
           description: >-
             Whether the group is on the critical path: the chain from the plan's last end back through what each
             group waited for, the group before it on its lane or the need released last.
+        unestimated:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: boolean
+          description: >-
+            True for a group whose issue has no estimate, absent for any other. It is placed in its turn and counts zero
+            minutes, so its start and end say when its turn comes, not how long it takes, and the ends of its story
+            count only what is estimated. The reason may name something else that holds it.
         title:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
@@ -10296,10 +10314,10 @@ components:
             $ref: '#/components/schemas/PlanDraftSettle'
     PlanDraft:
       description: >-
-        A plan's draft with its open checks on the board as last read. Nothing of it runs; it is not to be acted on
-        until the person releases it.
+        A plan's draft with its open checks on the board as last read, and its plan placed on that board. Nothing of it
+        runs; it is not to be acted on until the person releases it.
       type: object
-      required: [id, revision, issues, checks]
+      required: [id, revision, issues, checks, plan]
       properties:
         id:
           type: string
@@ -10325,6 +10343,16 @@ components:
           description: The open checks, in the draft's order and per issue in the order of their kinds; empty when it may be released.
           items:
             $ref: '#/components/schemas/PlanDraftCheck'
+        plan:
+          description: >-
+            The plan a release now would start, in state DRAFT and at the draft's revision, with its placements unless
+            getDraft is asked without them: each open issue of the draft the board holds on its agent's lane with its
+            forecast time, counted as ready to start whatever its open checks. One that waits on an issue outside the
+            draft has no time and the reason BLOCKED_BY; one without an estimate is marked `unestimated`. An issue the
+            board does not hold, or a closed one, has no placement; a draft of no issue has no story and no placement.
+            Computed at each answer and never kept.
+          allOf:
+            - $ref: '#/components/schemas/Plan'
     PlanReleaseRequest:
       description: Releases the draft the person saw.
       type: object

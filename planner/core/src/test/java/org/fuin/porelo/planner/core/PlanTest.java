@@ -199,6 +199,7 @@ class PlanTest {
                                 null,
                                 null,
                                 java.util.List.of(),
+                                true,
                                 true));
     }
 

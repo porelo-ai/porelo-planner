@@ -10,6 +10,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/client.dart';
 import 'package:porelo_planning/src/plan/plan_draft.dart';
 import 'package:porelo_planning/src/plan/plan_gantt.dart';
+import 'package:porelo_planning/src/plan/plan_list.dart';
 import 'package:porelo_planning/src/plan/plan_pick.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
 
@@ -361,6 +362,46 @@ void main() {
         expect(tester.widget<Checkbox>(find.byKey(Key(key))).value, isFalse, reason: key);
       }
       expect(find.byKey(const Key('plan-show-needs')), findsOneWidget);
+    });
+
+    testWidgets('drops the story picked and the tip once the plan holds that story no more', (tester) async {
+      // Harm: the person picked a story, it leaves the plan, and the whole chart stays dimmed for a story it lacks.
+      await pump(tester, PlanRead.from(smallPlanJson()));
+      await tester.tap(find.byKey(const Key('plan-show-timeline')));
+      await tester.pumpAndSettle();
+      final mark = tester.getCenter(find.byKey(const Key('plan-story-mark ST9')));
+      await tester.tapAt(mark);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(mark);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-story-clear')), findsOneWidget, reason: 'the story is picked');
+      expect(find.byKey(const Key('plan-tip')), findsOneWidget, reason: 'its tip shows');
+      final without = smallPlanJson();
+      (without['stories'] as List).removeWhere((story) => (story as Map<String, dynamic>)['story'] == 'ST9');
+      (without['placements'] as List).removeLast();
+      await pump(tester, PlanRead.from(without));
+      expect(find.byKey(const Key('plan-story-clear')), findsNothing, reason: 'no story is picked');
+      expect(find.byKey(const Key('plan-tip')), findsNothing, reason: 'nothing of it is pointed at');
+    });
+
+    testWidgets('names the end of the issues with a time alone, as a chart and as a list', (tester) async {
+      // Harm: the plan's end is the turn of an issue nobody estimated, while the same line says it is not counted.
+      final json = smallPlanJson();
+      ((json['placements'] as List).last as Map<String, dynamic>)
+        ..['unestimated'] = true
+        ..['start'] = '2026-01-01T12:00:00Z'
+        ..['end'] = '2026-01-01T12:00:00Z';
+      final plan = PlanRead.from(json);
+      final built = 'all built ${planClock(DateTime.utc(2026, 1, 1, 9))}';
+      await pump(tester, plan);
+      expect(find.textContaining(built), findsOneWidget, reason: 'the chart');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PlanList(plan: plan)),
+        ),
+      );
+      expect(find.textContaining(built), findsOneWidget, reason: 'the list');
     });
 
     testWidgets('renames the plan through the source on the revision it was read at', (tester) async {

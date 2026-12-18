@@ -404,9 +404,12 @@ public final class PlanFold {
     /** A placed event's member saying that a placement is on the critical path. */
     static final String CRITICAL = "critical";
 
+    /** A placed event's member saying that a placement's issue has no estimate. */
+    static final String UNESTIMATED = "unestimated";
+
     /**
-     * Writes a placement's step, needs and critical path into a placed event's change, each only
-     * when it says something, so an event of a plain placement stays as before.
+     * Writes a placement's step, needs, critical path and missing estimate into a placed event's
+     * change, each only when it says something, so an event of a plain placement stays as before.
      *
      * @param placement the placement
      * @param change the change being written
@@ -425,6 +428,9 @@ public final class PlanFold {
         }
         if (placement.critical()) {
             change.put(CRITICAL, "true");
+        }
+        if (placement.unestimated()) {
+            change.put(UNESTIMATED, "true");
         }
     }
 
@@ -452,7 +458,8 @@ public final class PlanFold {
                             event.change().get(PARENT),
                             event.change().get(STEP),
                             needs(event.change().get(NEEDS)),
-                            "true".equals(event.change().get(CRITICAL))));
+                            "true".equals(event.change().get(CRITICAL)),
+                            "true".equals(event.change().get(UNESTIMATED))));
         }
         placements.sort(Comparator.comparingInt(Placement::order));
         return copy(

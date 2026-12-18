@@ -101,9 +101,16 @@ String _noPlanField(String? field) => [
   'add it to the board to release a plan. A project kept in a local directory keeps no plans.',
 ].join(' ');
 
-/// A plan's draft with its open checks.
+/// A plan's draft with its open checks and its plan placed.
 class PlanDraft {
-  const PlanDraft({required this.id, this.name, required this.revision, required this.issues, required this.checks});
+  const PlanDraft({
+    required this.id,
+    this.name,
+    required this.revision,
+    required this.issues,
+    required this.checks,
+    required this.plan,
+  });
 
   /// Reads getDraft's, putDraft's or createDraft's answer.
   factory PlanDraft.from(Map<String, dynamic> json) => PlanDraft(
@@ -112,6 +119,7 @@ class PlanDraft {
     revision: _int(json, 'revision'),
     issues: [for (final issue in _list(json, 'issues')) PlanDraftIssue.from(_object(issue, 'issues[]'))],
     checks: [for (final check in _list(json, 'checks')) PlanDraftCheck.from(_object(check, 'checks[]'))],
+    plan: _placedPlan(_object(json['plan'], 'plan')),
   );
 
   final String id;
@@ -127,6 +135,9 @@ class PlanDraft {
 
   /// Its open checks; empty when it may be released.
   final List<PlanDraftCheck> checks;
+
+  /// The plan a release now would start, as the planner placed it on the same board as the checks.
+  final PlanRead plan;
 
   /// Its name, or `Draft <id>` while it has none.
   String get title => name ?? 'Draft $id';
@@ -150,6 +161,12 @@ class PlanDraft {
     built: 0,
     checks: [for (final check in checks) PlanSummaryReason(code: check.kind, text: check.words)],
   );
+}
+
+/// A draft's plan, which always names its placements here; one without them would be drawn as an empty plan.
+PlanRead _placedPlan(Map<String, dynamic> json) {
+  _list(json, 'placements');
+  return PlanRead.from(json);
 }
 
 /// What became of the order of one story, or one issue of no story, of a released plan.

@@ -209,7 +209,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
             if (end != null) {
                 placed.put("end", end.toString());
             }
-            // A step, its needs and the critical path, each only where it says something.
+            // A step, its needs, the critical path and a missing estimate, each only where it says
+            // something.
             final @Nullable String parent = placement.parent();
             final @Nullable String step = placement.step();
             if (parent != null) {
@@ -224,6 +225,9 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
             }
             if (placement.critical()) {
                 placed.put("critical", true);
+            }
+            if (placement.unestimated()) {
+                placed.put("unestimated", true);
             }
         }
         final ObjectNode baselines = node.putObject("baselines");
@@ -330,7 +334,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                             placed.has("parent") ? text(placed.required("parent")) : null,
                             placed.has("step") ? text(placed.required("step")) : null,
                             needs(placed.path("needs")),
-                            placed.path("critical").asBoolean(false)));
+                            placed.path("critical").asBoolean(false),
+                            placed.path("unestimated").asBoolean(false)));
         }
         final Map<String, Baseline> baselines = new LinkedHashMap<>();
         node.required("baselines")

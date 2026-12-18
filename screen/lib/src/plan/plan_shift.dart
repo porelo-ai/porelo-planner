@@ -45,7 +45,8 @@ class PlanStoryShift {
 /// subject is the plan [planId] moves every story; null while the story has no baseline.
 PlanStoryShift? planStoryShift(PlanStoryEnd story, List<PlanEventRead> events, Set<String> stories, String planId) {
   final baseline = story.baseline;
-  if (baseline == null) return null;
+  final end = story.end;
+  if (baseline == null || end == null) return null;
   PlanEventRead? last;
   for (final event in events) {
     if (event.subject == planId || event.storyIn(stories) == story.story) last = event;
@@ -53,7 +54,7 @@ PlanStoryShift? planStoryShift(PlanStoryEnd story, List<PlanEventRead> events, S
   return PlanStoryShift(
     story: story.story,
     baseline: baseline,
-    end: story.end,
+    end: end,
     event: last,
     wide: last != null && last.subject == planId,
   );

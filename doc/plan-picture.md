@@ -35,6 +35,7 @@ its size and its minutes. A sub-issue built first as a step of its issue stands 
 | Solid line | an issue needs another one done first |
 | Dashed line | an issue needs only a sub-issue of another, such as an agreed contract |
 | Outlined bar | the issue lies on the critical path (check Critical path) |
+| Short hatched mark | the issue has no time; its words say why: no estimate, or it waits for something open |
 | Red line | now |
 
 Pointing at a bar shows a short tip. Zoom widens the time; dragging the chart moves along it.
@@ -81,13 +82,21 @@ title or issues. Issues of no story stand in a group No story of their own. Pick
 picks stay while the words change, and Clear all drops them. Add makes a new draft of them, a plan of its own in the
 making, and the window shows it instead of the plan; a project without a plan offers the same picker.
 
-A draft shows its issues by story, the issues of no story in a group No story of their own, and each open check the
-planner names: an issue not on the board or not in its story, one outside the backlog, one without an estimate, one
-waiting for an issue not done that no plan holds, and one a running plan holds. Settle each check the way the planner
-offers: take in the issue it waits for, or leave the checked issue out. Add stories and issues adds to the draft;
-removing a story or an issue takes a sub-issue's issue and its steps with it, asks first where another issue of the
-draft waits for it, and leaves the board as it is. Release into a plan of its own shows once no check is open; it
-leaves the running plan as it is and names what became of each story's order, an issue of no story as not ordered.
+A draft shows its plan from the start, in the picture a running plan has: each issue in its agent's row with the time
+a release now would give it, and an empty chart while it holds no issue. The planner lays it anew with each issue you
+add or take out, and nothing runs or is written for it. An open check does not stop it. An issue without an estimate,
+or one that waits for an issue outside the draft, stands in its agent's row after the last bar, marked with why it has
+no time; taking in the issue it waits for gives it one. A story's end counts only what is estimated. The picture of a
+draft is read, not dragged; order, sub-agents and bounds are set once the plan runs.
+
+Above the picture stands each open check the planner names, and below it the draft's issues by story, the issues of no
+story in a group No story of their own. A check is an issue not on the board or not in its story, one outside the
+backlog, one without an estimate, one waiting for an issue not done that no plan holds, and one a running plan holds.
+Settle each check the way the planner offers: take in the issue it waits for, or leave the checked issue out. Add
+stories and issues adds to the draft; removing a story or an issue takes a sub-issue's issue and its steps with it, asks
+first where another issue of the draft waits for it, and leaves the board as it is. Release into a plan of its own shows
+once no check is open; it leaves the running plan as it is and names what became of each story's order, an issue of no
+story as not ordered.
 
 ## You want to know whether the run keeps to its plan
 
@@ -111,4 +120,5 @@ named "Whole plan". When the planner no longer keeps the first events, the list 
 - **No events or durations**: when the planner cannot give one of them, the line above the plan says which; without
   the events no shift names its event, without the durations no issue is marked late.
 - **A narrow window**: the plan is a list, each lane with its issues in time; a line opens its issue over the whole
-  list, and closing it brings the list back.
+  list, and closing it brings the list back. An issue without a time stands last in its lane, with why. A draft shows
+  its plan as the same list.

@@ -310,9 +310,9 @@ class PlanFileCodecTest {
     }
 
     @Test
-    void aStepItsNeedsAndTheCriticalMarkReadBackAsWritten() {
-        // Harm: a restart forgets which group is a step, what a receiver needs or the critical
-        // path.
+    void aStepItsNeedsTheCriticalMarkAndAMissingEstimateReadBackAsWritten() {
+        // Harm: a restart forgets which group is a step, what a receiver needs, the critical path
+        // or that an issue has no estimate.
         final PlanEvent step =
                 new PlanEvent(
                         2,
@@ -322,16 +322,17 @@ class PlanFileCodecTest {
                         PlanReasons.STORY_ORDER,
                         null,
                         "ST1:AA1:AA1.1",
-                        Map.of(
-                                "lane", "alpha",
-                                "kind", "GROUP",
-                                "order", "1",
-                                "startsNow", "true",
-                                "start", AT.toString(),
-                                "end", AT.plusSeconds(600).toString(),
-                                "parent", "ST1:AA1",
-                                "step", "AA1.1",
-                                "critical", "true"));
+                        Map.ofEntries(
+                                Map.entry("lane", "alpha"),
+                                Map.entry("kind", "GROUP"),
+                                Map.entry("order", "1"),
+                                Map.entry("startsNow", "true"),
+                                Map.entry("start", AT.toString()),
+                                Map.entry("end", AT.plusSeconds(600).toString()),
+                                Map.entry("parent", "ST1:AA1"),
+                                Map.entry("step", "AA1.1"),
+                                Map.entry("critical", "true"),
+                                Map.entry("unestimated", "true")));
         final PlanEvent receiver =
                 new PlanEvent(
                         3,
@@ -363,6 +364,8 @@ class PlanFileCodecTest {
                         new org.fuin.porelo.planner.core.plan.Placement(
                                 "ST1:AA1:AA1.1",
                                 "alpha",
+                                null,
+                                null,
                                 "GROUP",
                                 1,
                                 PlanReasons.STORY_ORDER,
@@ -372,6 +375,7 @@ class PlanFileCodecTest {
                                 "ST1:AA1",
                                 "AA1.1",
                                 List.of(),
+                                true,
                                 true),
                         new org.fuin.porelo.planner.core.plan.Placement(
                                 "ST1:AA2",
@@ -392,7 +396,8 @@ class PlanFileCodecTest {
         assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
                 .as("a plain placement writes none of them")
                 .doesNotContain("\"needs\":[]")
-                .doesNotContain("\"critical\":false");
+                .doesNotContain("\"critical\":false")
+                .doesNotContain("\"unestimated\":false");
     }
 
     @Test
