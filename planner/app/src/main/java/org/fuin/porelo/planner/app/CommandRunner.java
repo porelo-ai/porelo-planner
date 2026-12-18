@@ -779,20 +779,81 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * How long after a try whose outcome the tracker did not tell it is judged.
+     *
+     * @return the wait
+     */
+    Duration untoldWait() {
+        return untoldWait;
+    }
+
+    /** Sets how long after a try whose outcome the tracker did not tell it is judged. */
+    void untoldWaits(final Duration wait) {
+        untoldWait = wait;
+    }
+
+    /** What a look for a held group's commands showed, and for which of its tries, and when. */
+    private record Looks(
+            java.time.Instant tried,
+            java.time.Instant at,
+            Map<String, org.fuin.porelo.planner.store.Sought> shown) {}
+
+    /**
+     * Has the store look for what stands of a held group's commands, once for a try and again only
+     * after the wait, so a save that stays held does not ask the tracker at every board read.
+     *
+     * @param group the group
+     * @param tried its untold try
+     * @return the looks by command id, or empty when the tracker could not be read
+     */
+    java.util.Optional<Map<String, org.fuin.porelo.planner.store.Sought>> looks(
+            final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+        final java.time.Instant now = outbox.clock().instant();
+        final @Nullable Looks before = looks.get(group.id());
+        if (before != null
+                && before.tried().equals(tried.at())
+                && now.isBefore(before.at().plus(untoldWait))) {
+            return java.util.Optional.of(before.shown());
+        }
+        final Map<String, org.fuin.porelo.planner.store.Sought> shown = new HashMap<>();
+        for (final Command command : OutboxStates.unwritten(group.commands())) {
+            final org.fuin.porelo.planner.store.@Nullable Sought sought;
+            try {
+                sought = store.sought(command);
+            } catch (final RuntimeException unread) {
+                LOG.warn(
+                        "Looking for what stands of group {} failed: {}",
+                        LogText.of(group.id()),
+                        cause(unread));
+                return java.util.Optional.empty();
+            }
+            if (sought != null) {
+                shown.put(command.id(), sought);
+            }
+        }
+        looks.put(group.id(), new Looks(tried.at(), now, Map.copyOf(shown)));
+        return java.util.Optional.of(shown);
+    }
+
+    /**
      * Sends a held window's group again on the planner's own judgment, each command with the
      * versions it was judged on, only while it stands as judged: its one untold try, its newest,
-     * ended at the time given, and the tracker's lag after it passed by the outbox's own clock. A
-     * group tried again since, by a resend of the person's or an earlier one of the planner's, is
-     * left as it is, so the planner sends a group again on its own at most once.
+     * ended at the time given, and the wait after it passed by the outbox's own clock. A group
+     * tried again since, by a resend of the person's or an earlier one of the planner's, is left as
+     * it is, so the planner sends a group again on its own at most once.
      *
      * @param group the group's id
      * @param tried when its untold try ended, as judged
+     * @param judged the judgment, which names the commands that stand and are not sent
      * @return what became of it
      * @throws StoreException.Busy while the runner drains; the group stays as it was
      * @throws IllegalStateException when another thread runs the group, or it no longer stands as
      *     judged
      */
-    CommandOutcome resendUntold(final String group, final java.time.Instant tried) {
+    CommandOutcome resendUntold(
+            final String group,
+            final java.time.Instant tried,
+            final UnknownOutcomes.Judgment judged) {
         enter();
         try {
             if (!take(group)) {
@@ -803,7 +864,7 @@ final class CommandRunner implements CommandQueue {
                         outbox.pending().stream()
                                 .filter(each -> !each.earlier() && each.id().equals(group))
                                 .findFirst()
-                                .flatMap(UnknownOutcomes::judgeable)
+                                .flatMap(UnknownOutcomes::resendable)
                                 .map(CommandOutbox.Try::at)
                                 .filter(tried::equals)
                                 .isPresent();
@@ -811,8 +872,8 @@ final class CommandRunner implements CommandQueue {
                     throw new IllegalStateException(
                             "The group " + group + " was tried again since it was judged.");
                 }
-                // The lag is measured by the clock the try was timed by, whatever the caller's.
-                if (outbox.clock().instant().isBefore(tried.plus(UnknownOutcomes.LAG))) {
+                // The wait is measured by the clock the try was timed by, whatever the caller's.
+                if (outbox.clock().instant().isBefore(tried.plus(untoldWait))) {
                     throw new IllegalStateException(
                             "The group " + group + " was tried too recently to be sent again.");
                 }
@@ -820,10 +881,11 @@ final class CommandRunner implements CommandQueue {
                     return ahead(
                             group,
                             () -> names(group),
-                            () -> outbox.resendUntold(group),
+                            () -> outbox.resendUntold(group, judged.found(), judged.versions()),
                             false,
                             true);
                 } finally {
+                    looks.remove(group);
                     outbox.resentUntold(group);
                 }
             } finally {
@@ -1217,6 +1279,12 @@ final class CommandRunner implements CommandQueue {
             case CommandOutcome.Held held -> held.created();
         };
     }
+
+    /** How long after a try whose outcome the tracker did not tell it is judged. */
+    private volatile Duration untoldWait = UnknownOutcomes.WAIT;
+
+    /** The last look for each held group whose outcome the tracker did not tell. */
+    private final Map<String, Looks> looks = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Sets how long a save on the call waits for its turn. */
     void callsWait(final Duration most) {
@@ -2137,7 +2205,7 @@ final class CommandRunner implements CommandQueue {
         for (final Command command : rest) {
             final CommandWritten each = Objects.requireNonNull(by.get(command.id()));
             final boolean limited = !run.ofRun() && limit(command, each) != null;
-            if (limited || busyWhy(each) != null) {
+            if (limited || busyWhy(each) != null || !run.ofRun() && unreached(each) != null) {
                 waits.add(command);
                 if (each instanceof CommandWritten.Partly) {
                     partly.add(command.id());
@@ -2149,8 +2217,13 @@ final class CommandRunner implements CommandQueue {
                 unsent.add(command);
                 continue;
             }
-            failed.add(how);
-            if (how.may() || outbox.resumed(command.id())) {
+            final boolean may = how.may() || outbox.resumed(command.id());
+            final @Nullable Boolean stands =
+                    may && each instanceof CommandWritten.Unknown unknown
+                            ? found(run, command, unknown)
+                            : null;
+            failed.add(stands == null ? how : how.shown(stands));
+            if (may && stands == null) {
                 unsure.add(run.target(command));
             }
         }
@@ -2161,6 +2234,15 @@ final class CommandRunner implements CommandQueue {
         open.addAll(waits);
         final Map<String, CommandOutbox.State> states;
         try {
+            for (final Command command : rest) {
+                if (by.get(command.id()) instanceof CommandWritten.Unknown unknown
+                        && unknown.left() != null) {
+                    // The tracker answered its own write at this version: sent again, the missing
+                    // part is judged on it.
+                    outbox.rejudge(
+                            List.of(command.id()), Map.of(run.target(command), unknown.left()));
+                }
+            }
             states = outbox.end(failed, ids(open), board);
         } catch (final RuntimeException unkept) {
             return new Ending(
@@ -2198,6 +2280,50 @@ final class CommandRunner implements CommandQueue {
         return new Ending(waits(run, rest, by, waits, partly, answer, written), List.of());
     }
 
+    /**
+     * Looks at once for a command whose answer was lost: a value set, or a comment, that shows
+     * already stands. One that does not show is judged only after the wait, and so is every item
+     * made, which a board read tells.
+     *
+     * @return whether it shows; null when the store cannot tell or the tracker cannot be read
+     */
+    private @Nullable Boolean found(
+            final Run run, final Command command, final CommandWritten.Unknown unknown) {
+        if (command instanceof Command.Create) {
+            return null;
+        }
+        final org.fuin.porelo.planner.store.@Nullable Sought sought;
+        try {
+            sought = store.sought(command);
+        } catch (final RuntimeException unread) {
+            LOG.warn(
+                    "Looking for what stands of group {} failed: {}",
+                    LogText.of(run.group()),
+                    cause(unread));
+            return null;
+        }
+        if (sought == null) {
+            return null;
+        }
+        if (!(command instanceof Command.Comment)) {
+            return sought.stands();
+        }
+        final java.time.Instant begun = outbox.begun(command.id());
+        final @Nullable List<java.time.Instant> comments = sought.comments();
+        return comments != null
+                && unknown.matches().isEmpty()
+                && !begun.equals(CommandOutbox.NOW)
+                && comments.stream()
+                                .filter(
+                                        at ->
+                                                !at.isBefore(
+                                                        begun.truncatedTo(
+                                                                java.time.temporal.ChronoUnit
+                                                                        .SECONDS)))
+                                .count()
+                        == 1;
+    }
+
     /** How a command of a write that does not stand failed, or null for one not sent. */
     private static CommandOutbox.@Nullable Failed failed(
             final Run run, final Command command, final CommandWritten each) {
@@ -2216,12 +2342,20 @@ final class CommandRunner implements CommandQueue {
                         false,
                         false,
                         conflict.places(),
-                        moved.getFirst());
+                        moved.getFirst(),
+                        CommandOutbox.Looked.NOT);
             }
             case CommandWritten.Failed failed ->
                     new CommandOutbox.Failed(command.id(), failed.why(), false, false);
             case CommandWritten.Unknown unknown ->
-                    new CommandOutbox.Failed(command.id(), unknown.why(), true, true);
+                    new CommandOutbox.Failed(
+                            command.id(),
+                            unknown.why(),
+                            true,
+                            true,
+                            List.of(),
+                            "",
+                            new CommandOutbox.Looked(unknown.lookedUp(), unknown.matches(), null));
             case CommandWritten.Partly partly ->
                     new CommandOutbox.Failed(command.id(), partly.why(), true, false);
             case CommandWritten.NotSent left ->
@@ -2412,7 +2546,7 @@ final class CommandRunner implements CommandQueue {
                         run.others(null),
                         run.created(),
                         until,
-                        limit == null ? Objects.requireNonNull(busy(waits, by)) : limit);
+                        limit == null ? turnedAway(waits, by) : limit);
         if (run.stopped().isEmpty()) {
             return waiting;
         }
@@ -2442,7 +2576,9 @@ final class CommandRunner implements CommandQueue {
                 unsent,
                 (why instanceof StoreException.RateLimited
                                 ? "The tracker limited its calls; "
-                                : "The project stayed busy; ")
+                                : why instanceof StoreException.Unreachable
+                                        ? "The tracker was not reached in time; "
+                                        : "The project stayed busy; ")
                         + (done.isEmpty() ? "the save" : "the rest of the save")
                         + " waits and is sent again after "
                         + until.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
@@ -2498,6 +2634,31 @@ final class CommandRunner implements CommandQueue {
                     case null, default -> null;
                 };
         return why instanceof StoreException.Busy ? why : null;
+    }
+
+    /**
+     * Why a command was not sent when its call could not reach the tracker in time, as behind
+     * another call of the same board; null for any other outcome. Nothing of it was written, so it
+     * waits and is sent again by itself.
+     */
+    private static @Nullable RuntimeException unreached(final CommandWritten each) {
+        return each instanceof CommandWritten.NotSent unsent
+                        && unsent.why() instanceof StoreException.Unreachable why
+                ? why
+                : null;
+    }
+
+    /** What turned away the first of the commands that wait without a limit's wait. */
+    private static RuntimeException turnedAway(
+            final List<Command> waits, final Map<String, CommandWritten> by) {
+        final @Nullable RuntimeException busy = busy(waits, by);
+        return busy != null
+                ? busy
+                : waits.stream()
+                        .map(command -> unreached(Objects.requireNonNull(by.get(command.id()))))
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElseThrow();
     }
 
     /** The first busy refusal among the commands given, or null when none was answered busy. */

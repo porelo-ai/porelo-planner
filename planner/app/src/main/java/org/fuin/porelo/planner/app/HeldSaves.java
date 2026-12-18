@@ -148,15 +148,44 @@ interface HeldSaves {
     }
 
     /**
+     * How long after a try whose outcome the tracker did not tell a board read begins before it
+     * judges that try: how long one call may write, as the limits are set, and the tracker's lag.
+     *
+     * @return the wait
+     */
+    default java.time.Duration untoldWait() {
+        return UnknownOutcomes.WAIT;
+    }
+
+    /**
+     * What the store shows now of the commands of a held group whose write the tracker did not
+     * tell; looked up once for a try, and again only after the wait.
+     *
+     * @param group the group
+     * @param tried its untold try
+     * @return the looks by command id, without those the store cannot tell of; empty when the
+     *     tracker could not be read, so nothing is judged now
+     */
+    default java.util.Optional<java.util.Map<String, org.fuin.porelo.planner.store.Sought>> looks(
+            final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+        return java.util.Optional.of(java.util.Map.of());
+    }
+
+    /**
      * Sends a held window's group whose write the tracker did not tell again on the planner's own
-     * judgment, only while its one untold try, its newest, ended at the time given.
+     * judgment, without the commands it found standing, only while its one untold try, its newest,
+     * ended at the time given.
      *
      * @param group the group's id
      * @param tried when its untold try ended, as judged
+     * @param judged the judgment
      * @return what became of it
      * @throws IllegalStateException when it runs, or no longer stands as judged
      */
-    default CommandOutcome resendUntold(final String group, final java.time.Instant tried) {
+    default CommandOutcome resendUntold(
+            final String group,
+            final java.time.Instant tried,
+            final UnknownOutcomes.Judgment judged) {
         throw new IllegalStateException("The project sends no group " + group + " again.");
     }
 

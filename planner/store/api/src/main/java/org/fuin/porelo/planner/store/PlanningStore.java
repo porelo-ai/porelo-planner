@@ -627,6 +627,17 @@ public interface PlanningStore {
     }
 
     /**
+     * Looks up afresh what stands of a command whose answer was lost. Writes nothing.
+     *
+     * @param command the command, with the versions it was judged on
+     * @return what the source shows of it, or null when the store cannot tell
+     * @throws StoreException when the source could not be read
+     */
+    default @org.jspecify.annotations.Nullable Sought sought(final Command command) {
+        return null;
+    }
+
+    /**
      * Reads the items named afresh from where they are kept, to look up a save whose outcome is in
      * doubt; a board held from before the save would not tell. A store whose held board is always
      * current answers that.

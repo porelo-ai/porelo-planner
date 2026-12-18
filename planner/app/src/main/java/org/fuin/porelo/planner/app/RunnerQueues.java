@@ -206,6 +206,11 @@ final class RunnerQueues implements ProjectQueues {
             runner.onTried(this::settled);
             runner.timedBy(nanos);
             runner.callsWait(limits.services(CommandRunner.CALL_WAIT));
+            runner.untoldWaits(
+                    UnknownOutcomes.wait(
+                            limits.services(
+                                    org.fuin.porelo.planner.store.tracker.TrackerStore
+                                            .WRITE_WITHIN)));
             final java.util.concurrent.locks.@Nullable Lock taken = turn;
             if (taken != null) {
                 runner.takesTurns(taken);

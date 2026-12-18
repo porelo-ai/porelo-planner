@@ -479,7 +479,8 @@ final class HeldSaveLines {
                                 group,
                                 board,
                                 group.earlier() ? Optional.empty() : readAt,
-                                saves.clock())
+                                saves.clock(),
+                                saves.untoldWait())
                         .orElseGet(
                                 () ->
                                         why == null

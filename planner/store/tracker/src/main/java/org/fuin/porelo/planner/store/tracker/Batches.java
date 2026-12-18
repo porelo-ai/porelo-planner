@@ -1329,7 +1329,17 @@ final class Batches {
         return held == null && incomplete.test(item);
     }
 
-    private static String plain(final String body) {
+    /** The title of the item a create makes, as it is written; empty for any other command. */
+    static String title(final Command command) {
+        return switch (command) {
+            case Command.CreateIssue create -> create.issue().title().strip();
+            case Command.CreateIdea create -> create.idea().title().strip();
+            case Command.CreateStory create -> create.story().title().strip();
+            default -> "";
+        };
+    }
+
+    static String plain(final String body) {
         return body.replace("\r\n", "\n").replace('\r', '\n').strip();
     }
 

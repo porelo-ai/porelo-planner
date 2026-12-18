@@ -153,7 +153,9 @@ class HeldSavesServiceTest {
 
                     @Override
                     public CommandOutcome resendUntold(
-                            final String group, final java.time.Instant tried) {
+                            final String group,
+                            final java.time.Instant tried,
+                            final UnknownOutcomes.Judgment judged) {
                         return resend(group);
                     }
 
@@ -321,7 +323,14 @@ class HeldSavesServiceTest {
                                 "alpha",
                                 saves,
                                 group,
-                                java.time.Instant.parse("2026-05-06T07:08:09Z")));
+                                java.time.Instant.parse("2026-05-06T07:08:09Z"),
+                                new UnknownOutcomes.Judgment(
+                                        UnknownOutcomes.Verdict.NOT_WRITTEN,
+                                        List.of(),
+                                        UnknownOutcomes.Cause.NONE,
+                                        List.of(),
+                                        java.util.Map.of(),
+                                        List.of())));
     }
 
     /** A held save that gives ST1 the one issue named. */

@@ -131,8 +131,22 @@ final class OutboxHeldSaves implements HeldSaves {
     }
 
     @Override
-    public CommandOutcome resendUntold(final String group, final java.time.Instant tried) {
-        return runner.resendUntold(group, tried);
+    public CommandOutcome resendUntold(
+            final String group,
+            final java.time.Instant tried,
+            final UnknownOutcomes.Judgment judged) {
+        return runner.resendUntold(group, tried, judged);
+    }
+
+    @Override
+    public java.time.Duration untoldWait() {
+        return runner.untoldWait();
+    }
+
+    @Override
+    public java.util.Optional<java.util.Map<String, org.fuin.porelo.planner.store.Sought>> looks(
+            final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+        return runner.looks(group, tried);
     }
 
     @Override

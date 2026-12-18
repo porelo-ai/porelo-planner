@@ -16,10 +16,10 @@ import org.slf4j.LoggerFactory;
  * every change their commands not yet written make is a value the board holds, or an issue's state
  * the issue has passed. Only a board read after a group's newest try judges it, so a move back the
  * person made after an older read is never taken as passed; a folded line leaves only whole. A save
- * whose write the tracker did not tell is judged on a board read {@link UnknownOutcomes#LAG} after
- * its try: kept written when the board shows it so, sent again once through the outbox's runner
- * when it shows nothing of it, and left to the person otherwise. Only that resend writes to the
- * store.
+ * whose write the tracker did not tell is judged on a board read the saves' own wait after its try,
+ * and on the store's look for it: kept written when they show it so, sent again once through the
+ * outbox's runner, without what stands of it, when they do not, and left to the person otherwise.
+ * Only that resend writes to the store.
  */
 final class HeldSettling {
 
@@ -67,9 +67,59 @@ final class HeldSettling {
          *
          * @param group the group as judged
          * @param tried when its untold try ended, as judged
+         * @param judged the judgment, which names what of it stands
          * @return what became of it
          */
-        CommandOutcome resend(CommandOutbox.Group group, Instant tried);
+        CommandOutcome resend(
+                CommandOutbox.Group group, Instant tried, UnknownOutcomes.Judgment judged);
+    }
+
+    /**
+     * Has the store look for each held save of an untold write a board read late enough may judge,
+     * before anything is locked for the judgments; they then find the looks made.
+     *
+     * @param saves the project's held saves
+     * @param readAt when the board they are judged on was read, or empty when its store tells no
+     *     time
+     * @param clock the clock the wait is measured by
+     */
+    static void look(final HeldSaves saves, final Optional<Instant> readAt, final Clock clock) {
+        if (readAt.isEmpty()) {
+            return;
+        }
+        for (final CommandOutbox.Group group : saves.groups()) {
+            UnknownOutcomes.judgeable(group)
+                    .filter(
+                            tried ->
+                                    UnknownOutcomes.trusted(
+                                            tried.at(), readAt.get(), clock, saves.untoldWait()))
+                    .ifPresent(tried -> saves.looks(group, tried));
+        }
+    }
+
+    /**
+     * The judgment of a held save of an untold write, or empty for one no judgment may be made of
+     * now: it is none, the wait after its try has not passed, or the store's look for it failed.
+     */
+    private static Optional<UnknownOutcomes.Judgment> judged(
+            final HeldSaves saves,
+            final CommandOutbox.Group group,
+            final Board board,
+            final Instant readAt,
+            final Clock clock) {
+        return UnknownOutcomes.judgeable(group)
+                .filter(
+                        tried ->
+                                UnknownOutcomes.trusted(
+                                        tried.at(), readAt, clock, saves.untoldWait()))
+                .flatMap(
+                        tried ->
+                                saves.looks(group, tried)
+                                        .map(
+                                                looks ->
+                                                        UnknownOutcomes.judge(
+                                                                group, board, readAt, tried,
+                                                                looks)));
     }
 
     /**
@@ -161,19 +211,15 @@ final class HeldSettling {
         }
         int landed = 0;
         for (final CommandOutbox.Group group : saves.groups()) {
-            final Optional<CommandOutbox.Try> tried = UnknownOutcomes.judgeable(group);
-            if (tried.isEmpty()
-                    || !UnknownOutcomes.trusted(tried.get().at(), readAt.get(), clock)) {
-                continue;
-            }
-            final UnknownOutcomes.Judgment judged =
-                    UnknownOutcomes.judge(group, board, readAt.get(), tried.get());
-            if (judged.verdict() != UnknownOutcomes.Verdict.WRITTEN) {
+            final Optional<UnknownOutcomes.Judgment> judged =
+                    judged(saves, group, board, readAt.get(), clock);
+            if (judged.isEmpty() || judged.get().verdict() != UnknownOutcomes.Verdict.WRITTEN) {
                 continue;
             }
             try {
                 // Kept written only while the group stands with the tries it was judged by.
-                saves.landed(group.id(), board.revision().value(), judged.items(), group.tries());
+                saves.landed(
+                        group.id(), board.revision().value(), judged.get().items(), group.tries());
             } catch (final RuntimeException refused) {
                 // Taken by a resend, or the saves stop: judged again at the next board.
                 continue;
@@ -217,16 +263,18 @@ final class HeldSettling {
         }
         int sent = 0;
         for (final CommandOutbox.Group group : saves.groups()) {
-            final Optional<CommandOutbox.Try> tried = UnknownOutcomes.judgeable(group);
-            if (tried.isEmpty()
-                    || !UnknownOutcomes.trusted(tried.get().at(), readAt.get(), clock)
-                    || UnknownOutcomes.judge(group, board, readAt.get(), tried.get()).verdict()
-                            != UnknownOutcomes.Verdict.NOT_WRITTEN) {
+            final Optional<CommandOutbox.Try> tried = UnknownOutcomes.resendable(group);
+            if (tried.isEmpty()) {
+                continue;
+            }
+            final Optional<UnknownOutcomes.Judgment> judged =
+                    judged(saves, group, board, readAt.get(), clock);
+            if (judged.isEmpty() || judged.get().verdict() != UnknownOutcomes.Verdict.NOT_WRITTEN) {
                 continue;
             }
             final CommandOutcome outcome;
             try {
-                outcome = resend.resend(group, tried.get().at());
+                outcome = resend.resend(group, tried.get().at(), judged.get());
             } catch (final RuntimeException refused) {
                 LOG.warn(
                         "The held save {} of project {} was not sent again on its own: {}",
@@ -238,7 +286,7 @@ final class HeldSettling {
             sent++;
             LOG.info(
                     "The held save {} of project {} was sent again on its own: the board read at {}"
-                            + " holds nothing of its untold write; it ended {}",
+                            + " does not hold all of its untold write; it ended {}",
                     LogText.of(group.id()),
                     LogText.of(project),
                     readAt.get(),
@@ -267,6 +315,11 @@ final class HeldSettling {
         if (tried.isEmpty() || !readAt.isAfter(tried.get())) {
             return false;
         }
+        if (UnknownOutcomes.judgeable(group).isPresent() && closes(group, board)) {
+            // The board shows the state and not whether the tracker closed the issue with its
+            // reason, so the look after the wait tells whether the move stands whole.
+            return false;
+        }
         final List<CommandOutbox.Told> open =
                 group.commands().stream()
                         .filter(told -> told.state() != CommandOutbox.State.DONE)
@@ -281,5 +334,13 @@ final class HeldSettling {
                                 told ->
                                         HeldChanges.settled(
                                                 told, board, Optional.of(readAt), freed));
+    }
+
+    /** Whether a command not yet written moves an issue into a closed state. */
+    private static boolean closes(final CommandOutbox.Group group, final Board board) {
+        return group.commands().stream()
+                .filter(told -> told.state() != CommandOutbox.State.DONE)
+                .flatMap(told -> told.changes().issueStates().values().stream())
+                .anyMatch(board.workflow().closed()::contains);
     }
 }

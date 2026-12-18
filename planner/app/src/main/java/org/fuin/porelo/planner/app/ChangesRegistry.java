@@ -670,6 +670,8 @@ public final class ChangesRegistry implements AutoCloseable {
             final Board board = read == null ? store.board() : read;
             final HeldSaves saves = held.of(project);
             final java.util.Optional<java.time.Instant> readAt = store.boardReadAt(board);
+            // The looks ask the tracker, so they are made before the judgment's lock.
+            HeldSettling.look(saves, readAt, saves.clock());
             // One judgment at a time per project, so a save's and a read's never drop a save twice.
             synchronized (settling.computeIfAbsent(project, name -> new Object())) {
                 settled = HeldSettling.settle(project, saves, board, readAt, saves.clock());
@@ -685,7 +687,8 @@ public final class ChangesRegistry implements AutoCloseable {
                                     readAt,
                                     // The lag is measured by the clock the tries are timed by.
                                     saves.clock(),
-                                    (group, tried) -> resentAlone(project, saves, group, tried));
+                                    (group, tried, judged) ->
+                                            resentAlone(project, saves, group, tried, judged));
         } catch (final Refusal gone) {
             // The project left meanwhile; its saves are judged no more.
             return;
@@ -725,7 +728,8 @@ public final class ChangesRegistry implements AutoCloseable {
             final String project,
             final HeldSaves saves,
             final CommandOutbox.Group group,
-            final java.time.Instant tried) {
+            final java.time.Instant tried,
+            final UnknownOutcomes.Judgment judged) {
         final List<org.fuin.porelo.planner.store.Command> left =
                 OutboxStates.unwritten(group.commands());
         return projects.given(project)
@@ -738,7 +742,7 @@ public final class ChangesRegistry implements AutoCloseable {
                                         board ->
                                                 org.fuin.porelo.planner.store.Touched.by(
                                                         left, board),
-                                        () -> saves.resendUntold(group.id(), tried)));
+                                        () -> saves.resendUntold(group.id(), tried, judged)));
     }
 
     /**

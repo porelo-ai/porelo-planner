@@ -57,6 +57,8 @@ import org.slf4j.LoggerFactory;
  *   <tr><td>{@code Written} without a result for one of its commands</td><td>Unknown</td></tr>
  *   <tr><td>{@code Conflict}</td><td>Conflict, the changed parts as places</td></tr>
  *   <tr><td>{@code NotWritten} naming one of its commands</td><td>Failed, with the failure</td></tr>
+ *   <tr><td>{@code NotWritten} as not reachable in time</td>
+ *       <td>NotSent, the failure kept in {@link Ran#failures()}, whichever command it names</td></tr>
  *   <tr><td>{@code NotWritten} naming another or none</td>
  *       <td>NotSent, the failure kept in {@link Ran#failures()} when it names none or meets every
  *       command alike</td></tr>
@@ -434,6 +436,10 @@ final class PlanRun {
                         conflict.changed().keySet().stream().map(IssueRef::value).sorted().toList();
                 yield all(planned, id -> new CommandWritten.Conflict(id, places, moved));
             }
+            case BatchResult.NotWritten unsent when unsent.why() instanceof Failure.Unreachable ->
+                    // The time given ended before anything of the batch was sent, as behind
+                    // another call of the same board: no command is at fault, and all may go again.
+                    notSent(planned, unsent.why(), failures);
             case BatchResult.NotWritten refused -> {
                 final CommandId atFault = refused.command();
                 final String owner = atFault == null ? null : owner(planned, atFault);
@@ -536,6 +542,9 @@ final class PlanRun {
         boolean left = false;
         Failure failed = null;
         Failure partly = null;
+        Failure unknown = null;
+        boolean lookedUp = true;
+        final Set<String> matches = new LinkedHashSet<>();
         for (final CommandResult result : results) {
             switch (result) {
                 case CommandResult.Done ignored -> {
@@ -545,15 +554,18 @@ final class PlanRun {
                 case CommandResult.Unchanged ignored -> sent = true;
                 case CommandResult.Partly part -> partly = part.why();
                 case CommandResult.Failed fail -> failed = fail.why();
-                case CommandResult.Unknown ignored -> {
-                    return new CommandWritten.Unknown(
-                            id,
-                            new TrackerException(
-                                    new Failure.Unreachable(
-                                            "The tracker gave no answer for a command sent.")));
+                case CommandResult.Unknown one -> {
+                    unknown = unknown == null ? one.why() : unknown;
+                    // One step nobody looked up leaves the whole command to be looked up.
+                    lookedUp &= one.lookedUp();
+                    matches.addAll(one.matches());
                 }
                 case CommandResult.NotSent ignored -> left = true;
             }
+        }
+        if (unknown != null) {
+            return new CommandWritten.Unknown(
+                    id, new TrackerException(unknown), lookedUp, List.copyOf(matches), null);
         }
         if (partly != null) {
             return new CommandWritten.Partly(

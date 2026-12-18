@@ -368,6 +368,13 @@ final class LoggedStore implements PlanningStore {
         return BoardLog.read(project, store.lookUp(items));
     }
 
+    /** The store's own look for a command in doubt; it answers no board. */
+    @Override
+    public org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable Sought sought(
+            final org.fuin.porelo.planner.store.Command command) {
+        return store.sought(command);
+    }
+
     /** The store's own record of a task's save, kept beside its items. */
     @Override
     public void recordCaller(

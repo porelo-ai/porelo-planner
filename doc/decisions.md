@@ -291,7 +291,7 @@ batches of a save go in one call.
 Each command is answered on its own: done, unchanged, written in part, failed before anything of it was written, a
 conflict, not sent, or unknown. A call that broke after it may have been sent, or an answer that leaves a command out,
 is unknown, never not sent: the items it names are read again by name and one found written is saved; any other the
-outbox holds and never sends again unseen, and the next open of the project settles a command whose call was out at a stop from one read of the items it names.
+outbox holds and looks up before it is sent again, and the next open of the project settles a command whose call was out at a stop from one read of the items it names.
 A command that writes a comment besides its state - a closing reason, a readiness verdict, a measured stage's figures -
 is guarded on the whole issue, so the same comment is not posted twice, and reads the issue's comments first: a comment
 that already stands is not posted again, and one an earlier try left out is posted though the state stands already.
@@ -362,7 +362,12 @@ Each command of a save ends on its own, and the outbox keeps how, whoever made t
 - **Not sent**: the tracker limited its calls, or the project stayed busy. It keeps its place over a restart and is
   sent again by the planner once the tracker's own wait has passed, a day at the longest, and only what is missing of
   it.
-- **Unknown**: the tracker did not say whether it stands. It is looked up, never sent again unseen.
+- **Unknown**: the tracker did not say whether it stands, or still shows a move's old state after a fresh read by name.
+  It is never sent again unseen. The planner looks by itself, on a read begun once the call's limit as set and the
+  tracker's lag have passed, since a call goes on in the adapter after its line broke: what stands is saved, what is
+  missing is sent once more, and a created issue without its place, state or links gets only those. A created issue is
+  found by its exact title and text, a comment by its exact text under its issue, each made since the save began. Where
+  several match, or the adapter looked the write up to the end and could not tell, it is held with the matches named.
 - **Needless**: the board shows it already, or a later change replaced it. It leaves and writes nothing.
 - **Held**: no look can settle it, or no caller waits for its answer, so a person decides.
 

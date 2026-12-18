@@ -1303,7 +1303,8 @@ class CommandOutboxTest {
                                 false,
                                 false,
                                 List.of("STATE"),
-                                "AA1")),
+                                "AA1",
+                                CommandOutbox.Looked.NOT)),
                 List.of(),
                 BEFORE);
 

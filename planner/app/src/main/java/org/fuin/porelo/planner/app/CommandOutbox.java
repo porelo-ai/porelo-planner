@@ -2500,6 +2500,7 @@ final class CommandOutbox implements AutoCloseable {
      * @param untold whether the tracker did not tell whether it stands
      * @param places the places of a conflict, empty for any other
      * @param moved the item that moved, for a conflict; empty for any other
+     * @param looked how the tracker's side and the store looked for it
      */
     record Failed(
             String id,
@@ -2507,11 +2508,42 @@ final class CommandOutbox implements AutoCloseable {
             boolean may,
             boolean untold,
             List<String> places,
-            String moved) {
+            String moved,
+            Looked looked) {
 
         /** A command its call failed for. */
         Failed(final String id, final Throwable cause, final boolean may, final boolean untold) {
-            this(id, cause, may, untold, List.of(), "");
+            this(id, cause, may, untold, List.of(), "", Looked.NOT);
+        }
+
+        /** The same failure, with what a look of the store showed. */
+        Failed shown(final boolean stands) {
+            return new Failed(
+                    id,
+                    cause,
+                    may,
+                    untold,
+                    places,
+                    moved,
+                    new Looked(looked.up(), looked.matches(), stands));
+        }
+    }
+
+    /**
+     * How a command that may stand was looked for.
+     *
+     * @param up whether the tracker's side looked it up to the end
+     * @param matches what it found that may be the command's write
+     * @param stands whether the store's own look shows it standing, or null when the board tells
+     */
+    record Looked(boolean up, List<String> matches, @Nullable Boolean stands) {
+
+        /** Not looked for. */
+        static final Looked NOT = new Looked(false, List.of(), null);
+
+        /** Keeps the matches the file takes. */
+        Looked {
+            matches = matches.stream().filter(OutboxFile::item).limit(MOST_MATCHES).toList();
         }
     }
 
@@ -2540,7 +2572,7 @@ final class CommandOutbox implements AutoCloseable {
             final boolean may = each.may() || entry.resumed();
             states.put(
                     each.id(),
-                    may && board != null && OutboxRecovery.shows(command(entry), board)
+                    may && stands(each, entry, board)
                             ? State.DONE
                             : may ? State.HELD : State.REFUSED);
         }
@@ -2590,8 +2622,10 @@ final class CommandOutbox implements AutoCloseable {
                                     each.moved().isEmpty() ? Answer.of(each.cause()) : Answer.NONE,
                                     entry.begun().isAfter(now) ? NOW : entry.begun(),
                                     state == State.HELD && each.untold(),
-                                    false,
-                                    List.of(),
+                                    state == State.HELD && each.untold() && each.looked().up(),
+                                    state == State.HELD && each.untold()
+                                            ? each.looked().matches()
+                                            : List.of(),
                                     outcomes.size() > 1 ? outcomes : Map.of())));
         }
         final Map<String, State> fallen = new LinkedHashMap<>();
@@ -2619,6 +2653,25 @@ final class CommandOutbox implements AutoCloseable {
         replaceEach(with, true, due);
         states.putAll(fallen);
         return states;
+    }
+
+    /** Whether a command that may stand does: as the store's look told, else as the board shows. */
+    private static boolean stands(
+            final Failed failed, final Entry entry, final @Nullable Board board) {
+        final @Nullable Boolean stands = failed.looked().stands();
+        return stands != null
+                ? stands
+                : board != null && OutboxRecovery.shows(command(entry), board);
+    }
+
+    /**
+     * When a command's write began.
+     *
+     * @param id the command's id
+     * @return the time, or {@link #NOW} when it is not known
+     */
+    synchronized Instant begun(final String id) {
+        return entries.get(at(id)).begun();
     }
 
     /** What a failure goes back to: one call's failure told for each of its commands is one. */
@@ -3215,9 +3268,36 @@ final class CommandOutbox implements AutoCloseable {
      * #resend(String)} does; kept written by this run, it is noted as sent again on its own.
      *
      * @param group the group's id
+     * @param found the ids of its commands found standing, which are marked written and not sent
+     * @param versions the versions the group's own write left of the items the rest is judged on
      * @throws IllegalStateException for a group not held, or one kept from another source
      */
-    synchronized void resendUntold(final String group) {
+    synchronized void resendUntold(
+            final String group,
+            final List<String> found,
+            final Map<String, org.fuin.porelo.planner.store.Version> versions) {
+        running();
+        final Map<Integer, Entry> standing = new LinkedHashMap<>();
+        final List<RecordDue> due = new ArrayList<>(recordsDue);
+        final List<String> rest = new ArrayList<>();
+        for (final Entry entry : group(group)) {
+            if (entry.state() == State.DONE) {
+                continue;
+            }
+            if (!found.contains(entry.id())) {
+                rest.add(entry.id());
+                continue;
+            }
+            standing.put(at(entry.id()), entry.to(State.DONE, Why.NONE));
+            final @Nullable RecordDue mark = RecordDue.of(entry, null);
+            if (mark != null) {
+                due.add(mark);
+            }
+        }
+        if (!standing.isEmpty()) {
+            replaceEach(standing, true, due);
+        }
+        rejudge(rest, versions);
         resend(group);
         resentUntold.add(group);
     }

@@ -589,21 +589,12 @@ public final class Projects {
                         named -> {
                             // The board is read from the adapter's cache, then the named items
                             // are read afresh over it: a command
-                            // written before the stop shows only on the tracker. The read goes
-                            // through the queue, the one way a read for a write reaches the store.
+                            // written before the stop shows only on the tracker.
                             final org.fuin.porelo.planner.store.Board held = store.board();
                             if (named.isEmpty()) {
                                 return held;
                             }
-                            final org.fuin.porelo.planner.store.@Nullable Board read =
-                                    opening.readAfter(named);
-                            if (read == null) {
-                                throw new StoreException.Unreachable(
-                                        source.repository(),
-                                        "the items a stopped planner's commands name could not be"
-                                                + " read again");
-                            }
-                            return read;
+                            return store.lookUp(named);
                         });
                 waiting = reconciled(kept, record.locked(WorkRun.Session::read));
                 queue = kept;

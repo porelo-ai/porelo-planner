@@ -75,7 +75,7 @@ public final class MemoryTracker implements IssueTracker {
         public String title;
         String body = "";
         @Nullable String type;
-        boolean open = true;
+        public boolean open = true;
         @Nullable CloseReason closeReason;
         List<String> assignees = new ArrayList<>();
         List<String> labels = new ArrayList<>();
@@ -261,7 +261,34 @@ public final class MemoryTracker implements IssueTracker {
         return new IssueRef(named + "#" + number);
     }
 
+    /** The time of what is made from now on, or null for the times counted by the changes. */
+    private java.util.function.@Nullable Supplier<Instant> now;
+
+    /** When each issue and each comment was made, while {@link #now} tells the time. */
+    private final Map<String, Instant> madeAt = new HashMap<>();
+
     // ------------------------------------------------------------------ test helpers
+
+    /**
+     * Dates each issue and comment made from now on, and names who wrote each such comment, as a
+     * tracker does.
+     *
+     * @param time tells the time
+     */
+    public void dated(final java.util.function.Supplier<Instant> time) {
+        lock.lock();
+        try {
+            now = time;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void dates(final String made) {
+        if (now != null) {
+            madeAt.put(made, now.get());
+        }
+    }
 
     /**
      * Seeds an open issue.
@@ -810,12 +837,18 @@ public final class MemoryTracker implements IssueTracker {
         }
         final List<Comment> all = new ArrayList<>();
         for (int i = 0; i < entry.comments.size(); i++) {
+            final @Nullable Instant written = madeAt.get(ref + "/c" + i);
             all.add(
                     new Comment(
                             new CommentRef(ref + "/c" + i),
                             null,
-                            null,
-                            Instant.EPOCH,
+                            written == null
+                                    ? null
+                                    : new org.fuin.porelo.issues.api.model.Author(
+                                            "someone",
+                                            org.fuin.porelo.issues.api.model.Author.Standing
+                                                    .values()[0]),
+                            written == null ? Instant.EPOCH : written,
                             entry.comments.get(i)));
         }
         return all;
@@ -859,6 +892,7 @@ public final class MemoryTracker implements IssueTracker {
             e = held;
         }
         final Instant at = Instant.EPOCH.plusSeconds(e.changedAt);
+        final Instant created = madeAt.getOrDefault(e.ref.value(), at);
         final Map<FieldName, Instant> fieldsSet = new HashMap<>();
         e.fields.keySet().forEach(name -> fieldsSet.put(name, at));
         final List<String> movesTo =
@@ -870,7 +904,7 @@ public final class MemoryTracker implements IssueTracker {
                 scope,
                 new Version(encode(partHashes(e))),
                 at,
-                at,
+                created,
                 null,
                 e.title,
                 e.body,
@@ -1168,6 +1202,7 @@ public final class MemoryTracker implements IssueTracker {
             entry.body = create.body();
             entry.type = create.type();
             entries.put(entry.ref, entry);
+            dates(entry.ref.value());
             created.put(create.as(), entry.ref);
             return new CommandResult.Done(id);
         }
@@ -1338,6 +1373,7 @@ public final class MemoryTracker implements IssueTracker {
             }
             case Command.AddComment add -> {
                 comments.put(id, new CommentRef(entry.ref + "/c" + entry.comments.size()));
+                dates(entry.ref + "/c" + entry.comments.size());
                 entry.comments.add(add.text());
             }
             case Command.Rank ignored -> {

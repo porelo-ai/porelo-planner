@@ -103,8 +103,36 @@ public sealed interface CommandWritten
      *
      * @param command the command's id
      * @param why the failure of the call that carried it
+     * @param lookedUp whether the tracker's side looked the write up to the end and still cannot
+     *     tell; it is then never sent again by the planner itself
+     * @param matches the issues or comments that lookup found that may be the write's, as the
+     *     tracker names them
+     * @param left the version the tracker answered the command's item at after the write, when it
+     *     answered the item without what the command writes; null otherwise
      */
-    record Unknown(String command, RuntimeException why) implements CommandWritten {}
+    record Unknown(
+            String command,
+            RuntimeException why,
+            boolean lookedUp,
+            List<String> matches,
+            @Nullable Version left)
+            implements CommandWritten {
+
+        /** Copies the matches. */
+        public Unknown {
+            matches = List.copyOf(matches);
+        }
+
+        /**
+         * A command whose answer was lost, looked up by nobody yet.
+         *
+         * @param command the command's id
+         * @param why the failure of the call that carried it
+         */
+        public Unknown(final String command, final RuntimeException why) {
+            this(command, why, false, List.of(), null);
+        }
+    }
 
     /**
      * Not sent, since a command it depends on, or the call before it, did not stand.

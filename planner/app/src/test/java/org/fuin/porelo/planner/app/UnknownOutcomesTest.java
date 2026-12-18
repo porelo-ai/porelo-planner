@@ -113,6 +113,9 @@ class UnknownOutcomesTest {
 
         final List<String> resent = new ArrayList<>();
 
+        /** The commands the judgment named as standing. */
+        final List<String> found = new ArrayList<>();
+
         final List<String> landed = new ArrayList<>();
 
         @Override
@@ -126,8 +129,10 @@ class UnknownOutcomesTest {
         }
 
         @Override
-        public CommandOutcome resendUntold(final String group, final Instant tried) {
+        public CommandOutcome resendUntold(
+                final String group, final Instant tried, final UnknownOutcomes.Judgment judged) {
             resent.add(group);
+            found.addAll(judged.found());
             // Written whole: the group leaves the outbox.
             groups.removeIf(each -> each.id().equals(group));
             return new CommandOutcome.Done(null, Map.of());
@@ -285,7 +290,7 @@ class UnknownOutcomesTest {
                 board,
                 Optional.of(readAt),
                 clock,
-                (group, tried) -> saves.resendUntold(group.id(), tried));
+                (group, tried, judged) -> saves.resendUntold(group.id(), tried, judged));
     }
 
     private static List<HeldSave> told(final Kept saves, final Board board, final Instant readAt) {
@@ -298,7 +303,7 @@ class UnknownOutcomesTest {
         // person has to find it and resend it by hand.
         final Kept saves = new Kept();
         saves.groups.add(move(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
         final Board ready = board(issue("porelo-store#1", "Ready"));
 
         judged(saves, ready, read, new Moved(read));
@@ -315,11 +320,11 @@ class UnknownOutcomesTest {
         final Kept saves = new Kept();
         saves.groups.add(move(List.of(untold(TRIED))));
         final Board ready = board(issue("porelo-store#1", "Ready"));
-        final Instant early = TRIED.plus(UnknownOutcomes.LAG).minusSeconds(1);
+        final Instant early = TRIED.plus(UnknownOutcomes.WAIT).minusSeconds(1);
 
         judged(saves, ready, early, new Moved(early));
         // A board stamped late, judged while the clock has not passed the lag yet.
-        final Instant late = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant late = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
         judged(saves, ready, late, new Moved(early));
 
         assertThat(saves.resent).as("nothing sent").isEmpty();
@@ -332,7 +337,7 @@ class UnknownOutcomesTest {
         // Harm: a new issue GitHub made stays held; a resend of it makes the issue twice.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board = board(titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)));
 
         judged(saves, board, read, new Moved(read));
@@ -346,7 +351,7 @@ class UnknownOutcomesTest {
         // Harm: a new issue GitHub never made stays held for good.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         // An issue of another title made since is no part of it.
         final Board board = board(titled("porelo-store#3", "Another thing", TRIED.plusSeconds(5)));
 
@@ -362,7 +367,7 @@ class UnknownOutcomesTest {
         // before it and taken for an older one, and a resend makes it a second time.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board = board(titled("porelo-store#3", TITLE, TRIED.minus(Duration.ofDays(2))));
 
         judged(saves, board, read, new Moved(read));
@@ -385,7 +390,7 @@ class UnknownOutcomesTest {
         // never told that the tracker may hold the save twice.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board =
                 board(
                         titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)),
@@ -404,7 +409,7 @@ class UnknownOutcomesTest {
         // save's, or a resend makes it a second time.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board titledUndated =
                 board(
                         List.of(
@@ -447,7 +452,7 @@ class UnknownOutcomesTest {
         // makes it a second time.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board =
                 board(
                         List.of(),
@@ -598,10 +603,10 @@ class UnknownOutcomesTest {
         // The person renames the issue right after the read the judgment uses: the board judged
         // still holds the version the move was judged on, the store no longer does.
         store.board = board(titled("porelo-store#1", "Renamed by the person", TRIED));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
         clock.set(read);
         final HeldSettling.Resend resend =
-                (group, tried) -> rig.saves().resendUntold(group.id(), tried);
+                (group, tried, judged) -> rig.saves().resendUntold(group.id(), tried, judged);
         final int sent =
                 HeldSettling.resend("alpha", rig.saves(), before, Optional.of(read), clock, resend);
         clock.set(read.plusSeconds(60));
@@ -633,7 +638,7 @@ class UnknownOutcomesTest {
 
         final Board changed = board(titled("porelo-store#1", "Renamed by the person", TRIED));
         store.board = changed;
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
         clock.set(read);
         final int sent =
                 HeldSettling.resend(
@@ -642,7 +647,8 @@ class UnknownOutcomesTest {
                         changed,
                         Optional.of(read),
                         clock,
-                        (group, tried) -> rig.saves().resendUntold(group.id(), tried));
+                        (group, tried, judged) ->
+                                rig.saves().resendUntold(group.id(), tried, judged));
 
         assertThat(sent).as("not sent again").isZero();
         assertThat(store.calls).as("the store asked nothing more").hasSize(2);
@@ -672,7 +678,8 @@ class UnknownOutcomesTest {
                         before,
                         Optional.of(ahead),
                         new Moved(ahead),
-                        (group, tried) -> rig.saves().resendUntold(group.id(), tried));
+                        (group, tried, judged) ->
+                                rig.saves().resendUntold(group.id(), tried, judged));
         HeldSettling.settle("alpha", rig.saves(), before, Optional.of(ahead));
 
         assertThat(sent).as("the runner refuses it").isZero();
@@ -703,7 +710,7 @@ class UnknownOutcomesTest {
                                         CommandOutbox.Answer.NONE,
                                         TRIED.minusSeconds(10),
                                         false))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
         final Board ready = board(issue("porelo-store#1", "Ready"));
 
         judged(saves, ready, read, new Moved(read));
@@ -720,7 +727,7 @@ class UnknownOutcomesTest {
         // try's, and settled the save as written though it made nothing.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED, TRIED.minusSeconds(10)))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board = board(titled("porelo-store#5", TITLE, TRIED.minusSeconds(60)));
 
         judged(saves, board, read, new Moved(read));
@@ -737,7 +744,7 @@ class UnknownOutcomesTest {
         // or none found sends it again, and the person sees no cause.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED, CommandOutbox.NOW))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board = board();
 
         judged(saves, board, read, new Moved(read));
@@ -758,7 +765,7 @@ class UnknownOutcomesTest {
         // never written.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board cutShort =
                 new Board(
                         new Revision("r2"),
@@ -780,10 +787,9 @@ class UnknownOutcomesTest {
     }
 
     @Test
-    void aCreateFoundBesideAWriteNotMadeStaysHeldWithWords() {
-        // Harm: a save made its issue and not its move; it is neither settled nor sent again, and
-        // the person is told only that the tracker said nothing, with no hint that part of it
-        // stands.
+    void ofACreateFoundBesideAWriteNotMadeOnlyTheWriteIsSentAgain() {
+        // Harm: a save made its issue and not its move; it waits for the person for good, or is
+        // sent again whole and makes the issue a second time.
         final Kept saves = new Kept();
         saves.groups.add(
                 new CommandOutbox.Group(
@@ -820,7 +826,7 @@ class UnknownOutcomesTest {
                         false,
                         "",
                         List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board =
                 board(
                         issue("porelo-store#1", "Ready"),
@@ -828,12 +834,9 @@ class UnknownOutcomesTest {
 
         judged(saves, board, read, new Moved(read));
 
-        assertThat(saves.resent).isEmpty();
+        assertThat(saves.resent).containsExactly(SAVE);
+        assertThat(saves.found).as("what stands is not sent").containsExactly(SAVE + "/0");
         assertThat(saves.landed).isEmpty();
-        assertThat(reason(saves, board, read))
-                .isEqualTo(
-                        "Part of the save to porelo-store stands on the tracker and part does"
-                                + " not; check it there before you resend or drop it.");
     }
 
     @Test
@@ -861,7 +864,7 @@ class UnknownOutcomesTest {
                         false,
                         "",
                         List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board ready = board(issue("porelo-store#1", "Ready"));
 
         judged(saves, ready, read, new Moved(read));
@@ -878,7 +881,7 @@ class UnknownOutcomesTest {
         // Harm: a board stamped past the lag while the outbox's clock has not passed it is judged
         // for the person's words, so the person is told the save may stand twice while the
         // tracker may still show its write once.
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Kept saves =
                 new Kept() {
                     @Override
@@ -950,7 +953,7 @@ class UnknownOutcomesTest {
         final Rig rig = rig(store, before, clock);
         moved(rig, before);
         store.writes = true;
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
         clock.set(read);
 
         final int sent =
@@ -960,7 +963,8 @@ class UnknownOutcomesTest {
                         before,
                         Optional.of(read),
                         clock,
-                        (group, tried) -> rig.saves().resendUntold(group.id(), tried));
+                        (group, tried, judged) ->
+                                rig.saves().resendUntold(group.id(), tried, judged));
 
         assertThat(sent).isEqualTo(1);
         assertThat(rig.outbox().saved(SAVE))
@@ -1242,7 +1246,7 @@ class UnknownOutcomesTest {
         // make it twice.
         final Kept saves = new Kept();
         saves.groups.add(create(List.of(untold(TRIED))));
-        final Instant read = TRIED.plus(UnknownOutcomes.LAG).plusSeconds(1);
+        final Instant read = TRIED.plus(UnknownOutcomes.WAIT).plusSeconds(1);
 
         assertThat(reason(saves, board(), read)).isNotEqualTo(UNTOLD_CREATE);
     }
