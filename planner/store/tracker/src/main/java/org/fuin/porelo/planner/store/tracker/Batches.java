@@ -818,7 +818,7 @@ final class Batches {
             final String name,
             final @Nullable FieldValue value) {
         final FieldName field = new FieldName(name);
-        if (Objects.equals(held.fields().get(field), value)) {
+        if (FieldValues.same(held.fields().get(field), value)) {
             return;
         }
         out.add(new SetField(id(command, "field-" + name), held.ref(), field, value));
@@ -1297,7 +1297,8 @@ final class Batches {
                 && state.equals(item.column())
                 && item.fields().get(new FieldName(FieldNames.RANK)) != null
                 && values(issue, priority).entrySet().stream()
-                        .allMatch(e -> e.getValue().equals(item.fields().get(e.getKey())));
+                        .allMatch(
+                                e -> FieldValues.same(e.getValue(), item.fields().get(e.getKey())));
     }
 
     /**
@@ -1314,7 +1315,7 @@ final class Batches {
             final FieldValue value) {
         final FieldName field = new FieldName(name);
         if (left != null
-                && (Objects.equals(left.fields().get(field), value)
+                && (FieldValues.same(left.fields().get(field), value)
                         || (FieldNames.RANK.equals(name) && left.fields().get(field) != null))) {
             return;
         }
@@ -1463,8 +1464,9 @@ final class Batches {
             final Issue item, final NewIdea idea, final List<NewIssue> under) {
         return item.onBoard()
                 && item.fields().get(new FieldName(FieldNames.RANK)) != null
-                && new FieldValue.Option(IssuePriority.option("", idea.priority()))
-                        .equals(item.fields().get(new FieldName(FieldNames.PRIORITY)))
+                && FieldValues.same(
+                        new FieldValue.Option(IssuePriority.option("", idea.priority())),
+                        item.fields().get(new FieldName(FieldNames.PRIORITY)))
                 && !cutOff(item, under, idea.priority());
     }
 
@@ -1674,12 +1676,10 @@ final class Batches {
         }
         // A Priority the planner does not know is kept as it is and ranked with Medium.
         final FieldValue heldPriority = held.fields().get(new FieldName(FieldNames.PRIORITY));
+        final String words = FieldValues.words(heldPriority);
         final String priority =
                 Objects.requireNonNullElse(
-                        heldPriority instanceof FieldValue.Option option
-                                ? IssuePriority.read(option.name())
-                                : null,
-                        "Medium");
+                        words == null ? null : IssuePriority.read(words), "Medium");
         if (heldPriority == null) {
             field(
                     out,

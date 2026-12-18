@@ -152,11 +152,9 @@ final class ReadDependencies implements Dependencies {
     }
 
     private static @Nullable String priorityOf(final org.fuin.porelo.issues.api.model.Issue item) {
-        final FieldValue value = item.fields().get(new FieldName(FieldNames.PRIORITY));
-        final String read =
-                value instanceof FieldValue.Option option
-                        ? IssuePriority.read(option.name())
-                        : null;
+        final String words =
+                FieldValues.words(item.fields().get(new FieldName(FieldNames.PRIORITY)));
+        final String read = words == null ? null : IssuePriority.read(words);
         return read == null ? "Medium" : read;
     }
 

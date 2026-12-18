@@ -813,6 +813,53 @@ class TrackerStoreCreatesTest {
         assertThat(boards.memory.refs()).as("no story made again").hasSize(4);
     }
 
+    private static Command.CreateIssue alike(final String id) {
+        return new Command.CreateIssue(
+                id,
+                new NewIssue("example-project", "Make it", "It works.", "S", Worker.AGENT),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    @Test
+    void aSecondIssueAlikeIsMadeWhereTheTrackerAnswersTheFirstOnesPriorityAsText() {
+        // Harm: the finished issue passes for what a broken try left, so the second create writes
+        // on it and is refused as changed, or stands without making anything.
+        store.board();
+        final String first = made(save(alike("first"))).item();
+        boards.memory.asPerson(
+                NEXT,
+                entry ->
+                        entry.fields.put(
+                                PRIORITY,
+                                new org.fuin.porelo.issues.api.model.FieldValue.Text("Medium")));
+        store.refreshItem(NEXT_ID);
+
+        final String second = made(save(alike("second"))).item();
+
+        assertThat(second).as("the second issue made").isNotEqualTo(first);
+        assertThat(boards.memory.refs()).as("both beside the seeded two").hasSize(4);
+    }
+
+    @Test
+    void aFilledInIssueWhosePriorityComesBackAsTextStillTakesAWrite() {
+        // Harm: a move right after the create is refused as changed though nobody changed it.
+        madeFilledIn();
+        final Basis seen = Basis.of(store.board());
+        boards.memory.offProject(NEXT, false);
+        boards.memory.asPersonKeepingTime(
+                NEXT,
+                entry ->
+                        entry.fields.put(
+                                PRIORITY,
+                                new org.fuin.porelo.issues.api.model.FieldValue.Text(
+                                        FieldValues.words(entry.fields.get(PRIORITY)))));
+
+        assertThat(refused(() -> save(move(NEXT_ID, "Finished", seen))))
+                .as("the move refused")
+                .isFalse();
+    }
+
     @Test
     void anIdeaMadeWithTheCreatedMapEmptyStandsDoneWithNothingNamed() {
         // Harm: a create that stood throws in the store, so the save is told as failed and made

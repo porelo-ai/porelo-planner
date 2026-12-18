@@ -261,7 +261,7 @@ final class MadeReads {
                 && fresh.archived() == was.archived()
                 && (Objects.equals(fresh.column(), was.column())
                         || was.column() == null && first.equals(fresh.column()))
-                && unordered(fresh.fields()).equals(unordered(was.fields()))
+                && FieldValues.same(unordered(fresh.fields()), unordered(was.fields()))
                 && Objects.equals(fresh.title(), was.title())
                 && Objects.equals(fresh.body(), was.body())
                 && Objects.equals(fresh.type(), was.type())
