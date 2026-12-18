@@ -716,18 +716,21 @@ public class StoreConfiguration {
     /**
      * Ends, in this order and before the web server stops, which waits for open requests: the
      * follow of Porelo's list, the opening of the planned projects and the windows' streams, so a
-     * list or an open that ends meanwhile finds nothing half closed.
+     * list or an open that ends meanwhile finds nothing half closed. First of all the projects are
+     * told of the stop, so no queue begins another save while open requests end.
      *
      * @param follow the follow of Porelo's list
      * @param planned opens the planned projects
      * @param changes the projects followed
+     * @param projects the projects the planner plans
      * @return the lifecycle that ends them
      */
     @Bean
     public SmartLifecycle streamsEndFirst(
             final ProjectFollow follow,
             final PlannedProjects planned,
-            final ChangesRegistry changes) {
+            final ChangesRegistry changes,
+            final Projects projects) {
         return new SmartLifecycle() {
 
             private volatile boolean running;
@@ -740,6 +743,7 @@ public class StoreConfiguration {
             @Override
             public void stop() {
                 running = false;
+                projects.stopping();
                 follow.close();
                 planned.stop();
                 changes.close();

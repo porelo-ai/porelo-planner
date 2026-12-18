@@ -92,7 +92,13 @@ final class CommandRunner implements CommandQueue {
     private record Retry(long at, int tries) {}
 
     private final Set<String> running = new HashSet<>();
+
+    /** Whether no other group is begun; set before {@code draining} or with it. */
+    private boolean stopping;
+
+    /** Whether no group is taken at all, those of a running save included. */
     private boolean draining;
+
     private int active;
 
     /** The groups queued for the project's worker, in the order taken; guarded by the gate. */
@@ -239,8 +245,12 @@ final class CommandRunner implements CommandQueue {
                 throw new IllegalStateException("The group " + group.id() + " runs already.");
             }
             try {
-                outbox.enqueue(group);
-                return ahead(group.id(), true, read);
+                return ahead(
+                        group.id(),
+                        () -> names(group.commands(), List.of(), group.window()),
+                        () -> outbox.enqueue(group),
+                        true,
+                        read);
             } finally {
                 hand(group.id());
             }
@@ -341,7 +351,7 @@ final class CommandRunner implements CommandQueue {
             final String next;
             synchronized (gate) {
                 @Nullable String found = null;
-                while (!draining && (found = startable()) == null) {
+                while (!stopping && (found = startable()) == null) {
                     try {
                         TimeUnit.NANOSECONDS.timedWait(gate, untilRetry());
                     } catch (final InterruptedException stopped) {
@@ -349,7 +359,7 @@ final class CommandRunner implements CommandQueue {
                         return;
                     }
                 }
-                if (draining || found == null) {
+                if (stopping || found == null) {
                     return;
                 }
                 next = found;
@@ -379,15 +389,17 @@ final class CommandRunner implements CommandQueue {
             // The worker's write is no call's, so it has a line of its own, timed as a call's is.
             final org.fuin.porelo.planner.store.CallPhases phases =
                     org.fuin.porelo.planner.store.CallPhases.open(nanos);
+            boolean stopped = false;
             try {
                 if (!aside(List.of(next), around, true)) {
+                    stopped = true;
                     return;
                 }
             } finally {
                 final String spent = phases.end();
                 final boolean waits;
                 synchronized (gate) {
-                    waits = retries.containsKey(next);
+                    waits = stopped || retries.containsKey(next);
                     if (!waits) {
                         queued.remove(next);
                     }
@@ -600,7 +612,7 @@ final class CommandRunner implements CommandQueue {
         final java.util.concurrent.atomic.AtomicReference<Resumed> ran =
                 new java.util.concurrent.atomic.AtomicReference<>(Resumed.DRAINED);
         synchronized (gate) {
-            if (draining) {
+            if (stopping) {
                 return Resumed.DRAINED;
             }
             waiting.add(Thread.currentThread());
@@ -611,7 +623,7 @@ final class CommandRunner implements CommandQueue {
                     // The wait is over: no drain interrupts the write that follows.
                     synchronized (gate) {
                         waiting.remove(Thread.currentThread());
-                        if (draining) {
+                        if (stopping) {
                             return;
                         }
                     }
@@ -638,7 +650,7 @@ final class CommandRunner implements CommandQueue {
         final boolean drained;
         synchronized (gate) {
             waiting.remove(Thread.currentThread());
-            drained = draining;
+            drained = stopping;
         }
         if (drained) {
             Thread.interrupted();
@@ -660,10 +672,7 @@ final class CommandRunner implements CommandQueue {
         boolean drained;
         synchronized (gate) {
             draining = true;
-            // The worker waiting for a group ends.
-            gate.notifyAll();
-            // A group waiting for its lock is never run now; each such wait ends at once.
-            waiting.forEach(Thread::interrupt);
+            takeNoMore();
             try {
                 while (active > 0) {
                     final long left = end - System.nanoTime();
@@ -679,6 +688,25 @@ final class CommandRunner implements CommandQueue {
         }
         outbox.close();
         return drained;
+    }
+
+    /**
+     * Begins no other group, and waits for nothing: the worker ends after the group it runs, each
+     * group that waits for its lock stays waiting in the outbox for the next open, and a save on
+     * the call that waits for its turn is told it was not sent. A running save still sends its
+     * groups. A second call changes nothing, so no thread is woken twice.
+     */
+    void takeNoMore() {
+        synchronized (gate) {
+            if (stopping) {
+                return;
+            }
+            stopping = true;
+            // The worker waiting for a group and the saves waiting for their turn end.
+            gate.notifyAll();
+            // A group waiting for its lock is never run now; each such wait ends at once.
+            waiting.forEach(Thread::interrupt);
+        }
     }
 
     private void enter() {
@@ -700,7 +728,7 @@ final class CommandRunner implements CommandQueue {
 
     private boolean closing() {
         synchronized (gate) {
-            return draining;
+            return stopping;
         }
     }
 
@@ -720,8 +748,21 @@ final class CommandRunner implements CommandQueue {
                 throw new IllegalStateException("The group " + group + " runs already.");
             }
             try {
-                outbox.resend(group);
-                return ahead(group, false, true);
+                final boolean held =
+                        outbox.pending().stream()
+                                .filter(each -> !each.earlier() && each.id().equals(group))
+                                .flatMap(each -> each.commands().stream())
+                                .map(CommandOutbox.Told::state)
+                                .anyMatch(
+                                        state ->
+                                                state == CommandOutbox.State.HELD
+                                                        || state == CommandOutbox.State.REFUSED);
+                if (!held) {
+                    // The outbox says why it cannot be sent again, before anything waits for it.
+                    outbox.resend(group);
+                    throw new IllegalStateException("The group " + group + " is not held.");
+                }
+                return ahead(group, () -> names(group), () -> outbox.resend(group), false, true);
             } finally {
                 hand(group);
             }
@@ -768,9 +809,13 @@ final class CommandRunner implements CommandQueue {
                     throw new IllegalStateException(
                             "The group " + group + " was tried too recently to be sent again.");
                 }
-                outbox.resendUntold(group);
                 try {
-                    return ahead(group, false, true);
+                    return ahead(
+                            group,
+                            () -> names(group),
+                            () -> outbox.resendUntold(group),
+                            false,
+                            true);
                 } finally {
                     outbox.resentUntold(group);
                 }
@@ -992,16 +1037,40 @@ final class CommandRunner implements CommandQueue {
     private boolean turn(final String group) {
         final SaveOrder.Names names = names(group);
         synchronized (gate) {
-            return order.start(group, names, outbox.clock().instant()) == SaveOrder.Answer.RUNNING;
+            return begins(group, names, false);
         }
+    }
+
+    /**
+     * Begins a group if its turn came: the one place where one begins, so none begins once the stop
+     * has. Called under the gate, where the stop is set.
+     *
+     * @param step whether the group is a step of a save on the call that has begun already, which
+     *     goes on to its end
+     * @throws StoreException.Busy when the planner stops; nothing of the group is sent
+     */
+    private boolean begins(final String group, final SaveOrder.Names names, final boolean step) {
+        if (stopping && !step) {
+            throw new StoreException.Busy(outbox.source().repository());
+        }
+        return order.start(group, names, outbox.clock().instant()) == SaveOrder.Answer.RUNNING;
     }
 
     /**
      * Runs a group whose caller waits for it and may hold the lock the waiting groups need: it goes
      * ahead of those and waits only for the groups running now.
+     *
+     * @param named names the group anew
+     * @param sends puts the group among those to send, once it begins and not before: one refused
+     *     as not sent must not wait in the outbox for the next start
      */
-    private CommandOutcome ahead(final String group, final boolean answered, final boolean read) {
-        SaveOrder.Names names = names(group);
+    private CommandOutcome ahead(
+            final String group,
+            final java.util.function.Supplier<SaveOrder.Names> named,
+            final Runnable sends,
+            final boolean answered,
+            final boolean read) {
+        SaveOrder.Names names = named.get();
         final @Nullable String within = own.get();
         if (within != null) {
             tellUnnamed(within, names);
@@ -1019,29 +1088,29 @@ final class CommandRunner implements CommandQueue {
         boolean interrupted = false;
         try {
             boolean runs = false;
+            boolean sent = false;
             try {
                 while (!runs) {
                     synchronized (gate) {
-                        runs =
-                                order.start(group, names, outbox.clock().instant())
-                                        == SaveOrder.Answer.RUNNING;
+                        runs = begins(group, names, within != null);
                         if (!runs) {
                             try {
                                 gate.wait();
                             } catch (final InterruptedException later) {
-                                // The group is in the outbox: it is run and answered, as one under
-                                // way is.
+                                // It is run and answered all the same, as one under way is.
                                 interrupted = true;
                             }
                         }
                     }
                     if (!runs) {
                         // The save it waited for may have changed what it touches.
-                        names = names(group);
+                        names = named.get();
                     }
                 }
+                sends.run();
+                sent = true;
             } finally {
-                if (!runs) {
+                if (!sent) {
                     // Nobody tries it again here: left in the order it would hold others for ever.
                     left(group);
                 }
@@ -1114,7 +1183,7 @@ final class CommandRunner implements CommandQueue {
         }
         final CallTurn turn = new CallTurn("call:" + java.util.UUID.randomUUID());
         synchronized (gate) {
-            if (draining) {
+            if (stopping) {
                 throw new StoreException.Busy(outbox.source().repository());
             }
             order.admitKept(turn.id, names);
@@ -1150,10 +1219,10 @@ final class CommandRunner implements CommandQueue {
         @Override
         public boolean start(final SaveOrder.Names names) {
             synchronized (gate) {
-                if (draining || System.nanoTime() - until >= 0) {
+                if (System.nanoTime() - until >= 0) {
                     throw new StoreException.Busy(outbox.source().repository());
                 }
-                return order.start(id, names, outbox.clock().instant()) == SaveOrder.Answer.RUNNING;
+                return begins(id, names, false);
             }
         }
 
@@ -1182,7 +1251,7 @@ final class CommandRunner implements CommandQueue {
             synchronized (gate) {
                 while (!order.ready(id, outbox.clock().instant())) {
                     final long left = until - System.nanoTime();
-                    if (draining || left <= 0) {
+                    if (stopping || left <= 0) {
                         LOG.info(
                                 "A save of project {} gave up its wait for its turn after {} ms",
                                 LogText.of(outbox.project()),

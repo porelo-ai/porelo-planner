@@ -175,6 +175,12 @@ What it answers:
   the same way and nothing starts it again. The unit file is read again by the user manager only at its reload
   (`systemctl --user daemon-reload`) or the next sign-in, which no package script asks for, so a changed unit file
   takes effect then. On a stop the planner deletes its sockets before it ends.
+- **A stop waits for the saves being written**, for up to 75 s in all, and begins no other: the queued ones stay in the
+  outbox for the next start, and a save on a call that waits for its turn is told that it was not sent. A save that
+  takes longer is left begun, logged and settled at the next start. systemd waits 90 s, by the unit and, for a shutdown
+  or a sign-out, by the drop-in `/usr/lib/systemd/system/user@.service.d/zz-porelo-planner.conf`, which the packages
+  install for the person's user manager. The drop-in takes effect at the system manager's next reload
+  (`systemctl daemon-reload`) or the next boot.
 - **It asks porelod over its socket**, `porelo/porelod.sock` in the runtime directory: task records, reports, what is
   open at a review, the limits line and the judging of a task's signature. porelod's stream of tasks tells it at once
   of a change; only a review's decision, which no stream tells, is asked for every minute. While porelod does not

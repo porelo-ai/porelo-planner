@@ -421,11 +421,20 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public void takeNoMore() {
+            setNoMore();
+            runner.takeNoMore();
+        }
+
+        /** Sets no further run of the saves held back for the tracker. */
+        private synchronized void setNoMore() {
+            drained = true;
+            cancel.run();
+        }
+
+        @Override
         public boolean drain(final Duration within) {
-            synchronized (this) {
-                drained = true;
-                cancel.run();
-            }
+            setNoMore();
             final boolean ended = runner.drain(within);
             final @Nullable KeptKeys opened = keys;
             if (opened != null) {

@@ -1,0 +1,2 @@
+title: The planner's restart after an update waits for the save being written instead of cutting it after 30 seconds.
+type: fixed

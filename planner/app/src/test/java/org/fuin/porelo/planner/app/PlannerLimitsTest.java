@@ -17,6 +17,8 @@ class PlannerLimitsTest {
 
     private static final LimitFactors SLOW = LimitFactors.parse("retries=0.5,services=2.0");
 
+    private static final LimitFactors FAST = LimitFactors.parse("services=0.5");
+
     private Path first;
 
     private Path second;
@@ -41,10 +43,32 @@ class PlannerLimitsTest {
             assertThat(planner.getBean(LimitFactors.class))
                     .as("the factors the beans are given")
                     .isEqualTo(SLOW);
+            // Harm: a slow machine's planner waits past systemd's fixed bound and is killed.
+            assertThat(planner.getBean(WorkRecord.class).drainBound())
+                    .as("no factor has a close wait longer than systemd allows for")
+                    .isEqualTo(WorkRecord.DRAIN);
+        }
+        try (ConfigurableApplicationContext planner = start(FAST, second)) {
             assertThat(planner.getBean(WorkRecord.class).drainBound())
                     .as("how long a close waits for its save in flight")
-                    .isEqualTo(SLOW.services(WorkRecord.DRAIN));
+                    .isEqualTo(FAST.services(WorkRecord.DRAIN))
+                    .isLessThan(WorkRecord.DRAIN);
         }
+    }
+
+    @Test
+    void aStopTellsTheProjectsThatItBegins() {
+        // Harm: the queues go on writing while the web server waits for open requests, and that
+        // wait and the one for saves add up past systemd's bound.
+        final WorkRecord records;
+        try (ConfigurableApplicationContext planner = start(LimitFactors.DEFAULT, first)) {
+            records = planner.getBean(WorkRecord.class);
+            assertThat(records.drainBound()).as("while it runs").isEqualTo(WorkRecord.DRAIN);
+        }
+
+        assertThat(records.drainBound())
+                .as("what the stop left of its time")
+                .isLessThan(WorkRecord.DRAIN);
     }
 
     private static ConfigurableApplicationContext start(

@@ -212,6 +212,157 @@ class ProjectsQueueTest {
     }
 
     @Test
+    void theShutdownWaitsForTheSaveBeingWrittenAndLeavesTheQueuedOneForTheNextStart()
+            throws Exception {
+        // Harm: a save cut in the middle by a stop, or a stop that lasts until the whole queue is
+        // written, or a queued save lost with it.
+        release = new CountDownLatch(1);
+        final WorkRecord records = durable(Duration.ofSeconds(10));
+        final var context = context(records);
+        final Projects projects = context.getBean(Projects.class);
+        projects.put("alpha", A, null);
+        final ProjectQueues.Place place = records.place("alpha");
+        queued(projects, "alpha", GROUP_DONE, GROUP_WINDOW);
+        assertThat(atStore.await(5, TimeUnit.SECONDS)).as("the first is at the store").isTrue();
+
+        final CompletableFuture<Void> closing = CompletableFuture.runAsync(context::close);
+        assertThat(catchThrowable(() -> closing.get(500, TimeUnit.MILLISECONDS)))
+                .as("the shutdown waits for the save being written")
+                .isInstanceOf(java.util.concurrent.TimeoutException.class);
+        release.countDown();
+        closing.get(5, TimeUnit.SECONDS);
+
+        assertThat(stores.getLast().writes).as("the first alone written").isEqualTo(1);
+        assertLeftWaiting(place, GROUP_WINDOW);
+    }
+
+    @Test
+    void aSaveLongerThanTheShutdownsBoundIsLeftBegunForTheNextStartToSettle() throws Exception {
+        // Harm: a save cut by the stop taken for one never sent, and written twice.
+        release = new CountDownLatch(1);
+        final WorkRecord records = durable(Duration.ofMillis(200));
+        final var context = context(records);
+        final Projects projects = context.getBean(Projects.class);
+        projects.put("alpha", A, null);
+        final ProjectQueues.Place place = records.place("alpha");
+        queued(projects, "alpha", GROUP_DONE);
+        assertThat(atStore.await(5, TimeUnit.SECONDS)).as("the save is at the store").isTrue();
+
+        try {
+            CompletableFuture.runAsync(context::close).get(5, TimeUnit.SECONDS);
+
+            final CommandOutbox next = outboxAt(place);
+            assertThat(next.open(ids -> opening))
+                    .as("begun, so settled against the tracker before anything is sent")
+                    .containsOnlyKeys(GROUP_DONE + "/0");
+            next.close();
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void theShutdownsTimeIsOneForAllProjects() throws Exception {
+        // Harm: each project waits its own bound, so two that hang outlast systemd's and the
+        // planner is killed before the last one closed its files.
+        release = new CountDownLatch(1);
+        final WorkRecord records = durable(Duration.ofSeconds(8));
+        final var context = context(records);
+        final Projects projects = context.getBean(Projects.class);
+        projects.put("alpha", A, null);
+        projects.put("beta", B, null);
+        queued(projects, "alpha", GROUP_DONE);
+        queued(projects, "beta", GROUP_WINDOW);
+        untilEachStoreWrites();
+
+        records.ending(Duration.ofMillis(300));
+        final CompletableFuture<Void> closing = CompletableFuture.runAsync(context::close);
+
+        try {
+            assertThat(closing)
+                    .as("both projects closed within the stop's one time")
+                    .succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            release.countDown();
+            closing.get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void aStopBeginsNoQueuedSaveOfOneProjectWhileAnotherStillEndsItsOwn() throws Exception {
+        // Harm: a project whose turn to close has not come goes on writing its queue, so a save
+        // begun late in the stop is cut when its time is over.
+        final WorkRecord records = durable(Duration.ofSeconds(10));
+        final var context = context(records);
+        final Projects projects = context.getBean(Projects.class);
+        projects.put("alpha", A, null);
+        projects.put("beta", B, null);
+        final ProjectQueues.Place first = records.place("alpha");
+        final ProjectQueues.Place second = records.place("beta");
+        final CountDownLatch slow = new CountDownLatch(1);
+        final CountDownLatch quick = new CountDownLatch(1);
+        stores.get(0).release = slow;
+        stores.get(1).release = quick;
+        queued(projects, "alpha", GROUP_DONE, GROUP_WINDOW);
+        queued(projects, "beta", GROUP_NONE, GROUP_AGAIN);
+        untilEachStoreWrites();
+
+        projects.stopping();
+        quick.countDown();
+        final long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        while (stores.get(1).writes == 1 && System.nanoTime() < until) {
+            Thread.sleep(10);
+        }
+        assertThat(stores.get(1).writes)
+                .as("the second project's queued save is not begun")
+                .isEqualTo(1);
+        slow.countDown();
+        CompletableFuture.runAsync(context::close).get(10, TimeUnit.SECONDS);
+
+        assertLeftWaiting(first, GROUP_WINDOW);
+        assertLeftWaiting(second, GROUP_AGAIN);
+    }
+
+    /** Waits until each store holds its first write. */
+    private void untilEachStoreWrites() throws InterruptedException {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (stores.stream().anyMatch(store -> store.writes == 0)) {
+            assertThat(System.nanoTime()).as("each is at its store").isLessThan(until);
+            Thread.sleep(5);
+        }
+    }
+
+    private static void queued(
+            final Projects projects, final String project, final String... groups) {
+        for (final String group : groups) {
+            projects.queue(project, projects.store(project))
+                    .queue(
+                            new CommandGroup(
+                                    group, List.of(new Command.Comment(group + "/0", "AA1", "x"))));
+        }
+    }
+
+    private void assertLeftWaiting(final ProjectQueues.Place place, final String group) {
+        final CommandOutbox next = outboxAt(place);
+        assertThat(next.open(ids -> opening)).as("no save was cut").isEmpty();
+        assertThat(next.pending())
+                .as("the queued one waits for the next start")
+                .extracting(CommandOutbox.Group::id)
+                .containsExactly(group);
+        next.close();
+    }
+
+    private static CommandOutbox outboxAt(final ProjectQueues.Place place) {
+        return new CommandOutbox(
+                place.environment(),
+                place.directory(),
+                place.project(),
+                place.repository(),
+                place.branch(),
+                place.files());
+    }
+
+    @Test
     void aRestartSettlesTheRunsGroupsBeforeRepairAndWritesNothingTwice() throws Exception {
         // Harm: a run's command written twice after a restart, or a run's waiting group sent
         // behind its halt.
@@ -659,6 +810,11 @@ class ProjectsQueueTest {
         }
 
         @Override
+        public void takeNoMore() {
+            queue.takeNoMore();
+        }
+
+        @Override
         public boolean drain(final Duration within) {
             return queue.drain(within);
         }
@@ -1094,6 +1250,11 @@ class ProjectsQueueTest {
         @Override
         public HeldSaves held(final org.fuin.porelo.planner.core.RefusedEventResave runs) {
             return HeldSaves.NONE;
+        }
+
+        @Override
+        public void takeNoMore() {
+            events.add("takes no more " + repository);
         }
 
         @Override

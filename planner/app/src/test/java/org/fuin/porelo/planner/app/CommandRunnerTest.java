@@ -822,6 +822,154 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aBegunStopTellsAWaitingSaveOnTheCallAtOnceAndLetsTheRunningOneEnd() throws Exception {
+        // Harm: a caller hears only after a minute that its save was not sent, and holds the stop
+        // up meanwhile; or the save that runs is cut between its groups.
+        final Fake store = new Fake();
+        final CommandRunner runner = new CommandRunner(outbox(), store);
+        try (var running = runner.turns().admit(on("AA1"))) {
+            running.await();
+            assertThat(running.start(on("AA1"))).as("the first save runs").isTrue();
+            final CompletableFuture<Boolean> waits =
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                try (var turn = runner.turns().admit(on("AA1"))) {
+                                    turn.await();
+                                    return false;
+                                } catch (final StoreException.Busy busy) {
+                                    return true;
+                                }
+                            });
+            until(() -> runner.ordered() == 2);
+
+            runner.takeNoMore();
+
+            assertThat(waits)
+                    .as("told at once that it was not sent")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .isEqualTo(true);
+            assertThat(
+                            runner.submit(
+                                    new CommandGroup("g1", List.of(move("c1", "AA1", "Building")))))
+                    .as("the running save writes its group")
+                    .isInstanceOf(CommandOutcome.Done.class);
+        }
+        assertThatThrownBy(() -> runner.turns().admit(on("AB2")))
+                .as("no new save is taken")
+                .isInstanceOf(StoreException.Busy.class);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+    }
+
+    /** Has the stop begin while the thread names its save, right before that save's begin. */
+    private static void stopsAsItNames(
+            final Fake store,
+            final CommandRunner runner,
+            final java.util.function.Predicate<Thread> whose) {
+        store.onBoard =
+                () -> {
+                    if (whose.test(Thread.currentThread())) {
+                        store.onBoard = () -> {};
+                        runner.takeNoMore();
+                    }
+                };
+    }
+
+    @Test
+    void aStopBetweenTheWorkersPickAndItsBeginLeavesTheGroupWaiting() throws Exception {
+        // Harm: a save begun after the stop, with less than its whole time left, is cut.
+        final Fake store = new Fake();
+        final CommandOutbox outbox = outbox();
+        final CommandRunner runner = new CommandRunner(outbox, store);
+        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
+        final Thread test = Thread.currentThread();
+        stopsAsItNames(store, runner, thread -> thread != test);
+
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(worker.isAlive()).as("the worker ended").isFalse();
+        assertThat(store.calls).as("nothing judged or written").isEmpty();
+        assertThat(state(outbox, "g1", "c1")).as("not begun").isEqualTo(State.QUEUED);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+    }
+
+    @Test
+    void aStopRightBeforeASubmittedSaveBeginsAnswersItAsNotSentAndKeepsNothingOfIt() {
+        // Harm: its caller hears that it was not sent and sends it again, and the next start sends
+        // the one kept as well.
+        final Fake store = new Fake();
+        final CommandOutbox outbox = outbox();
+        final CommandRunner runner = new CommandRunner(outbox, store);
+        stopsAsItNames(store, runner, thread -> true);
+
+        assertThatThrownBy(
+                        () ->
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g1", List.of(move("c1", "AA1", "Building")))))
+                .isInstanceOf(StoreException.Busy.class);
+
+        assertThat(store.calls).as("nothing judged or written").isEmpty();
+        assertThat(outbox.pending()).as("nothing the next start would send").isEmpty();
+        assertThat(runner.ordered()).isZero();
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+    }
+
+    @Test
+    void aStopRightBeforeAHeldSaveIsSentAgainLeavesItHeld() {
+        // Harm: the person hears that it was not sent, and the next start sends it unasked.
+        final Fake store = new Fake();
+        final CommandOutbox outbox = outbox();
+        outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        outbox.hold("g1", new IllegalStateException("held for a person"));
+        final CommandRunner runner = new CommandRunner(outbox, store);
+        stopsAsItNames(store, runner, thread -> true);
+
+        assertThatThrownBy(() -> runner.resend("g1")).isInstanceOf(StoreException.Busy.class);
+
+        assertThat(store.calls).as("nothing judged or written").isEmpty();
+        assertThat(state(outbox, "g1", "c1")).as("still held").isEqualTo(State.HELD);
+        assertThat(runner.ordered()).isZero();
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+    }
+
+    @Test
+    void aBegunStopEndsTheWaitOfAResumedGroupForItsLockAtOnceAndTheGroupStaysWaiting()
+            throws Exception {
+        // Harm: a group resumed at open gets its lock late in the stop and is cut in its write.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+        final CountDownLatch waiting = new CountDownLatch(1);
+        final CompletableFuture<Boolean> resumed =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                runner.resume(
+                                        again.waiting(),
+                                        (left, write) -> {
+                                            waiting.countDown();
+                                            try {
+                                                new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+                                            } catch (final InterruptedException e) {
+                                                Thread.currentThread().interrupt();
+                                                throw new IllegalStateException("stopped");
+                                            }
+                                            write.run();
+                                        }));
+        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
+
+        runner.takeNoMore();
+
+        assertThat(resumed).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(false);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        assertThat(store.calls).as("nothing of the group written").isEmpty();
+        assertThat(state(outbox(), "g1", "c1")).isEqualTo(State.QUEUED);
+    }
+
+    @Test
     void aRunsSaveAndAPersonsSaveOfOneIssueEndInBothOrders() throws Exception {
         // Harm: the run's save waits behind the person's, which waits for the run's mark to end,
         // and both end as busy.

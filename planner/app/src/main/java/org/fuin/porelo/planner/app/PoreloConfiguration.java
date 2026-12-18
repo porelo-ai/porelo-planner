@@ -45,8 +45,12 @@ public class PoreloConfiguration {
     /** How often the restart watch looks. */
     private static final long RESTART_CHECK = 30_000L;
 
-    /** How long the close for a restart may take, before the factor {@code machines}. */
-    static final Duration RESTART_END_LIMIT = Duration.ofSeconds(30);
+    /**
+     * How long the close for a restart may take: longer than the close waits for the save being
+     * written, so it cuts off only a close that hangs. The factor {@code machines} lengthens it and
+     * never shortens it, since that wait does not shorten with it.
+     */
+    static final Duration RESTART_END_LIMIT = WorkRecord.DRAIN.plusSeconds(15);
 
     /** How long systemd's reload of the unit files may take, before the factor {@code machines}. */
     static final Duration UNIT_RELOAD_LIMIT = Duration.ofSeconds(10);
@@ -329,7 +333,7 @@ public class PoreloConfiguration {
                                         () ->
                                                 SpringApplication.exit(
                                                         context, () -> RestartWatch.EXIT_CODE),
-                                        factors.machines(RESTART_END_LIMIT),
+                                        restartEndLimit(factors),
                                         code -> Runtime.getRuntime().halt(code),
                                         System::exit));
         return event -> {
@@ -355,6 +359,17 @@ public class PoreloConfiguration {
                 watcher.start();
             }
         };
+    }
+
+    /**
+     * How long the close for a restart may take on this machine.
+     *
+     * @param factors the factors the planner runs on
+     * @return the limit
+     */
+    static Duration restartEndLimit(final LimitFactors factors) {
+        final Duration scaled = factors.machines(RESTART_END_LIMIT);
+        return scaled.compareTo(RESTART_END_LIMIT) > 0 ? scaled : RESTART_END_LIMIT;
     }
 
     /**

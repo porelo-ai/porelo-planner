@@ -1,0 +1,2 @@
+title: A stop of the planner's service, a sign-out or a shutdown waits up to 75 seconds for the saves being written instead of cutting them, and leaves the queued ones for the next start.
+type: fixed

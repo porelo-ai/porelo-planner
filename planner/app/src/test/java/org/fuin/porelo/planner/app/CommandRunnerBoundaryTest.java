@@ -29,4 +29,36 @@ class CommandRunnerBoundaryTest {
 
         assertThat(callers).as("the ways to a run").containsExactly("ahead", "resumed");
     }
+
+    @Test
+    void aGroupBeginsInOnePlaceAlone() {
+        // Harm: a path that starts a group by itself begins a save after the planner's stop began.
+        final String runner = CommandRunner.class.getName();
+        final Set<String> callers =
+                new ClassFileImporter()
+                        .importPackagesOf(CommandRunner.class).stream()
+                                .filter(
+                                        type ->
+                                                type.getName().equals(runner)
+                                                        || type.getName().startsWith(runner + "$"))
+                                .flatMap(type -> type.getMethodCallsFromSelf().stream())
+                                .filter(
+                                        call ->
+                                                call.getName().equals("start")
+                                                        && call.getTargetOwner()
+                                                                .isEquivalentTo(
+                                                                        org.fuin.porelo.planner
+                                                                                .store.SaveOrder
+                                                                                .class))
+                                .map(
+                                        call ->
+                                                call.getOriginOwner().getSimpleName()
+                                                        + "."
+                                                        + call.getOrigin().getName())
+                                .collect(Collectors.toCollection(TreeSet::new));
+
+        assertThat(callers)
+                .as("where the order starts a group")
+                .containsExactly("CommandRunner.begins");
+    }
 }

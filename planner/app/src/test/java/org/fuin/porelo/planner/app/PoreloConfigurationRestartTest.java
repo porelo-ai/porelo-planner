@@ -17,6 +17,19 @@ class PoreloConfigurationRestartTest {
     private static final LimitFactors SLOW =
             LimitFactors.parse("services=2.0,machines=1.0,polling=2.5,retries=1.0");
 
+    // Harm: a restart after an update halts the planner in the middle of the save it is writing,
+    // which the close waits for; or a fast machine's factor shortens the bound below that wait.
+    @Test
+    void theEndForARestartOutlastsTheWaitForTheSaveBeingWrittenOnEveryMachine() {
+        for (final String line :
+                java.util.List.of("machines=1.0", "machines=0.5", "machines=3.0")) {
+            assertThat(PoreloConfiguration.restartEndLimit(LimitFactors.parse(line)))
+                    .as(line)
+                    .isGreaterThanOrEqualTo(WorkRecord.DRAIN.plusSeconds(15))
+                    .isLessThanOrEqualTo(Duration.ofMinutes(5));
+        }
+    }
+
     // Harm: a close that never ends leaves the planner down until a person restarts it.
     @Test
     void aCloseThatNeverEndsIsHaltedWithTheRestartCodeAfterTheLimit() throws Exception {

@@ -672,6 +672,18 @@
                                                 <group>root</group>
                                             </mapper>
                                         </data>
+                                        <!-- How long the person's user manager waits for the planner's stop. -->
+                                        <data>
+                                            <src>${project.basedir}/src/systemd/zz-porelo-planner.conf</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>/usr/lib/systemd/system/user@.service.d</prefix>
+                                                <filemode>644</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
                                         <!-- Debian Policy 12.5: every binary package ships one. -->
                                         <data>
                                             <src>${project.basedir}/src/deb/copyright/copyright</src>
@@ -739,6 +751,14 @@
                                     <user>root</user>
                                     <group>root</group>
                                 </entry>
+                                <!-- How long the person's user manager waits for the planner's stop. -->
+                                <entry>
+                                    <name>/usr/lib/systemd/system/user@.service.d/zz-porelo-planner.conf</name>
+                                    <file>${project.basedir}/src/systemd/zz-porelo-planner.conf</file>
+                                    <mode>0644</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                </entry>
                                 <!-- 'license' marks each %license, so 'rpm -qL' answers. -->
                                 <entry>
                                     <name>/usr/share/licenses/${package.name}/LICENSE</name>
@@ -796,6 +816,7 @@
                                         <planner.deb>${project.build.directory}/${package.name}_${planner.package.version}_amd64.deb</planner.deb>
                                         <planner.rpm>${project.build.directory}/${package.name}-${planner.package.version}-1.x86_64.rpm</planner.rpm>
                                         <planner.unit>${project.basedir}/src/systemd/porelo-planner.service</planner.unit>
+                                        <planner.user.manager>${project.basedir}/src/systemd/zz-porelo-planner.conf</planner.user.manager>
                                     </systemPropertyVariables>
                                 </configuration>
                             </execution>

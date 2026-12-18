@@ -23,7 +23,9 @@ RestartPreventExitStatus=64 75
 RestartForceExitStatus=3
 # 143: the end a stop or a sign-out asks for (SIGTERM), so the unit is not left failed or restarted.
 SuccessExitStatus=143
-TimeoutStopSec=30
+# A stop waits for the save being written, never for the queued ones, which the next start writes. The planner ends its
+# own wait after 75 s.
+TimeoutStopSec=90
 
 [Install]
 WantedBy=default.target

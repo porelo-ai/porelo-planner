@@ -155,6 +155,9 @@ public final class Projects {
 
     private final Map<String, Entry> projects = new ConcurrentHashMap<>();
 
+    /** Whether the planner's stop began. */
+    private volatile boolean stopping;
+
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
     private final List<Consumer<String>> retired = new CopyOnWriteArrayList<>();
@@ -667,6 +670,10 @@ public final class Projects {
             throw e;
         }
         projects.put(project, entry);
+        if (stopping) {
+            // Opened while the stop began, which may have passed it by.
+            takesNoMore(entry);
+        }
         // Read again now that the entry is found: it may have been said while this one opened.
         place.hostedHere(hostedHere.contains(project));
         place.soon();
@@ -730,6 +737,24 @@ public final class Projects {
                         new StoreException.PartlySaved(
                                 "", List.of(), "The run's save stopped; a new Start goes on."));
             }
+        }
+    }
+
+    /**
+     * Begins the planner's stop, before any project is drained and while requests still end: no
+     * queue begins another save, so what waits stays in its outbox for the next start, and the
+     * saves being written share the one time a stop has.
+     */
+    public void stopping() {
+        stopping = true;
+        records.ending(WorkRecord.DRAIN);
+        projects.values().forEach(Projects::takesNoMore);
+    }
+
+    private static void takesNoMore(final Entry entry) {
+        final @Nullable ProjectQueue kept = entry.kept();
+        if (kept != null) {
+            kept.takeNoMore();
         }
     }
 

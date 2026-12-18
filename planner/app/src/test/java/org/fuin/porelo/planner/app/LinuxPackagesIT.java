@@ -27,9 +27,14 @@ class LinuxPackagesIT {
      */
     private static final String UNIT = "/usr/lib/systemd/user/porelo-planner.service";
 
+    /** Where both packages put the bound of the person's user manager for the planner's stop. */
+    private static final String USER_MANAGER =
+            "/usr/lib/systemd/system/user@.service.d/zz-porelo-planner.conf";
+
     private final Path deb = Path.of(System.getProperty("planner.deb", "missing"));
     private final Path rpm = Path.of(System.getProperty("planner.rpm", "missing"));
     private final Path unit = Path.of(System.getProperty("planner.unit", "missing"));
+    private final Path userManager = Path.of(System.getProperty("planner.user.manager", "missing"));
 
     @Test
     void theDebInstallsTheUserUnitAsWrittenAndEnablesItForNoAccount(@TempDir final Path into)
@@ -50,6 +55,11 @@ class LinuxPackagesIT {
                 .as("the installed unit is the one written")
                 .isEqualTo(Files.readString(unit, UTF_8))
                 .contains("ExecStart=/usr/libexec/porelo/planner\n");
+        // Harm: without it the user manager kills the planner at a shutdown, whatever its unit
+        // says.
+        assertThat(Files.readString(into.resolve(USER_MANAGER.substring(1)), UTF_8))
+                .as("the installed drop-in of the user manager is the one written")
+                .isEqualTo(Files.readString(userManager, UTF_8));
         assertThat(Files.isExecutable(into.resolve("usr/libexec/porelo/planner")))
                 .as("the executable the unit starts is in the package")
                 .isTrue();
@@ -61,24 +71,30 @@ class LinuxPackagesIT {
         final List<String> files = run("rpm", "-qlp", rpm.toString()).lines().toList();
         assertThat(files)
                 .as("the .rpm's files")
-                .contains(UNIT, "/usr/libexec/porelo/planner")
+                .contains(UNIT, USER_MANAGER, "/usr/libexec/porelo/planner")
                 .noneMatch(file -> file.contains(".wants/"));
         assertThat(run("rpm", "-qp", "--scripts", rpm.toString()).strip())
                 .as("the .rpm runs no script that could enable the unit")
                 .isEmpty();
         // rpm --dump: path size mtime digest mode owner group ...; the digest is the file's
         // SHA-256.
+        final String dump = run("rpm", "-qp", "--dump", rpm.toString());
+        asWritten(dump, UNIT, unit);
+        asWritten(dump, USER_MANAGER, userManager);
+    }
+
+    private static void asWritten(final String dump, final String installed, final Path written)
+            throws IOException {
         final String dumped =
-                run("rpm", "-qp", "--dump", rpm.toString())
-                        .lines()
-                        .filter(line -> line.startsWith(UNIT + " "))
+                dump.lines()
+                        .filter(line -> line.startsWith(installed + " "))
                         .findFirst()
-                        .orElseThrow(() -> new AssertionError("rpm --dump names no " + UNIT));
+                        .orElseThrow(() -> new AssertionError("rpm --dump names no " + installed));
         final String[] fields = dumped.split(" ");
         assertThat(fields[3])
-                .as("the unit in the .rpm is the one written, by its SHA-256")
-                .isEqualTo(sha256(Files.readAllBytes(unit)));
-        assertThat(fields[4]).as("the unit's mode").isEqualTo("0100644");
+                .as("%s in the .rpm is the one written, by its SHA-256", installed)
+                .isEqualTo(sha256(Files.readAllBytes(written)));
+        assertThat(fields[4]).as("the mode of %s", installed).isEqualTo("0100644");
     }
 
     /** Standard output alone: rpm warns on standard error of a host without an rpm database. */

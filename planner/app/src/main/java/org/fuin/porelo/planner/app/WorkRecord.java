@@ -76,6 +76,9 @@ public final class WorkRecord implements AutoCloseable {
     private final LocalPaths paths;
     private final Duration drain;
 
+    /** When the planner's stop must have closed every record, on the system's clock; or null. */
+    private volatile @Nullable Long endsAt;
+
     /** The monotonic clock the calls are timed by, in nanoseconds. */
     private final LongSupplier nanos;
 
@@ -92,10 +95,17 @@ public final class WorkRecord implements AutoCloseable {
     private static final long WAIT_STEP = TimeUnit.MILLISECONDS.toNanos(50);
 
     /**
-     * How long closing a record waits for its save in flight, before the factor {@code services}:
-     * the store's own wait for its lock and one answer of GitHub.
+     * How long closing a record waits for its save in flight, and a stop of the planner for every
+     * save being written; the factor {@code services} shortens it and never lengthens it. It ends
+     * 15 s before systemd's fixed wait for the planner, so the planner says which save it leaves
+     * begun and closes its files before it would be killed.
      */
-    static final Duration DRAIN = Duration.ofMinutes(3);
+    static final Duration DRAIN = Duration.ofSeconds(75);
+
+    private static Duration drain(final LimitFactors limits) {
+        final Duration scaled = limits.services(DRAIN);
+        return scaled.compareTo(DRAIN) < 0 ? scaled : DRAIN;
+    }
 
     /** Puts a written record in place of the one before. */
     interface Replace {
@@ -149,14 +159,7 @@ public final class WorkRecord implements AutoCloseable {
             final PrivateFiles files,
             final LimitFactors limits,
             final String base) {
-        this(
-                environment,
-                memory,
-                files,
-                WorkRecord::moved,
-                limits.services(DRAIN),
-                System::nanoTime,
-                base);
+        this(environment, memory, files, WorkRecord::moved, drain(limits), System::nanoTime, base);
     }
 
     /** Keeps records with the platform's private files, a close waiting at most {@code drain}. */
@@ -188,7 +191,7 @@ public final class WorkRecord implements AutoCloseable {
             final PrivateFiles files,
             final Replace replace,
             final LimitFactors limits) {
-        this(environment, memory, files, replace, limits.services(DRAIN));
+        this(environment, memory, files, replace, drain(limits));
     }
 
     /** Keeps records with the given private files, a close waiting at most drain. */
@@ -282,7 +285,7 @@ public final class WorkRecord implements AutoCloseable {
                 return existing;
             }
             if (existing != null) {
-                existing.drain(drain);
+                existing.drain(drainBound());
                 entries.remove(project, existing);
             }
             final Entry entry = new Entry(project, repository, branch);
@@ -311,7 +314,7 @@ public final class WorkRecord implements AutoCloseable {
         synchronized (gate(project)) {
             final Entry entry = entries.get(project);
             if (entry != null) {
-                entry.drain(drain);
+                entry.drain(drainBound());
                 entries.remove(project, entry);
             }
             kept.remove(project);
@@ -395,12 +398,29 @@ public final class WorkRecord implements AutoCloseable {
     }
 
     /**
-     * How long a close waits for a save in flight.
+     * Begins the planner's stop: from now on all closes share the time given, whatever else of the
+     * stop runs before them. A second call changes nothing.
+     *
+     * @param within the time for every close in all
+     */
+    synchronized void ending(final Duration within) {
+        if (endsAt == null) {
+            endsAt = System.nanoTime() + within.toNanos();
+        }
+    }
+
+    /**
+     * How long a close waits for a save in flight: in a stop, at most what is left of its time.
      *
      * @return the bound
      */
     Duration drainBound() {
-        return drain;
+        final @Nullable Long end = endsAt;
+        if (end == null) {
+            return drain;
+        }
+        final Duration left = Duration.ofNanos(Math.max(0, end - System.nanoTime()));
+        return left.compareTo(drain) < 0 ? left : drain;
     }
 
     /**

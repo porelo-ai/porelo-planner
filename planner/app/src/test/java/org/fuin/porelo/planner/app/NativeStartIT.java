@@ -26,7 +26,7 @@ class NativeStartIT {
     private static final Duration START = Duration.ofSeconds(10);
 
     /**
-     * How long a stop may take: well within the user unit's {@code TimeoutStopSec=30}, so systemd
+     * How long a stop may take: well within the user unit's {@code TimeoutStopSec=90}, so systemd
      * never kills a planner before it deleted its sockets.
      */
     private static final Duration STOP = Duration.ofSeconds(5);
