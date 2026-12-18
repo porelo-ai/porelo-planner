@@ -13,23 +13,29 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Measures complete wire answers while the plain-Java pager selects whole items. */
-@Component
 final class PageReads {
 
     private final JsonMapper json;
 
-    /** Uses the HTTP mapper so escaping and the response envelope count toward the same bound. */
-    PageReads(final JsonMapper json) {
+    private final int most;
+
+    /**
+     * Uses the HTTP mapper so escaping and the response envelope count toward the same bound.
+     *
+     * @param json the HTTP mapper
+     * @param most the most characters a page of items holds
+     */
+    PageReads(final JsonMapper json, final int most) {
         this.json = json;
+        this.most = most;
     }
 
     /** Supplies the default mapper for controllers constructed outside the application context. */
     static PageReads plain() {
-        return new PageReads(JsonMapper.builder().build());
+        return new PageReads(JsonMapper.builder().build(), AgentReads.PAGE_CHARACTERS);
     }
 
     /** Reads repeated filters without splitting names at commas. */
@@ -97,7 +103,8 @@ final class PageReads {
                             limit(request),
                             scalar(request, "after"),
                             candidate -> characters(answer.apply(candidate)),
-                            operation.equals("stories"));
+                            operation.equals("stories"),
+                            most);
             return answer.apply(page);
         } catch (final WorkRefusal refusal) {
             if (refusal.name().equals("InvalidName")) {

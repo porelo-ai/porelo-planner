@@ -177,6 +177,21 @@ Map<String, dynamic> servedReadingIssue({bool stopped = true, int round = 2}) =>
   ],
 };
 
+/// The work record of [servedReadingIssue], as the planner answers it beside the board's issue.
+Map<String, dynamic> servedReadingWork({bool stopped = true, int round = 2}) => {
+  'issue': 'PR1',
+  'rounds': round,
+  'roundsMost': 12,
+  'readingStopped': stopped,
+  'atWork': false,
+  'needsYou': stopped,
+  'noRunHere': false,
+  'attention': stopped ? 'BLOCKING_FINDINGS' : 'NONE',
+  'findings': [
+    {'number': 1, 'severity': 'BLOCKING', 'text': 'Keep credentials inside.'},
+  ],
+};
+
 /// The runtime record the planner returns after the window reports a confirmed start.
 Map<String, dynamic> servedRunTask({String task = 'main-task', bool active = true, Map<String, dynamic>? ended}) => {
   'task': task,

@@ -7,6 +7,8 @@ import 'package:porelo_planning/src/board.dart';
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
 
+import 'package:porelo_planning/src/plans.dart';
+
 class _Changes extends ChangeNotifier {
   bool get listening => hasListeners;
   void changed() => notifyListeners();
@@ -135,7 +137,7 @@ void main() {
     expect(board.live, isFalse);
     board.move('S1', 'Finished');
     expect(board.pending, isEmpty);
-    expect(board.startUnavailable(board.stories.first), isNotNull);
+    expect(board.runs.startUnavailable(board.stories.first), isNotNull);
     source.reconnect('demo', false);
     await settle(tester);
     expect(find.byKey(const Key('planning-catching-up')), findsOneWidget);
@@ -145,7 +147,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('planning-catching-up')), findsNothing);
     expect(board.live, isTrue);
-    expect(board.startUnavailable(board.stories.first), isNull);
+    expect(board.runs.startUnavailable(board.stories.first), isNull);
     board.move('S1', 'Finished');
     expect(board.pending.keys, ['S1']);
   });
@@ -164,7 +166,7 @@ void main() {
     expect(boards.selected!.live, isFalse);
     boards.selected!.move('S1', 'Finished');
     expect(boards.selected!.pending, isEmpty);
-    expect(boards.selected!.startUnavailable(boards.selected!.stories.first), isNotNull);
+    expect(boards.selected!.runs.startUnavailable(boards.selected!.stories.first), isNotNull);
     expect(find.byKey(const Key('planning-card S1')), findsOneWidget);
     final stale = tester.widget<Text>(find.byKey(const Key('planning-not-live'))).data!.toLowerCase();
     expect(stale, contains('reload'));

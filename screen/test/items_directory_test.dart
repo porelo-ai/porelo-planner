@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -5,11 +7,16 @@ import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
+import 'support/fake_planning.dart';
+
 const _kept = '/home/person/.local/share/porelo-planner/demo';
 const _chosen = '/home/person/planning';
 
 /// A source whose watches the test feeds and whose directory calls it answers.
 class _Source extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   final watches = <StreamController<BoardSnapshot>>[];
   final fetches = <String>[];
 
@@ -356,6 +363,9 @@ void main() {
 
 /// [source] with its one watch given by the test.
 class _Watched extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   _Watched(this.source, this.watch);
 
   final _Source source;

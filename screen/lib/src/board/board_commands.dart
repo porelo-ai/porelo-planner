@@ -559,6 +559,51 @@ extension BoardCommands on ProjectBoard {
     }
   }
 
+  /// Reports an action error, in the words [said] where given, and redraws every consumer of this board; with [again]
+  /// the board offers to do the refused part once more.
+  void reportActionProblem(Object error, {String? said, Future<void> Function()? again}) {
+    if (_disposed) return;
+    _keepRefusal(error, action: true);
+    sayActionProblem(said ?? planningFailureWords(error), again: again);
+  }
+
+  /// Says [words] as the last action's problem.
+  void sayActionProblem(String words, {Future<void> Function()? again}) {
+    if (_disposed) return;
+    actionProblem = words;
+    certifyAgain = again;
+    _changed();
+  }
+
+  /// Does the refused part of the last action once more, as the person asked.
+  Future<void> retryCertify() async {
+    final again = certifyAgain;
+    if (_disposed || again == null) return;
+    certifyAgain = null;
+    actionProblem = null;
+    _changed();
+    await again();
+  }
+
+  /// Clears what the last action said, as the next one begins.
+  void beginAction() => _beginAction();
+
+  /// Begins an action on a story beside the board's own, which no other one is begun beside until [endStoryAction].
+  void beginStoryAction() {
+    actionBusy = true;
+    _beginAction();
+    _changed();
+  }
+
+  /// Ends what [beginStoryAction] began.
+  void endStoryAction() => _endAction();
+
+  /// Tells this board's listeners that what its cards and pages show from beside the board changed.
+  void placesChanged() => _changed();
+
+  /// Runs [end] once, when this board is closed.
+  void whenClosed(VoidCallback end) => _closing.add(end);
+
   /// Ends a story action's wait for the planner, on the board it was asked on whatever its watch did meanwhile; a
   /// Reload's reopen asked for during it opens now.
   void _endAction() {
@@ -628,11 +673,6 @@ extension BoardCommands on ProjectBoard {
       _pending.clear();
       _priorities.clear();
       moveProblem = null;
-      storyWork.clear();
-      startWaits.clear();
-      workProblems.clear();
-      _workSnapshots.clear();
-      workUnsupported.clear();
       unavailableActions.clear();
       _clearRefusal(action: true);
       actionProblem = null;
@@ -641,7 +681,6 @@ extension BoardCommands on ProjectBoard {
       _cardRefusals.clear();
     }
     actionBusy = false;
-    discussing = false;
     problem = null;
     unsupported = false;
     live = false;
@@ -1316,7 +1355,7 @@ extension BoardCommands on ProjectBoard {
       StoryMove(:final story) => story,
       IssueMove(:final issue) => stories.where((each) => each.issues.any((item) => item.id == issue)).firstOrNull?.id,
     };
-    if (story == null || !_startsOn(planner).containsKey((project, story))) return const [];
+    if (story == null || !runs.startPending(story)) return const [];
     if (preview.warnings.any((warning) => warning.kind == MoveWarning.runningWork && warning.item == story)) {
       return const [];
     }
@@ -1336,7 +1375,7 @@ extension BoardCommands on ProjectBoard {
     _nextQuestion();
     _changed();
     for (final warning in asked.warnings) {
-      if (warning.kind == MoveWarning.runningWork && warning.local) runOf(warning.item).cancel();
+      if (warning.kind == MoveWarning.runningWork && warning.local) runs.runOf(warning.item).cancel();
     }
     final move = asked.asksReason ? asked.move.withReason(asked.reason.value) : asked.move;
     await _save(

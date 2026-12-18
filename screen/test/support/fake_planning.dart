@@ -11,6 +11,7 @@ import 'package:porelo_planning/planning_fake.dart'
         mockItemVersion,
         mockItemVersions,
         mockVersionedStories,
+        mockWorkOf,
         previewPlanningCorrection;
 import 'package:porelo_planning/src/plans.dart';
 
@@ -74,6 +75,13 @@ Map<String, dynamic> smallBoard({String revision = 'r1'}) => {
   'repositories': ['repo', 'porelo-other'],
 };
 
+/// The runs of a planner that tells none at work.
+final noRuns = ValueNotifier<WorkRead?>(const WorkRead(revision: 'initial'));
+
+/// What needs a person of [issue] as [board]'s runs tell it.
+AttentionIssue raisedOf(ProjectBoard board, BoardIssue issue) =>
+    AttentionIssue(issue.id, issue: issue, work: board.runs.issueWork(issue.id));
+
 /// A provider that answers from a board held in memory and records what it was asked to change.
 ///
 /// What it does not serve it refuses as a provider without that call would: [PlanningUnsupported].
@@ -110,7 +118,16 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   void replace(Map<String, dynamic> next) {
     board = next;
     _changes.add(next);
+    _work.value = mockWorkOf(next);
   }
+
+  late final _work = ValueNotifier<WorkRead?>(mockWorkOf(board));
+
+  /// Tells the runs of [board] as it is now.
+  void tellWork() => _work.value = mockWorkOf(board);
+
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => _work;
 
   /// Ends every watch.
   Future<void> close() => _changes.close();
@@ -123,6 +140,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     replies = StreamController<BoardSnapshot>(
       onListen: () {
         replies.add(_stories());
+        _work.value = mockWorkOf(board);
         changes = _changes.stream.listen((_) => replies.add(_stories()), onDone: replies.close);
       },
       onCancel: () => changes?.cancel(),

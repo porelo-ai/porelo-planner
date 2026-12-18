@@ -1174,10 +1174,9 @@ public final class WorkRecord implements AutoCloseable {
                                     .toList();
                     final var answer =
                             new ReadingReply(
-                                    WorkAnswers.issue(
-                                            board,
+                                    BoardViews.issue(
                                             found,
-                                            new Snapshot(0, Map.of(run.story(), run))),
+                                            org.fuin.porelo.planner.core.MinutesLeft.of(board)),
                                     WorkAnswers.knownWork(board, run, TaskHelds.Counts.NONE),
                                     board.revision().value(),
                                     WorkAnswers.starts(offers, run.places()));

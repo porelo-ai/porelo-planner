@@ -180,10 +180,9 @@ void main() {
     await backend.end();
   });
 
-  PlanningAttention row(String story, String issue) => MachineBoards.storyAttention(
-    board,
-    board.stories.firstWhere((each) => each.id == story),
-  ).firstWhere((row) => row.issue?.id == issue);
+  PlanningAttention row(String story, String issue) => board.runs
+      .storyAttention(board.stories.firstWhere((each) => each.id == story))
+      .firstWhere((row) => row.issue?.id == issue);
 
   Future<void> show(WidgetTester tester, PlanningAttention row, {PlanningTaskChanges? changes}) async {
     tester.view
@@ -229,10 +228,9 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await show(
       tester,
-      MachineBoards.storyAttention(
-        settled,
-        settled.stories.firstWhere((each) => each.id == 'Held'),
-      ).firstWhere((each) => each.issue?.id == 'Nameless'),
+      settled.runs
+          .storyAttention(settled.stories.firstWhere((each) => each.id == 'Held'))
+          .firstWhere((each) => each.issue?.id == 'Nameless'),
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('story-work-never-lands Held'))).data,
@@ -290,10 +288,9 @@ void main() {
       await bare.end();
     });
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    final stopped = MachineBoards.storyAttention(
-      agentless,
-      agentless.stories.firstWhere((each) => each.id == 'Held'),
-    ).firstWhere((row) => row.issue?.id == 'Stopped');
+    final stopped = agentless.runs
+        .storyAttention(agentless.stories.firstWhere((each) => each.id == 'Held'))
+        .firstWhere((row) => row.issue?.id == 'Stopped');
     await show(tester, stopped);
     await tester.tap(find.byKey(const Key('reading-resolve Stopped REWORK')));
     await settle(tester);
@@ -335,10 +332,9 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await show(
       tester,
-      MachineBoards.storyAttention(
-        unreadable,
-        unreadable.stories.firstWhere((each) => each.id == 'Held'),
-      ).firstWhere((row) => row.issue?.id == 'Unreadable'),
+      unreadable.runs
+          .storyAttention(unreadable.stories.firstWhere((each) => each.id == 'Held'))
+          .firstWhere((row) => row.issue?.id == 'Unreadable'),
     );
 
     expect(find.byKey(const Key('reading-resolve Unreadable REWORK')), findsNothing, reason: 'no findings to rework');
@@ -389,10 +385,9 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await show(
         tester,
-        MachineBoards.storyAttention(
-          board,
-          board.stories.firstWhere((each) => each.id == 'Held'),
-        ).firstWhere((row) => row.issue?.id == 'Unreadable'),
+        board.runs
+            .storyAttention(board.stories.firstWhere((each) => each.id == 'Held'))
+            .firstWhere((row) => row.issue?.id == 'Unreadable'),
       );
 
       expect(
@@ -424,10 +419,9 @@ void main() {
     });
     await Future<void>.delayed(Duration.zero);
     final reading = ReadingDecision(
-      MachineBoards.storyAttention(
-        unreadable,
-        unreadable.stories.firstWhere((each) => each.id == 'Held'),
-      ).firstWhere((row) => row.issue?.id == 'Unreadable'),
+      unreadable.runs
+          .storyAttention(unreadable.stories.firstWhere((each) => each.id == 'Held'))
+          .firstWhere((row) => row.issue?.id == 'Unreadable'),
     );
     addTearDown(reading.dispose);
     await reading.load();

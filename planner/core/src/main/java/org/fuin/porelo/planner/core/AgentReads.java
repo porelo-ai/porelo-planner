@@ -102,7 +102,7 @@ public final class AgentReads {
             final int limit,
             final @Nullable String after,
             final ToIntFunction<Page<T>> characters) {
-        return page(revision, scope, items, limit, after, characters, false);
+        return page(revision, scope, items, limit, after, characters, false, PAGE_CHARACTERS);
     }
 
     /**
@@ -115,6 +115,7 @@ public final class AgentReads {
      * @param after the preceding continuation, or null
      * @param characters measures a complete answer
      * @param current whether the cursor may continue on a different revision
+     * @param most the most characters of an answer, at most {@link #PAGE_CHARACTERS}
      * @param <T> the item type
      * @return the selected page
      */
@@ -125,14 +126,15 @@ public final class AgentReads {
             final int limit,
             final @Nullable String after,
             final ToIntFunction<Page<T>> characters,
-            final boolean current) {
+            final boolean current,
+            final int most) {
         if (limit < 1 || limit > MOST_MATCHES) {
             throw WorkRefusal.invalidPage();
         }
         final int start =
                 after == null ? 0 : position(after, revision, scope, items.size(), current);
         final int last = characters.applyAsInt(new Page<>(List.of(), null));
-        if (last > PAGE_CHARACTERS) {
+        if (last > most) {
             throw WorkRefusal.pageTooLarge();
         }
         final int end = start + Math.min(limit, items.size() - start);
@@ -151,7 +153,7 @@ public final class AgentReads {
                             - last
                             + (stop > start ? 1 : 0);
             final int envelope = stop + 1 < items.size() ? more : last;
-            if (envelope + next > PAGE_CHARACTERS) {
+            if (envelope + next > most) {
                 if (stop == start) {
                     stop++;
                 }

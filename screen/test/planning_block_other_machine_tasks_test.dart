@@ -10,6 +10,8 @@ import 'package:porelo_planning/src/board.dart';
 
 import 'support/own_planner.dart';
 
+import 'package:porelo_planning/src/plans.dart';
+
 BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachine(
   id: id,
   name: name,
@@ -140,8 +142,8 @@ void main() {
       ),
     ];
 
-    expect(board.taskChanges?.unavailable(board, 'demo-1'), isNull, reason: 'the task is listed on that machine');
-    board.taskChanges?.open(board, 'demo-1');
+    expect(board.runs.taskChanges?.unavailable(board, 'demo-1'), isNull, reason: 'the task is listed on that machine');
+    board.runs.taskChanges?.open(board, 'demo-1');
 
     expect(host.openedTasks.map((task) => task.machine), ['/run/b.sock'], reason: 'opened on that machine');
     await closed(tester, block);
@@ -164,8 +166,8 @@ void main() {
       ),
     ];
 
-    expect(board.taskChanges?.unavailable(board, 'porelo'), isNotNull, reason: 'a name is no task of the window');
-    board.taskChanges?.open(board, 'porelo-new_porelo');
+    expect(board.runs.taskChanges?.unavailable(board, 'porelo'), isNotNull, reason: 'a name is no task of the window');
+    board.runs.taskChanges?.open(board, 'porelo-new_porelo');
 
     expect(host.openedTasks.map((task) => task.name), ['porelo-new_porelo'], reason: 'the run asked for opens');
     await closed(tester, block);
@@ -176,7 +178,7 @@ void main() {
   testWidgets('the agents offered for another machine\'s board are that machine\'s', (tester) async {
     final (block, board) = await opened(tester);
 
-    final offered = await tester.runAsync(() => board.startHooks!.agents.on(board.planner));
+    final offered = await tester.runAsync(() => board.runs.startHooks!.agents.on(board.planner));
 
     expect(offered?.agents.map((agent) => agent.name), ['agent-of-b-id'], reason: 'the agents of that machine');
     await closed(tester, block);

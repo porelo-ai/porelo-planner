@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
+import org.fuin.porelo.planner.app.answers.IssueWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
@@ -126,6 +127,15 @@ public class StoryWorkController {
             @PathVariable("story") final String story) {
         final String checked = BoardController.storyId(project, story);
         return work.getStoryWork(BoardController.name(project), checked);
+    }
+
+    /** Reads what the runs know of one issue, for an issue without work a record of nothing. */
+    @GetMapping("/projects/{project}/issues/{issue}/work")
+    public IssueWorkReply getIssueWork(
+            @PathVariable("project") final String project,
+            @PathVariable("issue") final String issue) {
+        final String checked = BoardController.checked(project, () -> Ids.issue(issue), "issue");
+        return work.getIssueWork(BoardController.name(project), checked);
     }
 
     /** Cancels follow-ups while leaving active tasks for the window to stop and report. */

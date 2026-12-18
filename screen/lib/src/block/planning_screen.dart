@@ -1,3 +1,5 @@
+import '../plans/board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -127,9 +129,9 @@ class PlanningScreen extends StatelessWidget {
     listenable: Listenable.merge([boards, host]),
     builder: (context, _) {
       for (final board in boards.sources) {
-        board.taskChanges = taskChanges;
+        board.runs.taskChanges = taskChanges;
         // A window that handed the boards no start hooks still starts from a row once the screen was shown.
-        board.startHooks ??= PlanningStartHooks(
+        board.runs.startHooks ??= PlanningStartHooks(
           press: press,
           chooseDiscussion: chooseDiscussion,
           agents: agents,

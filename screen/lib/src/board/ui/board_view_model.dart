@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../shared/hooks.dart';
 import '../board_models.dart';
+import '../../plans/board_runs.dart';
+import '../../plans/planner_source.dart';
 import '../../plans/run_models.dart';
 import '../planning_board.dart';
 import '../../plans/story_work_order.dart';
@@ -128,7 +130,12 @@ class BoardViewModel {
   }
 
   String? workWords(BoardStory story) {
-    final work = board.workOf(story);
+    final runs = board.runs;
+    // Said of every story left to finish, so no card reads as if nobody worked it while nobody can tell.
+    if (!runs.known && runs.planner is! NoPlanner) {
+      return board.state(story.state)?.kind == 'CLOSED' ? null : 'Its run is not known';
+    }
+    final work = runs.workOf(story);
     final working = board.state(story.state)?.kind == 'WORKING';
     // The tasks that build the story's work; one that reads it is told by its reading.
     final mainTasks = work?.tasks.where((task) => task.role.pushesWork && task.atWork == true).length ?? 0;
@@ -153,17 +160,18 @@ class BoardViewModel {
 
   /// Whether the story waits on the person for any reason, a stopped reading included; what a fold leaves showing.
   bool needsYou(BoardStory story) =>
-      !board.attentionSeen(story) && (raised(story) || story.issues.any((issue) => issue.readingStopped == true));
+      !board.runs.attentionSeen(story) &&
+      (raised(story) || story.issues.any((issue) => board.runs.issueWork(issue.id).readingStopped));
 
   /// Whether an issue of the story was raised outside a stopped reading, such as by a task that failed.
   bool raised(BoardStory story) {
-    if (board.attentionSeen(story)) return false;
+    if (board.runs.attentionSeen(story)) return false;
     final stopped = {
       for (final issue in story.issues)
-        if (issue.readingStopped == true) issue.id,
+        if (board.runs.issueWork(issue.id).readingStopped) issue.id,
     };
-    return story.issues.any((issue) => issue.needsYou == true && !stopped.contains(issue.id)) ||
-        (board.workOf(story)?.issues ?? const <RunIssue>[]).any(
+    return story.issues.any((issue) => board.runs.issueWork(issue.id).needsYou && !stopped.contains(issue.id)) ||
+        (board.runs.workOf(story)?.issues ?? const <RunIssue>[]).any(
           (issue) =>
               (planReasonNeedsAttention(issue.reason) || issue.needsYou == true) &&
               issue.readingStopped != true &&
@@ -193,9 +201,9 @@ class BoardViewModel {
     final idea = await showDialog<String>(context: context(), builder: (_) => const BoardIdeaDialog());
     if (!mounted() || idea == null) return;
     rebuild(() => discussionWaits = null);
-    final started = await board.discussIdea(
+    final started = await board.runs.discussIdea(
       idea,
-      choose: settings.chooseDiscussion ?? board.startHooks?.chooseDiscussion,
+      choose: settings.chooseDiscussion ?? board.runs.startHooks?.chooseDiscussion,
       press: settings.press,
     );
     if (!mounted()) return;
@@ -225,7 +233,7 @@ class BoardViewModel {
     final planner = source.planner;
     final project = source.project;
     final revision = source.snapshot?.revision;
-    final run = source.workOf(story)?.run;
+    final run = source.runs.workOf(story)?.run;
     final confirmed = await showDialog<bool>(
       context: context(),
       builder: (context) => AlertDialog(
@@ -242,7 +250,7 @@ class BoardViewModel {
       ),
     );
     if (!mounted() || confirmed != true || revision == null) return;
-    await source.stopWork(story.id, run: run, revision: revision, source: planner, sourceProject: project);
+    await source.runs.stopWork(story.id, run: run, revision: revision, source: planner, sourceProject: project);
   }
 
   List<BoardAction> actions(BoardStory story) => [
@@ -251,7 +259,7 @@ class BoardViewModel {
       label: 'Start work…',
       unavailable: startUnavailable(story),
       run: () => unawaited(start(story)),
-      wayOn: board.startHold(story)?.attention == null
+      wayOn: board.runs.startHold(story)?.attention == null
           ? null
           : BoardWayOn(label: 'Open the run that needs attention', run: () => settings.onStory(story.id)),
     ),
@@ -266,10 +274,10 @@ class BoardViewModel {
   ];
 
   String? startUnavailable(BoardStory story) =>
-      board.startUnavailable(story) ??
+      board.runs.startUnavailable(story) ??
       (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null);
 
-  String? stopUnavailable(BoardStory story) => board.stopUnavailable(story);
+  String? stopUnavailable(BoardStory story) => board.runs.stopUnavailable(story);
 
   /// Whether [story]'s card leads to its page: not without an id, nor for an id that names another story too, whose
   /// page no read by that id finds.

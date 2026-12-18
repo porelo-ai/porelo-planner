@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -118,8 +117,7 @@ public class BoardChangeService {
         final Board read = store.board();
         final Set<String> keys = new java.util.HashSet<>();
         change.creates().forEach(item -> keys.add(item.key()));
-        final Call call =
-                new Call(name, changed -> changedItems(given.work(), changed), problems, read);
+        final Call call = new Call(name, changed -> changedItems(store, changed), problems, read);
 
         final List<Outcome> creates = new ArrayList<>();
         final List<BoardChanges.Item> asked = new ArrayList<>();
@@ -301,9 +299,9 @@ public class BoardChangeService {
 
     /** The items an ItemChanged refusal names, as the board holds them now, or gone. */
     private List<ChangedItem> changedItems(
-            final WorkRun work, final StoreException.Changed changed) {
+            final PlanningStore store, final StoreException.Changed changed) {
         try {
-            return BoardController.changed(TaskHelds.Counts.NONE, work, changed.ids());
+            return BoardController.changed(store, changed.ids());
         } catch (final RuntimeException unreadable) {
             // The refusal stands; only the items it would show cannot be read now.
             return changed.ids().stream()

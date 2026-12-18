@@ -39,7 +39,7 @@ void main() {
       await settle(tester);
       final board = boards.sources.single;
 
-      board.noteStartWaits('ST1', [
+      board.runs.noteStartWaits('ST1', [
         PlanningStartedTask.from({
           'offer': '00000000-0000-4000-8000-000000000001',
           'key': '00000000-0000-4000-8000-000000000001',

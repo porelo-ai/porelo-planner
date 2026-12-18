@@ -1,0 +1,125 @@
+package org.fuin.porelo.planner.app;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import org.fuin.porelo.planner.app.answers.IssueWork;
+import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.BoardIndex;
+
+/** What the runs of a project know of its issues, one answer per issue. */
+final class IssueWorks {
+
+    private IssueWorks() {}
+
+    /**
+     * The work of each issue that has any. Only the issues the runs name and the board's working
+     * issues can have work, so the board is not walked for them.
+     *
+     * @param board the board
+     * @param snapshot the runs
+     * @param working the board's working issues, as {@link WorkingIssues} finds them
+     * @return the issues' work by id, in the ids' order; an issue left out has none
+     */
+    static SortedMap<String, IssueWork> of(
+            final Board board, final Snapshot snapshot, final Set<String> working) {
+        final Map<String, List<Run>> naming = new HashMap<>();
+        for (final Run run : snapshot.runs().values()) {
+            for (final String issue : named(run)) {
+                naming.computeIfAbsent(issue, none -> new java.util.ArrayList<>()).add(run);
+            }
+        }
+        final Set<String> ids = new HashSet<>(naming.keySet());
+        ids.addAll(working);
+        final Moves.Runs held = WorkRun.held(snapshot);
+        final SortedMap<String, IssueWork> works = new TreeMap<>();
+        for (final String id : ids) {
+            final IssueWork work = of(board, naming.getOrDefault(id, List.of()), held, id);
+            if (!none(work)) {
+                works.put(id, work);
+            }
+        }
+        return works;
+    }
+
+    /**
+     * The work of one issue, with nothing in it when it has none.
+     *
+     * @param board the board
+     * @param snapshot the runs
+     * @param issue the issue's id
+     * @return its work
+     */
+    static IssueWork of(final Board board, final Snapshot snapshot, final String issue) {
+        return of(board, snapshot.runs().values(), WorkRun.held(snapshot), issue);
+    }
+
+    /** The issues a run can say anything of: those it reads, keeps a place of or has a task at. */
+    private static Set<String> named(final Run run) {
+        final Set<String> issues = new LinkedHashSet<>(run.issues().keySet());
+        issues.addAll(run.places().keySet());
+        for (final Offer offer : run.offers()) {
+            issues.addAll(offer.binding().issues());
+        }
+        return issues;
+    }
+
+    private static IssueWork of(
+            final Board board,
+            final Collection<Run> runs,
+            final Moves.Runs held,
+            final String issue) {
+        // A person's issue needs no agent's choice, whatever a run recorded before the switch.
+        final boolean manual = WorkAnswers.manual(board, issue);
+        final NextStep.Progress progress = WorkAnswers.progress(runs, issue);
+        // Work this planner did not start is only shown; it asks the person for nothing here.
+        final boolean raised = !manual && progress != null && progress.needsYou();
+        return new IssueWork(
+                issue,
+                progress == null ? null : progress.rounds().rounds(),
+                progress == null ? null : progress.rounds().roundsMost(),
+                runs.stream().anyMatch(run -> WorkAnswers.atWork(board, run, issue)),
+                raised,
+                !manual && progress != null && progress.rounds().stopped(),
+                // A run that raised the issue is this planner's, whatever its offers say.
+                !raised && lost(board, held, issue),
+                IssueWork.AttentionEnum.fromValue(
+                        raised && progress != null ? progress.reason() : "NONE"),
+                progress == null ? null : WorkAnswers.findings(progress.findings()));
+    }
+
+    /**
+     * Whether an issue stands in a working state with no run over it, by the rule a hand move is
+     * let in by, so an issue moved beside an ended run reads as elsewhere.
+     */
+    private static boolean lost(final Board board, final Moves.Runs held, final String id) {
+        final BoardIndex index = BoardIndex.of(board);
+        return index.issues(id).stream()
+                .anyMatch(
+                        issue ->
+                                WorkingIssues.working(board, issue)
+                                        && !held.over(id, index.storyIds(id, issue.parent())));
+    }
+
+    private static boolean none(final IssueWork work) {
+        return work.rounds() == null
+                && work.roundsMost() == null
+                && !work.atWork()
+                && !work.needsYou()
+                && !work.readingStopped()
+                && !work.noRunHere()
+                && work.findings() == null;
+    }
+}

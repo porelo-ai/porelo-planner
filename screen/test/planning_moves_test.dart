@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
@@ -54,7 +56,16 @@ Map<String, dynamic> _retitled(Map<String, dynamic> data, String story, String r
 BoardSnapshot _versioned(Map<String, dynamic> data) =>
     BoardSnapshot.from({...data, 'stories': mockVersionedStories(data)});
 
+/// A run that works the issue `IssueOne` now.
+const _issueOneAtWork = WorkRead(revision: 'initial', issues: {'IssueOne': IssueWork('IssueOne', atWork: true)});
+
 class _Backend extends Fake implements TrackerSource, PlannerSource {
+  /// The runs the planner tells: none at first.
+  final runs = ValueNotifier<WorkRead?>(const WorkRead(revision: 'initial'));
+
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => runs;
+
   @override
   Future<List<HeldSave>> listHeldSaves(String project) async => const [];
 
@@ -1424,8 +1435,9 @@ void main() {
 
   // Harm: a person's move lost without a word when its destination is not one the issue may enter.
   test('a move to a state the issue may not enter is refused with words', () async {
+    backend.runs.value = _issueOneAtWork;
     await board.moveIssue('IssueOne', 'Building', reported: issueOne());
-    expect(board.pending, isEmpty, reason: 'a working state is entered only by an issue worked by hand');
+    expect(board.pending, isEmpty, reason: 'no move goes beside the run that works the issue');
     expect(board.moveProblem, contains('Building'), reason: 'the person reads which destination was refused');
   });
 
@@ -1443,6 +1455,7 @@ void main() {
 
   // Harm: an issue worked by an agent put into a working state on a stale copy that says it is worked by hand.
   test("whether a move may enter a working state is judged on the board's issue, not the page's copy", () async {
+    backend.runs.value = _issueOneAtWork;
     final copy = BoardIssue.from({'id': 'IssueOne', 'state': 'Ready', 'worker': 'MANUAL'});
     await board.moveIssue('IssueOne', 'Building', reported: copy);
     expect(board.pending, isEmpty, reason: 'on the board the issue is not worked by hand');

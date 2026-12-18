@@ -423,9 +423,9 @@ void main() {
     addTearDown(block.dispose);
     await pumpEventQueue();
     final board = block.boards.sources.single;
-    final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.workOf(each) == null);
+    final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.runs.workOf(each) == null);
     final working = board.states.firstWhere((state) => state.kind == 'WORKING');
-    final work = planningStoryWork(board, story, working.name, press: board.startHooks?.press);
+    final work = planningStoryWork(board, story, working.name, press: board.runs.startHooks?.press);
     addTearDown(work.dispose);
     await work.load();
     work.chooseMode('AGENT');
@@ -451,9 +451,9 @@ void main() {
         addTearDown(block.dispose);
         await pumpEventQueue();
         final board = block.boards.sources.single;
-        final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.workOf(each) == null);
+        final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.runs.workOf(each) == null);
         final working = board.states.firstWhere((state) => state.kind == 'WORKING');
-        final work = planningStoryWork(board, story, working.name, press: board.startHooks?.press);
+        final work = planningStoryWork(board, story, working.name, press: board.runs.startHooks?.press);
         addTearDown(work.dispose);
         await work.load();
         work.chooseMode('AGENT');
@@ -488,7 +488,7 @@ void main() {
         addTearDown(block.dispose);
         await pumpEventQueue();
         final board = block.boards.sources.single;
-        final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.workOf(each) == null);
+        final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.runs.workOf(each) == null);
         final working = board.states.firstWhere((state) => state.kind == 'WORKING');
         final work = planningStoryWork(board, story, working.name, keys: block.keys);
         addTearDown(work.dispose);
@@ -519,7 +519,7 @@ void main() {
     await pumpEventQueue();
     final board = block.boards.sources.single;
 
-    final started = await board.discussIdea('An idea', press: board.startHooks?.press);
+    final started = await board.runs.discussIdea('An idea', press: board.runs.startHooks?.press);
 
     expect(started?.state, PlanningStartState.waiting, reason: 'the planner waits for the key');
     expect(stock.held(PlannedWindow.laptop, 'demo', 'planner/press/${started?.offer}'), 1, reason: 'on laptop');
@@ -539,7 +539,7 @@ void main() {
     planned.machines.value = const [];
     final board = block.boards.sources.single;
 
-    final started = await board.discussIdea('An idea', choose: board.startHooks?.chooseDiscussion);
+    final started = await board.runs.discussIdea('An idea', choose: board.runs.startHooks?.chooseDiscussion);
 
     expect(started, isNull, reason: 'nothing was ordered');
     expect(source.ideas, isEmpty, reason: 'the planner was asked nothing');
@@ -560,7 +560,7 @@ void main() {
     await tester.pumpWidget(_Window(block, planned));
     await tester.pump(const Duration(seconds: 1));
 
-    final chosen = block.boards.sources.single.startHooks!.chooseDiscussion!(source, 'demo');
+    final chosen = block.boards.sources.single.runs.startHooks!.chooseDiscussion!(source, 'demo');
     await settle(tester);
     expect(find.textContaining('On laptop'), findsOneWidget, reason: 'the machine that carries the project');
     expect(find.textContaining('Discuss an idea in demo'), findsOneWidget, reason: 'the project');

@@ -30,8 +30,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The events stream's {@code change} frame for one changed item, from the store's changed board to
- * the frame's bytes, at the sizes a real board grows to.
+ * The events stream's {@code change} frame for one changed item and the {@code work} frame beside
+ * it, from the store's changed board to the frames' bytes, at the sizes a real board grows to.
  */
 @Isolated
 @ExtendWith(GrowthExtension.class)
@@ -44,7 +44,8 @@ class ChangeFrameGrowthTest {
     private static final List<String> STATES = List.of("Idea", "Backlog", "Finished");
 
     private static final Workflow WORKFLOW =
-            new Workflow(STATES, List.of(new Workflow.Phase("All", STATES)), List.of("Finished"));
+            new Workflow(STATES, List.of(new Workflow.Phase("All", STATES)), List.of("Finished"))
+                    .marked(List.of("Backlog"), null);
 
     /** Every story holds this many issues. */
     private static final int PER_STORY = 9;
@@ -172,6 +173,7 @@ class ChangeFrameGrowthTest {
         private final Changes.Subscription subscription;
         private final WorkService.Follow follow;
         private final BoardChanges sent = new BoardChanges();
+        private final WorkFrames works = new WorkFrames();
         private final Counted emitter = new Counted();
         private long firstBytes;
 
@@ -199,11 +201,14 @@ class ChangeFrameGrowthTest {
             subscription = changes.subscribe(PROJECT);
             follow = new WorkService(changes, new TaskHelds()).follow(PROJECT);
             // The whole first board is outside the measured runs, as on a stream's first event.
-            assertThat(sent.send(emitter, follow.board(subscription.firstFrame())))
-                    .as("the first board sent")
-                    .isTrue();
+            final Changes.Frame first = subscription.firstFrame();
+            final FrameAnswers.Answer answer = follow.board(first);
+            assertThat(sent.send(emitter, answer)).as("the first board sent").isTrue();
             assertThat(emitter.named).as("the first event").startsWith("event:board");
             firstBytes = emitter.bytes;
+            assertThat(works.send(emitter, follow.work(first, answer.working())))
+                    .as("the first work sent")
+                    .isTrue();
         }
 
         @Override
@@ -216,11 +221,18 @@ class ChangeFrameGrowthTest {
             changes.refresh(PROJECT);
             final Changes.Frame frame =
                     subscription.nextFrame(Duration.ofSeconds(10)).orElseThrow();
-            assertThat(sent.send(emitter, follow.board(frame))).as("the change sent").isTrue();
+            final FrameAnswers.Answer answer = follow.board(frame);
+            assertThat(sent.send(emitter, answer)).as("the change sent").isTrue();
             assertThat(emitter.named).as("the event sent").startsWith("event:change");
             assertThat(emitter.bytes)
                     .as("the change's bytes against the whole board's %d", firstBytes)
                     .isLessThan(firstBytes / 10);
+            // The moved issue enters or leaves a working state, so its work changes with it.
+            assertThat(works.send(emitter, follow.work(frame, answer.working())))
+                    .as("the work sent")
+                    .isTrue();
+            assertThat(emitter.named).as("the event beside it").startsWith("event:work");
+            assertThat(emitter.bytes).as("the work's bytes, one issue's alone").isLessThan(1000);
         }
 
         @Override

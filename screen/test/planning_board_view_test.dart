@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/machine_host.dart';
@@ -214,12 +215,12 @@ void _expectInView(WidgetTester tester, String key) {
   expect(view.intersect(rect), rect, reason: '$key lies inside the view');
 }
 
-/// Shows the three warnings below [above] of the window's panes and [problems] lines above the board, and fails
+/// Shows the three warnings below [above] of the window's panes and [problems] lines of waiting starts above the board, and fails
 /// unless Cancel and then Confirm lie in the view and do what they say.
 Future<void> _confirmAndCancelInView(WidgetTester tester, {required double above, int problems = 0}) async {
   final (backend, boards) = await _showBoard(tester, source: _ThreeWarnings(), above: above);
   for (var line = 1; line <= problems; line++) {
-    boards.selected!.workProblems['Story$line'] = 'the planner could not report its work';
+    boards.selected!.runs.startWaits['Story$line'] = 'Story$line: the planner waits for a key in Porelo';
   }
 
   await _move(tester, boards);
@@ -263,6 +264,22 @@ Future<void> _search(WidgetTester tester, String text) async {
 }
 
 void main() {
+  // Harm: a card reads as if nobody worked its story while nobody can tell, or every card stays empty without a word.
+  testWidgets('while the planner cannot read its runs the board says so and no card reads as idle', (tester) async {
+    final (backend, boards) = await _showBoard(tester);
+    final board = boards.selected!;
+    expect(find.text('Its run is not known'), findsNothing);
+    backend.pushWork(board.project, {'frame': 0, 'unavailable': 'The work record is closed.'});
+    await settle(tester);
+    expect(find.byKey(const Key('planning-runs-unavailable')), findsOneWidget);
+    expect(find.text('Its run is not known'), findsWidgets);
+    backend.push(board.project, backend.boards[board.project]!);
+    await tester.runAsync(pumpEventQueue);
+    await settle(tester);
+    expect(find.text('Its run is not known'), findsNothing);
+    expect(find.byKey(const Key('planning-runs-unavailable')), findsNothing);
+  });
+
   // Harm: an unanswered issue save can be submitted again from an enabled row menu.
   testWidgets('an unanswered standalone issue move disables its row menu', (tester) async {
     final (backend, boards) = await _showBoard(tester);

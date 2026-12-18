@@ -481,11 +481,11 @@ void main() {
       ),
     );
     final story = board.stories.single;
-    expect(MachineBoards.attentionIssues(board, story), isEmpty, reason: 'reason MANUAL needs nobody');
-    expect(board.startUnavailable(story), isNull, reason: 'the story can still start its agent\'s issue');
+    expect(board.runs.attentionIssues(story), isEmpty, reason: 'reason MANUAL needs nobody');
+    expect(board.runs.startUnavailable(story), isNull, reason: 'the story can still start its agent\'s issue');
 
     final (_, unrun) = await _open(tester, _board(manualState: 'Implementing'));
-    expect(unrun.workingCount, 0, reason: 'a person\'s issue in work is no run lost');
-    expect(unrun.startUnavailable(unrun.stories.single), isNull, reason: 'nor does it block a start');
+    expect(unrun.runs.workingCount, 0, reason: 'a person\'s issue in work is no run lost');
+    expect(unrun.runs.startUnavailable(unrun.stories.single), isNull, reason: 'nor does it block a start');
   });
 }

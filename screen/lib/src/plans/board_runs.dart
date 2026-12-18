@@ -1,0 +1,538 @@
+import 'package:flutter/foundation.dart';
+
+import '../board/board_models.dart';
+import '../board/planning_board.dart';
+import '../shared/client.dart';
+import '../shared/hooks.dart';
+import '../shared/reading.dart';
+import 'plan_keys.dart';
+import 'planner_source.dart';
+import 'run_attention.dart';
+import 'run_models.dart';
+import 'story_work.dart';
+import 'story_work_order.dart';
+import 'task_runs.dart';
+import 'work_models.dart';
+
+/// The runs beside a board.
+extension RunsOfBoard on ProjectBoard {
+  static final _runs = Expando<BoardRuns>('runs');
+
+  /// What the planner's runs are for this board's stories and issues; the same for every reader of the board.
+  BoardRuns get runs => _runs[this] ??= BoardRuns._(this);
+}
+
+/// The runs of a board's project: what its stories are at, whether one may be started or stopped, and the reservation
+/// of a start. The runs come from the planner on their own and are joined to the board by the ids of its stories and
+/// issues; what they are read with is the board's revision, so a start waits until both name one.
+class BoardRuns extends ChangeNotifier {
+  BoardRuns._(this.board) {
+    board.addListener(_boardChanged);
+    board.whenClosed(dispose);
+    _bind();
+  }
+
+  /// The board whose stories and issues the runs work.
+  final ProjectBoard board;
+
+  bool _disposed = false;
+  PlannerSource? _bound;
+  String _boundProject = '';
+  ValueListenable<WorkRead?>? _told;
+  BoardSnapshot? _snapshot;
+
+  /// What a stop or a start answered for a story, shown until the planner tells the runs again.
+  final Map<String, StoryRun?> _answered = {};
+
+  /// Per story, why its order's start waits for something the person does in Porelo, until the story is at work or
+  /// the person starts anew.
+  final Map<String, String> startWaits = {};
+
+  /// Whether a discussion of an idea is being asked for or handed to the planner.
+  bool discussing = false;
+
+  /// What the window does with this board's tasks: opens them.
+  PlanningTaskChanges? taskChanges;
+
+  /// Where the keys of this board's plans are certified; null where the window certifies none.
+  PlanKeys? keys;
+
+  /// What a start from a Needs you row of this board asks of the window; null until the window handed it.
+  PlanningStartHooks? startHooks;
+
+  /// Whether the window marked a row of Needs you seen, handed in by the boards that made this board.
+  bool Function(PlanningAttention row)? rowSeen;
+
+  /// The planner that keeps the runs.
+  PlannerSource get planner => board.planner;
+
+  /// The project whose runs these are.
+  String get project => board.project;
+
+  /// The runs as the planner told them last, of this board or of the one before it; null before it told any.
+  WorkRead? get read => identical(_bound, planner) && _boundProject == project ? _told?.value : null;
+
+  /// Whether the runs are known, if perhaps as of the board before.
+  bool get known => read != null && read!.unavailable == null;
+
+  /// Why the planner cannot read its runs, in its words; null while it can.
+  String? get unavailable => read?.unavailable;
+
+  /// Whether the runs told are those of the board shown.
+  bool get joined => known && board.snapshot != null && read!.revision == board.snapshot!.revision;
+
+  /// What the runs know of [issue]; one they do not name has no work.
+  IssueWork issueWork(String issue) => read?.of(issue) ?? IssueWork(issue);
+
+  void _bind() {
+    _told?.removeListener(_workTold);
+    _bound = planner;
+    _boundProject = project;
+    _told = planner.watchWork(project)..addListener(_workTold);
+    _answered.clear();
+    startWaits.clear();
+    discussing = false;
+    _observe();
+  }
+
+  void _boardChanged() {
+    if (_disposed) return;
+    if (!identical(_bound, planner) || _boundProject != project) _bind();
+    if (identical(_snapshot, board.snapshot)) return;
+    _snapshot = board.snapshot;
+    for (final story in board.stories) {
+      _acknowledgeStoryStart(story);
+    }
+  }
+
+  void _workTold() {
+    if (_disposed) return;
+    _answered.clear();
+    _observe();
+    for (final story in board.stories) {
+      _acknowledgeStoryStart(story);
+    }
+    _changed();
+  }
+
+  void _observe() {
+    for (final MapEntry(:key, :value) in (read?.stories ?? const <String, StoryRun>{}).entries) {
+      runOf(key).observe(value);
+    }
+  }
+
+  void _changed() {
+    if (_disposed) return;
+    notifyListeners();
+    board.placesChanged();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _told?.removeListener(_workTold);
+    super.dispose();
+  }
+
+  static final _storyStarts = Expando<Map<(String, String), _StoryStart>>();
+
+  /// Whether the board still shows [name] of the runs' source [source], which an answer asked of it was for.
+  bool _sameRuns(PlannerSource source, String name) => !_disposed && identical(planner, source) && project == name;
+
+  Map<(String, String), _StoryStart> _startsOn(PlannerSource source) => _storyStarts[source] ??= {};
+
+  /// Prevents separate forms from requesting concurrent orders for the same story.
+  Object? beginStoryStart(BoardStory story, {PlanningPassOver? passOver}) {
+    if (startUnavailable(story, passOver: passOver) != null) return null;
+    final token = _StoryStart();
+    startWaits.remove(story.id);
+    _startsOn(planner)[(project, story.id)] = token;
+    _changed();
+    return token;
+  }
+
+  /// Whether a start of [story] this window handed to Porelo is not reported by the planner yet.
+  bool startPending(String story) => _startsOn(planner).containsKey((project, story));
+
+  /// An old completion must not release a newer form's reservation.
+  void endStoryStart(PlannerSource source, String project, String story, Object token, {required bool accepted}) {
+    final key = (project, story);
+    final starts = _startsOn(source);
+    final start = starts[key];
+    if (start == null || !identical(start, token)) return;
+    start.pending = false;
+    if (!accepted || start.confirmed) starts.remove(key);
+    _changed();
+  }
+
+  /// Whether the window marked seen every row of [story] that needs a person, its run's end among them, so its card
+  /// no longer says so.
+  bool attentionSeen(BoardStory story) {
+    final seen = rowSeen;
+    if (seen == null) return false;
+    final rows = storyAttention(story);
+    return rows.isNotEmpty && rows.every(seen);
+  }
+
+  /// All forms share the same origin and stop epoch.
+  PlanningRun runOf(String story) {
+    final run = PlanningRun.on(planner, project, story);
+    if (keys != null) run.keys = keys;
+    return run;
+  }
+
+  void _acknowledgeStoryStart(BoardStory story) {
+    final key = (project, story.id);
+    final starts = _startsOn(planner);
+    final start = starts[key];
+    if (workOf(story)?.atWork == true) startWaits.remove(story.id);
+    if (start == null) return;
+    // After the order ended, the planner refuses another while a recorded run is active.
+    if (!start.pending) {
+      starts.remove(key);
+    } else if (workOf(story)?.atWork == true) {
+      start.confirmed = true;
+    }
+  }
+
+  /// The work a stop or a start just answered, otherwise the run the planner told last.
+  StoryRun? workOf(BoardStory story) => _answered.containsKey(story.id) ? _answered[story.id] : read?.stories[story.id];
+
+  /// Task outcomes are authoritative only after a complete work read.
+  WorkEnded? endedOf(BoardStory story) => workOf(story)?.ended;
+
+  /// Whether an ended outcome is current enough to resolve a retained attention row.
+  bool endedCurrent(BoardStory story) => joined || _answered.containsKey(story.id);
+
+  /// Why a story cannot start, preserving unknown work as unknown; a row's [passOver] lets its own reason through.
+  String? startUnavailable(
+    BoardStory story, {
+    Object? ownStart,
+    List<PlanningTaskStarted> ownTasks = const [],
+    PlanningPassOver? passOver,
+  }) => startHold(story, ownStart: ownStart, ownTasks: ownTasks, passOver: passOver)?.words;
+
+  /// Why a story cannot start, with the run's attention when that is what holds it.
+  PlanningStartHold? startHold(
+    BoardStory story, {
+    Object? ownStart,
+    List<PlanningTaskStarted> ownTasks = const [],
+    PlanningPassOver? passOver,
+  }) {
+    return switch (_startUnavailable(story, ownStart: ownStart, ownTasks: ownTasks, passOver: passOver)) {
+      final PlanningRunAttention attention => PlanningStartHold(attention.words, attention: attention),
+      final String words => PlanningStartHold(words),
+      _ => null,
+    };
+  }
+
+  /// What in the story's run needs a person: its end and each issue with its reason, or null when nothing does.
+  PlanningRunAttention? runAttention(BoardStory story) {
+    final work = workOf(story);
+    final reported = <String, RunIssue>{for (final issue in work?.issues ?? <RunIssue>[]) issue.issue: issue};
+    final issues = [for (final id in _raised(story, work)) _issueAttention(id, reported[id], issueWork(id))];
+    if (work?.ended == null && issues.isEmpty) return null;
+    return PlanningRunAttention(ended: work?.ended != null, issues: issues);
+  }
+
+  static PlanningIssueAttention _issueAttention(String id, RunIssue? work, IssueWork issue) => PlanningIssueAttention(
+    id,
+    reason: work?.reason ?? '',
+    readingStopped: work?.readingStopped == true || issue.readingStopped,
+    needsYou: work?.needsYou == true || issue.needsYou,
+  );
+
+  /// Whether [passOver] names the run shown and exactly the reason that holds the start: its issue's, with no other
+  /// issue raised for another reason and no task at work; the versions the start sends bind it to the issue shown.
+  bool _passes(BoardStory story, PlanningRunAttention attention, PlanningPassOver? passOver) {
+    final work = workOf(story);
+    if (passOver == null ||
+        work == null ||
+        work.atWork == true ||
+        work.run != passOver.run ||
+        !PlanningPassOver.reasons.contains(passOver.reason)) {
+      return false;
+    }
+    return attention.issues.any((issue) => issue.issue == passOver.issue && issue.reason == passOver.reason) &&
+        attention.issues.every((issue) => issue.reason == passOver.reason && !issue.readingStopped);
+  }
+
+  /// Why a run cannot be stopped now, or null when it can: one at work, ended with reasons or halted can.
+  String? stopUnavailable(BoardStory story) {
+    if (board.unavailableActions['StopStoryWork'] case final reason?) return reason;
+    // Unlike a move, kept on a live watch: a stop ends the tasks of the run shown, which a board whose watch opens
+    // anew may show at work after it ended or another started.
+    if (_disposed || !board.live) return 'the planning board is not live';
+    if (board.actionBusy) return 'waiting for the planner';
+    final work = workOf(story);
+    if (work == null) return 'no run was reported';
+    final open =
+        work.atWork == true ||
+        work.issues.any((issue) => planReasonNeedsAttention(issue.reason) && issue.reason != 'STOPPED');
+    if (!open) return 'no running or raised work was reported';
+    return null;
+  }
+
+  /// A reason in words, or the run's attention when that is what holds the start.
+  Object? _startUnavailable(
+    BoardStory story, {
+    Object? ownStart,
+    List<PlanningTaskStarted> ownTasks = const [],
+    PlanningPassOver? passOver,
+  }) {
+    final reported = board.stories.where((each) => each.id == story.id).firstOrNull;
+    if (reported == null) return 'the story is no longer reported';
+    story = reported;
+    if (_startsOn(planner).containsKey((project, story.id)) &&
+        !identical(_startsOn(planner)[(project, story.id)], ownStart)) {
+      return 'a story start is awaiting confirmation';
+    }
+    if (board.unavailableActions['StartStoryWork'] ?? board.unavailableActions['ProposeStoryWork'] case final reason?) {
+      return reason;
+    }
+    if (planner is NoPlanner) return 'this project has no planner that keeps runs';
+    if (_disposed || !board.live || board.snapshot?.complete != true) {
+      return 'the planning board is not live and complete';
+    }
+    if (board.snapshot!.revision.isEmpty) return 'the planning revision was not reported';
+    if (ProjectBoard.heldBy(story.warnings) case final words?) return words;
+    final kind = board.state(story.state)?.kind;
+    if (!{'WAITING', 'WORKING', 'REVIEW', 'CLOSED'}.contains(kind)) {
+      return 'the story state does not permit starting work';
+    }
+    if (unavailable case final why?) return 'the planner cannot read its runs: $why';
+    if (!endedCurrent(story)) return 'work status not reported';
+    final work = workOf(story);
+    if (runAttention(story) case final attention? when !_passes(story, attention, passOver)) return attention;
+    if (work == null && (kind != 'WORKING' || board.workedByHand(story))) return null;
+    return switch (work?.atWork) {
+      false => null,
+      true =>
+        ownStart != null &&
+                work!.tasks.any((task) => task.atWork == true) &&
+                work.tasks
+                    .where((task) => task.atWork == true)
+                    .every((task) => ownTasks.any((own) => own.task == task.task && own.container == task.containerId))
+            ? null
+            : 'work is already running',
+      null => 'work status not reported',
+    };
+  }
+
+  /// Says on the board what the starts of [story]'s order wait for in Porelo, which only the person lifts there; a wait
+  /// for the person's key is not said, for the window presses that.
+  void noteStartWaits(String story, Iterable<PlanningStartedTask> starts) {
+    if (_disposed) return;
+    final waits = {
+      for (final start in starts)
+        if (start.state == PlanningStartState.waiting) ?start.waitsOn,
+    };
+    final words = [
+      if (waits.contains(PlanningStartWait.vaultLocked)) 'the Porelo-Vault is locked. Unlock it in Porelo',
+      if (waits.contains(PlanningStartWait.startsHeld))
+        'Porelo holds the starts on this machine. Lift the hold in Porelo',
+    ];
+    if (words.isEmpty) return;
+    startWaits[story] = 'The start of ${planningShown(story, multiline: false)} waits: ${words.join('; ')}.';
+    _changed();
+  }
+
+  /// Says why [story]'s start, which goes on after its form closed, was refused or failed.
+  ///
+  /// With [again], the board offers Certify again for a key the window refused, which runs it once more.
+  void reportStartProblem(String story, Object error, {Future<void> Function()? again}) => board.reportActionProblem(
+    error,
+    said: 'Start work on ${planningShown(story, multiline: false)}: ${planningFailureWords(error)}',
+    again: again,
+  );
+
+  /// Asks the person through [choose] which agent and model discuss [idea], then the planner for the discussion, which
+  /// it starts itself; [press] then does the window's part for a start the person pressed. Answers the planner's
+  /// start, or null where the person turned the form away or the planner did not take it.
+  ///
+  /// The task belongs to no story: no run is started or told of it.
+  Future<PlanningStartedTask?> discussIdea(
+    String idea, {
+    PlanningChooseDiscussion? choose,
+    PlanningPress? press,
+  }) async {
+    if (_disposed || discussing) return null;
+    final source = planner;
+    final name = project;
+    discussing = true;
+    board.beginAction();
+    _changed();
+    try {
+      final PlanningDiscussionChoice? chosen;
+      if (choose != null) {
+        chosen = await choose(source, name);
+        // The person turned the form away: their own choice, and nothing is asked of the planner.
+        if (chosen == null || !_sameRuns(source, name)) return null;
+      } else {
+        chosen = null;
+      }
+      final discussion = await source.discussIdea(name, idea, agent: chosen?.agent, model: chosen?.model);
+      // A board that moved to another project meanwhile asks nothing more of the person for this discussion.
+      if (!_sameRuns(source, name)) return discussion.start;
+      if (discussion.start.refusal case final refusal?) {
+        throw PlanningRefusal(refusal.name, refusal.parameters, refusal.detail);
+      }
+      if (press != null && discussion.start.waitsForKey) {
+        Future<void> certify() async {
+          try {
+            await press(source, name, '', discussion.task);
+          } catch (error) {
+            if (_sameRuns(source, name)) board.reportActionProblem(error, again: certify);
+          }
+        }
+
+        await certify();
+      }
+      return discussion.start;
+    } catch (error) {
+      if (_sameRuns(source, name)) {
+        board.reportActionProblem(error);
+        if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
+          board.unavailableActions['DiscussIdea'] = planningFailureWords(error);
+        }
+      }
+      return null;
+    } finally {
+      // A watch that failed or opened anew meanwhile leaves the board the discussion was asked on.
+      if (_sameRuns(source, name)) {
+        discussing = false;
+        _changed();
+      }
+    }
+  }
+
+  /// Stops work without moving the story locally, naming [run], the run shown when the person asked to stop.
+  Future<void> stopWork(
+    String story, {
+    required String? run,
+    required String revision,
+    required PlannerSource source,
+    required String sourceProject,
+  }) async {
+    if (_disposed || board.actionBusy) return;
+    if (!board.live ||
+        !identical(planner, source) ||
+        project != sourceProject ||
+        board.snapshot?.complete != true ||
+        !board.stories.any((each) => each.id == story && stopUnavailable(each) == null)) {
+      board.sayActionProblem('The board changed while Stop work was open. Open it again for the current run.');
+      return;
+    }
+    final tasks = runOf(story)..cancel();
+    board.beginStoryAction();
+    try {
+      final answer = await source.stopStoryWork(sourceProject, story, run: run);
+      tasks.observe(answer.work);
+      // The planner stops the run's tasks itself, and tells the run as it then stands on its own, with no new board.
+      if (_sameRuns(source, sourceProject)) applyWork(story, answer);
+    } catch (error) {
+      if (_sameRuns(source, sourceProject)) {
+        board.reportActionProblem(error);
+        if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
+          board.unavailableActions['StopStoryWork'] = planningFailureWords(error);
+        }
+      }
+    } finally {
+      if (_sameRuns(source, sourceProject)) board.endStoryAction();
+    }
+  }
+
+  /// Applies a run reply immediately, until the planner tells the runs again.
+  void applyWork(String story, StoryWorkStatus status) {
+    if (_disposed) return;
+    _answered[story] = status.work;
+    _changed();
+  }
+
+  /// Whether a run of this planner works [issue] now: at work on it, or a run of a story holding it or its parent
+  /// with a task at work or not ended. Runs not known count as one, so no move goes beside a run the screen cannot
+  /// see; the planner's refusal is the last word on offers the screen does not show.
+  bool holds(BoardIssue issue) {
+    if (planner is NoPlanner) return false;
+    return !known ||
+        issueWork(issue.id).atWork ||
+        board.stories.any(
+          (story) =>
+              _working(workOf(story)) &&
+              story.issues.any((each) => each.id == issue.id || issue.parent != null && each.id == issue.parent),
+        );
+  }
+
+  static bool _working(StoryRun? work) =>
+      work != null && (work.atWork != false || work.tasks.any((task) => task.ended == null));
+
+  /// Stories with reported active tasks; lost working records keep the count unknown.
+  int? get workingCount {
+    if (board.snapshot?.complete != true ||
+        !board.live ||
+        !known ||
+        board.stories.any((story) => board.state(story.state)?.kind.isEmpty ?? true)) {
+      return null;
+    }
+    for (final story in board.stories) {
+      final work = workOf(story);
+      if (work == null && board.state(story.state)?.kind == 'WORKING' && !board.workedByHand(story) ||
+          work != null && (!work.tasksReported || work.tasks.any((task) => task.atWork == null))) {
+        return null;
+      }
+    }
+    return board.stories.where((story) => workOf(story)?.tasks.any((task) => task.atWork == true) == true).length;
+  }
+
+  /// The rows of [story] that need a person: the run's end, then each issue.
+  List<PlanningAttention> storyAttention(BoardStory story) => [
+    if (endedOf(story) case final ended?) PlanningAttention(board, story, ended: ended),
+    for (final issue in attentionIssues(story))
+      PlanningAttention(
+        board,
+        story,
+        issue: issue,
+        ended: issueEnd(story, issue.id),
+        reason: workOf(story)?.issues.where((item) => item.issue == issue.id).firstOrNull?.reason ?? '',
+      ),
+  ];
+
+  /// Every durable issue reason remains visible, including successful readers whose findings could not save.
+  List<AttentionIssue> attentionIssues(BoardStory story) {
+    final work = workOf(story);
+    return [
+      for (final id in _raised(story, work))
+        AttentionIssue(
+          id,
+          issue: story.issues.where((issue) => issue.id == id).firstOrNull,
+          work: issueWork(id),
+          run: work?.issues.where((issue) => issue.issue == id).firstOrNull,
+        ),
+    ];
+  }
+
+  Set<String> _raised(BoardStory story, StoryRun? work) => {
+    for (final issue in story.issues)
+      if (issueWork(issue.id) case IssueWork(:final needsYou, :final readingStopped) when needsYou || readingStopped)
+        issue.id,
+    for (final issue in work?.issues ?? const <RunIssue>[])
+      if (planReasonNeedsAttention(issue.reason) || issue.needsYou == true || issue.readingStopped == true) issue.issue,
+  };
+
+  /// Pairs the issue with its latest raw task result, even when finished is true.
+  WorkEnded? issueEnd(BoardStory story, String issue) =>
+      workOf(story)?.tasks.reversed
+          .where((task) => task.issues.contains(issue) && task.ended != null)
+          .firstOrNull
+          ?.ended;
+
+  /// How many items of the board its Needs-you rows show: its stories' issues and those in no story.
+  int get needing =>
+      board.stories.fold<int>(0, (sum, story) => sum + attentionIssues(story).length) +
+      board.noStory.map((issue) => issueWork(issue.id)).where((issue) => issue.needsYou || issue.readingStopped).length;
+}
+
+class _StoryStart {
+  bool pending = true;
+  bool confirmed = false;
+}

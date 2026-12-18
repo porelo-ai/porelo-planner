@@ -7,19 +7,16 @@ import 'issue_filter.dart';
 import 'board_models.dart';
 import 'held_models.dart';
 import 'move_models.dart';
-import '../plans/run_models.dart';
 import '../shared/reading.dart';
+import '../plans/board_runs.dart';
 import '../plans/plan_keys.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
 import '../plans/plans_read.dart';
 import '../plans/project_work.dart';
 import '../shared/hooks.dart';
-import '../plans/run_attention.dart';
 import '../shared/seconds.dart';
-import '../plans/task_runs.dart';
 import '../plans/story_work.dart';
-import '../plans/story_work_order.dart';
 import 'ui/planning_state_kind.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
 import 'planning_client.dart';
@@ -30,7 +27,6 @@ import '../plans/planner_source.dart';
 part 'board_commands.dart';
 part 'board_view_state.dart';
 part 'save_tracker.dart';
-part '../plans/story_starts.dart';
 
 /// The priority limits offered above a board.
 enum PriorityLimit {
@@ -172,11 +168,6 @@ class _SaveWait {
 
   /// Whether that read runs.
   bool reading = false;
-}
-
-class _StoryStart {
-  bool pending = true;
-  bool confirmed = false;
 }
 
 /// A move whose preview warned, or one into a closed state whose store keeps a reason: it waits for the person's
@@ -687,6 +678,9 @@ class ProjectBoard extends ChangeNotifier {
 
   bool _disposed = false;
 
+  /// What ends with this board.
+  final List<VoidCallback> _closing = [];
+
   /// Whether this board has released its listeners and watch.
   bool get disposed => _disposed;
 
@@ -694,18 +688,6 @@ class ProjectBoard extends ChangeNotifier {
 
   /// Invalidates retained actions even if a watch returns to the same source and project.
   int get generation => _generation;
-
-  /// What the window does with this board's tasks: opens them.
-  PlanningTaskChanges? taskChanges;
-
-  /// Where the keys of this board's plans are certified; null where the window certifies none.
-  PlanKeys? keys;
-
-  /// What a start from a Needs you row of this board asks of the window; null until the window handed it.
-  PlanningStartHooks? startHooks;
-
-  /// Whether the window marked a row of Needs you seen, handed in by the boards that made this board.
-  bool Function(PlanningAttention row)? rowSeen;
 
   /// Makes this board the one its boards show and follow, its stream opened and the one followed before let go;
   /// handed in by the boards that made it, null for a board of its own.
@@ -963,16 +945,6 @@ class ProjectBoard extends ChangeNotifier {
     _unfollowReconnect = null;
   }
 
-  /// Story work read from this exact provider, retained while its watch is stale.
-  final Map<String, StoryWorkStatus> storyWork = {};
-
-  /// Failures to read story work, retained in the daemon’s words.
-  final Map<String, String> workProblems = {};
-
-  /// Per story, why its order's start waits for something the person does in Porelo, until the story is at work or
-  /// the person starts anew.
-  final Map<String, String> startWaits = {};
-
   /// The last story action’s refusal, when one was reported.
   String? actionProblem;
 
@@ -989,14 +961,6 @@ class ProjectBoard extends ChangeNotifier {
 
   /// Whether a story action is awaiting its answer.
   bool actionBusy = false;
-
-  final Map<String, BoardSnapshot> _workSnapshots = {};
-
-  /// Stories whose older daemon cannot supply missing watch fields.
-  final Set<String> workUnsupported = {};
-
-  /// Whether a discussion of an idea is being asked for or handed to the planner.
-  bool discussing = false;
 
   // Kept apart from the snapshot: a board read again by its workflow and stories names no repositories.
   List<String> _repositories = const [];
@@ -1199,15 +1163,7 @@ class ProjectBoard extends ChangeNotifier {
     if (prior?.revision != reply.revision) correctionQuestion = null;
     if (reply.repositoriesReported) _repositories = List.unmodifiable(reply.repositories);
     if (reply.repositoryWarningsReported) _repositoryWarnings = reply.repositoryWarnings;
-    for (final story in reply.stories) {
-      runOf(story.id).observe(story.work);
-    }
     if (order > _snapshotOrder) _snapshotOrder = order;
-    storyWork.clear();
-    _workSnapshots.clear();
-    workProblems.clear();
-    workUnsupported.clear();
-    unawaited(_readWork(reply, _generation));
     _reconcilePriorities(reply);
     // A card the board shows elsewhere than where its move was refused no longer needs the words.
     _cardRefusals.removeWhere((key, refused) {
@@ -1246,6 +1202,9 @@ class ProjectBoard extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    for (final end in _closing) {
+      end();
+    }
     for (final write in _writes.toList()) {
       _endWrite(write);
     }
@@ -1382,9 +1341,8 @@ class MachineBoards extends ChangeNotifier {
   int? needsCount(ProjectBoard board) {
     if (!identical(board, _following)) return entryOf(board)?.needsYou;
     if (!board.live || board.snapshot?.complete != true || !board.heldSavesReported) return null;
-    return board.stories.fold<int>(0, (sum, story) => sum + attentionIssues(board, story).length) +
-        board.noStory.where((issue) => issue.needsYou == true || issue.readingStopped == true).length +
-        board.heldSaves.length;
+    if (!board.runs.known && board.planner is! NoPlanner) return null;
+    return board.runs.needing + board.heldSaves.length;
   }
 
   final Map<String, BoardPreferences> _preferences = {};
@@ -1437,10 +1395,11 @@ class MachineBoards extends ChangeNotifier {
           _ => PlanningLimits.ones,
         },
       );
-      board.startHooks = startHooks;
-      if (taskChanges case final changes?) board.taskChanges = changes;
-      board.keys = keys;
-      board.rowSeen = (row) => _seenRow(board, row);
+      board.runs
+        ..startHooks = startHooks
+        ..taskChanges = taskChanges
+        ..keys = keys
+        ..rowSeen = (row) => _seenRow(board, row);
       board.selectThis = () => select(board.project, source: sourceOf(board), retry: true);
       board.notedSaves = _notedSaves;
       board.addListener(_changed);
@@ -1515,7 +1474,7 @@ class MachineBoards extends ChangeNotifier {
     for (final board in sources)
       if (identical(board, _following))
         for (final story in board.stories)
-          for (final row in storyAttention(board, story))
+          for (final row in board.runs.storyAttention(story))
             if (!_seenRow(board, row))
               PlanningNeedsYou(
                 row.issue == null
@@ -1533,56 +1492,6 @@ class MachineBoards extends ChangeNotifier {
     if (row.putAwayOn(machine) case final kept?) return seen?.putAwaySeen(kept) ?? false;
     return false;
   }
-
-  /// The rows of one story that need a person, from its own board: the run's end, then each issue.
-  static List<PlanningAttention> storyAttention(ProjectBoard board, BoardStory story) => [
-    if (board.endedOf(story) case final ended?) PlanningAttention(board, story, ended: ended),
-    for (final issue in attentionIssues(board, story))
-      PlanningAttention(
-        board,
-        story,
-        issue: issue,
-        ended: issueEnd(board, story, issue.id),
-        reason: board.workOf(story)?.issues.where((item) => item.issue == issue.id).firstOrNull?.reason ?? '',
-      ),
-  ];
-
-  /// Every durable issue reason remains visible, including successful readers whose findings could not save.
-  static List<BoardIssue> attentionIssues(ProjectBoard board, BoardStory story) {
-    final work = board.workOf(story);
-    final ids = <String>{
-      for (final issue in story.issues)
-        if (issue.readingStopped == true || issue.needsYou == true) issue.id,
-      for (final issue in work?.issues ?? <RunIssue>[])
-        if (planReasonNeedsAttention(issue.reason) || issue.needsYou == true || issue.readingStopped == true)
-          issue.issue,
-    };
-    return [for (final id in ids) _attentionIssue(story, work, id)];
-  }
-
-  static BoardIssue _attentionIssue(BoardStory story, StoryRun? work, String id) {
-    final issue = story.issues.where((issue) => issue.id == id).firstOrNull;
-    final result = work?.issues.where((issue) => issue.issue == id).firstOrNull;
-    return BoardIssue.from({
-      'id': id,
-      'repository': issue?.repository ?? '',
-      'rounds': result?.rounds ?? issue?.rounds,
-      'roundsMost': result?.roundsMost ?? issue?.roundsMost,
-      'readingStopped': result?.readingStopped ?? issue?.readingStopped,
-      'state': ?issue?.state,
-      'attention': ?issue?.attention,
-      'worker': ?issue?.worker?.wire,
-    });
-  }
-
-  /// Pairs the issue with its latest raw task result, even when finished is true.
-  static WorkEnded? issueEnd(ProjectBoard board, BoardStory story, String issue) => board
-      .workOf(story)
-      ?.tasks
-      .reversed
-      .where((task) => task.issues.contains(issue) && task.ended != null)
-      .firstOrNull
-      ?.ended;
 
   /// The machine identity owning this exact source.
   String machineOf(ProjectBoard board) =>
@@ -1680,7 +1589,7 @@ class MachineBoards extends ChangeNotifier {
       final working = board == null
           ? null
           : identical(board, _following)
-          ? board.workingCount
+          ? board.runs.workingCount
           : entryOf(board)?.atWork;
       if (working == null) return null;
       count += working;

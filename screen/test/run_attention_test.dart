@@ -100,7 +100,7 @@ void main() {
 
     // Harm: the person cannot find which issue holds the work, or why.
     test('a story whose reading stopped names that issue and its reason', () {
-      final hold = board.startHold(board.stories.firstWhere((story) => story.id == 'Held'));
+      final hold = board.runs.startHold(board.stories.firstWhere((story) => story.id == 'Held'));
       final issues = hold?.attention?.issues ?? const <PlanningIssueAttention>[];
       expect(
         [for (final issue in issues) (issue.issue, issue.reason, issue.readingStopped)],
@@ -114,7 +114,7 @@ void main() {
         }
       }
       expect(
-        board.startUnavailable(board.stories.firstWhere((story) => story.id == 'Held')),
+        board.runs.startUnavailable(board.stories.firstWhere((story) => story.id == 'Held')),
         hold!.words,
         reason: 'the menu shows the same words the hold carries',
       );
@@ -206,7 +206,7 @@ void main() {
 
     // Harm: a way on is offered for a reason that no attention resolves, leading the person nowhere.
     test('work running carries no attention', () {
-      final hold = board.startHold(board.stories.firstWhere((story) => story.id == 'Running'));
+      final hold = board.runs.startHold(board.stories.firstWhere((story) => story.id == 'Running'));
       expect(hold, isNotNull, reason: 'running work holds the start');
       expect(hold!.attention, isNull, reason: 'running work is not attention and offers no way on');
     });
@@ -261,7 +261,7 @@ void main() {
         findsOneWidget,
         reason: 'the opened row offers the reading decision',
       );
-      expect(backend.work.calls.where((call) => call.$1 == 'GetIssue').map((call) => call.$2['issue']), [
+      expect(backend.work.calls.where((call) => call.$1 == 'GetIssueWork').map((call) => call.$2['issue']), [
         'Stopped',
       ], reason: 'only the opened row read its findings');
     });
@@ -313,7 +313,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await settle(tester);
       expect(
-        boards.selected!.startHold(boards.selected!.stories.first),
+        boards.selected!.runs.startHold(boards.selected!.stories.first),
         isNull,
         reason: 'the board took the settled run before the way on is tapped',
       );
@@ -359,7 +359,7 @@ void main() {
       return PlanningAttention(
         board,
         story,
-        issue: MachineBoards.attentionIssues(board, story).firstWhere((issue) => issue.id == 'Stopped'),
+        issue: board.runs.attentionIssues(story).firstWhere((issue) => issue.id == 'Stopped'),
       );
     }
 
@@ -388,7 +388,7 @@ void main() {
     Finder problemIn(String view) =>
         find.descendant(of: find.byKey(Key(view)), matching: find.byKey(const Key('reading-error Stopped')));
 
-    int reads() => backend.work.calls.where((call) => call.$1 == 'GetIssue').length;
+    int reads() => backend.work.calls.where((call) => call.$1 == 'GetIssueWork').length;
 
     Finder decide(String view) => find.descendant(
       of: find.byKey(Key(view)),

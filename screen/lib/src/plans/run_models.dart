@@ -1,6 +1,8 @@
 /// The records of a story's runs: their tasks, readings and findings, what a start offers and what a report tells.
 library;
 
+import 'work_models.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show immutable;
@@ -692,21 +694,21 @@ class StoryWorkStatus {
   WorkEnded? get ended => work?.ended;
 }
 
-/// The findings returned by GetIssue, separate from the compact board summary.
+/// One issue's work with its last findings, as a read of its own answers them.
 class PlanningIssueDetail {
   /// Reads the machine’s reported fields.
   factory PlanningIssueDetail.from(Map<String, dynamic> map) => PlanningIssueDetail._(
-    map['issue'] is Map<String, dynamic> ? map['issue'] as Map<String, dynamic> : {},
+    map['work'] is Map<String, dynamic> ? map['work'] as Map<String, dynamic> : {},
     readText(map, 'revision'),
   );
   PlanningIssueDetail._(Map<String, dynamic> map, this.revision)
-    : issue = BoardIssue.from(map),
+    : issue = IssueWork.from(map),
       findings = readRecords(map['findings'], RunFinding.from),
       findingsReported = reportedFindings(map['findings']);
 
   /// The exact revision and issue whose findings were read.
   final String revision;
-  final BoardIssue issue;
+  final IssueWork issue;
 
   /// Whether the reply supplied a complete, correctly shaped findings list.
   final bool findingsReported;
@@ -777,8 +779,9 @@ class ReadingResolution {
       'REWORK' => role?.pushesWork == true,
       _ => false,
     };
+    final stopped = work?.issues.any((step) => step.issue == decidedIssue && step.readingStopped == true) ?? true;
     if (issue?.id != decidedIssue ||
-        issue?.readingStopped != false ||
+        stopped ||
         tasks.any((task) => !fits(task.role) || task.issues.single != decidedIssue)) {
       throw const FormatException('The reading answer does not confirm this decision.');
     }

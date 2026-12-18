@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
@@ -278,8 +279,7 @@ class BoardReadsTest {
                 .andExpect(jsonPath("$.stories.length()").value(2))
                 .andExpect(jsonPath("$.stories[0].link").value("https://example.org/ST1"))
                 .andExpect(jsonPath("$.stories[0].description").doesNotExist())
-                .andExpect(jsonPath("$.stories[0].work").isEmpty())
-                .andExpect(jsonPath("$.stories[0]", org.hamcrest.Matchers.hasKey("work")))
+                .andExpect(jsonPath("$.stories[0].work").doesNotExist())
                 .andExpect(jsonPath("$.stories[0].size").value("M"))
                 .andExpect(jsonPath("$.stories[1].size").isEmpty())
                 .andExpect(jsonPath("$.stories[1]", org.hamcrest.Matchers.hasKey("size")))
@@ -356,24 +356,9 @@ class BoardReadsTest {
     }
 
     @Test
-    void anAgentsIssueInNoStoryInAWorkingStateHasNoRunHere() throws Exception {
-        // Harm: work that stands in a working state with no run anywhere here looks looked after.
-        supplied =
-                issueBoard(
-                        List.of(),
-                        List.of(unassignedIssue("porelo-store#2", "Implementing", null)));
-        given();
-
-        final JsonNode answer = issuesInNoStory();
-
-        assertThat(answer.at("/issues/0/noRunHere").asBoolean())
-                .as("an agent's issue in a working state, which no story's run can hold")
-                .isTrue();
-    }
-
-    @Test
     void anIssueInNoStoryHasTheSameFieldsAsTheSameIssueInAStory() throws Exception {
-        // Harm: a loose issue loses its reading progress or breaks the screen on a missing field.
+        // Harm: a loose issue breaks the screen on a missing field, or a run's fact stands in the
+        // board's answers again, so every change of a run changes the board for its readers.
         final List<Issue> issues =
                 List.of(unassignedIssue("porelo-store#2", "Backlog", "porelo-store#1"));
         supplied = issueBoard(List.of(), issues);
@@ -391,22 +376,32 @@ class BoardReadsTest {
 
         assertThat(unassigned.path("issues").size()).as("the loose issue is present").isEqualTo(1);
         assertThat(unassigned.path("issues"))
-                .as("the complete issue representation, including nulls and work flags")
+                .as("the complete issue representation, including nulls")
                 .isEqualTo(assigned.path("issues"));
-        assertThat(unassigned.at("/issues/0/rounds").asInt())
-                .as("the recorded reading rounds survive detachment from the story")
-                .isEqualTo(2);
-        assertThat(unassigned.at("/issues/0/needsYou").asBoolean())
-                .as("the recorded need for the person remains visible")
-                .isTrue();
-        assertThat(unassigned.at("/issues/0/readingStopped").asBoolean())
-                .as("the stopped reading remains visible")
-                .isTrue();
-        assertThat(unassigned.at("/issues/0/attention").asString())
-                .as("the recorded reason for attention is retained")
-                .isEqualTo("STOPPED");
-        assertThat(unassigned.at("/issues/0/findings/0/text").asString())
-                .as("the finding remains available to the person")
+        assertThat(
+                        unassigned.path("issues").get(0).propertyNames().stream()
+                                .filter(
+                                        Set.of(
+                                                        "rounds",
+                                                        "roundsMost",
+                                                        "atWork",
+                                                        "needsYou",
+                                                        "readingStopped",
+                                                        "noRunHere",
+                                                        "attention",
+                                                        "findings")
+                                                ::contains)
+                                .toList())
+                .as("the facts of the run beside the issue")
+                .isEmpty();
+        final org.fuin.porelo.planner.app.answers.IssueWork work =
+                IssueWorks.of(supplied, projects.work("alpha").snapshot(), "porelo-store#2");
+        assertThat(work.rounds()).as("the run's reading rounds of the issue").isEqualTo(2);
+        assertThat(work.needsYou()).as("the recorded need for the person").isTrue();
+        assertThat(work.readingStopped()).as("the stopped reading").isTrue();
+        assertThat(work.attention().getValue()).as("the recorded reason").isEqualTo("STOPPED");
+        assertThat(java.util.Objects.requireNonNull(work.findings()).getFirst().text())
+                .as("the finding")
                 .isEqualTo("The issue needs a repair.");
     }
 

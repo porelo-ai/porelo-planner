@@ -1,7 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,7 +32,6 @@ import org.fuin.porelo.planner.app.answers.TaskEnded;
 import org.fuin.porelo.planner.app.answers.TaskRole;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.IssuePlace;
-import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.StageOrder;
@@ -50,9 +47,7 @@ import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Run;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Role;
 import org.jspecify.annotations.Nullable;
 
@@ -142,65 +137,6 @@ public final class WorkAnswers {
                                                 held.issue(), held.reason()))
                         .toList(),
                 noModel.stream().sorted().toList());
-    }
-
-    /**
-     * Answers an item's warnings as the board shows them, each saying whether it holds the item
-     * back.
-     *
-     * @param warnings the store's warnings on the item
-     * @return them, in order
-     */
-    static List<org.fuin.porelo.planner.app.answers.ItemWarning> warnings(
-            final List<org.fuin.porelo.planner.store.Warning> warnings) {
-        return warnings(warnings, null);
-    }
-
-    /**
-     * Answers a story's warnings, a correction of its priority offering no choice below the least
-     * priority its open issues allow.
-     *
-     * @param warnings the store's warnings on the story
-     * @param least the lowest priority the story may be set to, or null for none
-     * @return them, in order
-     */
-    static List<org.fuin.porelo.planner.app.answers.ItemWarning> warnings(
-            final List<org.fuin.porelo.planner.store.Warning> warnings,
-            final @Nullable String least) {
-        return warnings.stream()
-                .map(
-                        warning ->
-                                new org.fuin.porelo.planner.app.answers.ItemWarning(
-                                        warning.kind(),
-                                        warning.text(),
-                                        warning.holdsWork(),
-                                        warning.holdsChange(),
-                                        correction(warning.correction(), least)))
-                .toList();
-    }
-
-    private static org.fuin.porelo.planner.app.answers.@Nullable Correction correction(
-            final org.fuin.porelo.planner.store.@Nullable Correction correction,
-            final @Nullable String least) {
-        if (correction == null) {
-            return null;
-        }
-        final java.util.OptionalInt floor = org.fuin.porelo.planner.core.StoryRules.rank(least);
-        final boolean narrow =
-                floor.isPresent()
-                        && org.fuin.porelo.planner.store.Correction.PRIORITY.equals(
-                                correction.kind());
-        return new org.fuin.porelo.planner.app.answers.Correction(
-                correction.kind(),
-                narrow
-                        ? correction.choices().stream()
-                                .filter(
-                                        choice ->
-                                                org.fuin.porelo.planner.core.StoryRules.rank(choice)
-                                                                .orElse(0)
-                                                        <= floor.getAsInt())
-                                .toList()
-                        : correction.choices());
     }
 
     /**
@@ -679,7 +615,7 @@ public final class WorkAnswers {
                 .orElse(null);
     }
 
-    private static boolean manual(final Board board, final String issue) {
+    static boolean manual(final Board board, final String issue) {
         return board.issue(issue)
                 .map(i -> i.worker() == org.fuin.porelo.planner.store.Worker.MANUAL)
                 .orElse(false);
@@ -712,8 +648,10 @@ public final class WorkAnswers {
                 .toList();
     }
 
-    static NextStep.@Nullable Progress progress(final Snapshot snapshot, final String issue) {
-        return snapshot.runs().values().stream()
+    /** What the runs given know of an issue: the one at work on it, else the one read most. */
+    static NextStep.@Nullable Progress progress(
+            final java.util.Collection<Run> runs, final String issue) {
+        return runs.stream()
                 .filter(r -> r.issues().containsKey(issue))
                 .min(
                         Comparator.comparing((Run r) -> !atWork(null, r, issue))
@@ -729,104 +667,6 @@ public final class WorkAnswers {
                                 .thenComparing(Run::story))
                 .map(r -> Objects.requireNonNull(r.issues().get(issue)))
                 .orElse(null);
-    }
-
-    static boolean atWork(final Board board, final Snapshot snapshot, final String issue) {
-        return snapshot.runs().values().stream().anyMatch(run -> atWork(board, run, issue));
-    }
-
-    static boolean lost(final Board board, final Snapshot snapshot, final Issue issue) {
-        if (issue.worker() == org.fuin.porelo.planner.store.Worker.MANUAL
-                || !board.workflow().working().contains(issue.state())) {
-            return false;
-        }
-        // The rule a hand move is let in by, so an issue moved beside an ended run reads as
-        // elsewhere.
-        return !WorkRun.held(snapshot)
-                .over(
-                        issue.id(),
-                        org.fuin.porelo.planner.store.BoardIndex.of(board)
-                                .storyIds(issue.id(), issue.parent()));
-    }
-
-    static org.fuin.porelo.planner.app.answers.Issue issue(
-            final Board board, final Issue issue, final Snapshot snapshot) {
-        return issue(board, issue, snapshot, MinutesLeft.of(board));
-    }
-
-    /**
-     * Answers an issue as the board shows it, with its minutes left read from those given.
-     *
-     * @param board the board
-     * @param issue the issue
-     * @param snapshot the runs
-     * @param minutes each issue's minutes left, as {@link MinutesLeft#of(Board)} answers
-     * @return the issue's answer
-     */
-    static org.fuin.porelo.planner.app.answers.Issue issue(
-            final Board board,
-            final Issue issue,
-            final Snapshot snapshot,
-            final Map<String, Double> minutes) {
-        // A person's issue needs no agent's choice, whatever a run recorded before the switch.
-        final boolean manual = issue.worker() == org.fuin.porelo.planner.store.Worker.MANUAL;
-        final NextStep.Progress progress = progress(snapshot, issue.id());
-        // Work this planner did not start is only shown; it asks the person for nothing here.
-        final boolean raised = !manual && progress != null && progress.needsYou();
-        return new org.fuin.porelo.planner.app.answers.Issue(
-                issue.version().value(),
-                issue.id(),
-                issue.repository(),
-                issue.title(),
-                issue.state(),
-                issue.stateSince() == null ? null : issue.stateSince().toString(),
-                issue.size(),
-                issue.priority(),
-                issue.labels(),
-                decimal(minutes.get(issue.id())),
-                issue.blockedBy(),
-                waits(issue),
-                issue.parent(),
-                issue.link(),
-                org.fuin.porelo.planner.app.answers.Worker.fromValue(issue.worker().name()),
-                progress == null ? null : progress.rounds().rounds(),
-                progress == null ? null : progress.rounds().roundsMost(),
-                atWork(board, snapshot, issue.id()),
-                raised,
-                !manual && progress != null && progress.rounds().stopped(),
-                // A run that raised the issue is this planner's, whatever its offers say.
-                !raised && lost(board, snapshot, issue),
-                org.fuin.porelo.planner.app.answers.Issue.AttentionEnum.fromValue(
-                        raised && progress != null ? progress.reason() : "NONE"),
-                progress == null ? null : findings(progress.findings()),
-                warnings(issue.warnings()));
-    }
-
-    /**
-     * What an issue waits on outside the board, as the answer carries it.
-     *
-     * @param issue the issue
-     * @return its waits, in the store's order
-     */
-    static List<org.fuin.porelo.planner.app.answers.Wait> waits(final Issue issue) {
-        return issue.waitsOn().stream()
-                .map(
-                        wait ->
-                                new org.fuin.porelo.planner.app.answers.Wait(
-                                        wait.reference(), wait.done(), wait.link()))
-                .toList();
-    }
-
-    /**
-     * Minutes as the answer carries them, rounded to one decimal, or null.
-     *
-     * @param minutes the minutes, or null
-     * @return the number, or null
-     */
-    static @Nullable BigDecimal decimal(final @Nullable Double minutes) {
-        return minutes == null
-                ? null
-                : BigDecimal.valueOf(minutes).setScale(1, RoundingMode.HALF_UP);
     }
 
     private static @Nullable TaskEnded ended(final @Nullable Ended ended) {

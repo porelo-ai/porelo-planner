@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -229,8 +228,7 @@ class BoardFaultsTest {
                                 + "\"words\":\"porelo-store#2 stands past the workflow's first state in"
                                 + " no story.\"}]");
         assertThat(
-                        mapper().valueToTree(
-                                        WorkAnswers.issue(board, urgent, new Snapshot(0, Map.of())))
+                        mapper().valueToTree(BoardViews.issue(urgent, Map.of()))
                                 .path("priority")
                                 .asString())
                 .as("the issue's priority as the board answers it")
@@ -306,12 +304,7 @@ class BoardFaultsTest {
     private static org.fuin.porelo.planner.app.answers.Board boardOf(
             final Board board, final WorkViews.Freshness freshness) {
         return BoardController.boardOf(
-                TaskHelds.Counts.NONE,
-                board,
-                new Snapshot(0, Map.of()),
-                false,
-                org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
-                freshness);
+                board, false, org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED, freshness);
     }
 
     // Harm: a board the source has not confirmed, or after a failed look, reads to the person

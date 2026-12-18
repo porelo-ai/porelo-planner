@@ -86,25 +86,26 @@ BoardAction openPlanningAction(
 
 /// Moves an issue at once: previewed, then saved, or asked about first when the preview warns; against the board's
 /// revision when the action was offered.
-BoardAction movePlanningIssueAction(ProjectBoard board, BoardIssue issue, String to) =>
-    _movePlanningIssueAction(board, issue, to, board.snapshot?.revision);
+BoardAction movePlanningIssueAction(ProjectBoard board, String issue, String state, String to) =>
+    _movePlanningIssueAction(board, issue, state, to, board.snapshot?.revision);
 
 BoardAction _movePlanningIssueAction(
   ProjectBoard board,
-  BoardIssue issue,
+  String issue,
+  String shown,
   String to,
   String? revision, {
   String? source,
 }) => BoardAction(
-  id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/${issue.id}/$to',
-  label: '${issue.id} to $to',
+  id: 'planning.moveIssue/${source == null ? '' : '$source/'}${board.project}/$issue/$to',
+  label: '$issue to $to',
   unavailable: board.disposed || !board.live
       ? 'The planning board is not live.'
-      : board.waitsOnItsSave('issue ${issue.id}')
+      : board.waitsOnItsSave('issue $issue')
       ? 'Saving…'
       : null,
   // The state shown is the one the list was built with, so a move after a task moved the issue is refused.
-  run: () => unawaited(board.moveIssue(issue.id, to, shown: issue.state, revision: revision)),
+  run: () => unawaited(board.moveIssue(issue, to, shown: shown, revision: revision)),
 );
 
 /// Sets a story's priority at once, saved as a move is; the story's current priority, and one below its open issues,
@@ -174,7 +175,14 @@ List<BoardAction> planningActions(MachineBoards boards, PlanningHost host) => [
           onError: board.reportActionProblem,
         ),
         for (final state in board.states.where((state) => board.issueMayEnter(issue, state)))
-          _movePlanningIssueAction(board, issue, state.name, board.snapshot?.revision, source: boards.sourceOf(board)),
+          _movePlanningIssueAction(
+            board,
+            issue.id,
+            issue.state,
+            state.name,
+            board.snapshot?.revision,
+            source: boards.sourceOf(board),
+          ),
       ],
     ],
     // A wait outside the board, once however many issues wait on it.

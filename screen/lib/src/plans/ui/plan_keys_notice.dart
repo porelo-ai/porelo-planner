@@ -1,3 +1,5 @@
+import '../board_runs.dart';
+
 import 'package:flutter/material.dart';
 
 import '../plan_keys.dart';
@@ -24,7 +26,7 @@ class PlanKeysNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final keys = board.keys;
+    final keys = board.runs.keys;
     if (keys == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: keys,
@@ -82,7 +84,7 @@ class PlanKeysNotice extends StatelessWidget {
 /// Certifies more keys for [run] as the person asks: until the end the plan was released with while it lies ahead,
 /// else until an end the person writes.
 Future<void> planCertifyMore(BuildContext context, ProjectBoard board, String run, double? minutes) async {
-  final keys = board.keys;
+  final keys = board.runs.keys;
   if (keys == null) return;
   final (source, project) = (board.planner, board.project);
   // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
@@ -109,7 +111,7 @@ class PlanCertifyMore extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final keys = board.keys;
+    final keys = board.runs.keys;
     if (keys == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: keys,

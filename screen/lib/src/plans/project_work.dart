@@ -7,6 +7,8 @@ import '../shared/client.dart';
 import '../board/board_models.dart';
 import 'plan_keys.dart';
 import 'planner_source.dart';
+import 'board_runs.dart';
+import 'work_models.dart';
 
 /// One task a project's running work names: started by a run of the planner, found by the key its offer was started
 /// by.
@@ -256,11 +258,13 @@ final class ProjectWorkKnown extends ProjectWorkState {
   final ProjectWorkRead read;
 }
 
-/// The work part of [board] in one text: its work rules and each story's work, by the story's id in id order, so a
-/// change of anything else, or of the stories' order, leaves it equal.
-String workBasisOf(BoardSnapshot board) {
-  final stories = [for (final story in board.stories) '${story.id}\u0000${story.work?.basis ?? ''}']..sort();
-  return [for (final rule in board.work) rule.basis, '', ...stories].join('\n');
+/// The work part of [board] in one text: its work rules and each story's run, by the story's id in id order, so a
+/// change of anything else, or of the stories' order, leaves it equal; null while the planner told no runs yet.
+String? workBasisOf(ProjectBoard board) {
+  final (snapshot, read) = (board.snapshot, board.runs.read);
+  if (snapshot == null || read == null) return null;
+  final stories = [for (final MapEntry(:key, :value) in read.stories.entries) '$key\u0000${value.basis}']..sort();
+  return [for (final rule in snapshot.work) rule.basis, '', ?read.unavailable, ...stories].join('\n');
 }
 
 /// A project's running work, never polled: read once the board it follows, the shown project's, is live and again
@@ -286,6 +290,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   bool _disposed = false;
   ProjectBoard? _board;
   BoardSnapshot? _snapshot;
+  WorkRead? _readSeen;
 
   /// The work part of the followed board the last read was made for; null before one.
   String? _basis;
@@ -328,10 +333,11 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
       _set(const ProjectWorkUnknown('The planning board is not live.'));
       return;
     }
-    final snapshot = board.snapshot;
-    if (identical(_snapshot, snapshot)) return;
+    final (snapshot, read) = (board.snapshot, board.runs.read);
+    if (identical(_snapshot, snapshot) && identical(_readSeen, read)) return;
     _snapshot = snapshot;
-    final basis = snapshot == null ? null : workBasisOf(snapshot);
+    _readSeen = read;
+    final basis = workBasisOf(board);
     if (basis == null) return;
     if (basis == _basis) {
       if (_known case final known? when !identical(_value, known)) _set(known);

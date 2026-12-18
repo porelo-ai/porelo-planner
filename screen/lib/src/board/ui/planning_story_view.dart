@@ -10,6 +10,7 @@ import '../planning_board.dart';
 import '../planning_detail.dart';
 import '../story_groups.dart';
 import '../story_issue_counts.dart';
+import '../../plans/board_runs.dart';
 import '../../plans/story_work.dart';
 import 'actions.dart';
 import '../../plans/ui/plan_keys_notice.dart';
@@ -113,9 +114,10 @@ class _BoardStoryViewState extends State<BoardStoryView> {
         ? const <BoardIssue>[]
         : _list.shown(issues, [for (final state in detail.board.states) state.name]);
     final board = detail.board;
+    final work = story == null ? null : board.runs.workOf(story);
     // Every issue of the page too, so a blocker a search hides or the board's list lacks still blocks.
     final held = [...?issues, ...board.stories.expand((story) => story.issues), ...board.noStory];
-    final groups = groupStoryIssues(issues: shown, board: held, states: board.states, storyWork: story?.work);
+    final groups = groupStoryIssues(issues: shown, board: held, states: board.states, storyWork: work);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -221,22 +223,22 @@ class _BoardStoryViewState extends State<BoardStoryView> {
         ]),
         if (story != null && detail.story != null)
           planningSection(context, 'Work', [
-            if (story.work == null)
-              const Text('Work not reported')
+            if (work == null)
+              Text(board.runs.known ? 'Work not reported' : 'Its run is not known')
             else ...[
-              Text(switch (story.work!.atWork) {
+              Text(switch (work.atWork) {
                 true => 'At work',
                 false => 'Nobody at work',
                 null => 'Work status not reported',
               }),
-              if (story.work!.coordinator case final coordinator? when coordinator.trim().isNotEmpty)
+              if (work.coordinator case final coordinator? when coordinator.trim().isNotEmpty)
                 Text('Coordinator: ${planningShown(coordinator, multiline: false)}'),
-              Text('Agent: ${planningValue(story.work!.agent)} · Model: ${planningValue(story.work!.model)}'),
-              Text('Mode: ${planningWorkMode(story.work!.mode)}'),
-              if (story.work!.since.isNotEmpty) Text('Since ${story.work!.since}'),
-              if (story.work!.run case final run?)
+              Text('Agent: ${planningValue(work.agent)} · Model: ${planningValue(work.model)}'),
+              Text('Mode: ${planningWorkMode(work.mode)}'),
+              if (work.since.isNotEmpty) Text('Since ${work.since}'),
+              if (work.run case final run?)
                 PlanKeysNotice(board: detail.board, run: run, minutes: storyMinutesLeft(story)),
-              for (final task in story.work!.tasks)
+              for (final task in work.tasks)
                 BoardTaskLink(
                   name: task.task,
                   onOpen: () => onTask(task.containerId),
@@ -627,9 +629,9 @@ class _BoardStoryViewState extends State<BoardStoryView> {
   Widget _attention(BuildContext context) {
     final board = detail.board;
     final story = board.stories.where((story) => story.id == detail.storyId).firstOrNull;
-    final rows = story == null ? const <PlanningAttention>[] : MachineBoards.storyAttention(board, story);
+    final rows = story == null ? const <PlanningAttention>[] : board.runs.storyAttention(story);
     if (rows.isEmpty) return const SizedBox.shrink();
-    final causes = {for (final issue in board.runAttention(story!)?.issues ?? const []) issue.issue: issue.causes};
+    final causes = {for (final issue in board.runs.runAttention(story!)?.issues ?? const []) issue.issue: issue.causes};
     return planningSection(context, 'Needs attention', [
       for (final row in rows)
         ExpansionTile(

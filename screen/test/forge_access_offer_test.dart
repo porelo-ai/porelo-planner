@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -5,8 +7,13 @@ import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
+import 'support/fake_planning.dart';
+
 /// A source whose fetches the test answers one by one and whose every watch it holds.
 class _Source extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   final fetches = <Completer<String>>[];
   final watches = <StreamController<BoardSnapshot>>[];
 

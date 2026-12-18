@@ -67,6 +67,9 @@ screen/test/served/mock/move-B542.json
 screen/test/served/mock/preview-B542.json
 screen/test/served/mock/stories-2.json
 screen/test/served/mock/stories.json
+screen/test/served/mock/work-B541.json
+screen/test/served/mock/work-event.json
+screen/test/served/mock/work.json
 screen/test/served/mock/workflow.json
 # The story tests: each plays one story, whose number it carries, on a fixture whose made-up issues and stories
 # need ids of that shape.

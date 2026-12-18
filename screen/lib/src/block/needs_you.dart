@@ -1,3 +1,5 @@
+import '../plans/board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -418,7 +420,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
     if (old is NeedsYouHeldSaves && !board.heldSavesReported) return true;
     if (old is! NeedsYouWork) return false;
     final story = board.stories.where((each) => each.id == old.row.story.id).firstOrNull;
-    return story != null && !board.endedCurrent(story);
+    return story != null && !board.runs.endedCurrent(story);
   }
 
   bool _known(NeedsYouPanel old) =>
@@ -466,7 +468,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   Iterable<(String, PlanningAttention)> get _said sync* {
     for (final board in boards.sources) {
       for (final story in board.stories) {
-        for (final row in MachineBoards.storyAttention(board, story)) {
+        for (final row in board.runs.storyAttention(story)) {
           yield (boards.machineOf(board), row);
         }
       }
@@ -476,7 +478,7 @@ class NeedsYou extends ValueNotifier<List<BlockPanel>> {
   /// The provider and project of each board read whole: live, complete, and every story's work read.
   Set<(String, String)> get _readWhole => {
     for (final board in boards.sources)
-      if (board.live && board.snapshot?.complete == true && board.stories.every(board.endedCurrent))
+      if (board.live && board.snapshot?.complete == true && board.stories.every(board.runs.endedCurrent))
         (boards.machineOf(board), board.project),
   };
 

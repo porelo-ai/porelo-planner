@@ -1,3 +1,5 @@
+import '../../plans/board_runs.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -99,6 +101,7 @@ class BoardNoStoryCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: Space.small),
                   child: BoardIssueRow(
                     issue: issue,
+                    noRunHere: board.runs.issueWork(issue.id).noRunHere,
                     refusal: board.refusalOf('issue ${issue.id}'),
                     onOpen: () => onIssue(issue.id),
                     sizeBadge: sizeBadge(issue),

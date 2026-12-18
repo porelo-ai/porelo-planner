@@ -74,12 +74,18 @@ public final class Changes {
      * follows.
      *
      * @param board the board
-     * @param work the local work generation
+     * @param work the local work generation, or null when the work record could not be read
+     * @param unread why the work record could not be read, or null when it was
      * @param reasons whether the board's store keeps a move's reason
      * @param held the saves the project keeps for the person, as the window is told them beside the
      *     board
      */
-    public record Frame(Board board, Snapshot work, boolean reasons, List<?> held) {
+    public record Frame(
+            Board board,
+            @Nullable Snapshot work,
+            @Nullable String unread,
+            boolean reasons,
+            List<?> held) {
 
         /** Copies the held saves. */
         public Frame {
@@ -89,14 +95,26 @@ public final class Changes {
 
     private Frame frame() {
         final WorkRun run = work;
-        return run == null
-                ? frame(store.board(), new Snapshot(0, java.util.Map.of()))
-                : run.view(this::frame);
+        if (run == null) {
+            return frame(store.board(), new Snapshot(0, java.util.Map.of()), null);
+        }
+        final Snapshot snapshot;
+        try {
+            snapshot = run.snapshot();
+        } catch (final WorkRefusal unread) {
+            if (!unread.name().equals("WorkRecordUnavailable")) {
+                throw unread;
+            }
+            // The board does not rest on the work record, so it is told all the same.
+            return frame(store.board(), null, String.valueOf(unread.getMessage()));
+        }
+        return frame(store.board(), snapshot, null);
     }
 
     /** The frame of a board, its held saves told against that same board. */
-    private Frame frame(final Board board, final Snapshot snapshot) {
-        return new Frame(board, snapshot, store.keepsReasons(), held.apply(board));
+    private Frame frame(
+            final Board board, final @Nullable Snapshot snapshot, final @Nullable String unread) {
+        return new Frame(board, snapshot, unread, store.keepsReasons(), held.apply(board));
     }
 
     /**
@@ -281,15 +299,16 @@ public final class Changes {
         }
 
         /**
-         * What makes a frame new: its revision, its work generation, its faults, its repositories'
-         * warnings and its held saves, since a fault such as GitHub's spent rate limit, a warning a
-         * correction of a repository's labels lifts, or a held save dropped, comes and goes while
-         * the revision stays.
+         * What makes a frame new: its revision, its work generation or why none was read, its
+         * faults, its repositories' warnings and its held saves, since a fault such as GitHub's
+         * spent rate limit, a warning a correction of a repository's labels lifts, or a held save
+         * dropped, comes and goes while the revision stays.
          */
         private static String identity(final Frame frame) {
+            final Snapshot work = frame.work();
             return frame.board().revision().value()
                     + "/"
-                    + frame.work().generation()
+                    + (work == null ? "unread " + frame.unread() : work.generation())
                     + "/"
                     + String.join("\n", frame.board().faults())
                     + "/"

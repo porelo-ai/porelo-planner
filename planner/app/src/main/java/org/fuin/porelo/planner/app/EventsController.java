@@ -11,8 +11,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.app.answers.Board;
-import org.fuin.porelo.planner.app.answers.PlanWork;
 import org.fuin.porelo.planner.app.answers.Refreshed;
+import org.fuin.porelo.planner.app.answers.WorkFrame;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.StoreException;
@@ -36,7 +36,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  */
 @RestController
 // The board goes out through SseEmitter, so no return type tells the native image of it.
-@RegisterReflectionForBinding({Board.class, PlanWork.class})
+@RegisterReflectionForBinding({Board.class, WorkFrame.class})
 public class EventsController {
 
     private static final Logger LOG = LoggerFactory.getLogger(EventsController.class);
@@ -290,6 +290,7 @@ public class EventsController {
             final String name) {
         try {
             final BoardChanges sent = new BoardChanges();
+            final WorkFrames works = new WorkFrames();
             // The reads ended before the first board are told by that board.
             ChangesRegistry.ReadEnds told = follow.readEnds();
             java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> saves =
@@ -299,6 +300,7 @@ public class EventsController {
             if (subscription.open()) {
                 final FrameAnswers.Answer first = follow.board(subscription.firstFrame());
                 sent.send(emitter, first);
+                works.send(emitter, follow.work(subscription.firstFrame(), first.working()));
                 saves = heldSaves(subscription.firstFrame());
                 saves(emitter, saves.size());
                 toldLocked = toldLocked(emitter, first.board(), false);
@@ -354,6 +356,12 @@ public class EventsController {
                 if (answer != null && sent.send(emitter, answer)) {
                     changed = true;
                     toldLocked = toldLocked(emitter, answer.board(), toldLocked);
+                }
+                // After the board of the same frame, whose revision it names. It is no word of a
+                // read's end: a window that waits for one reads the board's events alone.
+                if (answer != null
+                        && works.send(emitter, follow.work(next.get(), answer.working()))) {
+                    lastSent = Instant.now();
                 }
                 // A Reload's read that ended is told, however quickly it ran; any other read's
                 // only once its progress was told, at its stop.

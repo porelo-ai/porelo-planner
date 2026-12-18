@@ -2393,7 +2393,6 @@ void main() {
         'a story': () async => (await source.tracker.getStory('demo', 'ST1')).story!.issues.single.worker,
         'a story\'s issues': () async => (await source.tracker.listStoryIssues('demo', 'ST1')).issues.last.worker,
         'an issue': () async => (await source.tracker.getIssue('demo', 'PR1')).issue!.worker,
-        'an issue read for its work': () async => (await source.planner.getPlanningIssue('demo', 'PR1')).issue.worker,
         'a reading choice': () async => (await source.planner.resolveIssueReading(
           'demo',
           'ST1',
@@ -2546,35 +2545,6 @@ void main() {
       expect(call.target, startsWith('/projects/'), reason: 'a path, never an absolute address');
     }
     expect(planner.opened, planner.calls.length, reason: 'each call on a socket the window opened for it');
-  });
-
-  // Harm: task-only changes at an unchanged Git revision leave the board showing obsolete activity.
-  test('watch delivers changed runs at the same revision and suppresses identical repeats', () async {
-    final (planner, source) = await startedSources();
-    final streams = HttpStreams(planner);
-    final replies = <BoardSnapshot>[];
-    final watching = source.tracker.watchStories('demo').listen(replies.add);
-    addTearDown(watching.cancel);
-    await untilHolds(() => replies.length == 1, 'first board');
-    final board = {
-      ...workflowAnswer('r1'),
-      'stories': [
-        {
-          ...storyAnswer('ST1', 'Building'),
-          'work': servedWork()..['tasks'] = [servedRunTask()],
-        },
-      ],
-      'noStory': <Object?>[],
-      'repositories': ['porelo-project'],
-    };
-    final event = utf8.encode('event:board\nid:r1\ndata:${jsonEncode(board)}\n\n');
-    streams.opened.last.add(event);
-    await untilHolds(() => replies.length == 2, 'changed run at the same revision');
-    expect(replies.last.stories.single.work!.tasks.single.atWork, isTrue);
-    streams.opened.last.add(event);
-    streams.send('r2');
-    await untilHolds(() => replies.last.revision == 'r2', 'next revision');
-    expect(replies, hasLength(3));
   });
 
   // Harm: a compressed answer is inflated in memory far past the bound on what is received.

@@ -28,6 +28,7 @@ class PlannerWatches {
     required this.backoffMost,
     required this.changed,
     required this.boardMoved,
+    required this.passOn,
   });
 
   /// The planner's project calls.
@@ -53,6 +54,10 @@ class PlannerWatches {
 
   /// Called when the planner's stream brought a board that differs from the last one.
   final void Function() boardMoved;
+
+  /// Gives an event that is none of the board's to who takes it, with the connection it came on, its project, name and
+  /// data; false when it does not follow the one before.
+  final bool Function(Object origin, String project, String name, String data) passOn;
 
   final Map<String, Set<PlannerWatch>> _byProject = {};
   final Set<PlannerWatch> _reconnecting = {};
@@ -507,7 +512,10 @@ class PlannerWatch {
         savesChanged.value++;
         return;
       }
-      if (kind != 'board' && kind != 'change') return;
+      if (kind != 'board' && kind != 'change') {
+        if (!watches.passOn(data, project, kind, text)) gap();
+        return;
+      }
       Object? decoded;
       try {
         decoded = jsonDecode(text);

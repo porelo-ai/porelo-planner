@@ -137,10 +137,7 @@ class NativeStartIT {
                 assertThat(call(address, "GET", "/projects/alpha/stories", null))
                         .as("the stories" + log)
                         .startsWith("200 ")
-                        .contains(
-                                "\"id\":\"" + FixtureProject.STORY + "\"",
-                                "\"closedAt\":null",
-                                "\"work\":null");
+                        .contains("\"id\":\"" + FixtureProject.STORY + "\"", "\"closedAt\":null");
                 assertThat(call(address, "GET", "/projects/alpha/stories/" + STORY, null))
                         .as("one story" + log)
                         .contains("A story served to the window.");

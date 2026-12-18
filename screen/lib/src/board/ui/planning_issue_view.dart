@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../board_models.dart';
+import '../../plans/board_runs.dart';
 import '../../shared/reading.dart';
 
 import 'package:flutter/material.dart';
@@ -244,10 +245,11 @@ class BoardIssueView extends StatelessWidget {
           ),
         ]),
       planningSection(context, 'Last reader findings', [
-        if (!reply.findingsReported)
-          Text(reply.findingsSupplied ? 'Findings not reported completely' : 'Findings not reported'),
-        if (reply.findingsReported && reply.findings.isEmpty) const Text('No findings in the last reading.'),
-        for (final finding in reply.orderedFindings)
+        if (!detail.board.runs.known)
+          const Text('Findings not reported')
+        else if (detail.board.runs.issueWork(issue.id).findings.isEmpty)
+          const Text('No findings in the last reading.'),
+        for (final finding in detail.board.runs.issueWork(issue.id).orderedFindings)
           Container(
             padding: const EdgeInsets.all(Space.small),
             child: Column(
@@ -309,7 +311,8 @@ class BoardIssueView extends StatelessWidget {
   /// One panel of what the issue links to: its story, its waits, its sub-issues, its repository and its work.
   Widget _details(BuildContext context, IssueDetail reply, BoardIssue issue) {
     final theme = Theme.of(context);
-    final work = detail.story?.story?.work;
+    final held = detail.story?.story;
+    final work = held == null ? null : detail.board.runs.workOf(held);
     final owner = _ownerOf(issue.id);
     Widget link(String id, VoidCallback? open, {Key? key}) => open == null
         ? Text(planningShown(id, multiline: false))

@@ -342,15 +342,26 @@ paths:
         Streams the project's board as Server-Sent Events: event `board`, its `id` the board's revision and its
         `data` one `Board` object, first on each connection as implicit frame 0. Each later changed answer is event
         `change`, its `id` the new revision and its `data` one `BoardDelta`, taken against the last answer sent on
-        this connection. Work-only changes retain the revision, including a cancellation or Needs you. Saves,
-        polls and `refresh` publish the current board and work snapshot. An identical answer sends no event.
+        this connection. Saves, polls and `refresh` publish the current board and work snapshot. An identical answer
+        sends no event.
         A comment line `: keep-alive` comes every 15 s while nothing changes; a reader that falls behind gets one
-        delta covering every skipped frame. Only sent board changes count as frames; saves events, load events and comments do
-        not count. A reconnect, with `Last-Event-ID` or without, gets the current whole board first. An unknown
-        project is refused before the stream starts. Event `saves`, with `data` `{"count": n}`, follows the first
-        `board` on every connection and comes again whenever the held-save list changes: a save is held, resent,
-        dropped or settled against the board, including a change whose count stays the same; a later one comes
-        before the `change` of the same frame, so a save that leaves `pendingSaves` held is told first. The count is the
+        delta covering every skipped frame. Only sent board changes count as a `change`'s frames; work events, saves
+        events, load events and comments do not count.
+        Event `work`, its `id` the board's revision and its `data` one `WorkFrame`, tells the runs beside the board:
+        each story's recorded run, each issue's work, the running plan and this computer's installation. It is made from
+        the same read as the board's frame and comes after it, with frames of its own. The first follows the first
+        `board` on each connection and carries every story with a run and every issue with work; a later one carries
+        only what changed. A change of a run alone sends `work` and no `change`. A `board` or `change` that moved the
+        revision is always followed by a `work` that names the new revision, also when no run changed, which then
+        carries no stories or issues; so a reader joins the work it holds to its board only while both name one
+        revision, and until then shows the work as that of an older board. A `board` sent whole again at the revision
+        held leaves the work held as it is. While the work record cannot be read, `work` carries `unavailable` with the
+        reason instead, and the board's events go on. A read that ends with `work` alone is told by `load` `{"state":
+        "done"}`. A reconnect, with `Last-Event-ID` or without, gets the current whole board first. An unknown project
+        is refused before the stream starts. Event `saves`, with `data` `{"count": n}`, follows the first `board` on
+        every connection and comes again whenever the held-save list changes: a save is held, resent, dropped or settled
+        against the board, including a change whose count stays the same; a later one comes before the `change` of the
+        same frame, so a save that leaves `pendingSaves` held is told first. The count is the
         number of lines `GET /projects/{project}/saves` answers; the window reads that list on each `saves` event.
         While the store reads the board,
         whole or by a look, event `load` tells the read's progress at least every 5 s, its `data` `{"state":
@@ -382,8 +393,8 @@ paths:
       responses:
         '200':
           description: >-
-            The stream's first board data is a `Board`; subsequent change data is a `BoardDelta`; load data tells
-            read progress.
+            The stream's first board data is a `Board`; subsequent change data is a `BoardDelta`; work data is a
+            `WorkFrame`; load data tells read progress.
           content:
             text/event-stream:
               schema:
@@ -547,7 +558,7 @@ paths:
         Values within a filter are alternatives; different filters must all match. Follow next until null, keeping
         the same filters. Each page is read from the board current then: a cursor stays valid when the board's revision moved between pages, so a story that moved
         meanwhile may be skipped or answered twice. The window takes its board from the changes stream and pages
-        nothing here. The revision identifies store content; live work status may change between pages. Pages contain at most 60,000 JSON characters including their
+        nothing here. The revision identifies store content. Pages contain at most 60,000 JSON characters including their
         envelope, except an indivisible item larger than that bound, which is answered alone.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
@@ -972,11 +983,16 @@ paths:
         waiting for a key, with its tasks, in one answer: a task is named by the key its offer was started by, with its story, issues, role, state, since
         when, the time its end was reported, where it works and its open threads. A task that ended stays named for as
         long as an item of `needsYou` names an issue it worked; a task no run of this planner started is never
-        named. `needsYou` holds each open item that asks the person, with the reason the board gives the issue, and
+        named. `needsYou` holds each open item that asks the person, with the reason the issue's work gives, and
         each run its `run` id, its `keysWanted` (the offers the planner starts from the run's stock without a press
         and has not started yet, so no offer worked with the person, none whose role starts or stops other tasks and
         none Porelo refused; each started task lowers the number and each rework raises it) and its `keysLeft` (the
-        certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). Two reads with no change between them are equal.
+        certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). `stories`
+        holds each story's recorded run as getStoryWork answers it and `issues` the work of each issue that has any as
+        getIssueWork answers it; a story or issue left out has none. Both are read against the board and are absent
+        while the planner holds none to read them against: absent is not known yet, an empty list none. `plan` and
+        `installation` are the running plan and what this computer has of what plans need. Two reads with no change
+        between them are equal.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [plan]
@@ -1130,6 +1146,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/IssueReply'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NoSuchIssue'
+        '409':
+          $ref: '#/components/responses/ItemsDirectoryRefused'
+        '502':
+          $ref: '#/components/responses/StoreRefused'
+        '503':
+          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
+  /projects/{project}/issues/{issue}/work:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Issue'
+    get:
+      operationId: getIssueWork
+      x-mcp: true
+      summary: Read one issue's work
+      description: >-
+        Answers what the planner's runs know of one issue: its reading rounds and findings, whether a task works it and
+        whether it asks the person. An issue no run ever worked answers its record with nothing in it. An id the board
+        does not hold, or that two issues share, answers NoSuchIssue.
+        While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
+        the read's progress and a Retry-After header: ask again after those seconds.
+      tags: [plan]
+      responses:
+        '200':
+          description: The issue's work at the given revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssueWorkReply'
         '400':
           $ref: '#/components/responses/InvalidName'
         '401':
@@ -1475,7 +1528,7 @@ paths:
         on the board before the batch, and only those no earlier story move of the batch took, to the completed state
         with it; a working state is entered only by work, except by an issue a person works (worker
         MANUAL), which a person moves into and through the working states by hand, and by an issue an agent works
-        while no run in this planner's record works it or a story holding it, which then reads noRunHere as work
+        while no run in this planner's record works it or a story holding it, whose work then reads noRunHere as work
         started elsewhere; a story enters one only by its work. The body carries the digest of
         the batch's preview: under the writer lock, before the batch is queued, the preview is computed again, and a
         batch whose preview answers another digest is refused (PreviewChanged), so a confirmation counts only for the
@@ -1713,13 +1766,12 @@ paths:
       description: >-
         Answers the board's issues that no story names and that are not sub-issues, at any depth, of an issue a
         story names. An issue in a state the workflow does not have is listed too, with its warning, after those in
-        the workflow's states. Issues follow the board's order of states, then the order in which the store
-        supplies the board's issues. The story query parameter is required and accepts only none; a missing or other value is refused
+        the workflow's states. Issues follow the board's order of states, then the order in which the store supplies the
+        board's issues. The story query parameter is required and accepts only none; a missing or other value is refused
         before any board or work record is read (InvalidName). State and repository filter each issue's own fields;
-        values within a filter are alternatives and different filters must all match. Follow next until null with
-        the same filters. The revision identifies store content; live work status may change between pages. Pages
-        contain at most 60,000 JSON characters including their envelope, except an indivisible larger issue, which
-        is answered alone.
+        values within a filter are alternatives and different filters must all match. Follow next until null with the
+        same filters. The revision identifies store content. Pages contain at most 60,000 JSON characters including
+        their envelope, except an indivisible larger issue, which is answered alone.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [tracker]
@@ -5186,13 +5238,6 @@ components:
           description: >-
             Whether the store keeps a move's `reason` with the item it closes; a window offers the reason only when
             true and reads an answer without it as false.
-        installation:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          description: >-
-            This computer's installation, which decides whether the planner makes plans; a window that reads none
-            takes plans as available.
-          allOf:
-            - $ref: '#/components/schemas/Installation'
 
     State:
       description: One state of the workflow.
@@ -5416,25 +5461,14 @@ components:
             with duplicate ids.
           items:
             $ref: '#/components/schemas/Issue'
-        plan:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: string
-          pattern: '^[a-z0-9-]{1,64}$'
-          description: >-
-            The id of the project's newest running plan, as getProjectPlans lists it; absent while no plan runs, and a window
-            that reads none shows the board as it always did.
-        installation:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          description: As the Workflow's `installation`.
-          allOf:
-            - $ref: '#/components/schemas/Installation'
 
     BoardDelta:
       description: >-
         The difference from the last Board answer sent on this connection. Apply only when both `after` and
         `before` match the frame and revision held; otherwise read the whole Board again by reconnecting. The
         initial Board, and each Board the stream sends whole again, is frame 0. Each sent change increments frame by
-        one. The new revision can equal before for a work-only change. Stories and noStory replace all rows of each id supplied, in occurrence order;
+        one. The new revision can equal before when only what stands beside the items changed, such as a failed look.
+        Stories and noStory replace all rows of each id supplied, in occurrence order;
         removed ids remove every row of that id. A changed group includes every current row of its id, preserving
         duplicate ids. Order lists give the whole new order, repeating duplicate ids; consume each id's rows in
         their supplied occurrence order. Without an order list retain the old order. Other absent members retain
@@ -5547,25 +5581,14 @@ components:
           type: string
           format: date-time
           description: >-
-            Present when the board's confirmedAt changed; as `Board.confirmedAt` says. A board whose confirmedAt or
-            lookFailure went away is sent whole as a board event instead, since a change cannot clear a member.
+            Present when the board's confirmedAt changed; as `Board.confirmedAt` says. A later time alone sends no
+            event: the next change carries it. A board whose confirmedAt or lookFailure went away is sent whole as a
+            board event instead, since a change cannot clear a member.
         lookFailure:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: Present when the board's lookFailure changed to another; as `Board.lookFailure` says.
           allOf:
             - $ref: '#/components/schemas/LookFailure'
-        plan:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: string
-          pattern: '^[a-z0-9-]{1,64}$'
-          description: >-
-            Present when the running plan changed to another; as `Board.plan` says. A board whose running plan went
-            away is sent whole as a board event instead, since a change cannot clear a member.
-        installation:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          allOf:
-            - $ref: '#/components/schemas/Installation'
-          description: Present when this computer's installation changed; as `Board.installation` says.
 
     RuleBreach:
       description: >-
@@ -6937,7 +6960,7 @@ components:
         One story as the board shows it. Two stories share an id only when each carries the warning IdTwice; neither
         is then worked, moved or edited, and a read of the story by that id answers NoSuchStory.
       type: object
-      required: [id, title, state, closedAt, priority, leastPriority, size, link, issues, work, warnings, version, labels]
+      required: [id, title, state, closedAt, priority, leastPriority, size, link, issues, warnings, version, labels]
       properties:
         version:
           $ref: '#/components/schemas/Version'
@@ -6983,11 +7006,6 @@ components:
             itself, each once with its parent: a move of the story carries them.
           items:
             $ref: '#/components/schemas/Issue'
-        work:
-          oneOf:
-            - $ref: '#/components/schemas/PlanWork'
-            - type: 'null'
-          description: The current recorded run, null without a record.
         warnings:
           type: array
           description: >-
@@ -7037,7 +7055,7 @@ components:
         One issue on the board. Two issues share an id only when each carries the warning IdTwice; neither is then
         worked, moved or edited, and a read of the issue by that id answers NoSuchIssue.
       type: object
-      required: [id, repository, title, state, stateSince, size, blockedBy, waitsOn, parent, link, worker, atWork, needsYou, readingStopped, noRunHere, attention, minutesLeft, warnings, version, labels]
+      required: [id, repository, title, state, stateSince, size, blockedBy, waitsOn, parent, link, worker, minutesLeft, warnings, version, labels]
       properties:
         version:
           $ref: '#/components/schemas/Version'
@@ -7115,68 +7133,6 @@ components:
           description: Who works it. A head that names none is worked by an agent; a sub-issue is worked as its parent is.
           allOf:
             - $ref: '#/components/schemas/Worker'
-        rounds:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: integer
-          minimum: 0
-          maximum: 2147483647
-          description: Absent when no reading record is known.
-        roundsMost:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        atWork:
-          type: boolean
-        needsYou:
-          type: boolean
-          description: >-
-            Whether the person must act on it: a run of this planner raised it, with the reason in attention. An issue
-            a person works, or one with no run here, is never raised.
-        readingStopped:
-          type: boolean
-        noRunHere:
-          type: boolean
-          description: >-
-            Whether an issue an agent works stands in a working state while no run of this planner works it or a story
-            holding it now, with a task offered or started, and no run raised it, such as work started elsewhere, set
-            by a commit or moved by hand beside a run that ended; it is shown, not raised.
-        attention:
-          type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
-          description: >-
-            Why the person must act, the reason the run reported; NONE when needsYou is false. INVALID_FINDINGS says a
-            reader's findings could not be read: its reading stops, readingStopped true, for Read again or Review anyway.
-            FAILED and BLOCKED of a reader stop its reading the same way. PLACE_CHANGED says what was read where the
-            issue's work waits, or another author's end, named another task or place than the one the run keeps: the
-            kept place stands and nothing moved.
-            REJECTED_WITHOUT_POINTS says the push where the issue's work waits was rejected with nothing open, so no
-            rework can say what to change. REVIEW_ROUNDS_USED says points stand open there after as many reworks at
-            that place as the issue's readings allowed. PLACE_UNREADABLE says what is open there could not be read,
-            wholly or in part; nothing moved, and it is read again. START_REFUSED says Porelo refused to start the
-            issue's offered task, which stays offered: the refusal stands under Needs you until a Start of it goes
-            through.
-            NO_CERTIFIED_KEY says the issue's offered task found no certified key in its plan's stock for one polling
-            period (`planner.poll-interval`, three minutes unless set; the planner counts it from its first pass that
-            finds none, so it begins again after a restart): the offer stays offered with no refusal and is asked for
-            again, and the reason is recorded again at a later pass if a person's move cleared it while no key is
-            drawn. It ends once a start draws a key, Porelo refuses the offer for another reason, which then stands,
-            or the run stops. A task the person pressed draws from the stock of its own press, which Certify more
-            for the plan does not fill, so it asks nobody.
-            RESULT_WAITS says Porelo holds the result of the issue's stage task but the planner cannot take it for want
-            of access to the forge; the planner takes it when the task hands it in again after access is given, which
-            clears the reason. A later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE, and a
-            stop, a halt or the person's move ends it too.
-            PLACE_CLOSED says the pull request there was closed unmerged; MERGED_OTHER_HEAD says it merged, landed or was
-            approved at another head than the one a reviewer reviewed there, or with none reviewed. Under a reviewer's
-            rule, work merged or landed at the head reviewed, or approved there with nothing open and nothing held,
-            moves the issue on to its rule's done state, Review; only the person sets Finished or Rejected.
-        findings:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: array
-          maxItems: 100
-          items:
-            $ref: '#/components/schemas/Finding'
         warnings:
           type: array
           description: >-
@@ -8503,6 +8459,164 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlanWork'
             - type: 'null'
+    IssueWorkReply:
+      description: One issue's work at one revision.
+      type: object
+      required: [revision, work]
+      properties:
+        revision:
+          $ref: '#/components/schemas/Revision'
+        work:
+          $ref: '#/components/schemas/IssueWork'
+    IssueWork:
+      description: >-
+        What the planner's runs know of one issue. An issue without work is at work in no run, asks nobody, has no
+        reading rounds and no findings, and stands in no working state without a run: every flag false, attention NONE
+        and no other member.
+      type: object
+      required: [issue, atWork, needsYou, readingStopped, noRunHere, attention]
+      properties:
+        issue:
+          $ref: '#/components/schemas/IssueId'
+        rounds:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: Absent when no reading record is known.
+        roundsMost:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        atWork:
+          type: boolean
+        needsYou:
+          type: boolean
+          description: >-
+            Whether the person must act on it: a run of this planner raised it, with the reason in attention. An issue
+            a person works, or one with no run here, is never raised.
+        readingStopped:
+          type: boolean
+        noRunHere:
+          type: boolean
+          description: >-
+            Whether an issue an agent works stands in a working state while no run of this planner works it or a story
+            holding it now, with a task offered or started, and no run raised it, such as work started elsewhere, set
+            by a commit or moved by hand beside a run that ended; it is shown, not raised.
+        attention:
+          type: string
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          description: >-
+            Why the person must act, the reason the run reported; NONE when needsYou is false. INVALID_FINDINGS says a
+            reader's findings could not be read: its reading stops, readingStopped true, for Read again or Review anyway.
+            FAILED and BLOCKED of a reader stop its reading the same way. PLACE_CHANGED says what was read where the
+            issue's work waits, or another author's end, named another task or place than the one the run keeps: the
+            kept place stands and nothing moved.
+            REJECTED_WITHOUT_POINTS says the push where the issue's work waits was rejected with nothing open, so no
+            rework can say what to change. REVIEW_ROUNDS_USED says points stand open there after as many reworks at
+            that place as the issue's readings allowed. PLACE_UNREADABLE says what is open there could not be read,
+            wholly or in part; nothing moved, and it is read again. START_REFUSED says Porelo refused to start the
+            issue's offered task, which stays offered: the refusal stands under Needs you until a Start of it goes
+            through.
+            NO_CERTIFIED_KEY says the issue's offered task found no certified key in its plan's stock for one polling
+            period (`planner.poll-interval`, three minutes unless set; the planner counts it from its first pass that
+            finds none, so it begins again after a restart): the offer stays offered with no refusal and is asked for
+            again, and the reason is recorded again at a later pass if a person's move cleared it while no key is
+            drawn. It ends once a start draws a key, Porelo refuses the offer for another reason, which then stands,
+            or the run stops. A task the person pressed draws from the stock of its own press, which Certify more
+            for the plan does not fill, so it asks nobody.
+            RESULT_WAITS says Porelo holds the result of the issue's stage task but the planner cannot take it for want
+            of access to the forge; the planner takes it when the task hands it in again after access is given, which
+            clears the reason. A later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE, and a
+            stop, a halt or the person's move ends it too.
+            PLACE_CLOSED says the pull request there was closed unmerged; MERGED_OTHER_HEAD says it merged, landed or was
+            approved at another head than the one a reviewer reviewed there, or with none reviewed. Under a reviewer's
+            rule, work merged or landed at the head reviewed, or approved there with nothing open and nothing held,
+            moves the issue on to its rule's done state, Review; only the person sets Finished or Rejected.
+        findings:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Finding'
+    StoryWork:
+      description: One story's recorded run; an issue of no story a released plan works has its run under its own id.
+      type: object
+      required: [story, work]
+      properties:
+        story:
+          $ref: '#/components/schemas/StoryId'
+        work:
+          $ref: '#/components/schemas/PlanWork'
+    WorkFrame:
+      description: >-
+        What the runs of a project are or changed, as the event `work` of the stream carries it, read with the board
+        at `revision`. Frame 0 is whole: it replaces all work held, a story or issue it leaves out has none, and an
+        absent `plan` means that none runs. The first on each connection is frame 0, and so is one that no change can
+        express: one with `unavailable`, the first after it, and one whose running plan went away. Each other frame
+        follows the one before by one and tells what changed: `stories` and `issues` replace the work of each id they
+        name, the removed lists name those that have none any more, and an absent member left the work held as it was;
+        a frame with none of them moves only `revision`. A frame that does not follow the one held is not applied:
+        reconnect instead. A frame with `unavailable` tells that the work record cannot be read: all work and the
+        running plan are unknown, never none, until the next frame 0 without it.
+      type: object
+      required: [frame, revision]
+      properties:
+        frame:
+          type: integer
+          format: int64
+          minimum: 0
+        revision:
+          description: The revision of the board the work was read with.
+          allOf:
+            - $ref: '#/components/schemas/Revision'
+        generation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            The work record's generation the work was read at; absent with `unavailable`. A generation that moved while
+            nothing here changed sends no frame.
+        unavailable:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: Why the work record cannot be read; absent while it can.
+        stories:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: Each story whose recorded run is new or changed, by story; in frame 0 each with one.
+          items:
+            $ref: '#/components/schemas/StoryWork'
+        removedStories:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: The stories that have no recorded run any more.
+          items:
+            $ref: '#/components/schemas/StoryId'
+        issues:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: Each issue whose work is new or changed, by issue; in frame 0 each with any.
+          items:
+            $ref: '#/components/schemas/IssueWork'
+        removedIssues:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: The issues that have no work any more.
+          items:
+            $ref: '#/components/schemas/IssueId'
+        plan:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: The id of the project's newest running plan, in frame 0 and when another one runs.
+        installation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: This computer's installation, in frame 0 and when it changed.
+          allOf:
+            - $ref: '#/components/schemas/Installation'
     ProjectWorkReply:
       type: object
       required: [runs, needsYou]
@@ -8533,6 +8647,34 @@ components:
           format: date-time
           description: >-
             When the plan's placements were read; where VAULT_LOCKED stands they rest on this earlier read.
+        stories:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            Each story with a recorded run, by story; one left out has none. Absent while the planner holds no board to
+            read them against, which is not known yet.
+          items:
+            $ref: '#/components/schemas/StoryWork'
+        issues:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            Each issue with work, by issue; one left out has none, as `IssueWork` says. Absent while the planner holds
+            no board to read them against, which is not known yet.
+          items:
+            $ref: '#/components/schemas/IssueWork'
+        plan:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: The id of the project's newest running plan, as getProjectPlans lists it; absent while no plan runs.
+        installation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            This computer's installation, which decides whether the planner makes plans; a window that reads none
+            takes plans as available.
+          allOf:
+            - $ref: '#/components/schemas/Installation'
     ProjectWorkRun:
       type: object
       required: [story, run, since, tasks, keysWanted]

@@ -139,6 +139,7 @@ class MovesEndpointTest {
                                         projects,
                                         changes,
                                         new StoreConfiguration().commandQueues(projects)),
+                                RunOperations.over(projects, changes),
                                 new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
                         .build();
@@ -225,8 +226,10 @@ class MovesEndpointTest {
 
         mvc.perform(get("/projects/alpha/stories/ST1/issues"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.issues[0].state").value("Building"))
-                .andExpect(jsonPath("$.issues[0].noRunHere").value(true));
+                .andExpect(jsonPath("$.issues[0].state").value("Building"));
+        mvc.perform(get("/projects/alpha/issues/AB01/work"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.work.noRunHere").value(true));
     }
 
     @Test

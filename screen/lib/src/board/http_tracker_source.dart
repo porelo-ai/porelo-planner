@@ -31,6 +31,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
       backoffMost: connection.backoffMost,
       changed: notifyListeners,
       boardMoved: _boardsMoved.moved,
+      passOn: connection.events.tell,
     );
     connection.onClose(() {
       _closed = true;

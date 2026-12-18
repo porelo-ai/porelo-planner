@@ -23,8 +23,6 @@ import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.Corrections;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
-import org.fuin.porelo.planner.core.WorkRun;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
@@ -555,39 +553,39 @@ public class BoardController {
     }
 
     /**
-     * Maps the whole board with its local work, as an event of the changes stream carries it.
+     * Maps the whole board, as an event of the changes stream carries it.
      *
-     * @param held the held items of the project's tasks
      * @param board the board
-     * @param snapshot the local work generation
      * @param reasons whether the board's store keeps a move's reason
      * @param tracker where the board's store keeps the stories and issues
      * @param freshness when the board's source confirmed it, and why its last look failed
      * @return the workflow's answer and every story in one
      */
     static org.fuin.porelo.planner.app.answers.Board boardOf(
-            final TaskHelds.Counts held,
             final Board board,
-            final Snapshot snapshot,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final WorkViews.Freshness freshness) {
         return WorkViews.boardOf(
-                held, board, snapshot, reasons, tracker, freshness, List.of(), null, List.of());
+                board,
+                reasons,
+                tracker,
+                freshness,
+                List.of(),
+                org.fuin.porelo.planner.core.MinutesLeft.of(board));
     }
 
     /**
      * Answers each target an ItemChanged refusal names as the board holds it now: the one issue,
      * story or unlisted issue of its id, or gone when the board holds no one item by it.
      *
-     * @param counts the held items of the project's tasks
-     * @param work the project's work, whose board and runs the items are read with
+     * @param store the project's store, whose board the items are read from
      * @param ids the targets named
      * @return each target, in the order named
      */
     static List<ChangedItem> changed(
-            final TaskHelds.Counts counts, final WorkRun work, final List<String> ids) {
-        return WorkViews.changed(counts, work, ids);
+            final org.fuin.porelo.planner.store.PlanningStore store, final List<String> ids) {
+        return BoardViews.changed(store.board(), ids);
     }
 
     /**

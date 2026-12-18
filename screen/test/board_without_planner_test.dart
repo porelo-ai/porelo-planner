@@ -7,6 +7,8 @@ import 'package:porelo_planning/src/board.dart';
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
 
+import 'package:porelo_planning/src/plans.dart';
+
 /// Serves one board and nothing of a run or a plan.
 class _Tracker extends Fake implements TrackerSource {
   final _boards = StreamController<BoardSnapshot>();
@@ -48,7 +50,7 @@ void main() {
     expect(board.stories, isNotEmpty);
     expect(find.text(board.stories.first.title), findsOneWidget);
     for (final story in board.stories) {
-      expect(board.startUnavailable(story), isNotNull, reason: 'no run can be started for ${story.id}');
+      expect(board.runs.startUnavailable(story), isNotNull, reason: 'no run can be started for ${story.id}');
     }
     expect(board.problem, isNull);
     expect(find.textContaining('does not offer'), findsNothing, reason: 'no planner is asked for a story at work');

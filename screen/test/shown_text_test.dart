@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
@@ -53,14 +54,16 @@ void _expectClean(WidgetTester tester, String where) {
 Map<String, dynamic> _proposal() =>
     _hostile(servedProposal(), keep: {'repository', 'issues', 'issue', 'id', 'role'}) as Map<String, dynamic>;
 
-/// A provider whose story work cannot be read: refused for the first story, not offered for the others.
+/// A provider whose runs cannot be read, with a reason that carries [_bad].
 class _WorkUnread extends FakePlanningSource {
   _WorkUnread(super.board);
 
   @override
-  Future<StoryWorkStatus> getStoryWork(String project, String story) async => story.startsWith('S1')
-      ? throw PlanningRefusal('Refused', {'detail': 'The work cannot be read.'})
-      : super.getStoryWork(project, story);
+  ValueListenable<WorkRead?> watchWork(String project) => _unread;
+
+  static final _unread = ValueNotifier<WorkRead?>(
+    const WorkRead(revision: 'initial', unavailable: 'The work cannot be read.$_bad'),
+  );
 }
 
 /// The board view over [source], at a size that shows every card.
@@ -238,7 +241,7 @@ void main() {
       planning.dispose();
       await source.end();
     });
-    final rows = MachineBoards.storyAttention(planning, planning.stories.first);
+    final rows = planning.runs.storyAttention(planning.stories.first);
     expect(rows, hasLength(2), reason: 'the run\'s end and the failed issue need the person');
     await tester.pumpWidget(
       MaterialApp(
@@ -314,8 +317,8 @@ void main() {
     _expectClean(tester, 'the Start dialog');
   });
 
-  // Harm: a story id that reads as harmless and is not, in the line that says its work cannot be read.
-  testWidgets('the board names stories whose work cannot be read without control characters', (tester) async {
+  // Harm: a reason that reads as harmless and is not, in the line that says the runs cannot be read.
+  testWidgets('the board says why its runs cannot be read without control characters', (tester) async {
     final board = smallBoard();
     for (final story in (board['stories'] as List).cast<Map<String, dynamic>>()) {
       story['state'] = 'Building';
@@ -323,7 +326,6 @@ void main() {
     await _showBoard(tester, _WorkUnread(_hostile(board) as Map<String, dynamic>));
     final shown = _shown(tester);
     expect(shown.where((text) => text.contains('The work cannot be read.')), isNotEmpty, reason: 'the refusal shows');
-    expect(shown.where((text) => text.contains('does not offer story work')), isNotEmpty, reason: 'unsupported shows');
     _expectClean(tester, 'the work problems');
   });
 }

@@ -3,6 +3,9 @@ import 'package:porelo_planning/src/plans.dart';
 
 import 'support/served_story_work.dart';
 
+/// The work of an issue without its findings.
+const _work = {'issue': 'I1', 'atWork': false, 'needsYou': false, 'readingStopped': false, 'noRunHere': false};
+
 void main() {
   // Harm: absent findings look like an explicit clean reading and enable approval.
   test('absent or malformed findings remain unreported', () {
@@ -34,10 +37,16 @@ void main() {
         ],
       },
     ]) {
-      expect(PlanningIssueDetail.from({'issue': reply}).findingsReported, isFalse, reason: '$reply');
+      expect(
+        PlanningIssueDetail.from({
+          'work': {..._work, ...reply},
+        }).findingsReported,
+        isFalse,
+        reason: '$reply',
+      );
     }
     final clean = PlanningIssueDetail.from({
-      'issue': {'findings': <Map<String, dynamic>>[]},
+      'work': {..._work, 'findings': <Map<String, dynamic>>[]},
     });
     expect(clean.findingsReported, isTrue);
     expect(clean.findings, isEmpty);
@@ -46,7 +55,8 @@ void main() {
   // Harm: a blocking finding is hidden behind less urgent or future severity values.
   test('blocking findings lead without losing unknown severities or source order', () {
     final detail = PlanningIssueDetail.from({
-      'issue': {
+      'work': {
+        ..._work,
         'findings': [
           {'number': 1, 'severity': 'FUTURE', 'text': 'a'},
           {'number': 2, 'severity': 'BLOCKING', 'text': 'b'},

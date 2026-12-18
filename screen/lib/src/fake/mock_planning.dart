@@ -13,10 +13,12 @@ import '../plans/plan_durations.dart';
 import '../plans/plan_events.dart';
 import '../plans/plan_read.dart';
 import '../plans/project_work.dart';
+import '../plans/work_models.dart';
 import '../plans/story_work_order.dart';
 import 'planning_data.dart';
 import 'planning_moves.dart';
 import 'refusal.dart';
+import 'mock_work.dart';
 import 'story_work.dart';
 import '../board/planning_client.dart';
 import '../board/tracker_source.dart';
@@ -942,6 +944,34 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   void push(String project, Map<String, dynamic> board) {
     boards[project] = board;
     _changes.add((project, board));
+    _tell(project, board);
+  }
+
+  final _works = <String, ValueNotifier<WorkRead?>>{};
+
+  /// While set, the runs are told to nobody, as of a planner whose first word on them is still to come.
+  bool workHeld = false;
+
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => _works.putIfAbsent(project, () => ValueNotifier(null));
+
+  void _tell(String project, Map<String, dynamic> board) {
+    if (!workHeld) (watchWork(project) as ValueNotifier<WorkRead?>).value = workTold(project, board);
+  }
+
+  /// The runs told beside [board].
+  WorkRead workTold(String project, Map<String, dynamic> board) => mockWorkOf(board);
+
+  /// Tells one frame of the runs of [project] alone, as the planner's event `work` with the members [work] names; its
+  /// frame and revision follow what was told where [work] names none.
+  void pushWork(String project, Map<String, dynamic> work) {
+    final told = watchWork(project) as ValueNotifier<WorkRead?>;
+    final held = told.value;
+    told.value = WorkRead.applied(held, {
+      'frame': held == null ? 0 : held.frame + 1,
+      'revision': held?.revision ?? board(project)['revision'],
+      ...work,
+    });
   }
 
   /// Names [least] as the lowest priority [story] of [project] may be set to, as the planner reports it from the
@@ -1807,6 +1837,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           onDone: replies.close,
         );
         replies.add(BoardSnapshot.from(planningSummary(first)));
+        _tell(project, first);
       } catch (error, stack) {
         replies.addError(error, stack);
       }
@@ -1874,7 +1905,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
 
   @override
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async =>
-      PlanningIssueDetail.from(work.call('GetIssue', {'project': project, 'issue': issue}));
+      PlanningIssueDetail.from(work.call('GetIssueWork', {'project': project, 'issue': issue}));
 
   @override
   Future<ReadingResolution> resolveIssueReading(

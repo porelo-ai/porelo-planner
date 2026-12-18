@@ -51,6 +51,9 @@ final class ProjectWorks {
      * @param stocks the key stocks the person certified ahead
      * @param project the project's name
      * @param placed what the running plan decided at its last pass, or null for none
+     * @param facts the work of every story and issue, or null when it was read against no board
+     * @param plan the running plan's id, or null for none
+     * @param installation this computer's installation, or null where the caller answers none
      * @return the answer: each run with its tasks, keys and groups held back, the items that ask
      *     the person, and why the plan starts nothing
      */
@@ -60,7 +63,10 @@ final class ProjectWorks {
             final TaskHelds.Counts held,
             final KeyStocks stocks,
             final String project,
-            final PlacedOffers.@Nullable Decision placed) {
+            final PlacedOffers.@Nullable Decision placed,
+            final @Nullable WorkFacts facts,
+            final @Nullable String plan,
+            final org.fuin.porelo.planner.app.answers.@Nullable Installation installation) {
         final List<ProjectWorkRun> runs = new ArrayList<>();
         final List<ProjectWorkNeed> needs = new ArrayList<>();
         snapshot.runs().entrySet().stream()
@@ -90,13 +96,19 @@ final class ProjectWorks {
                                                 waiting.isEmpty() ? null : waiting));
                             }
                         });
-        if (placed == null) {
-            return new ProjectWorkReply(runs, needs, null, null);
-        }
-        final List<PlanHeldReason> reasons = WorkAnswers.planHeld(placed.plan());
-        final java.time.@Nullable Instant at = placed.placedAt();
+        final List<PlanHeldReason> reasons =
+                placed == null ? List.of() : WorkAnswers.planHeld(placed.plan());
+        final java.time.@Nullable Instant at = placed == null ? null : placed.placedAt();
         return new ProjectWorkReply(
-                runs, needs, reasons.isEmpty() ? null : reasons, at == null ? null : at.toString());
+                runs,
+                needs,
+                reasons.isEmpty() ? null : reasons,
+                at == null ? null : at.toString(),
+                // Left out rather than empty without a board: an empty list says there are none.
+                facts == null ? null : WorkFacts.stories(facts.stories()),
+                facts == null ? null : List.copyOf(facts.issues().values()),
+                plan,
+                installation);
     }
 
     /** The groups of a run the plan holds back, each with its offer as Start would take it. */

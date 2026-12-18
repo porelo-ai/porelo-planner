@@ -2,36 +2,18 @@
 # `<schema> <reason>` or `<schema>.<field> <reason>`, as DescriptionGroupsTest finds them. The list only gets shorter: a
 # new name is red, and so is a line whose name is gone.
 HeldSave.run A run's save waits beside the person's in the one outbox, and a resend is refused for it by this id.
-Issue.noRunHere The run's data still stands in the issue. It leaves the tracker's answers once the plan operations alone answer the runs' data.
 IssueTextRequest.plan The issue's text has a part headed Plan; it names no plan of the planner.
+MoveWarning.offers A move stops the run under the work record's lock, so its preview names the offers it withdraws.
 MoveWarning.run A move stops the run under the work record's lock, so its preview names the run.
 MoveWarning.tasks A move stops the run under the work record's lock, so its preview names the tasks.
-PlanAssignment Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanOffer Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanRepositoryWork Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWork The story still carries its recorded run as `work`. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWork.run The story still carries its recorded run as `work`. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWork.tasks The story still carries its recorded run as `work`. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWorkGroup Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWorkIssue Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWorkTask Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWorkTask.task Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanWorker Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanningStartParameters Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanningStartTask Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanningStartTask.ownTask Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-PlanningStartTask.task Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-RunId The id of the run that StoppedRun, MoveWarning, HeldSave and PlanWork name.
-RunPlace Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
+RunId The id of the run that StoppedRun, MoveWarning and HeldSave name.
 StoppedRun A move stops the run under the work record's lock, so its answer names what it stopped.
 StoppedRun.run A move stops the run under the work record's lock, so its answer names what it stopped.
 StoppedRun.tasks A move stops the run under the work record's lock, so its answer names what it stopped.
 StoppedTask A move stops the run under the work record's lock, so its answer names what it stopped.
 StoppedTask.task A move stops the run under the work record's lock, so its answer names what it stopped.
 StoryTextRequest.plan The story's text has a part headed Plan; it names no plan of the planner.
-TaskEnded Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-TaskLabel Part of PlanWork and of StoppedRun, which name a run's tasks.
-TaskRefusal Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
-TaskRole Part of PlanWork, the run's data in the story. It leaves the tracker's answers once the plan operations alone answer the runs' data.
 TextParts.plan The item's text has a part headed Plan; it names no plan of the planner.
 TrackerProblemParameters.tasks A write is refused as WorkRunning while a run's task works its target, and names the tasks.
+WorkRule The work rules still stand in the workflow as `work`; they name how an issue is worked, not a run of it.
+Workflow.work The work rules still stand in the workflow; they name how an issue is worked, not a run of it.

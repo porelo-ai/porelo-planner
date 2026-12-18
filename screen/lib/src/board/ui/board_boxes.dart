@@ -1,3 +1,5 @@
+import '../../plans/board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -53,7 +55,7 @@ class PhaseBoxes extends StatelessWidget {
 
   Widget _discussion(BuildContext context) {
     final unavailable =
-        board.unavailableActions['DiscussIdea'] ?? (board.discussing ? 'waiting for the planner' : null);
+        board.unavailableActions['DiscussIdea'] ?? (board.runs.discussing ? 'waiting for the planner' : null);
     final style = FilledButton.styleFrom(
       backgroundColor: PlanningStyle.discussion(Theme.of(context).colorScheme),
       foregroundColor: Theme.of(context).colorScheme.onSurface,

@@ -71,7 +71,11 @@ void main() {
       if (path.endsWith('/ideas/discussion')) return (HttpStatus.ok, jsonEncode(_discussion()));
       if (path == '/projects/demo/events') {
         final board = jsonEncode(jsonDecode(File('test/served/mock/board-event.json').readAsStringSync()));
-        return (HttpStatus.ok, 'event: board\ndata: $board\n\n');
+        return (
+          HttpStatus.ok,
+          'event: board\ndata: $board\n\n'
+              'event: work\ndata: {"frame":0,"revision":"mock@1","stories":[],"issues":[]}\n\n',
+        );
       }
       if (path == '/projects/demo/work') {
         return (
@@ -155,8 +159,8 @@ void main() {
   ) async {
     final (block, board) = await opened(tester);
 
-    final hooks = board.startHooks!;
-    final started = board.discussIdea('An idea', choose: hooks.chooseDiscussion, press: hooks.press);
+    final hooks = board.runs.startHooks!;
+    final started = board.runs.discussIdea('An idea', choose: hooks.chooseDiscussion, press: hooks.press);
     for (var turn = 0; turn < 5; turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 100));

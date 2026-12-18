@@ -291,12 +291,11 @@ class WorkAnswersTest {
     // or loses the time it did.
     @Test
     void anIssueAnswerCarriesSinceWhenItStandsInItsStateAsTextAndNullWhenNotKnown() {
-        final Board board = board();
         final Issue dated = AGENTS.withStateSince(java.time.Instant.parse("2026-11-01T10:00:00Z"));
 
-        assertThat(WorkAnswers.issue(board, dated, NO_RUN, Map.of()).stateSince())
+        assertThat(BoardViews.issue(dated, Map.of()).stateSince())
                 .isEqualTo("2026-11-01T10:00:00Z");
-        assertThat(WorkAnswers.issue(board, MANUAL, NO_RUN, Map.of()).stateSince()).isNull();
+        assertThat(BoardViews.issue(MANUAL, Map.of()).stateSince()).isNull();
     }
 
     private static Offer started(
@@ -581,7 +580,7 @@ class WorkAnswersTest {
                     .as("the run's reason %s", reason)
                     .isEqualTo(reason.name());
             assertThat(
-                            org.fuin.porelo.planner.app.answers.Issue.AttentionEnum.fromValue(
+                            org.fuin.porelo.planner.app.answers.IssueWork.AttentionEnum.fromValue(
                                             reason.name())
                                     .getValue())
                     .as("the issue's attention %s", reason)
@@ -594,13 +593,10 @@ class WorkAnswersTest {
                                 org.fuin.porelo.planner.app.answers.PlanWorkIssue.ReasonEnum
                                         .fromValue(changed)
                                         .getValue(),
-                                org.fuin.porelo.planner.app.answers.Issue.AttentionEnum.fromValue(
-                                                changed)
-                                        .getValue(),
-                                org.fuin.porelo.planner.app.answers.IssueDetail.AttentionEnum
+                                org.fuin.porelo.planner.app.answers.IssueWork.AttentionEnum
                                         .fromValue(changed)
                                         .getValue()))
-                .as("a changed place, in the run's reason, the issue's and its detail's attention")
+                .as("a changed place, in the run's reason and the issue's attention")
                 .containsOnly(changed);
         // A read where an issue's work waits at the gate stops it for one of these.
         for (final String stop :
@@ -615,13 +611,10 @@ class WorkAnswersTest {
                                     org.fuin.porelo.planner.app.answers.PlanWorkIssue.ReasonEnum
                                             .fromValue(stop)
                                             .getValue(),
-                                    org.fuin.porelo.planner.app.answers.Issue.AttentionEnum
-                                            .fromValue(stop)
-                                            .getValue(),
-                                    org.fuin.porelo.planner.app.answers.IssueDetail.AttentionEnum
+                                    org.fuin.porelo.planner.app.answers.IssueWork.AttentionEnum
                                             .fromValue(stop)
                                             .getValue()))
-                    .as("the stop %s, in the run's reason and both attentions", stop)
+                    .as("the stop %s, in the run's reason and the issue's attention", stop)
                     .containsOnly(stop);
         }
         for (final org.fuin.porelo.planner.core.WorkEnds.Severity severity :
@@ -670,11 +663,16 @@ class WorkAnswersTest {
 
     private static final Snapshot NO_RUN = new Snapshot(0, Map.of());
 
+    private static org.fuin.porelo.planner.app.answers.IssueWork ofIssue(
+            final Board board, final Issue issue, final Snapshot snapshot) {
+        return IssueWorks.of(board, snapshot, issue.id());
+    }
+
     @Test
     void anAgentsIssueInAWorkingStateWithNoRunHereIsShownAndNotRaised() {
         // Work started elsewhere raised as needing the person buries the rows that really do.
-        final org.fuin.porelo.planner.app.answers.Issue answered =
-                WorkAnswers.issue(board(), AGENTS, NO_RUN);
+        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+                ofIssue(board(), AGENTS, NO_RUN);
 
         assertThat(answered.needsYou())
                 .as("an issue with no run here asks the person for nothing")
@@ -691,8 +689,8 @@ class WorkAnswersTest {
     void aPersonsIssueInAWorkingStateIsNeitherRaisedNorWorkedOutsideThePlanner() {
         // A person's own issue counted as work outside this planner would warn of work that is
         // theirs.
-        final org.fuin.porelo.planner.app.answers.Issue answered =
-                WorkAnswers.issue(board(), MANUAL, NO_RUN);
+        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+                ofIssue(board(), MANUAL, NO_RUN);
 
         assertThat(answered.needsYou()).as("a person's issue is not raised").isFalse();
         assertThat(answered.noRunHere()).as("a person's issue has no run by design").isFalse();
@@ -701,13 +699,13 @@ class WorkAnswersTest {
     @Test
     void aRaisedIssueNamesItsRunsReasonAndAnUnraisedOneNone() {
         // A raised row without its reason cannot offer the action that answers it.
-        final org.fuin.porelo.planner.app.answers.Issue stopped =
-                WorkAnswers.issue(
+        final org.fuin.porelo.planner.app.answers.IssueWork stopped =
+                ofIssue(
                         board(),
                         AGENTS,
                         run(new NextStep.Progress(rounds(), List.of(), true, "STOPPED", "")));
-        final org.fuin.porelo.planner.app.answers.Issue quiet =
-                WorkAnswers.issue(
+        final org.fuin.porelo.planner.app.answers.IssueWork quiet =
+                ofIssue(
                         board(),
                         AGENTS,
                         run(new NextStep.Progress(rounds(), List.of(), false, "NONE", "")));
@@ -726,8 +724,8 @@ class WorkAnswersTest {
     // started elsewhere.
     @Test
     void anIssueBesideARunThatHoldsNothingNowReadsAsWorkStartedElsewhere() {
-        final org.fuin.porelo.planner.app.answers.Issue answered =
-                WorkAnswers.issue(
+        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+                ofIssue(
                         board(),
                         AGENTS,
                         run(new NextStep.Progress(rounds(), List.of(), false, "NONE", "")));
@@ -736,7 +734,7 @@ class WorkAnswersTest {
                 .as("the story's run has no task offered or started")
                 .isTrue();
         assertThat(
-                        WorkAnswers.issue(
+                        ofIssue(
                                         board(),
                                         AGENTS,
                                         run(
@@ -823,14 +821,14 @@ class WorkAnswersTest {
         final org.fuin.porelo.planner.core.IssuePlace place =
                 org.fuin.porelo.planner.core.IssuePlace.atGate("task", author.id());
 
-        assertThat(WorkAnswers.issue(inReview(), REVIEWED, kept(author, place)).atWork())
+        assertThat(ofIssue(inReview(), REVIEWED, kept(author, place)).atWork())
                 .as("nobody works while the place only waits")
                 .isFalse();
         final Snapshot again = kept(author, place.runAgain("2026-01-01T01:00:00Z"));
-        assertThat(WorkAnswers.issue(inReview(), REVIEWED, again).atWork())
+        assertThat(ofIssue(inReview(), REVIEWED, again).atWork())
                 .as("the issue is at work")
                 .isTrue();
-        assertThat(WorkAnswers.issue(board(), AGENTS, again).atWork())
+        assertThat(ofIssue(board(), AGENTS, again).atWork())
                 .as("not once it was moved away from where its author left it")
                 .isFalse();
         final var work = WorkAnswers.knownWork(again.runs().get("ST1"), issue -> false);
@@ -872,8 +870,8 @@ class WorkAnswersTest {
         final Board board = inReview();
         assertThat(
                         List.of(
-                                WorkAnswers.issue(board, REVIEWED, again).atWork(),
-                                WorkAnswers.issue(board, REVIEWED_TOO, again).atWork()))
+                                ofIssue(board, REVIEWED, again).atWork(),
+                                ofIssue(board, REVIEWED_TOO, again).atWork()))
                 .as("the issue worked at, not the other")
                 .containsExactly(true, false);
         assertThat(
@@ -1341,9 +1339,9 @@ class WorkAnswersTest {
         final List<org.fuin.porelo.planner.store.Warning> warnings =
                 List.of(org.fuin.porelo.planner.store.Warning.noPriority().offering(all));
 
-        assertThat(WorkAnswers.warnings(warnings, "High").getFirst().correction().choices())
+        assertThat(BoardViews.warnings(warnings, "High").getFirst().correction().choices())
                 .containsExactly("Highest", "High");
-        assertThat(WorkAnswers.warnings(warnings, null).getFirst().correction().choices())
+        assertThat(BoardViews.warnings(warnings, null).getFirst().correction().choices())
                 .containsExactlyElementsOf(org.fuin.porelo.planner.store.Story.PRIORITIES);
     }
 

@@ -2,7 +2,9 @@
 /// A window takes `porelo_planning.dart`.
 library;
 
+export 'plans/board_runs.dart';
 export 'plans/plan_keys.dart';
+export 'plans/work_models.dart';
 export 'plans/project_work.dart';
 export 'plans/run_attention.dart';
 export 'plans/story_work.dart';

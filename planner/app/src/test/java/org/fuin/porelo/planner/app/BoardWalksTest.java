@@ -32,6 +32,9 @@ class BoardWalksTest {
     private static final Map<String, String> ALLOWED =
             Map.ofEntries(
                     entry("app.BoardChangeWrites", "maps the board once for a change's preview"),
+                    entry(
+                            "app.BoardViews",
+                            "the issues in no story, once per answer, and one walk per detail"),
                     entry("app.BoardLog", "counts the board's items once per read for the log"),
                     entry(
                             "app.FrameAnswers",
@@ -47,7 +50,11 @@ class BoardWalksTest {
                                     + " save whose write the tracker did not tell, past the lag:"
                                     + " once per judgment and once per such save in an answer"),
                     entry("app.WorkService", "filters the stories once for the stories' page"),
-                    entry("app.WorkViews", "the board answer's own one walk, and one per detail"),
+                    entry("app.WorkViews", "the board answer's own one walk"),
+                    entry(
+                            "app.WorkingIssues",
+                            "finds the issues in work once per read of the project's work; a"
+                                    + " frame takes them from its own walk"),
                     entry("app.mock.MockSeed", "the mock board, built once from its seed"),
                     entry("app.mock.MockStore", "the mock store, which copies its board per save"),
                     entry("core.AgentReads", "the outline walks the board once per answer"),

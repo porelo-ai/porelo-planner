@@ -6,6 +6,8 @@ import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/story_work_support.dart';
+import 'support/fake_planning.dart';
+import 'support/served_story_work.dart';
 
 class _Delayed extends MockPlanningSource {
   _Delayed();
@@ -87,24 +89,22 @@ void main() {
     final board = ProjectBoard(backend, 'checkout', planner: backend);
     await Future<void>.delayed(Duration.zero);
     final story = board.stories.firstWhere((story) => story.id == 'ST292');
-    final reading = ReadingDecision(PlanningAttention(board, story, issue: story.issues.first));
+    final reading = ReadingDecision(PlanningAttention(board, story, issue: raisedOf(board, story.issues.first)));
     final loading = reading.load();
-    backend.findings.complete(PlanningIssueDetail.from({}));
+    backend.findings.complete(PlanningIssueDetail.from({'work': servedReadingWork()..['findings'] = 'wrong'}));
     await loading;
     expect(reading.canResolve, isFalse);
     expect(reading.problem, isNotNull);
     reading.dispose();
     backend.findings = Completer<PlanningIssueDetail>();
-    final late = ReadingDecision(PlanningAttention(board, story, issue: story.issues.first));
+    final late = ReadingDecision(PlanningAttention(board, story, issue: raisedOf(board, story.issues.first)));
     var notifications = 0;
     late.addListener(() => notifications++);
     final pending = late.load();
     final before = notifications;
     late.dispose();
     backend.findings.complete(
-      PlanningIssueDetail.from({
-        'issue': {'findings': <Map<String, dynamic>>[]},
-      }),
+      PlanningIssueDetail.from({'work': servedReadingWork()..['findings'] = <Map<String, dynamic>>[]}),
     );
     await pending;
     expect(late.detail, isNull);
@@ -116,7 +116,7 @@ void main() {
   // Harm: ordinary task commits prevent stopping a run because the confirmation captured an older revision.
   test('stop remains available when only the revision changes during confirmation', () async {
     final backend = MockPlanningSource();
-    final board = ProjectBoard(backend, 'checkout', planner: backend)..taskChanges = const NoTasks();
+    final board = ProjectBoard(backend, 'checkout', planner: backend)..runs.taskChanges = const NoTasks();
     await Future<void>.delayed(Duration.zero);
     final revision = board.snapshot!.revision;
     final replacement = mockPlanningBoard()..['revision'] = 'replacement-run';
@@ -131,15 +131,18 @@ void main() {
     };
     backend.push('checkout', replacement);
     await Future<void>.delayed(Duration.zero);
-    await board.stopWork(
+    await board.runs.stopWork(
       'ST292',
-      run: board.workOf(board.stories.firstWhere((each) => each.id == 'ST292'))?.run,
+      run: board.runs.workOf(board.stories.firstWhere((each) => each.id == 'ST292'))?.run,
       revision: revision,
       source: backend,
       sourceProject: 'checkout',
     );
     expect(backend.work.calls.where((call) => call.$1 == 'StopStoryWork'), hasLength(1));
-    expect(board.stories.firstWhere((story) => story.id == 'ST292').work!.tasks.map((task) => task.task), ['new-run']);
+    expect(
+      board.runs.workOf(board.stories.firstWhere((story) => story.id == 'ST292'))!.tasks.map((task) => task.task),
+      ['new-run'],
+    );
     board.dispose();
     await backend.end();
   });

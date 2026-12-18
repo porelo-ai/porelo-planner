@@ -339,7 +339,7 @@ void main() {
     final (source, board) = await _open(tester);
     final certifier = FakeKeyCertifier();
     final keys = _keys(certifier);
-    board.keys = keys;
+    board.runs.keys = keys;
     keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 1));
     await tester.pumpWidget(
       MaterialApp(
@@ -366,7 +366,7 @@ void main() {
   testWidgets('a certify that ended says how many keys it made and how many the stock holds', (tester) async {
     final (source, board) = await _open(tester);
     final keys = _keys(FakeKeyCertifier());
-    board.keys = keys;
+    board.runs.keys = keys;
     _taken(keys, source: source);
     await tester.pumpWidget(
       MaterialApp(
@@ -388,7 +388,7 @@ void main() {
     final (source, board) = await _open(tester);
     final certifier = FakeKeyCertifier()..refuses = StateError('the window cannot make keys');
     final keys = _keys(certifier);
-    board.keys = keys;
+    board.runs.keys = keys;
     _taken(keys, source: source);
     await tester.pumpWidget(
       MaterialApp(
@@ -538,9 +538,9 @@ void main() {
         await tester.runAsync(source.end);
       });
       final certifier = FakeKeyCertifier();
-      final keys = board.keys = _keys(certifier);
+      final keys = board.runs.keys = _keys(certifier);
       keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 0));
-      final row = MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -571,8 +571,8 @@ void main() {
         board.dispose();
         await tester.runAsync(source.end);
       });
-      board.keys = _keys(FakeKeyCertifier());
-      final row = MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      board.runs.keys = _keys(FakeKeyCertifier());
+      final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -596,7 +596,7 @@ void main() {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
       final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      board.keys = _keys(FakeKeyCertifier());
+      board.runs.keys = _keys(FakeKeyCertifier());
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
@@ -637,7 +637,7 @@ void main() {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
       final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      board.keys = _keys(FakeKeyCertifier());
+      board.runs.keys = _keys(FakeKeyCertifier());
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
@@ -683,7 +683,7 @@ void main() {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
       final board = ProjectBoard(source, 'demo', planner: source);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      board.keys = _keys(FakeKeyCertifier());
+      board.runs.keys = _keys(FakeKeyCertifier());
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
@@ -737,8 +737,8 @@ void main() {
         board.dispose();
         await tester.runAsync(source.end);
       });
-      expect(board.keys, isNull, reason: 'this window certifies no keys');
-      final row = MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+      expect(board.runs.keys, isNull, reason: 'this window certifies no keys');
+      final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

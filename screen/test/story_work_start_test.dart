@@ -196,7 +196,7 @@ void main() {
     final work = await form(press: (source, project, story, task) async => pressed.add(task));
     source.orderGate = Completer<void>();
     final pending = work.start();
-    board.runOf('ST1').cancel();
+    board.runs.runOf('ST1').cancel();
     source.orderGate!.complete();
     source.orderGate = null;
 
@@ -219,7 +219,7 @@ void main() {
     source.orderGate = null;
     expect(await pending, isTrue, reason: 'the planner took the order');
     expect(pressed, hasLength(1), reason: 'the start that waits for the person\'s key is pressed');
-    expect(board.startUnavailable(board.stories.single), isNotNull, reason: 'the taken order holds the story');
+    expect(board.runs.startUnavailable(board.stories.single), isNotNull, reason: 'the taken order holds the story');
   });
 
   // Harm: a second order of the same story goes out while the first is still with the planner.
@@ -275,7 +275,7 @@ void main() {
     expect(second.canStart, isFalse, reason: 'held until a board answers');
     source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
     await pumpEventQueue();
-    expect(board.startUnavailable(board.stories.single), isNull);
+    expect(board.runs.startUnavailable(board.stories.single), isNull);
   });
 
   // Harm: the screen starts a task through the window, so an order the planner took reads as failed because the window
@@ -456,8 +456,8 @@ void main() {
 
       expect(await work.start(), isTrue, reason: 'the planner took the order');
 
-      expect(board.startWaits.keys, ['ST1'], reason: 'one line for the story whose order waits');
-      expect(board.startWaits['ST1'], contains(words), reason: 'the line says what the start waits for');
+      expect(board.runs.startWaits.keys, ['ST1'], reason: 'one line for the story whose order waits');
+      expect(board.runs.startWaits['ST1'], contains(words), reason: 'the line says what the start waits for');
     });
   }
 
@@ -468,7 +468,7 @@ void main() {
 
     expect(await work.start(), isTrue, reason: 'the planner took the order');
 
-    expect(board.startWaits, isEmpty, reason: 'the window pressed that key');
+    expect(board.runs.startWaits, isEmpty, reason: 'the window pressed that key');
   });
 
   // Harm: the line stays on the board after the task runs, and tells the person a lie.
@@ -481,7 +481,7 @@ void main() {
     expect(await work.start(), isTrue);
     source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
     await pumpEventQueue();
-    expect(board.startWaits, isNotEmpty, reason: 'a new board that shows nothing at work leaves the line');
+    expect(board.runs.startWaits, isNotEmpty, reason: 'a new board that shows nothing at work leaves the line');
 
     source.push('demo', {
       ...source.boards['demo']!,
@@ -502,7 +502,7 @@ void main() {
     });
     await pumpEventQueue();
 
-    expect(board.startWaits, isEmpty, reason: 'the task runs');
+    expect(board.runs.startWaits, isEmpty, reason: 'the task runs');
   });
 
   // Harm: the old line stands beside a new order whose start does not wait.
@@ -515,13 +515,13 @@ void main() {
     expect(await first.start(), isTrue);
     source.push('demo', {...source.boards['demo']!, 'revision': 'r1'});
     await pumpEventQueue();
-    expect(board.startWaits, isNotEmpty);
+    expect(board.runs.startWaits, isNotEmpty);
 
     source.answers = const [];
-    expect(board.startUnavailable(board.stories.single), isNull, reason: 'the order is no longer awaited');
+    expect(board.runs.startUnavailable(board.stories.single), isNull, reason: 'the order is no longer awaited');
     final second = await form();
     expect(await second.start(), isTrue, reason: 'the hold on the story ended with the board read');
 
-    expect(board.startWaits, isEmpty, reason: 'the new order started everything');
+    expect(board.runs.startWaits, isEmpty, reason: 'the new order started everything');
   });
 }

@@ -100,14 +100,24 @@ class _Planning extends MockPlanningSource {
     return super.readProjectWork(project);
   }
 
+  /// The runs beside [board]: [status] for each working story, none while [workError] stands.
   @override
-  Future<StoryWorkStatus> getStoryWork(String project, String story) async {
-    if (workError case final error?) throw error;
-    return status;
+  WorkRead workTold(String project, Map<String, dynamic> board) {
+    final told = mockWorkOf(board);
+    if (workError case final error?) return WorkRead(revision: told.revision, unavailable: planningFailureWords(error));
+    return WorkRead(
+      revision: told.revision,
+      stories: {
+        ...told.stories,
+        for (final story in (board['stories'] as List).cast<Map<String, dynamic>>())
+          if (status.work case final work? when story['state'] == 'Building') '${story['id']}': work,
+      },
+      issues: told.issues,
+    );
   }
 }
 
-/// Two working stories, `story` and `other`, whose work reads fail where [failing] names them.
+/// Two working stories, `story` and `other`.
 class _TwoStories extends _Planning {
   _TwoStories(String at)
     : super({
@@ -130,14 +140,6 @@ class _TwoStories extends _Planning {
       },
     });
   }
-  final Set<String> failing = {};
-  @override
-  Future<StoryWorkStatus> getStoryWork(String project, String story) async {
-    if (failing.contains(story)) {
-      throw mockRefusal('org.fuin.porelo.Tasks1.Refused', {'detail': 'Work cannot be read.'});
-    }
-    return status;
-  }
 }
 
 class _HeldWatch extends _Planning {
@@ -156,8 +158,15 @@ class _HeldWatch extends _Planning {
   void send(Map<String, dynamic> snapshot) {
     boards['demo'] = snapshot;
     waiting.add(_sent = BoardSnapshot.from(snapshot));
+    pushWork('demo', {'frame': 0, 'revision': snapshot['revision'], 'issues': _issueWork(snapshot)});
   }
 }
+
+/// The work of each issue of [board] that has any, as the planner's frame lists it.
+List<Map<String, dynamic>> _issueWork(Map<String, dynamic> board) => [
+  for (final story in (board['stories'] as List).cast<Map<String, dynamic>>())
+    for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) ?mockIssueWork(issue),
+];
 
 StoryWorkStatus _endedAt(String at, {String outcome = 'BLOCKED'}) => StoryWorkStatus.from({
   'work': {
@@ -413,7 +422,7 @@ void main() {
       planning.workError = error;
       planning.push('demo', _snapshot('failed-$error', working: true));
       await _turn();
-      expect(env.block.boards.sources.single.endedOf(env.block.boards.sources.single.stories.single), isNull);
+      expect(env.block.boards.sources.single.runs.endedOf(env.block.boards.sources.single.stories.single), isNull);
       expect(env.rows, ['story ended builder/demo/story']);
       planning.workError = null;
       planning.push('demo', _snapshot('recovered-$error', working: true));
@@ -477,7 +486,7 @@ void main() {
     final env = await _open(tester, planning);
     await _seen(tester, env, 'story ended builder/demo/story');
     expect(env.rows, isEmpty, reason: 'seen');
-    expect(env.block.boards.sources.single.attentionSeen(env.block.boards.sources.single.stories.single), isTrue);
+    expect(env.block.boards.sources.single.runs.attentionSeen(env.block.boards.sources.single.stories.single), isTrue);
 
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(env.restart);
@@ -497,13 +506,13 @@ void main() {
     final env = await _open(tester, planning);
     await _seen(tester, env, 'story ended builder/demo/story');
     await tester.runAsync(() async {
-      planning.failing.add('story');
+      planning.workError = mockRefusal('org.fuin.porelo.Tasks1.Refused', {'detail': 'Work cannot be read.'});
       planning.push('demo', {...planning.boards['demo']!, 'revision': 'unreadable'});
       await _turn();
     });
     await _seen(tester, env, 'story ended builder/demo/other');
     await tester.runAsync(() async {
-      planning.failing.clear();
+      planning.workError = null;
       planning.push('demo', {...planning.boards['demo']!, 'revision': 'read again'});
       await _turn();
     });

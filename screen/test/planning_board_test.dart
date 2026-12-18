@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'dart:async';
 
 import 'package:porelo_planning/src/plans.dart';
@@ -8,6 +10,9 @@ import 'package:porelo_planning/src/board.dart';
 import 'support/fake_planning.dart';
 
 class _Backend extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   int workflowReads = 0;
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async {
@@ -33,6 +38,9 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
 
 /// A source whose first watch is refused, as for a repository the planner does not take, and later ones answer.
 class _RefusedOnce extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   int watches = 0;
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async => _snapshot('workflow');
@@ -44,6 +52,9 @@ class _RefusedOnce extends Fake implements TrackerSource, PlannerSource {
 
 /// A source whose board loads with a workflow fault.
 class _Faulty extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   int watches = 0;
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async => BoardSnapshot.from({
@@ -424,7 +435,7 @@ void main() {
     addTearDown(board.dispose);
     backend.controllers['project']!.add(_snapshot('old'));
     await Future<void>.delayed(Duration.zero);
-    expect(board.workingCount, isNull);
+    expect(board.runs.workingCount, isNull);
     backend.controllers['project']!.add(
       BoardSnapshot.from({
         'states': <Map<String, dynamic>>[],
@@ -438,7 +449,7 @@ void main() {
     expect(board.phases.single.name, 'Build');
     expect(board.states.single.name, 'Building');
     expect(board.snapshot!.revision, 'empty');
-    expect(board.workingCount, 0);
+    expect(board.runs.workingCount, 0);
   });
 
   // Harm: losing a stream is mistaken for an empty or current board.
@@ -452,7 +463,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(board.problem, 'cannot read the store');
     expect(board.live, isFalse);
-    expect(board.workingCount, isNull);
+    expect(board.runs.workingCount, isNull);
     expect(board.stories.single.id, 'retained');
   });
 
@@ -487,7 +498,7 @@ void main() {
     expect(board.live, isTrue);
     await backend.controllers['project']!.close();
     expect(board.live, isFalse);
-    expect(board.startUnavailable(board.stories.single), isNotNull);
+    expect(board.runs.startUnavailable(board.stories.single), isNotNull);
     expect(board.problem, isNull);
     expect(board.stories.single.id, 'last');
   });
@@ -499,7 +510,7 @@ void main() {
     addTearDown(board.dispose);
     backend.controllers['project']!.add(BoardSnapshot.from({}));
     await Future<void>.delayed(Duration.zero);
-    expect(board.workingCount, isNull);
+    expect(board.runs.workingCount, isNull);
     backend.controllers['project']!.add(
       BoardSnapshot.from({
         'states': <Map<String, dynamic>>[],
@@ -512,7 +523,7 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
     expect(board.unplaced.single.id, 'orphan');
-    expect(board.workingCount, isNull);
+    expect(board.runs.workingCount, isNull);
   });
   // Harm: a column kept from before a search or filter shows cards the person did not ask for and drags the wrong one.
   test('each column answers the search and the priority as they are now', () async {
@@ -602,6 +613,9 @@ void main() {
 }
 
 class _SlowCancellation extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   _SlowCancellation(this.source);
   final StreamController<BoardSnapshot> source;
   @override
@@ -609,6 +623,9 @@ class _SlowCancellation extends Fake implements TrackerSource, PlannerSource {
 }
 
 class _SynchronousFailure extends Fake implements TrackerSource, PlannerSource {
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => noRuns;
+
   _SynchronousFailure(this.failure);
   final Object failure;
 

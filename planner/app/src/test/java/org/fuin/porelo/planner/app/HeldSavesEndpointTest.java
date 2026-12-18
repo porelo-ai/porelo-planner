@@ -354,7 +354,8 @@ class HeldSavesEndpointTest {
     }
 
     /** The event names a stream sends, as the description of the events operation names them. */
-    private static final Set<String> FRAME_KINDS = Set.of("board", "change", "saves", "load");
+    private static final Set<String> FRAME_KINDS =
+            Set.of("board", "change", "work", "saves", "load");
 
     /**
      * The members of a {@code load} event's data, as the description of the events operation names
@@ -397,7 +398,7 @@ class HeldSavesEndpointTest {
         assertThat(frames)
                 .as("the kinds of frame the session sent")
                 .extracting(Map.Entry::getKey)
-                .contains("board", "saves", "change")
+                .contains("board", "work", "saves", "change")
                 .allMatch(FRAME_KINDS::contains, "a kind the description names");
         final com.fasterxml.jackson.databind.JsonNode schemas = description();
         for (final Map.Entry<String, JsonNode> frame : frames) {
@@ -409,6 +410,7 @@ class HeldSavesEndpointTest {
             switch (frame.getKey()) {
                 case "board" -> agreed(members, schemas.path("Board"), frame.getKey());
                 case "change" -> agreed(members, schemas.path("BoardDelta"), frame.getKey());
+                case "work" -> agreed(members, schemas.path("WorkFrame"), frame.getKey());
                 case "saves" ->
                         assertThat(members)
                                 .as("the members of a saves frame")

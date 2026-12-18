@@ -8,18 +8,15 @@ void main() {
     final missing = IssueDetail.from({});
     expect(missing.issue, isNull);
     expect(missing.criteriaReported, isFalse);
-    expect(missing.findingsReported, isFalse);
     expect(missing.subAgentsReported, isFalse);
     expect(StoryDetail.from({'story': false}).story, isNull);
     expect(IssueList.from({'issues': 'wrong'}).reported, isFalse);
     expect(IssueList.from({'issues': <dynamic>[]}).reported, isTrue);
     final empty = IssueDetail.from({
-      'issue': {'whatMustBeTrue': '', 'findings': <dynamic>[], 'subAgents': <dynamic>[]},
+      'issue': {'whatMustBeTrue': '', 'subAgents': <dynamic>[]},
     });
     expect(empty.criteriaReported, isTrue);
-    expect(empty.findingsReported, isTrue);
     expect(empty.subAgentsReported, isTrue);
-    expect(empty.findings, isEmpty);
     expect(BoardIssue.from({}).blockedByReported, isFalse);
     expect(BoardIssue.from({'blockedBy': <String>[]}).blockedByReported, isTrue);
   });
@@ -28,12 +25,10 @@ void main() {
   test('malformed list entries cannot confirm a complete empty report', () {
     final malformed = IssueDetail.from({
       'issue': {
-        'findings': [false],
         'whatMustBeTrue': [9],
         'subAgents': [false],
       },
     });
-    expect(malformed.findingsReported, isFalse);
     expect(malformed.criteriaReported, isFalse);
     expect(malformed.subAgentsReported, isFalse);
     expect(
@@ -48,16 +43,6 @@ void main() {
       }).issuesReported,
       isFalse,
     );
-    final partial = IssueDetail.from({
-      'issue': {
-        'findings': [
-          false,
-          {'number': 1, 'severity': 'BLOCKING', 'text': 'Still visible'},
-        ],
-      },
-    });
-    expect(partial.findingsReported, isFalse);
-    expect(partial.findings.single.text, 'Still visible');
   });
 
   // Harm: malformed blockers are shown as confirmation that work is unblocked.
@@ -135,16 +120,20 @@ void main() {
 
   // Harm: a blocking finding is buried behind notes or readers lose the report order.
   test('blocking findings precede notes and unknown severities in stable report order', () {
-    final reply = IssueDetail.from({
-      'issue': {
-        'findings': [
-          {'number': 5, 'severity': 'NOTE'},
-          {'number': 9, 'severity': 'BLOCKING'},
-          {'number': 3, 'severity': 'LATER'},
-          {'number': 8, 'severity': 'BLOCKING'},
-          {'number': 2, 'severity': 'NOTE'},
-        ],
-      },
+    final reply = IssueWork.from({
+      'issue': 'A',
+      'atWork': false,
+      'needsYou': false,
+      'readingStopped': false,
+      'noRunHere': false,
+      'attention': 'NONE',
+      'findings': [
+        {'number': 5, 'severity': 'NOTE'},
+        {'number': 9, 'severity': 'BLOCKING'},
+        {'number': 3, 'severity': 'LATER'},
+        {'number': 8, 'severity': 'BLOCKING'},
+        {'number': 2, 'severity': 'NOTE'},
+      ],
     });
     expect(reply.orderedFindings.map((finding) => finding.number), [9, 8, 5, 2, 3]);
     expect(reply.findings.map((finding) => finding.number), [5, 9, 3, 8, 2]);

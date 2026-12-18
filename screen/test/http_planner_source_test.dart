@@ -686,11 +686,11 @@ void main() {
   // Harm: findings from another issue or an omitted report authorize the wrong reading decision.
   test('reading findings retain the issue round and revision and leave bad findings unknown', () async {
     final (planner, source) = await startedSources();
-    final issue = servedReadingIssue();
-    planner.routes['GET /projects/demo/issues/PR1'] = () => HttpReply(200, {'revision': 'r1', 'issue': issue});
+    final work = servedReadingWork();
+    planner.routes['GET /projects/demo/issues/PR1/work'] = () => HttpReply(200, {'revision': 'r1', 'work': work});
     final detail = await source.planner.getPlanningIssue('demo', 'PR1');
     expect(
-      [detail.revision, detail.issue.id, detail.issue.rounds, detail.issue.readingStopped],
+      [detail.revision, detail.issue.issue, detail.issue.rounds, detail.issue.readingStopped],
       ['r1', 'PR1', 2, true],
     );
     expect(detail.findingsReported, isTrue);
@@ -704,9 +704,9 @@ void main() {
         {'severity': 'BLOCKING'},
       ],
     ]) {
-      planner.routes['GET /projects/demo/issues/PR1'] = () => HttpReply(200, {
+      planner.routes['GET /projects/demo/issues/PR1/work'] = () => HttpReply(200, {
         'revision': 'r1',
-        'issue': {...issue, 'findings': findings},
+        'work': {...work, 'findings': findings},
       });
       expect((await source.planner.getPlanningIssue('demo', 'PR1')).findingsReported, isFalse);
     }
@@ -714,12 +714,16 @@ void main() {
       {'revision': 'r1'},
       {
         'revision': 'r1',
-        'issue': {...issue, 'id': 'PR2'},
+        'work': {...work, 'issue': 'PR2'},
       },
-      {'issue': issue},
-      {'revision': ' ', 'issue': issue},
+      {'work': work},
+      {'revision': ' ', 'work': work},
+      {
+        'revision': 'r1',
+        'work': {...work}..remove('needsYou'),
+      },
     ]) {
-      planner.routes['GET /projects/demo/issues/PR1'] = () => HttpReply(200, body);
+      planner.routes['GET /projects/demo/issues/PR1/work'] = () => HttpReply(200, body);
       expect((await refusalOf(source.planner.getPlanningIssue('demo', 'PR1'))).name, 'BadAnswer');
     }
   });
@@ -764,7 +768,9 @@ void main() {
       for (final field in ['revision', 'work', 'issue', 'tasks']) (answer) => answer.remove(field),
       (answer) => answer['revision'] = ' ',
       (answer) => answer['issue'] = servedReadingIssue(stopped: false)..['id'] = 'PR2',
-      (answer) => answer['issue'] = servedReadingIssue(),
+      (answer) => (answer['work'] as Map)['issues'] = [
+        {'issue': 'PR1', 'reason': 'ROUND_LIMIT', 'readingStopped': true},
+      ],
       (answer) => answer['tasks'] = [false],
       (answer) => (answer['tasks'] as List).add((answer['tasks'] as List).first),
       for (final field in ['offer', 'repository', 'issues', 'role', 'prompt'])
@@ -907,7 +913,7 @@ void main() {
     final cases = <(String, Future<Object?> Function())>[
       ('GET /projects/demo/stories/ST1/work', () => source.planner.getStoryWork('demo', 'ST1')),
       ('POST /projects/demo/stories/ST1/work/stop', () => source.planner.stopStoryWork('demo', 'ST1')),
-      ('GET /projects/demo/issues/PR1', () => source.planner.getPlanningIssue('demo', 'PR1')),
+      ('GET /projects/demo/issues/PR1/work', () => source.planner.getPlanningIssue('demo', 'PR1')),
       (
         'POST /projects/demo/issues/PR1/reading',
         () => source.planner.resolveIssueReading('demo', 'ST1', 'PR1', 2, 'ONE_MORE_ROUND', sentSeen),

@@ -1,48 +1,37 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 void main() {
   // Harm: a daemon outcome disappears because the client reads obsolete fields.
   test('task outcomes remain available on story work', () {
-    final story = BoardStory.from({
-      'work': {
-        'atWork': false,
-        'tasks': [
-          {
-            'task': 'story-repo',
-            'role': mockRole('author'),
-            'readLanded': <String>[],
-            'ended': {
-              'finished': false,
-              'unpushed': 0,
-              'why': 'Need access',
-              'answer': 'Please grant access',
-              'at': 'instant',
-            },
+    final run = StoryRun.from({
+      'atWork': false,
+      'tasks': [
+        {
+          'task': 'story-repo',
+          'role': mockRole('author'),
+          'readLanded': <String>[],
+          'ended': {
+            'finished': false,
+            'unpushed': 0,
+            'why': 'Need access',
+            'answer': 'Please grant access',
+            'at': 'instant',
           },
-        ],
-      },
+        },
+      ],
     });
-    expect(story.ended?.reason, contains('Need access'));
+    expect(run.ended?.reason, contains('Need access'));
   });
 
-  // Harm: nested acceptance text and findings are lost in the issue screen.
+  // Harm: nested acceptance text is lost in the issue screen.
   test('issue details read the served nested record', () {
     final detail = IssueDetail.from({
-      'issue': {
-        'id': 'item',
-        'whatMustBeTrue': 'Preserve the data.',
-        'findings': [
-          {'number': 1, 'severity': 'BLOCKING', 'text': 'Data lost'},
-        ],
-        'subAgents': <Object>[],
-      },
+      'issue': {'id': 'item', 'whatMustBeTrue': 'Preserve the data.', 'subAgents': <Object>[]},
       'revision': 'r1',
     });
     expect(detail.whatMustBeTrue, ['Preserve the data.']);
-    expect(detail.findings.single.text, 'Data lost');
   });
 
   // Harm: a story's tested day read from an open or rejected story, or a board that fails on a story without one.

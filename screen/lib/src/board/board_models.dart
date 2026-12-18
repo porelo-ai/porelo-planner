@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../plans/run_models.dart';
-import '../plans/work_reply.dart';
 import '../shared/reading.dart';
 import 'move_models.dart';
 
@@ -394,16 +393,8 @@ class BoardIssue {
       waitsOnReported = source.waitsOnReported,
       link = source.link,
       parent = source.parent,
-      rounds = source.rounds,
-      roundsMost = source.roundsMost,
-      readingStopped = source.readingStopped,
-      atWork = source.atWork,
-      needsYou = source.needsYou,
-      noRunHere = source.noRunHere,
-      attention = source.attention,
       worker = source.worker,
       workerMalformed = source.workerMalformed,
-      findings = source.findings,
       whatMustBeTrue = source.whatMustBeTrue,
       subAgents = source.subAgents,
       warnings = source.warnings,
@@ -426,16 +417,8 @@ class BoardIssue {
       waitsOnReported = mapsReported(map['waitsOn']),
       link = readText(map, 'link'),
       parent = map['parent'] is String && (map['parent'] as String).isNotEmpty ? map['parent'] as String : null,
-      rounds = validRound(map['rounds']) ? map['rounds'] as int : null,
-      roundsMost = validRound(map['roundsMost'], minimum: 1) ? map['roundsMost'] as int : null,
-      readingStopped = map['readingStopped'] is bool ? map['readingStopped'] as bool : null,
-      atWork = map['atWork'] is bool ? map['atWork'] as bool : null,
-      needsYou = map['needsYou'] is bool ? map['needsYou'] as bool : null,
-      noRunHere = map['noRunHere'] == true,
-      attention = map['attention'] is String ? map['attention'] as String : '',
       worker = IssueWorker.read(map['worker']),
       workerMalformed = map.containsKey('worker') && IssueWorker.read(map['worker']) == null,
-      findings = readRecords(map['findings'], RunFinding.from),
       whatMustBeTrue = map['whatMustBeTrue'] is String ? map['whatMustBeTrue'] as String : null,
       subAgents = map['subAgents'] is List ? readRecords(map['subAgents'], RunWorker.from) : null,
       warnings = BoardWarning.read(map['warnings']),
@@ -476,23 +459,11 @@ class BoardIssue {
   /// The waits that still hold it back: not known to be done.
   List<ItemWait> get waitsHolding => waitsOn.where((wait) => wait.done != true).toList();
 
-  /// The atWork, needsYou reported by the daemon.
-  final bool? atWork, needsYou;
-
-  /// Whether an agent's issue stands in a working state with no run of the planner, so it is worked elsewhere.
-  final bool noRunHere;
-
-  /// Why the planner raised it, the run's reason; empty when unsaid and `NONE` when not raised.
-  final String attention;
-
   /// Who works it, or null when the planner named no worker it describes.
   final IssueWorker? worker;
 
   /// Whether the planner named a worker that is neither `AGENT` nor `MANUAL`; an older planner names none at all.
   final bool workerMalformed;
-
-  /// The findings reported by the daemon.
-  final List<RunFinding> findings;
 
   /// The whatMustBeTrue reported by the daemon.
   final String? whatMustBeTrue;
@@ -522,15 +493,6 @@ class BoardIssue {
 
   /// Whether a person moves it by hand, into and through the working states too.
   bool get byHand => worker == IssueWorker.manual;
-
-  /// The reading round as reported, or null when unsaid.
-  final int? rounds;
-
-  /// The machine's reading round limit, or null when unsaid.
-  final int? roundsMost;
-
-  /// Whether the machine stopped this issue in Reading, or null when unsaid.
-  final bool? readingStopped;
 }
 
 /// One story, whose state is always the machine's answer.
@@ -552,8 +514,6 @@ class BoardStory {
       issues = [for (final issue in source.issues) BoardIssue.withState(issue, moves[issue.id] ?? issue.state)],
       issuesReported = source.issuesReported,
       link = source.link,
-      work = source.work,
-      workReported = source.workReported,
       warnings = source.warnings,
       labels = source.labels;
 
@@ -572,8 +532,6 @@ class BoardStory {
       issues = readRecords(map['issues'], BoardIssue.from),
       issuesReported = mapsReported(map['issues']),
       link = readText(map, 'link'),
-      work = map['work'] is Map<String, dynamic> ? StoryRun.from(map['work'] as Map<String, dynamic>) : null,
-      workReported = map.containsKey('work'),
       warnings = BoardWarning.read(map['warnings']),
       labels = readStrings(map['labels']);
 
@@ -630,26 +588,12 @@ class BoardStory {
   /// Its web link.
   final String link;
 
-  /// Whether the watch supplied work status, including an explicitly absent work record.
-  final bool workReported;
-
   /// What the store could not read in it, which its card shows; none when the planner named none.
   final List<BoardWarning> warnings;
 
   /// Its labels on the tracker, the topic labels and any of the person's own, in the planner's order; none when the
   /// planner named none.
   final List<String> labels;
-
-  /// Whether the watch supplied the ended outcome, including an explicitly cleared outcome.
-  bool get endedReported => workReported;
-
-  /// Its work, when reported.
-  /// The work record returned by the daemon.
-  final StoryRun? work;
-
-  /// Why the story stopped before reaching its done state.
-  /// The first recorded outcome requiring attention, if any.
-  WorkEnded? get ended => work?.ended;
 
   /// The issues a move of this story to [to] closes with it, as the planner carries them: none for a reopen, those in
   /// the review state for the first closed state, and every open one for a later closed state; an issue held back
@@ -870,60 +814,6 @@ class BoardTracker {
   String toString() => local ? 'BoardTracker.local($items, $defaultItems)' : 'BoardTracker.${kind.name}()';
 }
 
-/// What the planner says of this computer's installation.
-enum InstallationKind {
-  /// The Matrix homeserver is installed; the planner makes plans.
-  ready,
-
-  /// The Matrix homeserver is not installed, or not completely; a story's tasks run without a plan.
-  homeserverMissing,
-
-  /// Cannot be read now; the planner makes no plan write.
-  unreadable,
-}
-
-/// Whether this computer has what plans need, as the planner reads it from Porelo.
-@immutable
-class MachineInstallation {
-  /// An installation with the Matrix homeserver, which makes plans.
-  const MachineInstallation.ready() : kind = InstallationKind.ready, reason = '';
-
-  /// An installation without the Matrix homeserver.
-  const MachineInstallation.homeserverMissing() : kind = InstallationKind.homeserverMissing, reason = '';
-
-  /// An installation that cannot be read, for [reason].
-  const MachineInstallation.unreadable(this.reason) : kind = InstallationKind.unreadable;
-
-  /// Reads the planner's `installation`; null where it is absent, so that a read that names none leaves the one named
-  /// before standing; a kind the screen does not know hides no plan.
-  static MachineInstallation? from(Object? json) {
-    if (json is! Map<String, dynamic>) return null;
-    return switch (json['kind']) {
-      'HOMESERVER_MISSING' => const MachineInstallation.homeserverMissing(),
-      'UNREADABLE' => MachineInstallation.unreadable(readText(json, 'reason')),
-      _ => const MachineInstallation.ready(),
-    };
-  }
-
-  /// Which it is.
-  final InstallationKind kind;
-
-  /// Under an unreadable installation, why it cannot be read; empty otherwise.
-  final String reason;
-
-  /// Whether plans need the Matrix homeserver this computer lacks.
-  bool get plansNeedHomeserver => kind == InstallationKind.homeserverMissing;
-
-  @override
-  bool operator ==(Object other) => other is MachineInstallation && other.kind == kind && other.reason == reason;
-
-  @override
-  int get hashCode => Object.hash(kind, reason);
-
-  @override
-  String toString() => 'MachineInstallation.${kind.name}($reason)';
-}
-
 /// A workflow or a whole board reply; absent fields stay empty.
 /// How fresh the planner says its board is: when the tracker last confirmed it, and why its last look failed.
 class BoardFreshness {
@@ -978,7 +868,6 @@ class BoardSnapshot {
     : states = source.states,
       phases = source.phases,
       tracker = source.tracker,
-      installation = source.installation,
       work = source.work,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
@@ -1007,7 +896,6 @@ class BoardSnapshot {
   BoardSnapshot.from(Map<String, dynamic> map)
     : work = readRecords(map['work'], WorkRule.from),
       tracker = BoardTracker.from(map['tracker']),
-      installation = MachineInstallation.from(map['installation']),
       faults = readStrings(map['faults']),
       vaultLocked = map['vaultLocked'] == true,
       // A whole board carries its stories and workflow even when the unlocked vault is omitted.
@@ -1046,7 +934,6 @@ class BoardSnapshot {
       // A whole board names it; a story list leaves the workflow's standing.
       tracker = board.tracker ?? workflow.tracker,
       // A whole board names it; a story list leaves the workflow's standing.
-      installation = board.installation ?? workflow.installation,
       faults = workflow.faults,
       // A whole board says it; a list read leaves the workflow's standing.
       vaultLocked = board.vaultLockedReported ? board.vaultLocked : workflow.vaultLocked,
@@ -1088,7 +975,6 @@ class BoardSnapshot {
   BoardSnapshot.ruledBy(BoardSnapshot source, BoardSnapshot whole)
     : work = source.work,
       tracker = source.tracker,
-      installation = source.installation,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -1119,7 +1005,6 @@ class BoardSnapshot {
   BoardSnapshot.keeping(BoardSnapshot source, BoardSnapshot prior)
     : work = source.work,
       tracker = source.tracker,
-      installation = source.installation ?? prior.installation,
       faults = source.faults,
       vaultLocked = source.vaultLockedReported ? source.vaultLocked : prior.vaultLocked,
       vaultLockedReported = source.vaultLockedReported || prior.vaultLockedReported,
@@ -1149,7 +1034,6 @@ class BoardSnapshot {
   BoardSnapshot.withNoStory(BoardSnapshot source, this.noStory)
     : work = source.work,
       tracker = source.tracker,
-      installation = source.installation,
       faults = source.faults,
       vaultLocked = source.vaultLocked,
       vaultLockedReported = source.vaultLockedReported,
@@ -1179,12 +1063,6 @@ class BoardSnapshot {
 
   /// Where the planner keeps the project's stories and issues; null when it did not say.
   final BoardTracker? tracker;
-
-  /// This computer's installation as the planner names it; null when it did not say, which hides no plan.
-  final MachineInstallation? installation;
-
-  /// Whether the planner says plans need the Matrix homeserver this computer lacks.
-  bool get plansNeedHomeserver => installation?.plansNeedHomeserver ?? false;
 
   /// The faults reported by the daemon.
   final List<String> faults;
@@ -1366,9 +1244,6 @@ class IssueDetail {
       whatMustBeTrue = map['whatMustBeTrue'] is String ? [map['whatMustBeTrue'] as String] : [],
       criteriaReported = map['whatMustBeTrue'] is String,
       criteriaSupplied = map['whatMustBeTrue'] != null,
-      findings = readRecords(map['findings'], RunFinding.from),
-      findingsReported = mapsReported(map['findings']),
-      findingsSupplied = map['findings'] != null,
       subAgents = readRecords(map['subAgents'], RunWorker.from),
       subAgentsReported = mapsReported(map['subAgents']),
       subAgentsSupplied = map['subAgents'] != null,
@@ -1403,15 +1278,6 @@ class IssueDetail {
   /// Whether any acceptance criteria payload was supplied.
   final bool criteriaSupplied;
 
-  /// The reader's last findings, in the reported order.
-  final List<RunFinding> findings;
-
-  /// Whether the findings report is complete.
-  final bool findingsReported;
-
-  /// Whether any findings payload was supplied.
-  final bool findingsSupplied;
-
   /// The reported sub-agents.
   final List<RunWorker> subAgents;
 
@@ -1426,11 +1292,4 @@ class IssueDetail {
 
   /// Whether the planner supplied every sub-issue identifier, including an explicitly empty list.
   final bool subIssuesReported;
-
-  /// BLOCKING first, NOTE next, then unknown severities; report order within each group.
-  List<RunFinding> get orderedFindings => [
-    ...findings.where((finding) => finding.severity == 'BLOCKING'),
-    ...findings.where((finding) => finding.severity == 'NOTE'),
-    ...findings.where((finding) => !{'BLOCKING', 'NOTE'}.contains(finding.severity)),
-  ];
 }

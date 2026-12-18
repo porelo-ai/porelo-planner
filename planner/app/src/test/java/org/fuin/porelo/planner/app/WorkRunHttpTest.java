@@ -261,9 +261,13 @@ class WorkRunHttpTest {
         assertThat(choice.at("/issue/state").asString())
                 .as("the operator can accept the findings")
                 .isEqualTo("Review");
-        assertThat(choice.at("/issue/findings").size())
-                .as("review retains the reading")
-                .isEqualTo(1);
+        final JsonNode work =
+                JSON.readTree(
+                        mvc.perform(get("/projects/project/issues/AA1/work"))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
+        assertThat(work.at("/work/findings").size()).as("review retains the reading").isEqualTo(1);
     }
 
     @Test
@@ -414,10 +418,10 @@ class WorkRunHttpTest {
                         org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
         final Snapshot none = new Snapshot(0, Map.of());
 
-        assertThat(WorkAnswers.issue(board, agents, none).noRunHere())
+        assertThat(IssueWorks.of(board, none, agents.id()).noRunHere())
                 .as("an agent's issue in a working state without a run is worked elsewhere")
                 .isTrue();
-        assertThat(WorkAnswers.issue(board, manual, none).needsYou())
+        assertThat(IssueWorks.of(board, none, manual.id()).needsYou())
                 .as("a person's issue there is their own work")
                 .isFalse();
         offerWork("ST1");
@@ -457,8 +461,8 @@ class WorkRunHttpTest {
         assertThat(stopped.runs().get("ST1").issues().get("AA1").rounds().stopped())
                 .as("the fixture's reading of AA1 stopped")
                 .isTrue();
-        final org.fuin.porelo.planner.app.answers.Issue answered =
-                WorkAnswers.issue(board, manual, stopped);
+        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+                IssueWorks.of(board, stopped, manual.id());
         assertThat(answered.needsYou() || answered.readingStopped())
                 .as("a stop left from before the switch asks the person for no choice")
                 .isFalse();
@@ -570,10 +574,10 @@ class WorkRunHttpTest {
             final Run other = runs.getLast();
             final var snapshot =
                     new Snapshot(1, Map.of(preferred.story(), preferred, other.story(), other));
-            assertThat(WorkAnswers.progress(snapshot, "AA1"))
+            assertThat(WorkAnswers.progress(snapshot.runs().values(), "AA1"))
                     .as("shared progress belongs to the preferred run %s", preferred.story())
                     .isSameAs(preferred.issues().get("AA1"));
-            assertThat(WorkAnswers.progress(snapshot, "AA2"))
+            assertThat(WorkAnswers.progress(snapshot.runs().values(), "AA2"))
                     .as("an issue absent from every run has no recorded progress")
                     .isNull();
         }

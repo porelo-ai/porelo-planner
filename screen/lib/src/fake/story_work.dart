@@ -1,3 +1,5 @@
+import 'mock_work.dart';
+
 import 'dart:convert';
 
 import '../plans/run_models.dart' show planReasonNeedsAttention, planningHelper;
@@ -194,10 +196,13 @@ class MockStoryWork {
         .expand((story) => (story['issues'] as List? ?? <dynamic>[]).cast<Map<String, dynamic>>())
         .where((issue) => issue['id'] == parameters['issue'])
         .firstOrNull;
-    if (method == 'GetIssue') {
+    if (method == 'GetIssueWork') {
       if (issue == null) refuse('NoSuchIssue', {'issue': parameters['issue']});
+      final work = mockIssueWork({...issue, 'findings': findings[issue['id']] ?? issue['findings'] ?? <dynamic>[]});
       return {
-        'issue': {...issue, 'findings': findings[issue['id']] ?? issue['findings'] ?? <dynamic>[]},
+        'work':
+            work ??
+            {'issue': issue['id'], 'atWork': false, 'needsYou': false, 'readingStopped': false, 'noRunHere': false},
         'revision': board['revision'],
       };
     }

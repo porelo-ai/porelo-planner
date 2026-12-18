@@ -232,7 +232,7 @@ public class WorkService {
             final FindingsWrite findings) {
         final Projects.Given given = projects.given(project);
         final Board board = given.store().board();
-        WorkViews.found(board, story);
+        BoardViews.found(board, story);
         final StartBody start = body.get();
         final PlanRequests.Request request = start.request();
         if (!board.workflow().states().contains(request.to())) {
@@ -365,11 +365,7 @@ public class WorkService {
         final PlanningStore store = projects.store(project);
         final Board board = store.board();
         return WorkViews.workflowOf(
-                board,
-                store.keepsReasons(),
-                store.tracker(),
-                WorkViews.Freshness.of(store, board),
-                projects.installation());
+                board, store.keepsReasons(), store.tracker(), WorkViews.Freshness.of(store, board));
     }
 
     /**
@@ -399,45 +395,25 @@ public class WorkService {
                 .toList();
     }
 
-    /** Reads the selected stories from one board and run snapshot. */
+    /** Reads the selected stories from one board. */
     public Stories stories(final String project, final AgentReads.Filters filters) {
-        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
-        return projects.work(project)
-                .view(
-                        (board, snapshot) -> {
-                            final Map<String, Double> minutes = MinutesLeft.of(board);
-                            final Map<String, String> least = StoryRules.leastPriorities(board);
-                            final TaskHelds.Counts held = helds.in(project);
-                            // Only the stories a page takes are mapped, never the whole list.
-                            return new Stories(
-                                    board,
-                                    board.stories().stream()
-                                            .filter(story -> filters.matches(board, story))
-                                            .toList(),
-                                    story ->
-                                            WorkViews.story(
-                                                    held,
-                                                    placed,
-                                                    board,
-                                                    story,
-                                                    snapshot,
-                                                    minutes,
-                                                    least.get(story.id())));
-                        });
+        final Board board = projects.store(project).board();
+        final Map<String, Double> minutes = MinutesLeft.of(board);
+        final Map<String, String> least = StoryRules.leastPriorities(board);
+        // Only the stories a page takes are mapped, never the whole list.
+        return new Stories(
+                board,
+                board.stories().stream().filter(story -> filters.matches(board, story)).toList(),
+                story -> BoardViews.story(board, story, minutes, least.get(story.id())));
     }
 
-    /** Reads a story's details with its local work. */
+    /** Reads a story's details. */
     public StoryReply story(final String project, final String story) {
         final Projects.Given given = projects.given(project);
         final String format = given.store().textFormat().name();
-        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         // A run of an issue of no story is read as the story of that one issue it is worked under.
         return given.work()
-                .view(
-                        story,
-                        (board, snapshot) ->
-                                WorkViews.storyDetail(
-                                        helds.in(project), placed, board, snapshot, story, format));
+                .view(story, (board, snapshot) -> BoardViews.storyDetail(board, story, format));
     }
 
     /** Reads exactly the issues of one story. */
@@ -448,34 +424,24 @@ public class WorkService {
                         (board, snapshot) ->
                                 new IssueList(
                                         board.revision().value(),
-                                        WorkViews.issues(
+                                        BoardViews.issues(
                                                 board,
-                                                WorkViews.found(board, story),
-                                                snapshot,
+                                                BoardViews.found(board, story),
                                                 MinutesLeft.of(board)),
                                         null));
     }
 
     /** Reads selected issues that belong to no story. */
     public Issues issues(final String project, final AgentReads.Filters filters) {
-        return projects.work(project)
-                .view(
-                        (board, snapshot) ->
-                                new Issues(
-                                        board,
-                                        WorkViews.noStory(
-                                                board,
-                                                snapshot,
-                                                MinutesLeft.of(board),
-                                                filters::matches)));
+        final Board board = projects.store(project).board();
+        return new Issues(
+                board, BoardViews.noStory(board, MinutesLeft.of(board), filters::matches));
     }
 
-    /** Reads an issue's details with its local work. */
+    /** Reads an issue's details. */
     public IssueReply issue(final String project, final String issue) {
-        final Projects.Given given = projects.given(project);
-        final String format = given.store().textFormat().name();
-        return given.work()
-                .view((board, snapshot) -> WorkViews.issueDetail(board, snapshot, issue, format));
+        final PlanningStore store = projects.store(project);
+        return BoardViews.issueDetail(store.board(), issue, store.textFormat().name());
     }
 
     /**
@@ -486,30 +452,19 @@ public class WorkService {
      * @return the item as the board holds it now
      */
     public ItemRefreshed refreshed(final String project, final String item) {
-        final Projects.Given given = projects.given(project);
-        final String format = given.store().textFormat().name();
-        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
-        return given.work()
-                .view(
-                        (board, snapshot) -> {
-                            if (board.story(item).isPresent()) {
-                                return new ItemRefreshed(
-                                        board.revision().value(),
-                                        WorkViews.storyDetail(
-                                                        helds.in(project),
-                                                        placed,
-                                                        board,
-                                                        snapshot,
-                                                        item,
-                                                        format)
-                                                .story(),
-                                        null);
-                            }
-                            return new ItemRefreshed(
-                                    board.revision().value(),
-                                    null,
-                                    WorkViews.issueDetail(board, snapshot, item, format).issue());
-                        });
+        final PlanningStore store = projects.store(project);
+        final String format = store.textFormat().name();
+        final Board board = store.board();
+        if (board.story(item).isPresent()) {
+            return new ItemRefreshed(
+                    board.revision().value(),
+                    BoardViews.storyDetail(board, item, format).story(),
+                    null);
+        }
+        return new ItemRefreshed(
+                board.revision().value(),
+                null,
+                BoardViews.issueDetail(board, item, format).issue());
     }
 
     /**
@@ -731,11 +686,11 @@ public class WorkService {
      * work; none of a run whose plan does not run or that belongs to no plan. A plan that cannot be
      * read names no groups, and says so in the log.
      */
-    private List<org.fuin.porelo.planner.core.plan.Placement> placements(final String project) {
+    private List<org.fuin.porelo.planner.core.plan.Placement> placements(
+            final String project, final Snapshot snapshot) {
         final WorkRun work = projects.work(project);
         final java.util.Set<String> named = new java.util.TreeSet<>();
-        work.snapshot()
-                .runs()
+        snapshot.runs()
                 .values()
                 .forEach(
                         run -> {
@@ -771,18 +726,17 @@ public class WorkService {
 
     /** Reads the current run, or null when no local record exists. */
     public StoryWorkReply getStoryWork(final String project, final String checked) {
-        final List<org.fuin.porelo.planner.core.plan.Placement> placed = placements(project);
         return projects.work(project)
                 .view(
                         checked,
                         (board, snapshot) -> {
-                            final Story found = WorkViews.found(board, checked);
+                            final Story found = BoardViews.found(board, checked);
                             final @Nullable Run run = snapshot.runs().get(found.id());
                             return new StoryWorkReply(
                                     WorkAnswers.grouped(
                                             WorkAnswers.work(board, run, helds.in(project)),
                                             run,
-                                            placed));
+                                            placements(project, snapshot)));
                         });
     }
 
@@ -794,23 +748,55 @@ public class WorkService {
     public ProjectWorkReply getProjectWork(final String project) {
         final WorkRun work = projects.work(project);
         if (projects.store(project).held().isEmpty()) {
-            return ProjectWorks.of(
-                    null,
-                    work.snapshot(),
-                    helds.in(project),
-                    stocks,
-                    project,
-                    handover.placed(project));
+            return projectWork(project, null, work.snapshot());
         }
-        return work.view(
-                (board, snapshot) ->
-                        ProjectWorks.of(
+        return work.view((board, snapshot) -> projectWork(project, board, snapshot));
+    }
+
+    private ProjectWorkReply projectWork(
+            final String project, final @Nullable Board board, final Snapshot snapshot) {
+        final TaskHelds.Counts held = helds.in(project);
+        return ProjectWorks.of(
+                board,
+                snapshot,
+                held,
+                stocks,
+                project,
+                handover.placed(project),
+                board == null
+                        ? null
+                        : WorkFacts.of(
                                 board,
                                 snapshot,
-                                helds.in(project),
-                                stocks,
-                                project,
-                                handover.placed(project)));
+                                WorkingIssues.of(board),
+                                held,
+                                placements(project, snapshot)),
+                runningPlan(project),
+                WorkViews.installation(projects.installation()));
+    }
+
+    /**
+     * Reads what the runs know of one issue, nothing in it for an issue without work.
+     *
+     * @param project the project's checked name
+     * @param issue the issue's checked id
+     * @return its work at the board's revision
+     * @throws org.fuin.porelo.planner.store.StoreException.NoSuchIssue for an id the board does not
+     *     hold once
+     */
+    public org.fuin.porelo.planner.app.answers.IssueWorkReply getIssueWork(
+            final String project, final String issue) {
+        return projects.work(project)
+                .view(
+                        (board, snapshot) -> {
+                            if (board.issue(issue).isEmpty()) {
+                                throw new org.fuin.porelo.planner.store.StoreException.NoSuchIssue(
+                                        issue);
+                            }
+                            return new org.fuin.porelo.planner.app.answers.IssueWorkReply(
+                                    board.revision().value(),
+                                    IssueWorks.of(board, snapshot, issue));
+                        });
     }
 
     /**
@@ -839,6 +825,9 @@ public class WorkService {
                 helds.in(project),
                 KeyStocks.unavailable(),
                 project,
+                null,
+                null,
+                null,
                 null);
     }
 
@@ -872,7 +861,7 @@ public class WorkService {
                     WorkAnswers.grouped(
                             WorkAnswers.work(given.store().board(), stopped, helds.in(project)),
                             stopped,
-                            placements(project)));
+                            placements(project, given.work().snapshot())));
         } finally {
             changes.saved(project, given);
         }
@@ -1076,10 +1065,10 @@ public class WorkService {
                                     body.comment(),
                                     body.seen(),
                                     body.settings());
-            final Snapshot snapshot = new Snapshot(0, Map.of(story, answer.work()));
             return new ReadingReply(
-                    WorkViews.issue(
-                            answer.board(), answer.board().issue(checked).orElseThrow(), snapshot),
+                    BoardViews.issue(
+                            answer.board().issue(checked).orElseThrow(),
+                            MinutesLeft.of(answer.board())),
                     WorkAnswers.knownWork(answer.board(), answer.work(), helds.in(project)),
                     answer.revision(),
                     WorkAnswers.starts(answer.tasks(), answer.work().places()));
@@ -1128,7 +1117,7 @@ public class WorkService {
         private final PlanningStore store;
 
         /** The stream's answers, each laid on the one before. */
-        private final FrameAnswers frames = new FrameAnswers(projects::installation);
+        private final FrameAnswers frames = new FrameAnswers();
 
         private Follow(final String project, final PlanningStore store) {
             this.project = project;
@@ -1156,16 +1145,13 @@ public class WorkService {
         }
 
         /**
-         * Maps a frame with the captured store's tracker and current held task counts, laid on the
-         * frame this stream mapped before: frames are mapped in the stream's order, one at a time.
-         * The answer tells what its rows changed against the frame's before, for the stream's
-         * change.
+         * Maps a frame's board with the captured store's tracker, laid on the frame this stream
+         * mapped before: frames are mapped in the stream's order, one at a time. The answer tells
+         * what its rows changed against the frame's before, for the stream's change.
          */
         FrameAnswers.Answer board(final org.fuin.porelo.planner.core.Changes.Frame frame) {
             return frames.board(
-                    helds.in(project),
                     frame.board(),
-                    frame.work(),
                     frame.reasons(),
                     store.tracker(),
                     WorkViews.Freshness.of(store, frame.board()),
@@ -1174,9 +1160,45 @@ public class WorkService {
                                     org.fuin.porelo.planner.app.answers.PendingSave.class
                                             ::isInstance)
                             .map(org.fuin.porelo.planner.app.answers.PendingSave.class::cast)
-                            .toList(),
+                            .toList());
+        }
+
+        /**
+         * Reads the work of the runs from the same frame the board's answer was mapped from, so
+         * neither the record nor the board is read a second time for it.
+         *
+         * @param frame the frame
+         * @param working the working issues the board's answer found on the frame's board
+         * @return the work to tell beside that answer
+         */
+        WorkFrames.Read work(
+                final org.fuin.porelo.planner.core.Changes.Frame frame,
+                final java.util.Set<String> working) {
+            final String revision = frame.board().revision().value();
+            final org.fuin.porelo.planner.app.answers.Installation installation =
+                    WorkViews.installation(projects.installation());
+            final @Nullable Snapshot snapshot = frame.work();
+            if (snapshot == null) {
+                return new WorkFrames.Read(
+                        revision,
+                        null,
+                        String.valueOf(frame.unread()),
+                        WorkFacts.NONE,
+                        null,
+                        installation);
+            }
+            return new WorkFrames.Read(
+                    revision,
+                    snapshot.generation(),
+                    null,
+                    WorkFacts.of(
+                            frame.board(),
+                            snapshot,
+                            working,
+                            helds.in(project),
+                            placements(project, snapshot)),
                     runningPlan(project),
-                    placements(project));
+                    installation);
         }
     }
 }

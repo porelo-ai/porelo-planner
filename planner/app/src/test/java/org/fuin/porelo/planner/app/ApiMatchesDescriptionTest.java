@@ -264,6 +264,12 @@ class ApiMatchesDescriptionTest {
                             "ProjectWorkNeed",
                             org.fuin.porelo.planner.app.answers.ProjectWorkNeed.class),
                     Map.entry("PlanWork", org.fuin.porelo.planner.app.answers.PlanWork.class),
+                    Map.entry("StoryWork", org.fuin.porelo.planner.app.answers.StoryWork.class),
+                    Map.entry("IssueWork", org.fuin.porelo.planner.app.answers.IssueWork.class),
+                    Map.entry(
+                            "IssueWorkReply",
+                            org.fuin.porelo.planner.app.answers.IssueWorkReply.class),
+                    Map.entry("WorkFrame", org.fuin.porelo.planner.app.answers.WorkFrame.class),
                     Map.entry(
                             "PlanWorkTask", org.fuin.porelo.planner.app.answers.PlanWorkTask.class),
                     Map.entry(
@@ -780,17 +786,15 @@ class ApiMatchesDescriptionTest {
                                                                                 answered);
                                                                     }
                                                                 })));
-        // The events stream names its data, a Board, in words only.
-        reached(
-                schemas,
-                new ObjectMapper().createObjectNode().put("$ref", "#/components/schemas/Board"),
-                answered);
-        reached(
-                schemas,
-                new ObjectMapper()
-                        .createObjectNode()
-                        .put("$ref", "#/components/schemas/BoardDelta"),
-                answered);
+        // The events stream names its data in words only.
+        for (final String data : List.of("Board", "BoardDelta", "WorkFrame")) {
+            reached(
+                    schemas,
+                    new ObjectMapper()
+                            .createObjectNode()
+                            .put("$ref", "#/components/schemas/" + data),
+                    answered);
+        }
         return answered;
     }
 
@@ -1337,7 +1341,7 @@ class ApiMatchesDescriptionTest {
         for (final String reasons :
                 List.of(
                         "/PlanWorkIssue/properties/reason/enum",
-                        "/Issue/properties/attention/enum")) {
+                        "/IssueWork/properties/attention/enum")) {
             final Set<String> described = new TreeSet<>();
             schemas.at(reasons).forEach(reason -> described.add(reason.asText()));
             assertThat(described).as("the reasons described at %s", reasons).containsAll(raised);

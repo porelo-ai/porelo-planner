@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../board_models.dart';
 import '../planning_board.dart';
+import '../../plans/board_runs.dart';
 import 'actions.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
@@ -18,6 +19,7 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
   final inputs = <Object?>[
     board,
     story,
+    board.runs.read,
     Theme.of(context),
     board.preferences.expandedStories.contains(story.id),
     model.foundIn(story).join(' '),
@@ -36,7 +38,7 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
     board.live,
     board.takesMoves,
     model.startUnavailable(story),
-    board.startHold(story)?.attention,
+    board.runs.startHold(story)?.attention,
     model.stopUnavailable(story),
   ];
   final built = model.cards[story.id];
@@ -60,11 +62,13 @@ class StoryCard extends StatelessWidget {
 
   Widget _reading() {
     final reading = story.issues.where((issue) => issue.state == 'Reading' || issue.state == 'Reworking');
-    final stopped = !board.attentionSeen(story) && story.issues.any((issue) => issue.readingStopped == true);
+    final stopped =
+        !board.runs.attentionSeen(story) && story.issues.any((issue) => board.runs.issueWork(issue.id).readingStopped);
     final lines = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final issue in reading) Text('reading ${issue.rounds ?? '?'} of ${issue.roundsMost ?? '?'}'),
+        for (final work in reading.map((issue) => board.runs.issueWork(issue.id)))
+          Text('reading ${work.rounds ?? '?'} of ${work.roundsMost ?? '?'}'),
         if (stopped) const Text('stopped in Reading - needs you'),
       ],
     );
@@ -130,7 +134,10 @@ class StoryCard extends StatelessWidget {
                       child: Text(work, style: theme.textTheme.bodySmall),
                     ),
                   if (story.issues.any(
-                    (issue) => issue.state == 'Reading' || issue.state == 'Reworking' || issue.readingStopped == true,
+                    (issue) =>
+                        issue.state == 'Reading' ||
+                        issue.state == 'Reworking' ||
+                        board.runs.issueWork(issue.id).readingStopped,
                   ))
                     _reading(),
                   if (model.raised(story)) _warning(),
@@ -178,6 +185,7 @@ class StoryCard extends StatelessWidget {
                           found.contains(issue.id) ? issue.id : null,
                           BoardIssueRow(
                             issue: issue,
+                            noRunHere: board.runs.issueWork(issue.id).noRunHere,
                             refusal: board.refusalOf('issue ${issue.id}'),
                             onOpen: () => model.settings.onIssue(story.id, issue.id),
                             menu: planningIssueMenu(board, issue),

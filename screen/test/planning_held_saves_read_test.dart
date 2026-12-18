@@ -8,6 +8,8 @@ import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 
+import 'package:porelo_planning/src/plans.dart';
+
 /// A planner whose stream tells held-save changes by `saves` events, as the planner's own does, and whose list read
 /// a test fails or holds.
 class _Planner extends MockPlanningSource {
@@ -381,8 +383,10 @@ void main() {
     await pumpEventQueue();
     expect(board.heldSavesReported, isTrue);
     final items =
-        board.stories.fold<int>(0, (sum, story) => sum + MachineBoards.attentionIssues(board, story).length) +
-        board.noStory.where((issue) => issue.needsYou == true || issue.readingStopped == true).length;
+        board.stories.fold<int>(0, (sum, story) => sum + board.runs.attentionIssues(story).length) +
+        board.noStory
+            .where((issue) => board.runs.issueWork(issue.id).needsYou || board.runs.issueWork(issue.id).readingStopped)
+            .length;
     expect(boards.needsCount(board), items + 2, reason: 'the items of its Needs-you rows and the two held saves');
   });
 }

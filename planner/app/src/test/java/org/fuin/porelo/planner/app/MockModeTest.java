@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -668,6 +669,26 @@ class MockModeTest {
                                 starts.at("/0/issues/0").asString()))
                 .as("a reviewer reading at the gate push the issue's work waits at")
                 .containsExactly("reviewer", "GIVES_POINTS", "foreign", "mock-author", "PJ58");
+        // The same run, wherever the window reads the work of the runs.
+        final JsonNode story =
+                json(call(runtime, "GET", "/projects/reviewed/stories/ST14/work", null))
+                        .get("work");
+        final JsonNode issue =
+                json(call(runtime, "GET", "/projects/reviewed/issues/PJ58/work", null)).get("work");
+        assertThat(issue.get("issue").asString()).as("the issue's work").isEqualTo("PJ58");
+        for (final JsonNode told :
+                List.of(
+                        json(call(runtime, "GET", "/projects/reviewed/work", null)),
+                        firstWork("reviewed"))) {
+            assertThat(told.at("/stories/0/story").asString()).as("the run").isEqualTo("ST14");
+            assertThat(told.at("/stories/0/work")).as("its work").isEqualTo(story);
+            assertThat(told.get("issues").valueStream().toList())
+                    .as("the issue's work beside it")
+                    .contains(issue);
+            assertThat(told.at("/installation/kind").asString())
+                    .as("the mock takes plans")
+                    .isEqualTo("READY");
+        }
 
         call(runtime, "POST", "/mock/reset", null);
         assertThat(
@@ -676,6 +697,24 @@ class MockModeTest {
                                 .isNull())
                 .as("no run after the reset")
                 .isTrue();
+    }
+
+    /** The first work event of a project's stream. */
+    private static JsonNode firstWork(final String project) throws Exception {
+        final HttpResponse<Stream<String>> stream =
+                PersonCalls.stream(
+                        RuntimeDirectories.read(runtime), "/projects/" + project + "/events");
+        try (Stream<String> lines = stream.body()) {
+            final CompletableFuture<String> data =
+                    CompletableFuture.supplyAsync(
+                            () ->
+                                    lines.dropWhile(line -> !line.equals("event:work"))
+                                            .filter(line -> line.startsWith("data:"))
+                                            .findFirst()
+                                            .orElseThrow()
+                                            .substring("data:".length()));
+            return JSON.readTree(data.get(20, TimeUnit.SECONDS));
+        }
     }
 
     @Test

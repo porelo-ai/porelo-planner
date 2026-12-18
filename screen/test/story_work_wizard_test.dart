@@ -290,7 +290,7 @@ void main() {
   // Prevents work started from a story card with no keys certified for it, so its agents stop at their first key.
   testWidgets('Start work from a story card asks for the latest end where the window certifies keys', (tester) async {
     final (_, board) = await _open(tester);
-    board.keys = PlanKeys(FakeKeyCertifier(), machineOf: (_, _) => 'laptop');
+    board.runs.keys = PlanKeys(FakeKeyCertifier(), machineOf: (_, _) => 'laptop');
     final wizards = _Wizards();
     late BuildContext context;
     await tester.pumpWidget(

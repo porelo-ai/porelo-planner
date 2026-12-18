@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans.dart';
 
 const _outside = 'Its state is none of the workflow\'s states, so no work starts on it.';
 const _twice = 'Its id names another item too, so it can be neither worked nor moved until one id is changed.';
@@ -117,10 +118,14 @@ void main() {
     () async {
       final board = await _board();
 
-      expect(board.startUnavailable(_of(board, 'S1')), 'the planner holds it: $_twice');
-      expect(board.startUnavailable(_of(board, 'S4')), isNull, reason: 'a missing priority holds nothing back');
-      expect(board.startUnavailable(_of(board, 'S5')), isNull);
-      expect(board.startUnavailable(_of(board, 'S7')), isNull, reason: 'a story waiting for review is started anew');
+      expect(board.runs.startUnavailable(_of(board, 'S1')), 'the planner holds it: $_twice');
+      expect(board.runs.startUnavailable(_of(board, 'S4')), isNull, reason: 'a missing priority holds nothing back');
+      expect(board.runs.startUnavailable(_of(board, 'S5')), isNull);
+      expect(
+        board.runs.startUnavailable(_of(board, 'S7')),
+        isNull,
+        reason: 'a story waiting for review is started anew',
+      );
     },
   );
 

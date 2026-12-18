@@ -173,7 +173,6 @@
     "labels" : [ "usability" ],
     "link" : "https://example.org/stories/ST294",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "dde996310e935dcabdcab795d13b084d98bc32a3dda02994f15f47ef250b9c2f",
@@ -202,11 +201,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/PJ74",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "7cf53e1b010460ccc0c85eee673d46fbda290dcbac6e32a28bbe12498ee74875",
@@ -224,11 +218,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/FC03",
       "worker" : "MANUAL",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "86795b2d5ff41f9419979cbfd31d4bf7cb2107412f6a5254cbbb2c847b8be319",
@@ -246,11 +235,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/FC09",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "a32f1d4884e468e20d03fbf38cc3fa70cc078b84768ce42f0bdd90daa13fed17",
@@ -268,11 +252,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/FC10",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "2168bb4d5e1049d47bbcd16929d0bd5fe7f0c11ae96c5f3278ac50ab95f159f3",
@@ -290,11 +269,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/FC11",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "9a17880d9f16ec5690845709b85cd894360336442e55477619381b283f077e05",
@@ -312,14 +286,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/FC13",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ {
       "kind" : "IssueBehindStory",
       "text" : "Its issues FC03, FC09, FC10, FC11 and FC13 stand before its state Backlog.",
@@ -339,7 +307,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST21",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "e306d5ef0d00fa1fe68084db1cee0c1cffe68023e240c6735116ca67c0f15a40",
@@ -353,7 +320,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST11",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "e1d9b514f7748fd0c492304c29340b598fd6d193248c69cfbaa7e3a4e111cb7b",
@@ -367,7 +333,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST13",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "e64494edb51e6ca48da648f02b5babea89bab95ba9bcbb1c0f932e7b8b7587ca",
@@ -381,7 +346,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST28",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "eccad49bdd93980a574da19fed2c69bd3b529e0369aac00d711643c80c30aa0e",
@@ -395,7 +359,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST87",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "7bc96bc34da8f5004481241eda5033770926219761ff28fe0307e810ce984a78",
@@ -409,7 +372,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST182",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "e5ae78a097857898e4e870939be82a291e581e67a137a5b3114367b1a7eb92ba",
@@ -423,7 +385,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST114",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "d333c8c3703dd5a30e71bc5480172ecab132bc7a53ab3f3b6c77f69f10b0998b",
@@ -437,7 +398,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST111",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "3881381ac0a582a09145aefbea80d02957972b47a0d32bad634719a9814c4115",
@@ -451,7 +411,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST144",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "eebd1e282b00e675cafdf565e52e2f0bbf3ea142397f962a3689a63567d5afe9",
@@ -480,14 +439,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/PJ58",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "f8fec52bad43eaf703430f7baef1ca73bdfd9652e2f03c6eed19e5d2a0c5f2be",
@@ -501,7 +454,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST39",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "29529e76e9ab7e6b42d8767a8c95bc5f29afe63fb5a36a5222ef8dc8b6f57406",
@@ -515,7 +467,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST35",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "49fec4104a4fec51bfdba9df424c4d7b9ae55e90ebdf110451457ca1c7f2f02c",
@@ -544,14 +495,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/SI05",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "2567bbe20ac509980845a5baed24d9a9101e68891fc36cde12dd75681dd7a009",
@@ -565,7 +510,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST106",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "5c06b55fea8284bdeb9132aeddc4f4ea5375f1ca84626f85da4bf573cccf8119",
@@ -579,7 +523,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST198",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "d62bf863af41cf1c689ee11482359786b63223ff9af15cf881d4cbdeaa9613b8",
@@ -608,11 +551,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B540",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "bd77cf9e402e25b230ea812936c73fd115b94bffaa27180fe13dab03c3bcc2ed",
@@ -630,11 +568,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B541",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "a88491544f27ab0e227f6887c094b6872868bca5f20b770e8ad3e245e1d3d7fc",
@@ -652,11 +585,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B542",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "ea150284ff89b5eac27886a37f65d68951956e9b88e44c675a666e7341d7f85b",
@@ -674,11 +602,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B543",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "18a56ccae2e5a137b56927aea2db09b96fcec94cae678340b7ef0df73c1812c5",
@@ -696,11 +619,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B544",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "a496692d7afaaf29804e05bab9555d13ca3aec7390514c48e80c5ef8db0d3d43",
@@ -718,11 +636,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B545",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "d6e62c7516731e20621d2fb3264a8a5c570c669384e4fb67e37a9e857e593d4f",
@@ -740,11 +653,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B546",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "f7d537ed0a61f16afd5e97b5ee4e5d95318b72778cb9d4ac92ddf125a346de2a",
@@ -762,11 +670,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B547",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "156929be7451201e5416e00d56b5663cd410ee8680554c91c32fc15d18d61748",
@@ -784,11 +687,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B548",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "3dad8990593c2401b9d51343c9e27d8b411e3b74c9f23dfd76df11e099b9f820",
@@ -806,11 +704,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B549",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "aad05eb83ec4b76a6c0f1459fb06407c3ed201e15bafbafb05a32d0b8c4901d2",
@@ -828,11 +721,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B550",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "1168076d7b6db1a29114ca604dbe4f1b1093f1454839f213e20ab59254e92514",
@@ -850,11 +738,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B551",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "c4531aff2d4cbe65cd02b85ebf6bec9fc1da69088634dafa4ddb86fe47695c6f",
@@ -872,11 +755,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B552",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "5879e61f3c18bac68d24226c9790b469a17bc8c93737e97765bad4b5374e3878",
@@ -894,11 +772,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO156",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "cb0f3fb9eea09a9ddc1eff988031a29613cbda7aeeb70dacab6565029892b07c",
@@ -916,11 +789,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO157",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "7d911c4042e56667bb23ac1c83d5818e5c5883657e5548c91bcb98eac85ee82d",
@@ -938,14 +806,8 @@
       "parent" : "B540",
       "link" : "https://example.org/issues/B540.1",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ {
       "kind" : "IssueBehindStory",
       "text" : "Its issues B542, B543, B544, B545, B546, B547, B548, B549, B550, B551, B552, HO156, HO157 and B540.1 stand before its state Implementing.",
@@ -980,11 +842,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B553",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "4786804160638dd279f75baae103a0b9ba8f394a67099d30e78a54a00855dc32",
@@ -1002,11 +859,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B554",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "a45b11103902921b0439579c689d8eda3a6abe5e3b3f22c6c057fb341fee900d",
@@ -1024,11 +876,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/F444",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "4a52bb02f83a372b647e4e66e6cd6a586edd903d824a1a1895a11fd51b5179e5",
@@ -1046,11 +893,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/F445",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "6ee8438ff43ae0cbabfde44a1fdad8f5e0e6f1cdba6b70053d008f920aa72349",
@@ -1068,11 +910,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO158",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "ee9265adbe9eecc1ba3690bd8a3ccc69de3893875759dd56f242e13b85681c34",
@@ -1090,11 +927,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/MX89",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "2f82dbc5cb6dfaed54c8488ee8384cec0aa6a7d28f0b582dcdc6b60e3c42dc4e",
@@ -1112,11 +944,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/MX90",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "48556a36d037df05edde104e26e3e5637909ccce77adfda1589f07246edbe9c3",
@@ -1134,14 +961,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/MX91",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "71548c985ad17166b43d562079a203e6846f4521a9dfe5098bb81e840c7b9829",
@@ -1155,7 +976,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST293",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "4add71c0aa5b163c6a165b5fe2056b76d302bd6dd1a156f2a29df53a71bbec2b",
@@ -1184,11 +1004,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/MX24",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "a6682307bad497519ab445e3491db9c9b28c5708f186e44d68b5f756a78aa028",
@@ -1206,11 +1021,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/MX36",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "6f5e1f9b94625c34c17d536cee3192b75a9c8c0141140ac1209140daa5e72154",
@@ -1228,11 +1038,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/MX39",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "eeb359e463d6fff6075116a8bc26234d9e1c7eb257ccebe489135641b1bc77c6",
@@ -1250,11 +1055,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO07",
       "worker" : "MANUAL",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "d2b9665979104b75849951534a8329598009b084adf0c15e400276828def4b95",
@@ -1272,14 +1072,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/B231",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "0719f74e1719a53cede10baa76e8a6480dbe6166b4582228bc12a3e316b2994b",
@@ -1293,7 +1087,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST6",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "1439549871cd646c87481fcb59a3a474a13c023c9e2db2946f5e1b96270633be",
@@ -1322,14 +1115,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/IJ14",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "d150be8e32240d52e560be01783ea27532b591f8b12db967557e1a256f6b82b4",
@@ -1358,11 +1145,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT35",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "67176fc6f77fa51938d781957768ce744537e1c9ee87c9a0992a8e492669e97f",
@@ -1380,11 +1162,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT36",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "2ba69e40e79b37adf779386a3b0c09911d6c247ebb0d8443e2d992d4f3f5e02c",
@@ -1402,11 +1179,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT38",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "341588e9715713c05e6403aa4a8609c8c253fe5fd6dd1e5de595789cd4ed6947",
@@ -1424,11 +1196,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT43",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "e78db303776655518b7c808a55f8bb4834c2956547f273b6a482771e99fde055",
@@ -1446,11 +1213,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT44",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "c282afc60ad996d8a25895e5468fde5b52977f12abe34974eb9f25e0e6e5557b",
@@ -1468,11 +1230,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT45",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "2dce5c5ddaa5b341dfb9193de7b5fd08bb4bc2cfbd9829e40d39baf0067d429c",
@@ -1490,14 +1247,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT46",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "a89e06cd21d96028c5b7aba223c87f41cf9810d51868606be294fcd634ce46a9",
@@ -1526,11 +1277,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/PI43",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "899d14d85a2c075e19e9dce126e6a8107214f608ff4e9eb4decf95f344805892",
@@ -1548,11 +1294,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/OM44",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "88110544c71520715d48f06362f68597e12a3808f0141620e416cb872f6bc309",
@@ -1570,11 +1311,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/CC45",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "dbfd56f83a035a2a3ccc2e11fc20078ced12d5ef4527f07bbc7e293c16fddf77",
@@ -1592,11 +1328,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/PI39",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "89cd4c330cc1b57d0f2361c28a2203f03dfab2535d140c101f1706b57a75737f",
@@ -1614,11 +1345,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/OM36",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "46e19f5f2bd8d48d44413df0ada90f35d44ff907cd1c5babb4697333408977a7",
@@ -1636,14 +1362,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/CC39",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "86fcd443488d17fe5541afd5e1eab1e9581c0fca82b04350c8ff21ae10e0fefc",
@@ -1672,14 +1392,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/PJ106",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : true,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "6544b828d0d9ffafb7464a434236007934a23b657009804da736c905da6e5637",
@@ -1693,7 +1407,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST127",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "0b10a0d172e041e71367e70189682fd01707e921c081ca669bcd54302b048725",
@@ -1722,11 +1435,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT42",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "69dedf59554867f62c26483412b4a1c8759c62cc42a9795bd74d2ae5530de7ef",
@@ -1744,11 +1452,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT39",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "3387effdf81468ba63da3975fd5be5372c93a088c7ffa5dad47803d0c5177bd6",
@@ -1766,11 +1469,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO52",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "2a3014125e63c6122873dd3191956964987a123db0256c2fafe567ef668aa59e",
@@ -1788,11 +1486,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/SL36",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "758badc13f873d61c760ee648e53a1db021dd60bc703dcdb75736f062f5484dd",
@@ -1810,11 +1503,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT40",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "34a9f82bd9f4ec5bebd0342e99fce0ca589300af816a069d67a9dddfc68bc75b",
@@ -1832,11 +1520,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT41",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "2d028b34db72cce085e7d2fa373c3da6fd216502e5d2391d578904f436c88133",
@@ -1854,14 +1537,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO53",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "b896e53ae2aec4e9637469621bb1cf8e102a2713568af322bb00249a484ad175",
@@ -1890,14 +1567,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/SL35",
       "worker" : "MANUAL",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "e380b60cdf3ad991e604a66e332c61789c5844546cdf2dc084a93b3815d08538",
@@ -1926,14 +1597,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/B306",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "d42f7b97ed466c1d42a04c3d73f835caa67d75d1e81f3f8060d785274aad5442",
@@ -1962,11 +1627,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/HO12",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "f38a243823ee5b46cf9d502f3aecb838542f1387745bec6d45511c3f074a37b6",
@@ -1984,11 +1644,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT24",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "4da0760002e0b2c1a8195fcd31b6f600a8ce1035eada8aa43c103df4a0fc2815",
@@ -2006,14 +1661,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/BT25",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "b4ab7e482dc584395dbcbed7ce066eb7f3aee78422aeeff99b35759b442dec33",
@@ -2042,11 +1691,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/SL37",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "3db11229fe7d8ce0cdb920ad08acf9a6238ca2fe0247928dca961d0e52010c0f",
@@ -2064,14 +1708,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/SL38",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "899c3a4f8c3f68afb2d19b3bfb689bb7e4cf58c16d556d795881439f76fe73ee",
@@ -2085,7 +1723,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST264",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "c5de5ccc3152dd6b307050da3e48f6acf60dbd49b5faf5d60a21deb50d57c6d8",
@@ -2099,7 +1736,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST268",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "99a7131f410cd0919cd3a97cef1c077b450d5404b9c2ae6a2d17b704e26d9745",
@@ -2128,11 +1764,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/PJ62",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "9bf24a6a8d885b039f9c69b5af744205ade457e46740a7e39ea410d481345631",
@@ -2150,14 +1781,8 @@
       "parent" : null,
       "link" : "https://example.org/issues/GH18",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "100f47084488b6cc6c1ab4a8d5f2227ac0f6b9f3b87a7779d390ff1dd7c0025a",
@@ -2186,11 +1811,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B870",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "StateOutsideWorkflow",
         "text" : "Its state is none of the workflow's states, so no work starts on it.",
@@ -2216,11 +1836,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B871",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "UnknownPriority",
         "text" : "Its priority is none the planner knows, so it is sorted as Medium.",
@@ -2244,11 +1859,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B872",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "IdTwice",
         "text" : "Its id names another item too, so it can be neither worked nor moved until one id is changed by hand; it is kept in issues/B872-An-issue-whose-id-stands-twice.md of porelo and issues/B872-The-other-issue-whose-id-stands-twice.md of porelo-host.",
@@ -2272,11 +1882,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B872",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "IdTwice",
         "text" : "Its id names another item too, so it can be neither worked nor moved until one id is changed by hand; it is kept in issues/B872-An-issue-whose-id-stands-twice.md of porelo and issues/B872-The-other-issue-whose-id-stands-twice.md of porelo-host.",
@@ -2300,11 +1905,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B873",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "ParentOutsideProject",
         "text" : "Its parent is outside the project and is not shown.",
@@ -2328,11 +1928,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B874",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "BlockerOutsideProject",
         "text" : "An issue it waits on is outside the project and is not shown.",
@@ -2356,11 +1951,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B875",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "WrongParent",
         "text" : "It stands under another parent than its id names.",
@@ -2384,11 +1974,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B876",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "BodyNotSectioned",
         "text" : "Its text has no sections the planner can read; it is shown as it stands.",
@@ -2412,11 +1997,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B877",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "StoryOutsideOwnRepository",
         "text" : "It is marked a story outside the repository that holds the stories, so it is shown as an issue and no work starts on it.",
@@ -2440,11 +2020,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B878",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "ParentInOtherRepository",
         "text" : "Its parent is in another repository, so it is shown without its parent.",
@@ -2468,11 +2043,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B879",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "BlockedByStory",
         "text" : "It is blocked by a story, which only an issue can block, so it is shown without that blocker.",
@@ -2496,11 +2066,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B880",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "ParentCircle",
         "text" : "Its parents lead back to it, so it is shown without its parent.",
@@ -2524,11 +2089,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B881",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "SubIssueOfSubIssue",
         "text" : "Its parent is a sub-issue itself, which the board cannot hold, so it is shown without its parent.",
@@ -2552,11 +2112,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B882",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "PastOnePage",
         "text" : "It has more sub-issues, blockers, labels or field values than one page carries, so it is shown as far as it was read.",
@@ -2580,11 +2135,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B883",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "DependsOnUnplaced",
         "text" : "An issue it stands under or waits on is not placed on the board, so it is shown without that link.",
@@ -2608,11 +2158,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B884",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "BodyTooLong",
         "text" : "Its text is longer than GitHub takes, so it is shown without it.",
@@ -2636,11 +2181,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B885",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "UnknownSize",
         "text" : "Its size is none the planner knows, so it is shown without one.",
@@ -2664,11 +2204,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B886",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "UnreadableNumber",
         "text" : "Its field Minutes holds no number in the range the planner reads, so the board counts it as none and saves no stage over it.",
@@ -2692,11 +2227,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B887",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "9026dcc0ff3c19b47d04b62eeaaa3451361530181e591e9238f5d0410b434781",
@@ -2714,11 +2244,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B888",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "e9386bc583ba054ac0f0ba277c6dd05ed223dbcfabe0e881c2d13fba724b6311",
@@ -2736,11 +2261,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B889",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "UnknownWorker",
         "text" : "Its worker is none the planner knows, so no work starts on it until one it knows is set.",
@@ -2764,11 +2284,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B890",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "UnknownRisk",
         "text" : "Its risk is none the planner knows, so no work starts on it until one it knows is set.",
@@ -2792,11 +2307,6 @@
       "parent" : "B889",
       "link" : "https://example.org/issues/B889.1",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ ]
     }, {
       "version" : "4a6a425abcf95fe100a0ee5bb3a49f65f957c853f31447438f5627dff643cfca",
@@ -2814,11 +2324,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B891",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "ClosedUnderOpenState",
         "text" : "It is closed on the tracker while its state is an open one, so no work starts on it; a move into a closed state, or into its own state to reopen it, sets it right.",
@@ -2842,11 +2347,6 @@
       "parent" : null,
       "link" : "https://example.org/issues/B892",
       "worker" : "AGENT",
-      "atWork" : false,
-      "needsYou" : false,
-      "readingStopped" : false,
-      "noRunHere" : false,
-      "attention" : "NONE",
       "warnings" : [ {
         "kind" : "OpenUnderClosedState",
         "text" : "It is open on the tracker while its state is a closed one, so it counts as done; a move into an open state, or into its own state to close it, sets it right.",
@@ -2855,7 +2355,6 @@
         "correction" : null
       } ]
     } ],
-    "work" : null,
     "warnings" : [ ]
   }, {
     "version" : "91e9f938cf4f3fbeb6d9f021e908eb8f4c4d9bf5618fe86973431b0322bd1a9c",
@@ -2869,7 +2368,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST297",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ {
       "kind" : "NoState",
       "text" : "No state can be told for it: it states none, and its issues give none.",
@@ -2889,7 +2387,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST298",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ {
       "kind" : "IssueOutsideProject",
       "text" : "It names an issue that is no issue of the project's repositories, which is not shown; it is set right by hand in stories/ST298-A-story-naming-an-issue-outside-the-project.md of porelo-project.",
@@ -2909,7 +2406,6 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST299",
     "issues" : [ ],
-    "work" : null,
     "warnings" : [ {
       "kind" : "StoryUnderIssue",
       "text" : "It stands under an issue, which a story never does, so it is shown without it.",
@@ -2953,14 +2449,6 @@
     "parent" : null,
     "link" : "https://example.org/issues/B900",
     "worker" : "AGENT",
-    "atWork" : false,
-    "needsYou" : false,
-    "readingStopped" : false,
-    "noRunHere" : false,
-    "attention" : "NONE",
     "warnings" : [ ]
-  } ],
-  "installation" : {
-    "kind" : "READY"
-  }
+  } ]
 }

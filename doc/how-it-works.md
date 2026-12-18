@@ -30,7 +30,8 @@ window leads to the machine's Installation entry. A homeserver still being insta
 settings, counts as not installed. While it is being removed, plans are read, drafts change and what runs goes on, but
 no draft is released: each release asks Porelo anew, and one refused as `HomeserverBeingRemoved` changes nothing. While
 Porelo cannot say whether it is installed, a plan route and a new run of a plan are refused as `InstallationUnreadable`
-with the reason, and the board still reads and moves. The workflow and the board carry the installation for the window.
+with the reason, and the board still reads and moves. The stream's `work` events and `getProjectWork` carry the
+installation for the window.
 The planner asks Porelo once, then serves its last answer and asks again beside the work once that answer is a few
 seconds old, so no write waits on Porelo; a plan route such an old answer would refuse asks first, so plans are there
 with the first look after the homeserver is. The mock mode always has it.
@@ -389,7 +390,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   by a placement. An offer the person pressed for, one of work at its gate (a reading or a rework), one of a group
   the plan counts done and one the planner does not start are not held back. With no running plan every offer
   starts as it waits. An order whose groups all wait answers no task, which is no refusal: `orderStoryWork` lists
-  them in `held`, an offer the plan has not placed yet among them, and the board's `getProjectWork` lists each held
+  them in `held`, an offer the plan has not placed yet among them, and the project's `getProjectWork` lists each held
   group on its run. A story's work names in `groups` each group the running plan places of it, with its lane, the
   names of its sub-agents as the order chose them for that repository, and the reason of one that waits.
 - **An offer's issues are taken on the board before its Start**, so where the planners of two persons carry one

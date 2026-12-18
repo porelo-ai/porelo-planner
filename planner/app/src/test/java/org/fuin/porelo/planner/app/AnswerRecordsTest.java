@@ -114,7 +114,7 @@ class AnswerRecordsTest {
                 .as("the required, not nullable fields tried")
                 .contains(
                         "Health.status",
-                        "Issue.attention",
+                        "IssueWork.attention",
                         "PlanWork.run",
                         "Landing.commit",
                         "BoardDelta.frame",
@@ -168,8 +168,8 @@ class AnswerRecordsTest {
         assertThat(leftOut)
                 .as("the optional fields left out when null")
                 .contains(
-                        "Issue.rounds",
-                        "Issue.findings",
+                        "IssueWork.rounds",
+                        "IssueWork.findings",
                         "IssueDetail.whatMustBeTrue",
                         "Finding.line",
                         "PlanningStartTask.repository",
@@ -181,7 +181,6 @@ class AnswerRecordsTest {
                 .as("the required fields written as null when null")
                 .contains(
                         "Story.closedAt",
-                        "Story.work",
                         "Issue.parent",
                         "PlanWorkTask.ended",
                         "StoryWorkReply.work",
@@ -220,7 +219,7 @@ class AnswerRecordsTest {
                         "State.kind",
                         "WorkRule.per",
                         "Issue.worker",
-                        "Issue.attention",
+                        "IssueWork.attention",
                         "PlanningStartTask.kind",
                         "Finding.severity",
                         "TaskEnded.outcome",

@@ -1,3 +1,5 @@
+import '../board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -22,13 +24,13 @@ Future<void> openPlanningStart(
   required List<String> unavailableMachines,
   List<String>? issues,
 }) async {
-  if (board.startUnavailable(story) != null) return;
+  if (board.runs.startUnavailable(story) != null) return;
   final work = StoryWork(
     board,
     story,
     target.name,
     press: press,
-    keys: board.keys,
+    keys: board.runs.keys,
     agentChoices: agents,
     machines: machines,
     unavailableMachines: unavailableMachines,

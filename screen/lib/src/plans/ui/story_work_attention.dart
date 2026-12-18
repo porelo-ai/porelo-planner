@@ -1,9 +1,11 @@
+import '../work_models.dart';
+import '../board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../shared/hooks.dart';
-import '../../board/board_models.dart';
 import '../run_models.dart';
 import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
@@ -191,11 +193,16 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                   multiline: false,
                 ),
               ),
-              if (row.board.workOf(row.story)?.issues.where((item) => item.issue == issue.id).firstOrNull?.startRefusal
+              if (row.board.runs
+                      .workOf(row.story)
+                      ?.issues
+                      .where((item) => item.issue == issue.id)
+                      .firstOrNull
+                      ?.startRefusal
                   case final refusal?)
                 Text(planningStartRefusalWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
               if (row.reason == 'NO_CERTIFIED_KEY' && !widget.resolved)
-                if (row.board.workOf(row.story)?.run case final run?)
+                if (row.board.runs.workOf(row.story)?.run case final run?)
                   PlanCertifyMore(board: row.board, run: run, minutes: storyMinutesLeft(row.story)),
               if (widget.onPutAway case final putAway? when !widget.resolved)
                 if (row.putAwayOn(widget.machine) case final kept?)
@@ -259,7 +266,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// The issue whose task end the row shows: an open row's issue, unless its reading stopped other than by a
   /// reader's end; null where the row shows none.
-  BoardIssue? get _taskEndIssue {
+  AttentionIssue? get _taskEndIssue {
     final issue = widget.row.issue;
     if (issue == null || widget.resolved) return null;
     return issue.readingStopped != true || _readerEnds.contains(widget.row.reason) ? issue : null;
@@ -275,14 +282,14 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// The task whose end raised the row's reason for [issue], how the window opens it, and why it cannot; the task is
   /// null where none can be told.
-  (RunTask?, PlanningTaskChanges?, String?) _raising(BoardIssue issue) {
+  (RunTask?, PlanningTaskChanges?, String?) _raising(AttentionIssue issue) {
     final row = widget.row;
     final reason = row.reason;
     final task = planningTaskEndReasons.contains(reason)
-        ? planningRaisingTask(row.board.workOf(row.story), issue.id, reason)
+        ? planningRaisingTask(row.board.runs.workOf(row.story), issue.id, reason)
         : null;
     if (task == null) return (null, null, null);
-    final changes = widget.taskChanges ?? row.board.taskChanges;
+    final changes = widget.taskChanges ?? row.board.runs.taskChanges;
     final unavailable = row.board.isDisposed
         ? 'this source is no longer watched'
         : changes == null
@@ -292,7 +299,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The task end that raised the issue, opened in the window, or the reason in words where it cannot be.
-  Widget _taskEnd(BoardIssue issue) {
+  Widget _taskEnd(AttentionIssue issue) {
     final row = widget.row;
     final words = _reasonWords(row.reason);
     final (task, changes, unavailable) = _raising(issue);
@@ -315,7 +322,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// What answers the row's reason: start again, stop, move on or go to the reading's done state, each with why
   /// it cannot be done where it cannot.
-  Widget _answers(BuildContext context, BoardIssue issue) {
+  Widget _answers(BuildContext context, AttentionIssue issue) {
     final row = widget.row;
     final reason = row.reason;
     final actions = <(String, BoardAction)>[
@@ -354,11 +361,11 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The row's own Start, passing over its reason as the row shows it.
-  BoardAction _start(BuildContext context, BoardIssue issue) {
+  BoardAction _start(BuildContext context, AttentionIssue issue) {
     final row = widget.row;
     final board = row.board;
-    final hooks = board.startHooks;
-    final run = board.workOf(row.story)?.run;
+    final hooks = board.runs.startHooks;
+    final run = board.runs.workOf(row.story)?.run;
     final story = board.stories.where((each) => each.id == row.story.id).firstOrNull;
     final target = board.state(issue.state)?.kind == 'WORKING'
         ? board.state(issue.state)
@@ -382,7 +389,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           ? 'the planner did not say whether an ended task left commits unpushed'
           : left > 0
           ? 'an ended task left $left unpushed commit${left == 1 ? '' : 's'}, which only it can push'
-          : board.startUnavailable(story, passOver: passOver),
+          : board.runs.startUnavailable(story, passOver: passOver),
       run: () async {
         final given = hooks!;
         final work = StoryWork(
@@ -390,7 +397,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           story!,
           target!.name,
           press: given.press,
-          keys: board.keys,
+          keys: board.runs.keys,
           agentChoices: given.agents,
           machines: given.machines(board),
           unavailableMachines: given.unavailableMachines(board),
@@ -410,7 +417,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   /// since a stop renames a failure; null where one of those tasks did not say.
   int? _unpushedLeft() {
     final row = widget.row;
-    final work = row.board.workOf(row.story);
+    final work = row.board.runs.workOf(row.story);
     if (work == null) return 0;
     var left = 0;
     for (final item in work.issues) {
@@ -425,8 +432,8 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The commits the last ended task of the row's issue left unpushed, or null where it did not say.
-  int? _issueUnpushed(BoardIssue issue) {
-    final work = widget.row.board.workOf(widget.row.story);
+  int? _issueUnpushed(AttentionIssue issue) {
+    final work = widget.row.board.runs.workOf(widget.row.story);
     return work == null ? null : _lastEnded(work, issue.id)?.unpushed;
   }
 
@@ -435,16 +442,16 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
       work.tasks.reversed.where((task) => task.issues.contains(issue) && task.ended != null).firstOrNull?.ended;
 
   /// Stops the row's run, once the person confirms it.
-  BoardAction _stop(BuildContext context, BoardIssue issue) {
+  BoardAction _stop(BuildContext context, AttentionIssue issue) {
     final row = widget.row;
     final board = row.board;
     return BoardAction(
       id: 'story-work.stop/${issue.id}',
       label: 'Stop work',
-      unavailable: board.isDisposed ? 'this source is no longer watched' : board.stopUnavailable(row.story),
+      unavailable: board.isDisposed ? 'this source is no longer watched' : board.runs.stopUnavailable(row.story),
       run: () async {
         final revision = board.snapshot?.revision;
-        final run = board.workOf(row.story)?.run;
+        final run = board.runs.workOf(row.story)?.run;
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
@@ -461,7 +468,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           ),
         );
         if (!mounted || confirmed != true || revision == null) return;
-        await board.stopWork(
+        await board.runs.stopWork(
           row.story.id,
           run: run,
           revision: revision,
@@ -474,14 +481,14 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// Stages the issue's move to the done state of the rule it stands under and opens its story, where the person
   /// saves it.
-  BoardAction _onward(BoardIssue issue, String verb) {
+  BoardAction _onward(AttentionIssue issue, String verb) {
     final row = widget.row;
     final board = row.board;
     final done = (board.snapshot?.work ?? const <WorkRule>[])
         .where((rule) => rule.state == issue.state)
         .firstOrNull
         ?.done;
-    final move = done == null || done.isEmpty ? null : movePlanningIssueAction(board, issue, done);
+    final move = done == null || done.isEmpty ? null : movePlanningIssueAction(board, issue.id, issue.state, done);
     return BoardAction(
       id: 'story-work.onward/${issue.id}',
       label: done == null || done.isEmpty ? verb : planningShown('$verb $done', multiline: false),
@@ -539,7 +546,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     return switch (row.reason) {
       'INVALID_FINDINGS' || 'FAILED' || 'BLOCKED' => true,
       'NEXT_STEP_UNAVAILABLE' =>
-        row.board
+        row.board.runs
                 .workOf(row.story)
                 ?.issues
                 .where((item) => item.issue == row.issue?.id)

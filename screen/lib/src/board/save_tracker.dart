@@ -401,7 +401,10 @@ extension SaveTracker on ProjectBoard {
     try {
       final reply = await source.saveMoves(name, [move], preview.targets, digest: preview.digest, confirm: confirmed);
       shown?.sending = false;
-      if (reply.stopped.isNotEmpty) await _endStopped(source, name, reply.stopped);
+      // The planner stops the runs' tasks itself.
+      for (final each in reply.stopped) {
+        runs.runOf(each.story).cancel();
+      }
       if (!_sameBoard(source, name)) return;
       final save = reply.save;
       if (save == null) {

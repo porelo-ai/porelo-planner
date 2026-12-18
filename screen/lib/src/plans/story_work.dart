@@ -1,3 +1,6 @@
+import 'work_models.dart';
+import 'board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -419,7 +422,7 @@ class StoryWork extends ChangeNotifier {
       tasks.isEmpty &&
       proposal != null &&
       proposal!.repositories.isNotEmpty &&
-      board.startUnavailable(story, passOver: passOver) == null &&
+      board.runs.startUnavailable(story, passOver: passOver) == null &&
       proposal!.modes.contains(mode) &&
       ['UNATTENDED', 'AGENT'].contains(mode) &&
       repositories.length == proposal!.repositories.length &&
@@ -754,12 +757,12 @@ class StoryWork extends ChangeNotifier {
           if (each.value.isNotEmpty) each.key: _rounds(each.value)!,
       },
       issues: issues,
-      replaces: origin.workOf(story)?.run,
+      replaces: origin.runs.workOf(story)?.run,
       passOver: passOver,
       findings: needsFindings ? findings.trim() : null,
     );
     Object? token;
-    final run = origin.runOf(id);
+    final run = origin.runs.runOf(id);
     final epoch = run.epoch;
     bool owned() =>
         run.epoch == epoch &&
@@ -775,8 +778,8 @@ class StoryWork extends ChangeNotifier {
         owned() &&
         revision == asked &&
         current &&
-        origin.startUnavailable(story, ownStart: token, passOver: passOver) == null;
-    token = origin.beginStoryStart(story, passOver: passOver);
+        origin.runs.startUnavailable(story, ownStart: token, passOver: passOver) == null;
+    token = origin.runs.beginStoryStart(story, passOver: passOver);
     if (token == null) return false;
     busy = true;
     starting = true;
@@ -797,7 +800,7 @@ class StoryWork extends ChangeNotifier {
       // An order for a board that moved on is not shown, so the form stays open to choose again.
       if (!taken()) return false;
       handed = true;
-      origin.endStoryStart(source, name, id, token, accepted: true);
+      origin.runs.endStoryStart(source, name, id, token, accepted: true);
       // The keys are certified for the plan the planner took, whether the form closed meanwhile or not.
       if (until case final end? when keys != null) {
         keys!.released(
@@ -816,7 +819,7 @@ class StoryWork extends ChangeNotifier {
         tasks = started;
         _changed();
       }
-      origin.noteStartWaits(id, [for (final task in started) task.start]);
+      origin.runs.noteStartWaits(id, [for (final task in started) task.start]);
       await _pressWaiting(origin, source, name, id, run, epoch, started);
       return true;
     } catch (error) {
@@ -832,7 +835,7 @@ class StoryWork extends ChangeNotifier {
       }
       return false;
     } finally {
-      if (!handed) origin.endStoryStart(source, name, id, token, accepted: false);
+      if (!handed) origin.runs.endStoryStart(source, name, id, token, accepted: false);
       if (!_disposed && generation == _generation) {
         starting = false;
         busy = false;
@@ -864,7 +867,7 @@ class StoryWork extends ChangeNotifier {
         try {
           await press(source, name, id, task.order);
         } catch (error) {
-          if (standing()) origin.reportStartProblem(id, error, again: certify);
+          if (standing()) origin.runs.reportStartProblem(id, error, again: certify);
         }
       }
 
@@ -909,7 +912,7 @@ class PlanningAttention {
   final BoardStory story;
 
   /// The issue whose reading stopped, when this row is a reading decision.
-  final BoardIssue? issue;
+  final AttentionIssue? issue;
 
   /// The machine’s reported reason and instant for an ended story run.
   final WorkEnded? ended;
@@ -1119,9 +1122,12 @@ class ReadingDecision extends ChangeNotifier {
       row.board.stories.any(
         (story) =>
             story.id == row.story.id &&
-            MachineBoards.attentionIssues(row.board, story).any(
-              (issue) => issue.id == row.issue?.id && issue.readingStopped == true && issue.rounds == row.issue?.rounds,
-            ),
+            row.board.runs
+                .attentionIssues(story)
+                .any(
+                  (issue) =>
+                      issue.id == row.issue?.id && issue.readingStopped == true && issue.rounds == row.issue?.rounds,
+                ),
       );
 
   /// Why the decision cannot run, retained beside the disabled choices.
@@ -1149,7 +1155,7 @@ class ReadingDecision extends ChangeNotifier {
       problem == null &&
       detail?.findingsReported == true &&
       detail?.revision == revision &&
-      detail?.issue.id == row.issue?.id &&
+      detail?.issue.issue == row.issue?.id &&
       detail?.issue.readingStopped == true &&
       detail?.issue.rounds == row.issue?.rounds &&
       !busy &&
@@ -1173,7 +1179,7 @@ class ReadingDecision extends ChangeNotifier {
       if (valid()) {
         if (answer.findingsReported &&
             answer.revision == revision &&
-            answer.issue.id == row.issue!.id &&
+            answer.issue.issue == row.issue!.id &&
             answer.issue.readingStopped == true &&
             answer.issue.rounds == row.issue!.rounds) {
           detail = answer;
@@ -1188,7 +1194,7 @@ class ReadingDecision extends ChangeNotifier {
         if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
           row.board.unavailableActions['ResolveIssueReading'] = problem!;
         }
-        if (planningRefused(error, 'SaveRefused')) row.board.runOf(row.story.id).cancel();
+        if (planningRefused(error, 'SaveRefused')) row.board.runs.runOf(row.story.id).cancel();
         if ([
           'ItemChanged',
           'BasisIncomplete',
@@ -1242,7 +1248,7 @@ class ReadingDecision extends ChangeNotifier {
     problem = null;
     _changed();
     _resolving = true;
-    final run = row.board.runOf(row.story.id);
+    final run = row.board.runs.runOf(row.story.id);
     try {
       final answer = await backend.resolveIssueReading(
         project,
@@ -1267,7 +1273,7 @@ class ReadingDecision extends ChangeNotifier {
         if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
           row.board.unavailableActions['ResolveIssueReading'] = problem!;
         }
-        if (planningRefused(error, 'SaveRefused')) row.board.runOf(row.story.id).cancel();
+        if (planningRefused(error, 'SaveRefused')) row.board.runs.runOf(row.story.id).cancel();
         if ([
           'ItemChanged',
           'BasisIncomplete',

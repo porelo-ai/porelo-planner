@@ -2,6 +2,11 @@ part of 'planning_board.dart';
 
 /// What the board shows of its board: the lists, the cards of a column, the search and the folds, and what a move may enter.
 extension BoardViewing on ProjectBoard {
+  /// The versions the board shows of [ids], by id, from its stories, their issues, the issues in no story and the
+  /// issues made outside the project; an id it does not show is left out, so the planner names it as missing rather
+  /// than taking it as seen.
+  Map<String, String> seenOf(Iterable<String> ids) => snapshot?.versionsOf(ids) ?? <String, String>{};
+
   /// The versions the board shows of [story], each of its issues and their sub-issues, and of [more], by id: what a
   /// decision over the story's work saw.
   Map<String, String> seenOfStory(String story, [Iterable<String> more = const []]) {
@@ -100,7 +105,7 @@ extension BoardViewing on ProjectBoard {
       target != null &&
       (BoardWarning.holdingChange(issue.warnings)
           ? _heldMayEnter(issue.state, issue.warnings, target)
-          : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !runHolds(issue)) 'WORKING'}.contains(target.kind));
+          : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !runs.holds(issue)) 'WORKING'}.contains(target.kind));
 
   /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
   /// work, and a waiting state's box takes it from a state before it in the workflow. A closed state closes it: the
@@ -150,20 +155,6 @@ extension BoardViewing on ProjectBoard {
   /// state the workflow does not have is open to it, so it takes no drag.
   bool heldInPlace(String from, List<BoardWarning> warnings) =>
       BoardWarning.holdingChange(warnings) && !_leaves(from, warnings);
-
-  /// Whether a run of this planner works [issue] now: at work on it, or a run of a story holding it or its parent
-  /// with a task at work or not ended. A story whose work was not reported counts as one, so no move goes beside a
-  /// run the screen cannot see; the planner's refusal is the last word on offers the screen does not show.
-  bool runHolds(BoardIssue issue) =>
-      issue.atWork == true ||
-      stories.any(
-        (story) =>
-            (!story.workReported || _working(workOf(story))) &&
-            story.issues.any((each) => each.id == issue.id || issue.parent != null && each.id == issue.parent),
-      );
-
-  static bool _working(StoryRun? work) =>
-      work != null && (work.atWork != false || work.tasks.any((task) => task.ended == null));
 
   /// Whether every issue of [story] in a working state is one a person works, so no run is missing for it.
   bool workedByHand(BoardStory story) {
@@ -218,21 +209,6 @@ extension BoardViewing on ProjectBoard {
 
   /// The reported stories, independent of the filters.
   List<BoardStory> get stories => snapshot?.stories ?? const [];
-
-  /// Stories with reported active tasks; lost working records keep the count unknown.
-  int? get workingCount {
-    if (snapshot?.complete != true || !live || stories.any((story) => state(story.state)?.kind.isEmpty ?? true)) {
-      return null;
-    }
-    for (final story in stories) {
-      final work = workOf(story);
-      if (work == null && state(story.state)?.kind == 'WORKING' && !workedByHand(story) ||
-          work != null && (!work.tasksReported || work.tasks.any((task) => task.atWork == null))) {
-        return null;
-      }
-    }
-    return stories.where((story) => workOf(story)?.tasks.any((task) => task.atWork == true) == true).length;
-  }
 
   /// The reported state with this name, if any.
   BoardState? state(String name) => states.where((state) => state.name == name).firstOrNull;

@@ -249,51 +249,6 @@ void main() {
     await backend.end();
   });
 
-  // Harm: a second work-status call replaces authoritative watch data or floods an unsupported daemon.
-  test('complete watch work avoids GetStoryWork and missing fields preserve unsupported status', () async {
-    final backend = _Source()..boards['demo'] = _board('first');
-    final board = ProjectBoard(backend, 'demo', planner: backend);
-    await Future<void>.delayed(Duration.zero);
-    expect(backend.workReads, 0);
-    expect(board.workOf(board.stories.single)!.atWork, isFalse);
-    backend.workError = const PlanningUnsupported('this backend has no story work status');
-    backend.push('demo', _board('second', completeWork: false));
-    await Future<void>.delayed(Duration.zero);
-    expect(backend.workReads, 1);
-    expect(board.workUnsupported, {'story'});
-    expect(board.live, isTrue);
-    expect(board.unsupported, isFalse);
-    expect(board.workProblems, isEmpty);
-    expect(board.startUnavailable(board.stories.single), isNotNull);
-    backend.push('demo', _board('third'));
-    await Future<void>.delayed(Duration.zero);
-    expect(backend.workReads, 1);
-    expect(board.workUnsupported, isEmpty);
-    expect(board.startUnavailable(board.stories.single), isNull);
-    board.dispose();
-    await backend.end();
-  });
-
-  // Harm: a late work-status error from an old project disables a replacement source.
-  test('late fallback error cannot modify a new source generation', () async {
-    final old = _Source()..boards['demo'] = _board('old', completeWork: false);
-    old.heldWork = Completer<StoryWorkStatus>();
-    final next = _Source()..boards['demo'] = _board('new');
-    final board = ProjectBoard(old, 'demo', planner: old);
-    await Future<void>.delayed(Duration.zero);
-    expect(old.workReads, 1);
-    await board.changeProject(next, 'demo', planner: next);
-    await Future<void>.delayed(Duration.zero);
-    old.heldWork!.completeError(mockRefusal('org.fuin.porelo.Tasks1.Refused', {'detail': 'Old source failure.'}));
-    await Future<void>.delayed(Duration.zero);
-    expect(board.workProblems, isEmpty);
-    expect(board.snapshot!.revision, 'new');
-    expect(board.startUnavailable(board.stories.single), isNull);
-    board.dispose();
-    await old.end();
-    await next.end();
-  });
-
   // Harm: a retained attention row attaches or detaches a listener on a disposed source.
   test('a retained reading decision never subscribes to a disposed board', () async {
     final backend = _Source()..boards['demo'] = _board('revision');
@@ -302,7 +257,7 @@ void main() {
     final story = board.stories.single;
     board.dispose();
     final reading = ReadingDecision(
-      PlanningAttention(board, story, issue: BoardIssue.from({'id': 'item', 'rounds': 3})),
+      PlanningAttention(board, story, issue: AttentionIssue('item', work: const IssueWork('item', rounds: 3))),
     );
     expect(reading.current, isFalse);
     reading.dispose();
@@ -375,37 +330,6 @@ void main() {
     work.dispose();
     board.dispose();
     await backend.end();
-  });
-  // Harm: an idle story is blocked or performs fallback calls that belong only to working stories.
-  test('waiting and closed stories without work are idle and never read GetStoryWork', () async {
-    for (final kind in ['WAITING', 'CLOSED']) {
-      final backend = _Source();
-      final snapshot = _board('initial', completeWork: false);
-      (snapshot['states'] as List).add(<String, dynamic>{'name': 'Idle', 'kind': kind});
-      ((snapshot['stories'] as List).single as Map<String, dynamic>)['state'] = 'Idle';
-      backend.boards['demo'] = snapshot;
-      backend.workError = const PlanningUnsupported('this backend has no story work');
-      final board = ProjectBoard(backend, 'demo', planner: backend);
-      await Future<void>.delayed(Duration.zero);
-      expect(backend.workReads, 0);
-      expect(board.startUnavailable(board.stories.single), isNull);
-      expect(board.workOf(board.stories.single), isNull);
-      backend.push('demo', _board('working', completeWork: false));
-      await Future<void>.delayed(Duration.zero);
-      expect(backend.workReads, 1);
-      expect(board.workUnsupported, {'story'});
-      expect(board.startUnavailable(board.stories.single), isNotNull);
-      final unknown = _board('unknown', completeWork: false);
-      ((unknown['stories'] as List).single as Map<String, dynamic>)['work'] = <String, dynamic>{};
-      backend.push('demo', unknown);
-      await Future<void>.delayed(Duration.zero);
-      // Work without its tasks is incomplete, so the fallback read is tried again.
-      expect(backend.workReads, 2);
-      expect(board.workUnsupported, {'story'});
-      expect(board.startUnavailable(board.stories.single), isNotNull);
-      board.dispose();
-      await backend.end();
-    }
   });
 
   // Harm: a different machine starts the old machine's story or gets stuck on its obsolete state name.

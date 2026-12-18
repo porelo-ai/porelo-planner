@@ -10,11 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.planner.core.NextStep;
-import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.core.work.Offer;
-import org.fuin.porelo.planner.core.work.Run;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
@@ -25,7 +20,6 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Work;
-import org.fuin.porelo.planner.store.WorkRule;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -49,8 +43,6 @@ class FrameAnswersTest {
             new Workflow(STATES, List.of(new Workflow.Phase("All", STATES)), List.of("Finished"))
                     .marked(List.of("Implementing"), null);
 
-    private static final Snapshot NO_WORK = new Snapshot(0, Map.of());
-
     private static final WorkViews.Freshness FRESH =
             new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null);
 
@@ -68,16 +60,14 @@ class FrameAnswersTest {
 
     private List<RepositoryWarning> warnings = List.of();
 
-    private Snapshot work = NO_WORK;
-
     private int revision;
 
-    /** One change of the board or the runs, and whether it is laid on the answer before. */
+    /** One change of the board, and whether it is laid on the answer before. */
     private record Step(String name, boolean laid, Runnable change) {}
 
     // Harm: a change laid on the answer before differs from the board it comes from, so the
     // window shows a moved issue in its old place, a story's issue in no story, a story in its
-    // old rank, an issue counted under its old parent, a run's work on the wrong issue, or open
+    // old rank, an issue counted under its old parent, or open
     // counts and rules the board no longer has, and nothing but a reconnect sets it right; or a
     // change meant to be laid is mapped whole, so a frame costs the whole board again.
     @Test
@@ -182,12 +172,6 @@ class FrameAnswersTest {
                                                                 List.of(),
                                                                 List.of(),
                                                                 null))),
-                        new Step("a run started", true, () -> work = runs(2, 20)),
-                        new Step(
-                                "a run's task moved to another issue",
-                                true,
-                                () -> work = runs(2, 21)),
-                        new Step("a run ended", true, () -> work = NO_WORK),
                         // A finished issue's minutes move the medians every issue's minutes read.
                         new Step(
                                 "an issue finished with its minutes",
@@ -306,27 +290,20 @@ class FrameAnswersTest {
         final Board board = board();
         final FrameAnswers.Answer answer =
                 frames.board(
-                        TaskHelds.Counts.NONE,
                         board,
-                        work,
                         false,
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                         FRESH,
-                        List.of(),
-                        null,
                         List.of());
         final org.fuin.porelo.planner.app.answers.Board laid = answer.board();
         final org.fuin.porelo.planner.app.answers.Board whole =
                 WorkViews.boardOf(
-                        TaskHelds.Counts.NONE,
                         board,
-                        work,
                         false,
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                         FRESH,
                         List.of(),
-                        null,
-                        List.of());
+                        org.fuin.porelo.planner.core.MinutesLeft.of(board));
         assertThat(laidStream.json(laid))
                 .as("the laid answer's text, %s", step)
                 .isEqualTo(wholeStream.json(whole));
@@ -483,73 +460,6 @@ class FrameAnswersTest {
         ranked.add(place, story);
         stories.clear();
         ranked.forEach(each -> stories.put(each.id(), each));
-    }
-
-    /** The record of the work with one run of the story, its task started on the issue given. */
-    private static Snapshot runs(final int story, final int issue) {
-        final String storyId = REPOSITORY + "#" + story;
-        final String issueId = REPOSITORY + "#" + issue;
-        final WorkOrder.Task task =
-                new WorkOrder.Task(
-                        "alpha",
-                        List.of(issueId),
-                        Roles.AUTHOR,
-                        "codex",
-                        "model",
-                        null,
-                        "AGENT",
-                        "Build.");
-        final WorkRule rule =
-                new WorkRule(
-                        List.of("Backlog"),
-                        "Review",
-                        null,
-                        null,
-                        WorkRule.Per.REPOSITORY,
-                        List.of("AGENT"),
-                        "Build",
-                        Map.of("codex", "model"),
-                        java.util.Objects.requireNonNull(task.role()));
-        final Offer offer =
-                new Offer(
-                        "offer-" + issue,
-                        task,
-                        new NextStep.Binding(
-                                storyId,
-                                "alpha",
-                                List.of(issueId),
-                                task.lead(),
-                                "Building",
-                                "AGENT",
-                                rule),
-                        "STARTED",
-                        "task",
-                        "box-task",
-                        "workstation",
-                        "2026-01-01T00:00:00Z",
-                        null,
-                        "",
-                        List.of(),
-                        List.of(),
-                        null);
-        final Run run =
-                new Run(
-                        "00000000-0000-0000-0000-000000000001",
-                        storyId,
-                        "Building",
-                        "AGENT",
-                        "",
-                        "START",
-                        1,
-                        List.of(),
-                        List.of(),
-                        "2026-01-01T00:00:00Z",
-                        List.of(offer),
-                        Map.of(),
-                        false,
-                        false,
-                        null);
-        return new Snapshot(1, Map.of(storyId, run));
     }
 
     /** A stream's emitter that keeps the last event's name and data as the window reads them. */

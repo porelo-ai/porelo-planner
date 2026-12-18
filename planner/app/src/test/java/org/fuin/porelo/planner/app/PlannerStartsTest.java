@@ -59,7 +59,7 @@ class PlannerStartsTest {
         // the card never shows them.
         final TaskHelds helds = context.getBean(TaskHelds.class);
 
-        assertThat(List.of(PlaceWatch.class, WorkService.class, Problems.class))
+        assertThat(List.of(PlaceWatch.class, WorkService.class))
                 .allSatisfy(
                         type ->
                                 assertThat(context.getBean(type))

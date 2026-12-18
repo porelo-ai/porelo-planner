@@ -3,6 +3,7 @@ import 'dart:async';
 import '../client.dart';
 import '../planning_limits.dart';
 import '../planning_machines.dart';
+import 'planner_events.dart';
 import 'planner_http.dart';
 import 'planner_link.dart';
 import 'project_calls.dart';
@@ -108,6 +109,9 @@ class PlannerConnection {
   /// The calls over the window's way to the planner, and those of one project.
   late final PlannerHttp http;
   late final ProjectCalls calls;
+
+  /// The events of the projects' streams, passed on to whoever takes them.
+  final events = PlannerEvents();
 
   final _closing = <void Function()>[];
 

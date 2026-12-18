@@ -8,7 +8,6 @@ void main() {
     expect(story.id, isEmpty);
     expect(story.state, isEmpty);
     expect(story.priority, isNull);
-    expect(story.work, isNull);
     expect(story.issuesReported, isFalse);
     expect(story.completedIssues, isNull);
     expect(StoryRun.from({}).atWork, isNull);
@@ -32,21 +31,29 @@ void main() {
 
   // Harm: missing or malformed reading metadata becomes an invented round or a false stop signal.
   test('reading metadata preserves reported values and keeps absent fields unsaid', () {
-    final absent = BoardIssue.from({});
-    expect(absent.rounds, isNull);
-    expect(absent.roundsMost, isNull);
-    expect(absent.readingStopped, isNull);
-    final malformed = BoardIssue.from({'rounds': '2', 'roundsMost': 4.5, 'readingStopped': 'false'});
+    const none = {
+      'issue': 'A',
+      'atWork': false,
+      'needsYou': false,
+      'readingStopped': false,
+      'noRunHere': false,
+      'attention': 'NONE',
+    };
+    expect(IssueWork.from(none).rounds, isNull);
+    expect(IssueWork.from(none).roundsMost, isNull);
+    for (final flag in ['atWork', 'needsYou', 'readingStopped', 'noRunHere']) {
+      expect(() => IssueWork.from({...none, flag: 'false'}), throwsFormatException, reason: flag);
+      expect(() => IssueWork.from({...none}..remove(flag)), throwsFormatException, reason: 'no $flag');
+    }
+    final malformed = IssueWork.from({...none, 'rounds': '2', 'roundsMost': 4.5});
     expect(malformed.rounds, isNull);
     expect(malformed.roundsMost, isNull);
-    expect(malformed.readingStopped, isNull);
-    final reported = BoardIssue.from({'rounds': 2, 'roundsMost': 5, 'readingStopped': true});
+    final reported = IssueWork.from({...none, 'rounds': 2, 'roundsMost': 5, 'readingStopped': true});
     expect(reported.rounds, 2);
     expect(reported.roundsMost, 5);
     expect(reported.readingStopped, isTrue);
-    final zero = BoardIssue.from({'rounds': 0, 'roundsMost': 0, 'readingStopped': false});
+    final zero = IssueWork.from({...none, 'rounds': 0, 'roundsMost': 0});
     expect(zero.rounds, 0);
     expect(zero.roundsMost, isNull); // The allowance has a minimum of one; completed rounds can be zero.
-    expect(zero.readingStopped, isFalse);
   });
 }

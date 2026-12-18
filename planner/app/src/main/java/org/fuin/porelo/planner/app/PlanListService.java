@@ -208,6 +208,9 @@ public class PlanListService {
                                 TaskHelds.Counts.NONE,
                                 KeyStocks.unavailable(),
                                 project,
+                                null,
+                                null,
+                                null,
                                 null)
                         .needsYou()
                         .stream()

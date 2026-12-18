@@ -22,6 +22,7 @@ app.BoardReads tracker
 app.BoardSaves tracker
 app.BoardService tracker
 app.BoardTextChecks tracker
+app.BoardViews tracker
 app.BoardWaits tracker
 app.BoundTypes wiring
 app.CallBudget neutral
@@ -59,6 +60,7 @@ app.HeldSavesService tracker
 app.HeldSettling tracker
 app.IssueCreation tracker
 app.IssueTextSplit tracker
+app.IssueWorks planner
 app.ItemEditService tracker
 app.KeptHost planner
 app.KeptLimits planner
@@ -155,9 +157,12 @@ app.UnknownOutcomes tracker
 app.WholeNumbers neutral
 app.WorkAnswers planner
 app.WorkCommands wiring
+app.WorkFacts planner
+app.WorkFrames planner
 app.WorkRecord planner
 app.WorkService planner
 app.WorkViews planner
+app.WorkingIssues tracker
 app.answers.* neutral
 app.mock.MockController wiring
 app.mock.MockMode wiring

@@ -12,6 +12,9 @@
 /// the machine's Installation entry instead.
 library;
 
+import 'work_models.dart';
+import 'board_runs.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -108,7 +111,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   bool _homeserverAnswered = false;
 
   /// Whether the board says the homeserver is missing and no later answer of the planner's says otherwise.
-  bool get _boardSaysMissing => !_homeserverAnswered && (widget.board.snapshot?.plansNeedHomeserver ?? false);
+  bool get _boardSaysMissing =>
+      !_homeserverAnswered && (widget.board.runs.read?.installation?.plansNeedHomeserver ?? false);
 
   /// Whether a read waits for the board's first answer, which names the installation the plan may need.
   bool _waiting = false;
@@ -143,7 +147,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     super.initState();
     widget.board.addListener(_boardChanged);
     _boardSeen = widget.board.snapshot?.revision;
-    _installationSeen = widget.board.snapshot?.installation;
+    _installationSeen = widget.board.runs.read?.installation;
     _read(asked: true);
   }
 
@@ -178,7 +182,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
       _draftShown = widget.plan;
       _planShown = widget.plan;
       _boardSeen = widget.board.snapshot?.revision;
-      _installationSeen = widget.board.snapshot?.installation;
+      _installationSeen = widget.board.runs.read?.installation;
       _read(asked: true);
     } else if (old.plan != widget.plan) {
       // Another plan named: nothing of the one drawn stays, and the one named is read.
@@ -202,8 +206,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   void _boardChanged() {
     final board = widget.board;
     final revision = board.snapshot?.revision;
-    final installation = board.snapshot?.installation;
-    final answered = _waiting && (board.snapshot != null || board.problem != null);
+    final installation = board.runs.read?.installation;
+    final answered = _waiting && (board.runs.read != null || board.problem != null);
     if (!answered && revision == _boardSeen && installation == _installationSeen) return;
     final wasMissing = _installationSeen?.plansNeedHomeserver ?? false;
     _boardSeen = revision;
@@ -272,8 +276,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     final source = _source;
     if (source == null) return;
     final board = widget.board;
-    // The board's first answer names the installation; until it comes, or fails, no plan route is asked.
-    if (board.snapshot == null && board.problem == null) {
+    // The first word on the runs names the installation; until it comes, or fails, no plan route is asked.
+    if (board.runs.read == null && board.problem == null) {
       _waiting = true;
       return;
     }

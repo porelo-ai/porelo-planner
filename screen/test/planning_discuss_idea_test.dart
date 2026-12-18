@@ -202,7 +202,7 @@ void main() {
     addTearDown(board.dispose);
     final presses = <String>[];
 
-    await board.discussIdea('An idea', press: (source, project, story, task) async => presses.add(project));
+    await board.runs.discussIdea('An idea', press: (source, project, story, task) async => presses.add(project));
 
     expect(presses, isEmpty, reason: 'only a waiting start waits for a key');
   });
@@ -284,8 +284,8 @@ void main() {
     final source = _Source()..gate = Completer<void>();
     final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
-    final first = board.discussIdea('An idea');
-    final second = board.discussIdea('An idea');
+    final first = board.runs.discussIdea('An idea');
+    final second = board.runs.discussIdea('An idea');
     source.gate!.complete();
     await Future.wait([first, second]);
     expect(source.ideas, hasLength(1), reason: 'the second call came while the first was pending');
@@ -299,13 +299,16 @@ void main() {
     final board = ProjectBoard(source, 'demo', planner: source);
     addTearDown(board.dispose);
     final presses = <String>[];
-    final pending = board.discussIdea('An idea', press: (source, project, story, task) async => presses.add(project));
+    final pending = board.runs.discussIdea(
+      'An idea',
+      press: (source, project, story, task) async => presses.add(project),
+    );
     await pumpEventQueue();
     await board.changeProject(source, 'other', planner: source);
-    expect(board.discussing, isFalse, reason: 'the other project may discuss an idea of its own');
+    expect(board.runs.discussing, isFalse, reason: 'the other project may discuss an idea of its own');
     source.gate!.complete();
     await pending;
     expect(presses, isEmpty, reason: 'the idea was asked for on a project no longer shown');
-    expect(board.discussing, isFalse, reason: 'the stale answer leaves the new project as it was');
+    expect(board.runs.discussing, isFalse, reason: 'the stale answer leaves the new project as it was');
   });
 }

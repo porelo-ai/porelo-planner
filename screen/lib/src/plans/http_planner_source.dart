@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+
+import 'work_models.dart';
+
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
 import '../shared/http/planning_json.dart';
@@ -20,7 +24,9 @@ import 'work_reply.dart';
 /// The plans' and the runs' calls over HTTP, as the planner's REST description gives them.
 class HttpPlannerSource implements PlannerSource, PlanningLimited {
   /// Calls the planner over [connection].
-  HttpPlannerSource(this.connection);
+  HttpPlannerSource(this.connection) {
+    connection.events.take('work', _workTold);
+  }
 
   /// The way to the planner.
   final PlannerConnection connection;
@@ -32,6 +38,38 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
 
   @override
   PlanningLimits get limits => connection.limits;
+
+  final _works = <String, ValueNotifier<WorkRead?>>{};
+
+  /// The runs each connection's frames stand at; its next frame follows them.
+  final _frames = Expando<WorkRead>('work frames');
+
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => _workOf(project);
+
+  ValueNotifier<WorkRead?> _workOf(String project) => _works.putIfAbsent(project, () => ValueNotifier(null));
+
+  /// Takes one `work` event of [project]'s stream. One that does not follow leaves the runs not known until the stream
+  /// opened again brings them whole; one that cannot be read says so and asks for no other.
+  bool _workTold(Object origin, String project, String data) {
+    final told = _workOf(project);
+    final WorkRead? now;
+    try {
+      final frame = jsonDecode(data);
+      if (frame is! Map<String, dynamic>) throw const FormatException('it is no record');
+      now = WorkRead.applied(_frames[origin], frame);
+    } on FormatException catch (error) {
+      told.value = WorkRead(
+        revision: '',
+        unavailable: 'the planner told its runs in a form that cannot be read: ${error.message}',
+      );
+      _frames[origin] = null;
+      return true;
+    }
+    _frames[origin] = now;
+    told.value = now;
+    return now != null;
+  }
 
   final Map<(String, String, String, String), StoryWorkProposal> _proposals = {};
 
@@ -439,13 +477,16 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
     final answer = await _calls.read(project, [
       'issues',
       PlanningJson.checked('issue', issue, PlanningJson.issueId),
+      'work',
     ], revision: true);
-    if (answer['issue'] is! Map<String, dynamic> || (answer['issue'] as Map)['id'] != issue) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner answered a different issue.');
+    if (answer['work'] is! Map<String, dynamic> || (answer['work'] as Map)['issue'] != issue) {
+      throw const PlanningRefusal('BadAnswer', {}, 'The planner answered the work of a different issue.');
     }
-    final detail = PlanningIssueDetail.from(answer);
-    PlanningJson.workersNamed([detail.issue]);
-    return detail;
+    try {
+      return PlanningIssueDetail.from(answer);
+    } on FormatException catch (error) {
+      throw PlanningRefusal('BadAnswer', const {}, 'the planner answered work that cannot be read: ${error.message}');
+    }
   }
 
   @override

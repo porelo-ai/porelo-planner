@@ -126,7 +126,8 @@ void main() {
     MockPlanningSource? source,
   }) async {
     backend = (source ?? MockPlanningSource())..boards['checkout'] = served ?? _board(reason);
-    board = ProjectBoard(backend, 'checkout', planner: backend)
+    board = ProjectBoard(backend, 'checkout', planner: backend);
+    board.runs
       ..startHooks = hooks
       ..taskChanges = changes;
     await Future<void>.delayed(Duration.zero);
@@ -141,8 +142,7 @@ void main() {
       board.dispose();
       await backend.end();
     });
-    final row =
-        shown ?? MachineBoards.storyAttention(board, board.stories.single).firstWhere((row) => row.issue != null);
+    final row = shown ?? board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -441,7 +441,7 @@ void main() {
     // The stream brings the board on which another run took the story.
     backend.push('checkout', _board('NEXT_STEP_UNAVAILABLE', run: _other, revision: 'r2'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    expect(board.workOf(board.stories.single)?.run, _other, reason: 'the board now shows another run');
+    expect(board.runs.workOf(board.stories.single)?.run, _other, reason: 'the board now shows another run');
     await tester.tap(find.byKey(const Key('story-work-stop-confirm')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
@@ -473,9 +473,9 @@ void main() {
     });
 
     final made = boards.sources.single;
-    expect(made.startHooks, isNotNull, reason: 'the board holds the hooks before any screen is shown');
-    expect(made.startHooks!.machines(made), {made: 'local'}, reason: 'a start runs on the boards of its project');
-    expect(made.startHooks!.unavailableMachines(made), [
+    expect(made.runs.startHooks, isNotNull, reason: 'the board holds the hooks before any screen is shown');
+    expect(made.runs.startHooks!.machines(made), {made: 'local'}, reason: 'a start runs on the boards of its project');
+    expect(made.runs.startHooks!.unavailableMachines(made), [
       'remote',
     ], reason: 'a machine that has not supplied the project is named as unavailable');
   });
@@ -517,10 +517,10 @@ void main() {
 
     final made = boards.sources.single;
     await made.reload();
-    expect(made.taskChanges, same(changes), reason: 'the board holds the stop hook before any screen is shown');
+    expect(made.runs.taskChanges, same(changes), reason: 'the board holds the stop hook before any screen is shown');
     expect(made.stories, isNotEmpty, reason: 'the board read its story');
     expect(
-      made.stopUnavailable(made.stories.first),
+      made.runs.stopUnavailable(made.stories.first),
       isNull,
       reason: 'raised work is offered Stop work without the planning screen',
     );
@@ -536,8 +536,12 @@ void main() {
     });
     await board.reload();
 
-    expect(board.taskChanges, isNull, reason: 'the board was given none');
-    expect(board.stopUnavailable(board.stories.first), isNull, reason: 'the planner stops the run\'s tasks itself');
+    expect(board.runs.taskChanges, isNull, reason: 'the board was given none');
+    expect(
+      board.runs.stopUnavailable(board.stories.first),
+      isNull,
+      reason: 'the planner stops the run\'s tasks itself',
+    );
   });
 }
 

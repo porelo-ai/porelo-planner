@@ -8,6 +8,8 @@ import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/story_work_support.dart';
+import 'support/fake_planning.dart';
+import 'support/served_story_work.dart';
 
 Map<String, dynamic> _snapshot(int round, {String issue = 'item'}) => {
   'states': <Map<String, dynamic>>[],
@@ -32,7 +34,7 @@ void _desktop(WidgetTester tester) {
 }
 
 PlanningAttention _row(ProjectBoard board) =>
-    PlanningAttention(board, board.stories.single, issue: board.stories.single.issues.single);
+    PlanningAttention(board, board.stories.single, issue: raisedOf(board, board.stories.single.issues.single));
 
 class _ReadingBackend extends MockPlanningSource {
   _ReadingBackend();
@@ -186,7 +188,7 @@ void main() {
     backend.heldFindings = Completer<PlanningIssueDetail>();
     await tester.tap(find.byKey(const Key('reading-refresh item')));
     await tester.pump();
-    backend.heldFindings!.complete(PlanningIssueDetail.from({}));
+    backend.heldFindings!.complete(PlanningIssueDetail.from({'work': servedReadingWork()..['findings'] = 'wrong'}));
     await settle(tester);
     expect(find.text('Blocking: Keep the key inside.'), findsOneWidget);
     expect(find.byKey(const Key('reading-error item')), findsOneWidget);

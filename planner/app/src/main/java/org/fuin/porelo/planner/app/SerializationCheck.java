@@ -216,9 +216,7 @@ final class SerializationCheck {
                 filled.pendingSaves(),
                 filled.tracker(),
                 filled.confirmedAt(),
-                filled.lookFailure(),
-                filled.plan(),
-                filled.installation());
+                filled.lookFailure());
     }
 
     /**

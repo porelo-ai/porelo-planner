@@ -26,7 +26,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.app.answers.Board;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
@@ -391,18 +390,36 @@ class EventsStreamTest {
                 .isEqualTo(JSON.valueToTree(failed));
     }
 
-    /** A same-revision work update has a consecutive connection frame. */
+    // Harm: the time of the last look moves on with every look, so a frame made for a changed run
+    // would send the board along for that time alone.
     @Test
-    void aWorkOnlyChangeKeepsTheRevisionAndCountsOnlySentFrames() throws IOException {
-        // Harm: same-revision work is dropped or suppressed frames break the client's sequence.
+    void aLaterConfirmationAloneSendsNoEventAndComesWithTheNextChange() throws IOException {
+        final Board before = answer(storeBoard("same", List.of(story("ST1")), List.of()));
+        final ObjectNode later = JSON.valueToTree(before);
+        later.put("confirmedAt", "2026-12-09T09:05:00Z");
+        final ObjectNode faulty = later.deepCopy();
+        faulty.withArray("faults").add("A file names no item");
+        final CapturingEmitter events = new CapturingEmitter();
+        final BoardChanges stream = new BoardChanges();
+        stream.send(events, before);
+        assertThat(stream.send(events, JSON.treeToValue(later, Board.class)))
+                .as("the later confirmation sent")
+                .isFalse();
+        assertThat(stream.send(events, JSON.treeToValue(faulty, Board.class)))
+                .as("the next change sent")
+                .isTrue();
+        assertThat(events.data(1).path("confirmedAt").asString())
+                .as("the time the next change carries")
+                .isEqualTo("2026-12-09T09:05:00Z");
+    }
+
+    /** A same-revision change of the board has a consecutive connection frame. */
+    @Test
+    void aChangeBesideTheItemsKeepsTheRevisionAndCountsOnlySentFrames() throws IOException {
+        // Harm: a same-revision change is dropped or suppressed frames break the client's sequence.
         final Board before = answer(storeBoard("same", List.of(story("ST1")), List.of()));
         final ObjectNode changed = JSON.valueToTree(before);
-        ((ObjectNode) changed.withArray("stories").get(0))
-                .set(
-                        "work",
-                        JSON.valueToTree(
-                                SerializationCheck.sample(
-                                        org.fuin.porelo.planner.app.answers.PlanWork.class)));
+        changed.withArray("faults").add("A file names no item");
         final Board after = JSON.treeToValue(changed, Board.class);
         final CapturingEmitter events = new CapturingEmitter();
         final BoardChanges stream = new BoardChanges();
@@ -427,7 +444,7 @@ class EventsStreamTest {
                     .isEqualTo("same");
         }
         assertThat(apply(events.data(0), events.data(1)))
-                .as("work-only update applied")
+                .as("same-revision update applied")
                 .isEqualTo(JSON.valueToTree(after));
     }
 
@@ -891,9 +908,7 @@ class EventsStreamTest {
 
     private static Board answer(final org.fuin.porelo.planner.store.Board board) {
         return BoardController.boardOf(
-                TaskHelds.Counts.NONE,
                 board,
-                new Snapshot(0, Map.of()),
                 false,
                 Tracker.GITHUB,
                 new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));

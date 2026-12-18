@@ -35,7 +35,8 @@ class DescriptionGroupsTest {
     /**
      * A name's words that speak of a plan, a run or a task. They are whole words of a camel case
      * name, so {@code truncated} is none; {@code runtime} is a program's and left out on purpose,
-     * while {@code planned} and {@code running} say that a plan or a run stands behind them.
+     * while {@code planned} and {@code running} say that a plan or a run stands behind them, as do
+     * the {@code generation} of the work record and an {@code offer} or a {@code placement}.
      */
     private static final Set<String> WORDS =
             Set.of(
@@ -47,7 +48,13 @@ class DescriptionGroupsTest {
                     "runs",
                     "running",
                     "task",
-                    "tasks");
+                    "tasks",
+                    "work",
+                    "offer",
+                    "offers",
+                    "placement",
+                    "placements",
+                    "generation");
 
     private static final Pattern WORD = Pattern.compile("[A-Z]+(?![a-z])|[A-Z]?[a-z]+");
 
@@ -100,6 +107,12 @@ class DescriptionGroupsTest {
         plant(planted, "QueryAnswer", "nextRun");
         plant(planted, "QueryRequest", "taskName");
         plant(planted, "TrackerProblemParameters", "plans");
+        plant(planted, "Issue", "workPlacement");
+        ((com.fasterxml.jackson.databind.node.ArrayNode)
+                        planted.at("/paths/~1projects~1{project}~1issues/get/parameters"))
+                .addObject()
+                .put("name", "offer")
+                .put("in", "query");
         for (var other : List.of("runtime", "truncated", "explanation", "multitasking")) {
             plant(planted, "QueryAnswer", other);
         }
@@ -109,9 +122,11 @@ class DescriptionGroupsTest {
         assertThat(found)
                 .as("the names found beside the description's own")
                 .containsExactly(
+                        "Issue.workPlacement",
                         "QueryAnswer.nextRun",
                         "QueryRequest.taskName",
-                        "TrackerProblemParameters.plans");
+                        "TrackerProblemParameters.plans",
+                        "listIssues.offer");
     }
 
     private static void plant(JsonNode description, String schema, String field) {
@@ -122,7 +137,8 @@ class DescriptionGroupsTest {
 
     /**
      * The schemas a tracker operation reaches whose name speaks of a plan, a run or a task, and
-     * their fields that do, as {@code <schema>.<field>}.
+     * their fields that do, as {@code <schema>.<field>}, and each parameter that does, as {@code
+     * <operation>.<parameter>}.
      */
     private static Set<String> named(JsonNode description) {
         var found = new TreeSet<String>();
@@ -156,6 +172,12 @@ class DescriptionGroupsTest {
             }
             reach(description, target, schema, seen, found);
             return;
+        }
+        if (part.path("in").isTextual() && part.path("name").isTextual()) {
+            var parameter = part.path("name").asText();
+            if (speaksOfWork(parameter)) {
+                found.add(at + "." + parameter);
+            }
         }
         if (part.path("properties").isObject()) {
             part.path("properties")

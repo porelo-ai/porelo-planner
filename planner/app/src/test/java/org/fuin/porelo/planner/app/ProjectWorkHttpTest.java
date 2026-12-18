@@ -49,6 +49,7 @@ class ProjectWorkHttpTest {
 
     private Store store;
     private Projects projects;
+    private WorkRecord records;
     private ChangesRegistry changes;
     private WorkService service;
     private final Map<String, Integer> stocked = new java.util.HashMap<>();
@@ -61,7 +62,8 @@ class ProjectWorkHttpTest {
     @BeforeEach
     void serveTwoStoriesOverAFakeStore() {
         store = new Store();
-        projects = new Projects((project, repository, branch) -> store);
+        records = new WorkRecord(Map.of(), true);
+        projects = new Projects((project, repository, branch) -> store, records);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -107,7 +109,8 @@ class ProjectWorkHttpTest {
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT),
-                                        service))
+                                        service),
+                                new EventsController(service, Duration.ofSeconds(30)))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -467,16 +470,14 @@ class ProjectWorkHttpTest {
                             .flatMap(repository -> repository.subAgents().stream())
                             .map(org.fuin.porelo.planner.core.WorkProposal.Assignment::name)
                             .toList();
-            for (final String path :
+            final JsonNode told = got("/projects/project/work").path("stories").get(1);
+            assertThat(told.path("story").asString()).as("the second run's story").isEqualTo("ST2");
+            for (final JsonNode work :
                     List.of(
-                            "/projects/project/stories/ST2/work",
-                            "/projects/project/stories/ST2")) {
-                final JsonNode read = got(path);
-                final JsonNode groups =
-                        (path.endsWith("/work") ? read : read.path("story"))
-                                .path("work")
-                                .path("groups");
-                assertThat(groups).as("one group of the story at %s", path).hasSize(1);
+                            got("/projects/project/stories/ST2/work").path("work"),
+                            told.path("work"))) {
+                final JsonNode groups = work.path("groups");
+                assertThat(groups).as("one group of the story in %s", work).hasSize(1);
                 final JsonNode group = groups.get(0);
                 assertThat(group.path("group").asString())
                         .as("the plan's group")
@@ -489,6 +490,9 @@ class ProjectWorkHttpTest {
                         .as("no wait for the lane of another plan")
                         .isNotEqualTo("LANE_BUSY");
             }
+            assertThat(got("/projects/project/stories/ST2").path("story").has("work"))
+                    .as("the story itself carries its run")
+                    .isFalse();
             final JsonNode first = got("/projects/project/stories/ST1/work").path("work");
             assertThat(first.path("groups").get(0).path("group").asString())
                     .as("the first story's group")
@@ -776,6 +780,239 @@ class ProjectWorkHttpTest {
         return JSON.readTree(response.getContentAsString());
     }
 
+    // Harm: a run that moves on sends the board again, so every reader of the board pays for a run
+    // it does not show, and the board cannot be served without the runs.
+    @Test
+    void aChangeOfARunAloneSendsWorkAndNoBoardFrame() throws Exception {
+        final String offer = order("ST1");
+        service.taskEvent("project", "build-1", started(offer));
+        try (Stream events = new Stream()) {
+            events.until("the first work", seen -> !of(seen, "work").isEmpty());
+            final JsonNode first = of(events.seen(), "work").getFirst();
+            final int boards = boards(events.seen());
+            final String revision = store.board().revision().value();
+
+            service.taskEvent("project", "build-1", ended(offer));
+            events.until("the run's end", seen -> of(seen, "work").size() > 1);
+
+            assertThat(store.board().revision().value())
+                    .as("the end wrote nothing to the board")
+                    .isEqualTo(revision);
+            assertThat(boards(events.seen())).as("the board's events").isEqualTo(boards);
+            final JsonNode second = of(events.seen(), "work").getLast();
+            assertThat(second.path("frame").asInt()).as("follows the first").isEqualTo(1);
+            assertThat(second.path("revision").asString()).as("the same board").isEqualTo(revision);
+            assertThat(second.path("generation").asLong())
+                    .as("a later generation of the record")
+                    .isGreaterThan(first.path("generation").asLong());
+            assertThat(second.path("issues")).as("the one issue changed").hasSize(1);
+            assertThat(second.at("/issues/0/issue").asString()).isEqualTo("AA1");
+            assertThat(second.at("/issues/0/needsYou").asBoolean()).as("asks the person").isTrue();
+            assertThat(second.at("/issues/0/attention").asString()).isEqualTo("FAILED");
+            assertThat(second.at("/stories/0/work/atWork").asBoolean(true))
+                    .as("the story's run is at work no more")
+                    .isFalse();
+        }
+    }
+
+    // Harm: an edit in the tracker is not told, or a reader cannot tell that the work it holds
+    // still stands on the new board and shows it as old for good.
+    @Test
+    void aChangeOfTheBoardAloneSendsChangeThenWorkNamingOnlyTheNewRevision() throws Exception {
+        service.taskEvent("project", "build-1", started(order("ST1")));
+        try (Stream events = new Stream()) {
+            events.until("the first work", seen -> !of(seen, "work").isEmpty());
+            assertThat(events.seen().stream().map(Map.Entry::getKey).toList())
+                    .as("the first work follows the first board")
+                    .startsWith("board", "work");
+
+            store.edit("BB1", "Review", Worker.AGENT);
+            changes.saved("project");
+            events.until("the new revision's work", seen -> of(seen, "work").size() > 1);
+
+            final List<Map.Entry<String, JsonNode>> seen = events.seen();
+            assertThat(seen.subList(seen.size() - 2, seen.size()).stream().map(Map.Entry::getKey))
+                    .as("the board's change, then the work of the same read")
+                    .containsExactly("change", "work");
+            final JsonNode work = seen.getLast().getValue();
+            assertThat(work.path("revision").asString())
+                    .as("the change's revision")
+                    .isEqualTo(seen.get(seen.size() - 2).getValue().path("revision").asString());
+            assertThat(names(work))
+                    .as("no fact of a run changed")
+                    .containsExactlyInAnyOrder("frame", "revision", "generation");
+        }
+    }
+
+    // Harm: an issue whose run is over, or that was moved out of work, keeps its old mark.
+    @Test
+    void anIssueMovedIntoWorkByHandIsToldAndLeavesOnceItIsMovedOut() throws Exception {
+        try (Stream events = new Stream()) {
+            events.until("the first work", seen -> !of(seen, "work").isEmpty());
+            final JsonNode first = of(events.seen(), "work").getFirst();
+            assertThat(first.path("issues").isArray()).as("read, and none").isTrue();
+            assertThat(first.path("issues")).as("no issue has work").isEmpty();
+            assertThat(first.path("stories").isArray()).as("read, and none").isTrue();
+
+            store.edit("BB1", "Building", Worker.AGENT);
+            changes.saved("project");
+            events.until("the issue in work", seen -> of(seen, "work").size() > 1);
+            assertThat(of(events.seen(), "work").getLast().at("/issues/0/noRunHere").asBoolean())
+                    .as("in work with no run here")
+                    .isTrue();
+
+            store.edit("BB1", "Backlog", Worker.AGENT);
+            changes.saved("project");
+            events.until("the issue out of work", seen -> of(seen, "work").size() > 2);
+            assertThat(of(events.seen(), "work").getLast().path("removedIssues").toString())
+                    .as("the issue without work")
+                    .isEqualTo("[\"BB1\"]");
+        }
+    }
+
+    // Harm: a record nobody can read stops the board, or reads as a project without any work.
+    @Test
+    void aWorkRecordThatCannotBeReadIsToldAsUnavailableWhileTheBoardGoesOn() throws Exception {
+        service.taskEvent("project", "build-1", started(order("ST1")));
+        try (Stream events = new Stream()) {
+            events.until("the first work", seen -> !of(seen, "work").isEmpty());
+
+            records.forget("project");
+            store.edit("BB1", "Review", Worker.AGENT);
+            changes.saved("project");
+            events.until("the record's refusal", seen -> of(seen, "work").size() > 1);
+
+            assertThat(of(events.seen(), "change")).as("the board's change").hasSize(1);
+            final JsonNode work = of(events.seen(), "work").getLast();
+            assertThat(work.path("unavailable").asString()).as("why").contains("closed");
+            assertThat(names(work))
+                    .as("nothing said of any work")
+                    .containsExactlyInAnyOrder("frame", "revision", "unavailable", "installation");
+        }
+    }
+
+    // Harm: the window lists the running work without the work of its stories and issues, or takes
+    // what was never read for none.
+    @Test
+    void theProjectsWorkNamesEveryRunAndEveryIssueWithWorkOrSaysItDoesNotKnow() throws Exception {
+        final String offer = order("ST1");
+        service.taskEvent("project", "build-1", started(offer));
+        store.edit("BB1", "Building", Worker.AGENT);
+
+        final JsonNode answer = read();
+
+        assertThat(answer.path("stories")).as("each recorded run").hasSize(1);
+        assertThat(answer.at("/stories/0/story").asString()).isEqualTo("ST1");
+        assertThat(answer.at("/stories/0/work"))
+                .as("the run as the story's own read answers it")
+                .isEqualTo(got("/projects/project/stories/ST1/work").path("work"));
+        assertThat(answer.path("issues")).as("the issue at work and the one elsewhere").hasSize(2);
+        for (final JsonNode issue : answer.path("issues")) {
+            final String id = issue.path("issue").asString();
+            assertThat(issue)
+                    .as("%s as its own read answers it", id)
+                    .isEqualTo(got("/projects/project/issues/" + id + "/work").path("work"));
+        }
+        assertThat(answer.at("/issues/0/atWork").asBoolean()).as("AA1 at work").isTrue();
+        assertThat(answer.at("/issues/1/noRunHere").asBoolean()).as("BB1 elsewhere").isTrue();
+        assertThat(answer.at("/installation/kind").asString()).isEqualTo("READY");
+
+        store.unheld = true;
+        final JsonNode unread = read();
+        assertThat(unread.path("runs")).as("the runs, from the record alone").hasSize(1);
+        assertThat(unread.has("stories")).as("not known without a board").isFalse();
+        assertThat(unread.has("issues")).as("not known without a board").isFalse();
+    }
+
+    // Harm: an issue without work reads as one that does not exist, or the other way round.
+    @Test
+    void anIssuesWorkIsARecordOfNothingWithoutAnyAndRefusedForAnUnknownId() throws Exception {
+        final JsonNode none = got("/projects/project/issues/AA1/work");
+
+        assertThat(none.path("revision").asString())
+                .as("the board's revision")
+                .isEqualTo(store.board().revision().value());
+        assertThat(none.path("work"))
+                .as("no work")
+                .isEqualTo(
+                        JSON.readTree(
+                                """
+                                {"issue": "AA1", "atWork": false, "needsYou": false,
+                                 "readingStopped": false, "noRunHere": false, "attention": "NONE"}
+                                """));
+        final var unknown =
+                mvc.perform(get("/projects/project/issues/ZZ9/work").with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(unknown.getStatus()).as("an id the board lacks").isEqualTo(404);
+        assertThat(JSON.readTree(unknown.getContentAsString()).path("type").asString())
+                .isEqualTo("urn:porelo-planner:NoSuchIssue");
+    }
+
+    private static List<String> names(final JsonNode object) {
+        return object.properties().stream().map(Map.Entry::getKey).toList();
+    }
+
+    private static List<JsonNode> of(
+            final List<Map.Entry<String, JsonNode>> events, final String kind) {
+        return events.stream()
+                .filter(event -> event.getKey().equals(kind))
+                .map(Map.Entry::getValue)
+                .toList();
+    }
+
+    private static int boards(final List<Map.Entry<String, JsonNode>> events) {
+        return of(events, "board").size() + of(events, "change").size();
+    }
+
+    /** The project's stream, its whole events read as they come. */
+    private final class Stream implements AutoCloseable {
+
+        private final org.springframework.test.web.servlet.MvcResult opened;
+
+        private Stream() throws Exception {
+            opened =
+                    mvc.perform(get("/projects/project/events").with(PersonCalls.mvc()))
+                            .andReturn();
+        }
+
+        private List<Map.Entry<String, JsonNode>> seen() throws Exception {
+            final List<Map.Entry<String, JsonNode>> events = new ArrayList<>();
+            final String text = opened.getResponse().getContentAsString();
+            final int end = text.lastIndexOf("\n\n");
+            for (final String event : text.substring(0, Math.max(end, 0)).split("\n\n")) {
+                String name = null;
+                for (final String line : event.split("\n")) {
+                    if (line.startsWith("event:")) {
+                        name = line.substring("event:".length());
+                    } else if (line.startsWith("data:") && name != null) {
+                        events.add(
+                                Map.entry(name, JSON.readTree(line.substring("data:".length()))));
+                    }
+                }
+            }
+            return events;
+        }
+
+        private void until(
+                final String what,
+                final java.util.function.Predicate<List<Map.Entry<String, JsonNode>>> seen)
+                throws Exception {
+            final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (!seen.test(seen())) {
+                assertThat(System.nanoTime())
+                        .as("%s within 10 s, after %s", what, seen())
+                        .isLessThan(deadline);
+                Thread.sleep(5);
+            }
+        }
+
+        @Override
+        public void close() {
+            opened.getRequest().getAsyncContext().complete();
+        }
+    }
+
     private static Report ended(final String offer) {
         return new Report(
                 offer,
@@ -862,6 +1099,7 @@ class ProjectWorkHttpTest {
         private Board current;
         private int saves = 1;
         private volatile boolean unreadable;
+        private volatile boolean unheld;
 
         private Store() {
             build(Roles.AUTHOR);
@@ -926,6 +1164,41 @@ class ProjectWorkHttpTest {
                     "",
                     Worker.AGENT,
                     Risk.ORDINARY);
+        }
+
+        /** Says no board is held while the test has it so. */
+        @Override
+        public java.util.Optional<Revision> held() {
+            return unheld ? java.util.Optional.empty() : PlanningStore.super.held();
+        }
+
+        /** Sets an issue's state and worker as an edit made in the tracker does. */
+        void edit(final String id, final String state, final Worker worker) {
+            current =
+                    new Board(
+                            new Revision("r" + ++saves),
+                            current.workflow(),
+                            current.stories(),
+                            current.issues().stream()
+                                    .map(
+                                            i ->
+                                                    i.id().equals(id)
+                                                            ? new Issue(
+                                                                    id,
+                                                                    "alpha",
+                                                                    "Edited",
+                                                                    state,
+                                                                    null,
+                                                                    List.of(),
+                                                                    null,
+                                                                    null,
+                                                                    "",
+                                                                    worker,
+                                                                    Risk.ORDINARY)
+                                                            : i)
+                                    .toList(),
+                            current.work(),
+                            current.repositories());
         }
 
         /** Supplies the same snapshot to every read. */

@@ -11,12 +11,16 @@ class BoardIssueRow extends StatelessWidget {
   const BoardIssueRow({
     required this.issue,
     required this.onOpen,
+    this.noRunHere = false,
     this.sizeBadge,
     this.menu,
     this.refusal,
     this.correction,
     super.key,
   });
+
+  /// Whether it stands in a working state no run of this planner works.
+  final bool noRunHere;
 
   /// What the board offers beside the warning's mark to set it right, or null.
   final Widget? correction;
@@ -66,7 +70,7 @@ class BoardIssueRow extends StatelessWidget {
           ?planningWarningMark(issue.warnings, key: Key('planning-warned-issue ${issue.id}')),
           ?correction,
           if (issue.worker case final worker?) Text(planningWorker(worker)),
-          if (issue.noRunHere) Text('worked outside this planner', key: Key('planning-no-run ${issue.id}')),
+          if (noRunHere) Text('worked outside this planner', key: Key('planning-no-run ${issue.id}')),
           ?planningLabels(issue.id, issue.labels),
         ],
       ),

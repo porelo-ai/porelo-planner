@@ -5,6 +5,8 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/fake_planning.dart';
+
 void main() {
   late MockPlanningSource backend;
   late ProjectBoard board;
@@ -27,7 +29,7 @@ void main() {
     board = ProjectBoard(backend, 'checkout', planner: backend);
     await Future<void>.delayed(Duration.zero);
     final shown = board.stories.firstWhere((story) => story.id == 'ST291');
-    reading = ReadingDecision(PlanningAttention(board, shown, issue: shown.issues.first));
+    reading = ReadingDecision(PlanningAttention(board, shown, issue: raisedOf(board, shown.issues.first)));
     await reading.load();
   });
   tearDown(() async {
@@ -43,7 +45,7 @@ void main() {
       if (reading.submitted) {
         reading.dispose();
         final story = board.stories.firstWhere((story) => story.id == 'ST291');
-        reading = ReadingDecision(PlanningAttention(board, story, issue: story.issues.first));
+        reading = ReadingDecision(PlanningAttention(board, story, issue: raisedOf(board, story.issues.first)));
         await reading.load();
       }
       await reading.resolve(choice, comment: choice == 'REWORK' ? 'Keep the credential inside.' : null);
@@ -71,7 +73,7 @@ void main() {
     await reading.resolve('REVIEW_ANYWAY');
     await reading.resolve('REVIEW_ANYWAY');
     expect(backend.work.calls.where((call) => call.$1 == 'ResolveIssueReading'), hasLength(1));
-    expect(board.stories.firstWhere((story) => story.id == 'ST291').issues.first.readingStopped, isTrue);
+    expect(board.runs.issueWork(issue).readingStopped, isTrue);
     expect(reading.canResolve, isFalse);
   });
 

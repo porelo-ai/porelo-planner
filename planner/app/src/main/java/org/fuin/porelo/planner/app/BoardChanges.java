@@ -22,6 +22,9 @@ final class BoardChanges {
 
     private @Nullable Board last;
 
+    /** The time of confirmation last sent, which an answer not sent leaves as it is. */
+    private @Nullable String confirmedSent;
+
     private long frame;
 
     /** Starts a connection without a sent baseline. */
@@ -66,7 +69,7 @@ final class BoardChanges {
             event = "board";
         } else {
             whole = false;
-            data = difference(before, answer, frame);
+            data = difference(before, answer, frame, confirmedSent);
             event = "change";
         }
         emitter.send(
@@ -76,23 +79,27 @@ final class BoardChanges {
                         .data(data, MediaType.APPLICATION_JSON));
         frame = whole ? 0 : frame + 1;
         last = board;
+        confirmedSent = board.confirmedAt();
         return true;
     }
 
     /**
-     * Whether an answer equals the one sent: one whose rows were laid on the rows sent tells which
-     * of them changed, so only the members beside the rows are compared, never every row.
+     * Whether an answer tells nothing new against the one sent. One whose rows were laid on the
+     * rows sent tells which of them changed, so its rows are not compared. A later time of
+     * confirmation alone is nothing new: it moves with each look at the tracker, so a frame made
+     * for a changed run would carry the board along for it.
      */
     private static boolean same(final Board before, final FrameAnswers.Answer answer) {
         final Board board = answer.board();
-        if (!(laidOn(board.stories(), before.stories(), answer.stories())
-                && laidOn(board.noStory(), before.noStory(), answer.noStory()))) {
-            return board.equals(before);
-        }
-        return unchanged(answer.stories())
-                && unchanged(answer.noStory())
+        final boolean rows =
+                laidOn(board.stories(), before.stories(), answer.stories())
+                                && laidOn(board.noStory(), before.noStory(), answer.noStory())
+                        ? unchanged(answer.stories()) && unchanged(answer.noStory())
+                        : Objects.equals(before.stories(), board.stories())
+                                && Objects.equals(before.noStory(), board.noStory());
+        return rows
                 && Objects.equals(before.revision(), board.revision())
-                && Objects.equals(before.confirmedAt(), board.confirmedAt())
+                && (before.confirmedAt() == null) == (board.confirmedAt() == null)
                 && Objects.equals(before.lookFailure(), board.lookFailure())
                 && Objects.equals(before.tracker(), board.tracker())
                 && Objects.equals(before.vaultLocked(), board.vaultLocked())
@@ -105,9 +112,7 @@ final class BoardChanges {
                 && Objects.equals(before.reasons(), board.reasons())
                 && Objects.equals(before.unlisted(), board.unlisted())
                 && Objects.equals(before.rules(), board.rules())
-                && Objects.equals(before.pendingSaves(), board.pendingSaves())
-                && Objects.equals(before.plan(), board.plan())
-                && Objects.equals(before.installation(), board.installation());
+                && Objects.equals(before.pendingSaves(), board.pendingSaves());
     }
 
     /** Whether rows are those sent, or were laid on them and so tell what changed. */
@@ -127,8 +132,7 @@ final class BoardChanges {
      */
     private static boolean freshnessLost(final Board before, final Board board) {
         return (before.lookFailure() != null && board.lookFailure() == null)
-                || (before.confirmedAt() != null && board.confirmedAt() == null)
-                || (before.plan() != null && board.plan() == null);
+                || (before.confirmedAt() != null && board.confirmedAt() == null);
     }
 
     /**
@@ -142,7 +146,10 @@ final class BoardChanges {
     }
 
     private static BoardDelta difference(
-            final Board before, final FrameAnswers.Answer answer, final long after) {
+            final Board before,
+            final FrameAnswers.Answer answer,
+            final long after,
+            final @Nullable String confirmedSent) {
         final Board board = answer.board();
         final Rows<Story> stories =
                 rows(before.stories(), board.stories(), answer.stories(), Story::id);
@@ -171,10 +178,8 @@ final class BoardChanges {
                 changed(before.rules(), board.rules()),
                 changed(before.pendingSaves(), board.pendingSaves()),
                 changed(before.tracker(), board.tracker()),
-                changed(before.confirmedAt(), board.confirmedAt()),
-                changed(before.lookFailure(), board.lookFailure()),
-                changed(before.plan(), board.plan()),
-                changed(before.installation(), board.installation()));
+                changed(confirmedSent, board.confirmedAt()),
+                changed(before.lookFailure(), board.lookFailure()));
     }
 
     /**

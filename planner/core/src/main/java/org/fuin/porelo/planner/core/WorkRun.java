@@ -844,6 +844,19 @@ public final class WorkRun implements RefusedEventResave {
         return parts.saves.view(key, answer);
     }
 
+    /**
+     * The board every run of a snapshot is read on: beside its own stories, the story of its one
+     * issue for each run of an issue of no story, as {@link #view(String,
+     * java.util.function.BiFunction)} answers it for one run.
+     *
+     * @param board the board as the store holds it
+     * @param snapshot the runs
+     * @return the board, the one given when no run is of an issue of no story
+     */
+    public static Board withNoStoryRuns(final Board board, final Snapshot snapshot) {
+        return NoStoryRuns.with(board, snapshot.runs().values());
+    }
+
     /** Reads the last complete written generation for board decoration, without waiting. */
     public Snapshot snapshot() {
         return parts.saves.snapshot();

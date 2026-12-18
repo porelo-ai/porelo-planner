@@ -1,0 +1,2 @@
+title: What the planner knows of a run, who works on an item and what needs the person, is answered by getStoryWork, getIssueWork and getProjectWork and told by the stream's event work, and no longer stands in the workflow, the stories, the issues or the board's events.
+type: changed

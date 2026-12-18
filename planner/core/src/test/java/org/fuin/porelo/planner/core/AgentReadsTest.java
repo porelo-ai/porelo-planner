@@ -37,12 +37,21 @@ class AgentReadsTest {
                         2,
                         first.next(),
                         page -> 100,
-                        true);
+                        true,
+                        AgentReads.PAGE_CHARACTERS);
         assertThat(next.items())
                 .as("the current board supplies the next page")
                 .containsExactly("d");
         final var shrunk =
-                AgentReads.page("r3", "stories", List.of("a"), 2, first.next(), page -> 100, true);
+                AgentReads.page(
+                        "r3",
+                        "stories",
+                        List.of("a"),
+                        2,
+                        first.next(),
+                        page -> 100,
+                        true,
+                        AgentReads.PAGE_CHARACTERS);
         assertThat(shrunk.items()).as("a deletion past the cursor ends the list").isEmpty();
         assertThat(shrunk.next()).as("the empty last page has no continuation").isNull();
     }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../forge_access_offer.dart';
 import '../items_directory.dart';
 import '../planning_board.dart';
+import '../../plans/board_runs.dart';
 import '../../plans/plan_held_line.dart';
 import '../vault_unlock_offer.dart';
 import 'board_columns.dart';
@@ -103,7 +104,7 @@ class _BoardPageState extends State<BoardPage> {
                       if (model.added case final added?) Text(added, key: const Key('planning-new-issue-added')),
                       if (model.discussionWaits case final waits?)
                         Text(waits, key: const Key('planning-discussion-waits')),
-                      for (final MapEntry(:key, :value) in board.startWaits.entries)
+                      for (final MapEntry(:key, :value) in board.runs.startWaits.entries)
                         Text(value, key: Key('planning-start-waits $key')),
                       if (model.filter.offered) ...[BoardSummary(model: model), ...filterNotes(model)],
                       if (!model.filter.offered && board.rules.isNotEmpty) NotesMarker(model: model),
@@ -127,10 +128,11 @@ class _BoardPageState extends State<BoardPage> {
                             child: const Text('Certify again'),
                           ),
                         ),
-                      for (final entry in board.workProblems.entries)
-                        FailureLine(planningLine('${entry.key}: ${entry.value}')),
-                      for (final story in board.workUnsupported)
-                        Text(planningLine('$story: the planner does not offer story work status.')),
+                      if (board.runs.unavailable case final why?)
+                        FailureLine(
+                          planningLine('The planner cannot read its runs: $why'),
+                          textKey: const Key('planning-runs-unavailable'),
+                        ),
                       if (board.problem case final problem?)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: Space.small),

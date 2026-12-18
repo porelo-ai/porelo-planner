@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, immutable;
 
 import '../shared/client.dart';
 import 'plan_draft.dart';
@@ -8,6 +8,7 @@ import 'plan_read.dart';
 import 'project_work.dart';
 import 'run_models.dart';
 import 'story_work_order.dart';
+import 'work_models.dart';
 
 /// The runs and the plans one provider keeps: what works on a project's stories, and what a plan holds for them.
 ///
@@ -15,6 +16,10 @@ import 'story_work_order.dart';
 abstract interface class PlannerSource {
   /// The provider's name for a person, shown beside its answers.
   String get label;
+
+  /// The runs of [project] as the provider told them last, joined to its board by their revision; null before it told
+  /// any and where an answer of its did not follow. It tells its listeners of each change.
+  ValueListenable<WorkRead?> watchWork(String project);
 
   /// Reads the proposed tasks and participants for a working state; with [issues], for those of the story's issues
   /// alone.
@@ -37,7 +42,7 @@ abstract interface class PlannerSource {
   /// Stops the story's work without changing its planning state; with [run], only while that run stands.
   Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run});
 
-  /// Reads the issue's last findings.
+  /// Reads one issue's work with its last findings.
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue);
 
   /// Sends a decision for one stopped reading round, bound to the versions [seen]; only a rework takes [rework], and
@@ -126,6 +131,11 @@ class NoPlanner implements PlannerSource {
 
   @override
   String get label => 'no planner';
+
+  @override
+  ValueListenable<WorkRead?> watchWork(String project) => _none;
+
+  static final _none = ValueNotifier<WorkRead?>(null);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

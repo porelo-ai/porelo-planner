@@ -53,6 +53,9 @@ import org.springframework.http.HttpStatus;
 @ImportRuntimeHints(BoundTypes.Hints.class)
 public class StoreConfiguration {
 
+    /** The most characters of a page the mock answers. */
+    private static final int MOCK_PAGE_CHARACTERS = 40000;
+
     private static final org.slf4j.Logger LOG =
             org.slf4j.LoggerFactory.getLogger(StoreConfiguration.class);
 
@@ -67,6 +70,25 @@ public class StoreConfiguration {
     public Installation installation(final PoreloCalls calls, final ObjectProvider<MockMode> mode) {
         return new org.fuin.porelo.planner.app.porelo.InstallationOverCalls(
                 calls, () -> mode.getIfAvailable() != null);
+    }
+
+    /**
+     * Binds the pager of the lists. The mock's board is small enough for one page of the bound the
+     * contract names, so the mock keeps to a lower one: the window's tests follow a next page.
+     *
+     * @param json the HTTP mapper
+     * @param mode present in the mock mode
+     * @return the pager
+     */
+    @Bean
+    PageReads pageReads(
+            final tools.jackson.databind.json.JsonMapper json,
+            final ObjectProvider<MockMode> mode) {
+        return new PageReads(
+                json,
+                mode.getIfAvailable() == null
+                        ? org.fuin.porelo.planner.core.AgentReads.PAGE_CHARACTERS
+                        : MOCK_PAGE_CHARACTERS);
     }
 
     /**

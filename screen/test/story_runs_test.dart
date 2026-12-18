@@ -58,7 +58,7 @@ class _Source extends FakePlanningSource {
       reads.add(gate);
       return gate.future;
     }
-    return PlanningIssueDetail.from({'revision': board['revision'], 'issue': servedReadingIssue()});
+    return PlanningIssueDetail.from({'revision': board['revision'], 'work': servedReadingWork()});
   }
 
   @override
@@ -121,7 +121,7 @@ void main() {
   setUp(() async {
     source = _Source();
     client = FakePlanningClient([provider('origin', source)]);
-    board = ProjectBoard(source, 'demo', planner: source)..taskChanges = const NoTasks();
+    board = ProjectBoard(source, 'demo', planner: source)..runs.taskChanges = const NoTasks();
     await pumpEventQueue();
   });
   tearDown(() async {
@@ -141,7 +141,7 @@ void main() {
     source.showWork(servedWork(atWork: false), stopped: true);
     await pumpEventQueue();
     final decision = ReadingDecision(
-      PlanningAttention(board, board.stories.single, issue: board.stories.single.issues.single),
+      PlanningAttention(board, board.stories.single, issue: raisedOf(board, board.stories.single.issues.single)),
     );
     addTearDown(decision.dispose);
     await decision.load();
@@ -171,12 +171,12 @@ void main() {
   test('start permission and activity use runtime records independently of planning states', () async {
     source.showWork(null);
     await pumpEventQueue();
-    expect(board.startUnavailable(board.stories.single), isNotNull);
-    expect(board.workingCount, isNull);
+    expect(board.runs.startUnavailable(board.stories.single), isNotNull);
+    expect(board.runs.workingCount, isNull);
     source.showWork(servedWork(atWork: false));
     await pumpEventQueue();
-    expect(board.workingCount, 0);
-    expect(board.startUnavailable(board.stories.single), isNull);
+    expect(board.runs.workingCount, 0);
+    expect(board.runs.startUnavailable(board.stories.single), isNull);
     source.showWork(
       servedWork(atWork: false)
         ..['tasks'] = [
@@ -187,7 +187,7 @@ void main() {
         ],
     );
     await pumpEventQueue();
-    expect(board.startUnavailable(board.stories.single), isNotNull);
+    expect(board.runs.startUnavailable(board.stories.single), isNotNull);
     source.showWork(
       servedWork(atWork: false)
         ..['tasks'] = [
@@ -198,13 +198,13 @@ void main() {
         ],
     );
     await pumpEventQueue();
-    expect(board.startUnavailable(board.stories.single), isNotNull);
+    expect(board.runs.startUnavailable(board.stories.single), isNotNull);
     source.showWork(servedWork(atWork: false)..['issues'] = [_reason('SAVE_REFUSED')]);
     await pumpEventQueue();
-    expect(board.startUnavailable(board.stories.single), isNotNull);
+    expect(board.runs.startUnavailable(board.stories.single), isNotNull);
     source.showWork(servedWork()..['tasks'] = [servedRunTask()]);
     await pumpEventQueue();
-    expect(board.workingCount, 1);
+    expect(board.runs.workingCount, 1);
   });
 
   // Harm: successful readers with invalid findings or refused saves disappear from Needs you with their raw answers.
@@ -246,17 +246,17 @@ void main() {
     source.holdReads = true;
     final old = decision.load();
     final fresh = decision.load();
-    source.reads.last.complete(PlanningIssueDetail.from({'revision': 'r1', 'issue': servedReadingIssue()}));
+    source.reads.last.complete(PlanningIssueDetail.from({'revision': 'r1', 'work': servedReadingWork()}));
     await fresh;
-    source.reads.first.complete(PlanningIssueDetail.from({'revision': 'r0', 'issue': servedReadingIssue(round: 1)}));
+    source.reads.first.complete(PlanningIssueDetail.from({'revision': 'r0', 'work': servedReadingWork(round: 1)}));
     await old;
     expect(decision.detail!.revision, 'r1');
     expect(decision.canResolve, isTrue);
     for (final answer in [
-      {'revision': 'r0', 'issue': servedReadingIssue()},
-      {'revision': 'r1', 'issue': servedReadingIssue()..['id'] = 'PR2'},
-      {'revision': 'r1', 'issue': servedReadingIssue(round: 1)},
-      {'revision': 'r1', 'issue': servedReadingIssue(stopped: false)},
+      {'revision': 'r0', 'work': servedReadingWork()},
+      {'revision': 'r1', 'work': servedReadingWork()..['issue'] = 'PR2'},
+      {'revision': 'r1', 'work': servedReadingWork(round: 1)},
+      {'revision': 'r1', 'work': servedReadingWork(stopped: false)},
     ]) {
       final pending = decision.load();
       source.reads.last.complete(PlanningIssueDetail.from(answer));
@@ -322,8 +322,8 @@ void main() {
     expect(task.ended!.why, 'a\u202eb');
     expect(planningShown(task.ended!.why), 'ab');
     expect(planningShown(task.ended!.answer), 'xy\n\tz');
-    expect(BoardIssue.from(servedReadingIssue()).roundsMost, 12);
-    expect(BoardIssue.from(servedReadingIssue()..['rounds'] = -1).rounds, isNull);
+    expect(IssueWork.from(servedReadingWork()).roundsMost, 12);
+    expect(IssueWork.from(servedReadingWork()..['rounds'] = -1).rounds, isNull);
     expect(RunIssue.from(_reason('ROUND_LIMIT')..['roundsMost'] = 0).roundsMost, isNull);
   });
 
@@ -339,12 +339,12 @@ void main() {
         await pumpEventQueue();
       });
       final story = board.stories.single;
-      expect(story.issues.single.readingStopped, stopped);
+      expect(board.runs.issueWork('PR1').readingStopped, stopped);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: StoryWorkAttentionView(
-              row: PlanningAttention(board, story, issue: story.issues.single),
+              row: PlanningAttention(board, story, issue: raisedOf(board, story.issues.single)),
               resolved: false,
               machine: 'origin',
             ),

@@ -121,8 +121,8 @@ class MockAnswersTest {
     }
 
     /**
-     * What the screen asks at a board's start, every page of the stories, and of one issue and one
-     * move, by file name.
+     * What the screen asks at a board's start, every page of the stories, the work of the runs, and
+     * of one issue and one move, by file name.
      */
     private static Map<String, String> answers() throws Exception {
         final Map<String, String> answers = new LinkedHashMap<>();
@@ -140,9 +140,12 @@ class MockAnswersTest {
                                     null));
             answers.put("stories-" + number + ".json", page);
         }
-        answers.put("board-event.json", firstBoardEvent());
+        answers.put("board-event.json", firstEvent("board"));
+        answers.put("work-event.json", firstEvent("work"));
+        answers.put("work.json", body(call("GET", "/projects/demo/work", null)));
         answers.put("saves.json", body(call("GET", "/projects/demo/saves", null)));
         answers.put("issue-B541.json", body(call("GET", "/projects/demo/issues/B541", null)));
+        answers.put("work-B541.json", body(call("GET", "/projects/demo/issues/B541/work", null)));
         final String preview = body(call("POST", "/projects/demo/moves/preview", MOVE_B542));
         answers.put("preview-B542.json", preview);
         answers.put(
@@ -154,8 +157,8 @@ class MockAnswersTest {
         return answers;
     }
 
-    /** The data of the first board event on the project's stream, as the screen reads it. */
-    private static String firstBoardEvent() throws Exception {
+    /** The data of the first event of a name on the project's stream, as the screen reads it. */
+    private static String firstEvent(final String name) throws Exception {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
         final HttpResponse<Stream<String>> stream =
                 PersonCalls.stream(address, "/projects/demo/events");
@@ -163,7 +166,7 @@ class MockAnswersTest {
             final CompletableFuture<String> data =
                     CompletableFuture.supplyAsync(
                             () ->
-                                    lines.dropWhile(line -> !line.equals("event:board"))
+                                    lines.dropWhile(line -> !line.equals("event:" + name))
                                             .filter(line -> line.startsWith("data:"))
                                             .findFirst()
                                             .orElseThrow()
