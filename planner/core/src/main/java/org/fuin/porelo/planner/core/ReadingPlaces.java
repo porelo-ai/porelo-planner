@@ -1570,8 +1570,7 @@ final class ReadingPlaces {
             // one whose save is still in flight moves them with that save.
             if (HandedResults.UNSURE.equals(handed.status())) {
                 // The task that would hand it in again is gone; one that waits asks already.
-                StageResults.unavailable(
-                        draft, known.binding().issues(), HandedResults.why(handed));
+                StageResults.unavailable(draft, handed.issues(), HandedResults.why(handed));
             }
             return snapshot;
         }

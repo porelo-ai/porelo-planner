@@ -1531,13 +1531,11 @@ final class WritePaths {
         return () -> rig.takeResult(task, offer, bytes);
     }
 
-    private static String started(final WritePathRig rig, final String to, final int n)
-            throws Exception {
+    static String started(final WritePathRig rig, final String to, final int n) throws Exception {
         return started(rig, "build", to, n);
     }
 
-    private static String started(
-            final WritePathRig rig, final String task, final String to, final int n)
+    static String started(final WritePathRig rig, final String task, final String to, final int n)
             throws Exception {
         final String offer = ordered(rig, to, n);
         report(rig, task, event(offer, "STARTED", ""));

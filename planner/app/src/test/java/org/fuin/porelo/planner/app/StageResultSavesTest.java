@@ -125,6 +125,55 @@ class StageResultSavesTest {
         }
     }
 
+    @Test
+    void aResultThatStandsInPartIsHandedInAgainForTheRestAlone() throws Exception {
+        // Harm: a person moves on an issue whose part is saved while the tracker's answer for
+        // another is lost, and the whole hand-in is refused, or the moved issue is set back.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final List<String> issues = rig.issuesOf(STORY);
+            final String untold = issues.get(1);
+            final List<String> stand = issues.stream().filter(id -> !id.equals(untold)).toList();
+            rig.tracker.unknownOutcome(words -> words.startsWith("MoveTo " + untold + " "));
+
+            org.assertj.core.api.Assertions.catchThrowable(result::run);
+
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.UNSURE);
+            assertThat(handed(rig).issues()).as("what may not stand").containsExactly(untold);
+
+            final String offer = rig.work().snapshot().results().keySet().iterator().next();
+            // The end the planner records itself once the task cannot be asked for its result.
+            rig.work()
+                    .report(
+                            "build",
+                            PlanRequests.event(
+                                    WritePathRig.JSON.readTree(
+                                            WritePaths.event(offer, "ENDED", "Done"))));
+            asksForAlone(rig, untold, stand);
+
+            rig.tracker.unknownOutcome(words -> false);
+            rig.tracker.moves(stand.getFirst(), "Building");
+            rig.projects.store(WritePathRig.PROJECT).refresh();
+            rig.forget();
+
+            result.run();
+
+            final List<StandInTracker.Request> requests = rig.tracker.take();
+            for (final String issue : issues) {
+                assertThat(executesOf(requests, "MoveTo " + issue))
+                        .as("the writes sent of %s", issue)
+                        .isEqualTo(issue.equals(untold) ? 1 : 0);
+                assertThat(progress(rig, issue).needsYou()).as("%s asks nobody", issue).isFalse();
+            }
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            assertThat(rig.tracker.held(untold).at("Analyzed")).as("the rest stands").isTrue();
+            assertThat(rig.tracker.held(stand.getFirst()).at("Building"))
+                    .as("the person's move stays")
+                    .isTrue();
+            assertThat(rig.heldSaves()).as("nothing left for the person").isEmpty();
+        }
+    }
+
     private static void asksForAlone(
             final WritePathRig rig, final String refused, final List<String> stand) {
         assertThat(progress(rig, refused).reason())

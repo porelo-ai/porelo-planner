@@ -170,22 +170,115 @@ final class RunSaves {
     }
 
     /**
-     * Repairs the record once, as a project opens: a run a save left pending, which only a save
-     * that died midway leaves, is halted, and readers of an older record are named their builds. A
-     * result left pending is saved when the queue tells it written; else it may stand, and is
-     * handed in again or, once its task ended, asks the person. Neither readers nor writers repair,
-     * since a run pending while they read is a save's own in flight.
+     * Repairs the record once, as a project opens: each save a stopped planner left marked is
+     * settled by what the queue knows of it, so every run and result holds what stands at the
+     * tracker. Neither readers nor writers repair, since a run pending while they read is a save's
+     * own in flight.
+     *
+     * @param waiting the ids of the saves the queue still sends, each settled by {@link #ended}
+     *     once it ended
      */
-    void repair() {
+    void repair(final Set<String> waiting) {
         final List<String> unsettled = new ArrayList<>();
+        // A run's save found written is told apart from a repair, as the plan keeps its events.
+        final List<String> written = new ArrayList<>();
         record.locked(
                 session -> {
-                    repaired(session, unsettled);
+                    final Snapshot read = session.read();
+                    for (final Run run : read.runs().values()) {
+                        final PendingSave pending = run.pending();
+                        if (pending != null
+                                && !waiting.contains(pending.id())
+                                && StageResults.wrote(queue, pending.id())) {
+                            written.add(pending.id());
+                        }
+                    }
+                    final Snapshot repaired =
+                            settled(
+                                    read,
+                                    (id, take) ->
+                                            waiting.contains(id) || written.contains(id)
+                                                    ? null
+                                                    : found(id, take),
+                                    unsettled);
+                    if (!repaired.equals(read)) {
+                        session.write(
+                                repaired.withGeneration(
+                                        Math.max(repaired.generation(), read.generation() + 1)));
+                    }
                     return read(session);
                 });
-        for (final String save : unsettled) {
+        written.forEach(this::ended);
+        forget(unsettled);
+    }
+
+    /**
+     * Settles the run or the result whose save a stopped planner left marked, now that the queue
+     * ended it.
+     *
+     * @param save the save's id
+     */
+    void ended(final String save) {
+        final List<String> unsettled = new ArrayList<>();
+        final java.util.concurrent.atomic.AtomicBoolean take =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final Mark mark =
+                record.mark(
+                        save,
+                        now -> {
+                            take.set(
+                                    now.runs().values().stream()
+                                            .map(Run::pending)
+                                            .anyMatch(
+                                                    pending ->
+                                                            pending != null
+                                                                    && pending.id().equals(save)
+                                                                    && pending.take() != null));
+                            return now;
+                        });
+        try {
+            // Asked outside the record's step, as the queue and the store have locks of their own.
+            final Found found = found(save, take.get());
+            final java.util.function.UnaryOperator<Snapshot> outcome =
+                    now -> settled(now, (id, any) -> id.equals(save) ? found : null, unsettled);
+            if (found.known() instanceof CommandQueue.Known.Written) {
+                record.saved(mark, outcome);
+            } else {
+                record.outcome(mark, outcome);
+            }
+        } catch (final RuntimeException | Error unrecorded) {
+            abandon(mark, unrecorded);
+            throw unrecorded;
+        }
+        forget(unsettled);
+    }
+
+    /**
+     * What became of a save a stopped planner left marked.
+     *
+     * @param known what the queue knows of it
+     * @param board the board a take found written is read from, or null for any other save
+     */
+    private record Found(CommandQueue.Known known, @Nullable Board board) {}
+
+    /** Asks the queue by its id what became of a save; a take it refused unwritten is let go. */
+    private Found found(final String save, final boolean take) {
+        if (save.isEmpty()) {
+            // Marked before saves were named: nobody can tell.
+            return new Found(new CommandQueue.Known.Untold(), null);
+        }
+        final CommandQueue.Known known = queue.known(save);
+        if (take && known instanceof CommandQueue.Known.Untold && queue.letGo(save)) {
+            return new Found(new CommandQueue.Known.NeverTaken(), null);
+        }
+        return new Found(
+                known, take && known instanceof CommandQueue.Known.Written ? store.board() : null);
+    }
+
+    /** Has the queue keep nothing of the saves the record tells, to be sent beside a new try. */
+    private void forget(final List<String> saves) {
+        for (final String save : saves) {
             try {
-                // The record has it now, so nothing of it is kept to be sent beside a new try.
                 queue.forget(save);
             } catch (final RuntimeException kept) {
                 told.accept("The result save " + save + " stays held: " + kept.getMessage());
@@ -194,61 +287,94 @@ final class RunSaves {
     }
 
     /**
-     * Halts each run a save left pending and settles each result whose save did not end: at open no
-     * save of this planner is in flight, so every mark is one a stopped planner left.
+     * The record with each run and result settled whose save ended. A run whose save stands is as
+     * that save leaves it; one whose save may stand in part, or was never sent, is halted for a new
+     * Start, but a take never sent is simply made later. A result is saved, or handed in again for
+     * the issues that do not surely stand; once its task ended those ask the person.
      *
-     * @param unsettled takes the saves of the results that may stand
+     * @param ended tells what became of a save by its id and whether it is a take; null for one to
+     *     be left as it is
+     * @param unsettled takes the saves of the results to be handed in again
      */
-    private void repaired(final Session session, final List<String> unsettled) {
-        final Snapshot read = session.read();
+    private Snapshot settled(
+            final Snapshot read,
+            final java.util.function.BiFunction<String, Boolean, @Nullable Found> ended,
+            final List<String> unsettled) {
         final Map<String, Run> runs = new LinkedHashMap<>(read.runs());
         for (final Run run : read.runs().values()) {
-            if (run.pending() != null) {
-                final Draft draft = new Draft(run);
-                draft.pending = null;
-                draft.halted = true;
-                draft.voidOffers();
-                draft.progress.replaceAll((id, p) -> p.attention("SAVE_REFUSED"));
-                runs.put(run.story(), draft.freeze());
+            final PendingSave pending = run.pending();
+            final Found found =
+                    pending == null ? null : ended.apply(pending.id(), pending.take() != null);
+            if (found != null) {
+                runs.put(run.story(), settled(run, found));
             }
         }
         Snapshot snapshot = read.withRuns(read.generation(), runs);
         for (final Map.Entry<String, HandedResults.Handed> result : read.results().entrySet()) {
             final HandedResults.Handed known = result.getValue();
-            if (!HandedResults.PENDING.equals(known.status())) {
-                continue;
-            }
-            final String offer = result.getKey();
-            final boolean wrote = StageResults.wrote(queue, known.save());
-            snapshot =
-                    HandedResults.with(
-                            snapshot,
-                            offer,
-                            wrote ? HandedResults.SAVED : HandedResults.UNSURE,
-                            known.task(),
-                            known.issues(),
-                            List.of(),
-                            "");
-            if (wrote) {
-                continue;
-            }
-            if (!known.save().isEmpty()) {
-                unsettled.add(known.save());
-            }
-            final Run run = StageResults.run(snapshot, offer);
-            if (run != null && !StageResults.atWork(snapshot, offer)) {
-                final Draft draft = new Draft(run);
-                StageResults.unavailable(
-                        draft, known.issues(), HandedResults.why(snapshot.results().get(offer)));
-                snapshot = replace(snapshot, draft.freeze());
-                tell(draft);
+            final Found found =
+                    HandedResults.PENDING.equals(known.status())
+                            ? ended.apply(known.save(), false)
+                            : null;
+            if (found != null) {
+                snapshot = settled(snapshot, result.getKey(), known, found.known(), unsettled);
             }
         }
-        if (!snapshot.equals(read)) {
-            session.write(
-                    snapshot.withGeneration(
-                            Math.max(snapshot.generation(), read.generation() + 1)));
+        return snapshot;
+    }
+
+    /** The run as what the queue knows of its save leaves it. */
+    private static Run settled(final Run run, final Found found) {
+        final Draft draft = new Draft(run);
+        final PendingSave.Taking take = Objects.requireNonNull(run.pending()).take();
+        draft.pending = null;
+        if (found.known() instanceof CommandQueue.Known.Written) {
+            if (take != null) {
+                StartTakes.found(draft, take, Objects.requireNonNull(found.board()));
+            }
+        } else if (take == null || !(found.known() instanceof CommandQueue.Known.NeverTaken)) {
+            draft.halted = true;
+            draft.voidOffers();
+            draft.progress.replaceAll((id, p) -> p.attention("SAVE_REFUSED"));
         }
+        return draft.freeze();
+    }
+
+    /** The record with a pending result settled by what the queue knows of its save. */
+    private Snapshot settled(
+            final Snapshot snapshot,
+            final String offer,
+            final HandedResults.Handed known,
+            final CommandQueue.Known save,
+            final List<String> unsettled) {
+        final Run run = StageResults.run(snapshot, offer);
+        final List<String> bound = run == null ? known.issues() : StageResults.bound(run, offer);
+        if (save instanceof CommandQueue.Known.Written) {
+            return StageResults.savedNow(this, snapshot, offer, known.task(), bound);
+        }
+        final List<String> left = new ArrayList<>(known.issues());
+        if (!known.save().isEmpty()) {
+            unsettled.add(known.save());
+            if (save instanceof CommandQueue.Known.Untold untold) {
+                left.removeAll(untold.standing());
+            }
+        }
+        if (left.isEmpty()) {
+            return StageResults.savedNow(this, snapshot, offer, known.task(), bound);
+        }
+        final Snapshot unsure =
+                HandedResults.with(
+                        snapshot, offer, HandedResults.UNSURE, known.task(), left, List.of(), "");
+        if (StageResults.atWork(unsure, offer)) {
+            return unsure;
+        }
+        return StageResults.progressed(
+                this,
+                unsure,
+                offer,
+                draft ->
+                        StageResults.unavailable(
+                                draft, left, HandedResults.why(unsure.results().get(offer))));
     }
 
     /**
@@ -922,8 +1048,8 @@ final class RunSaves {
      * Records a flight's outcome for its own run alone, on the record as it stands now, so another
      * save's mark or run is never written back over. A run that no longer fits the record keeps no
      * next step, as a save does on a full record. An outcome that cannot be recorded at all ends
-     * the mark with the run left pending, so the repair at the next open halts it as a crash would,
-     * and is told in one line.
+     * the mark with the run left pending, so the repair at the next open settles it as after a
+     * crash, and is told in one line.
      */
     private void settle(
             final Flight flight,
@@ -966,7 +1092,7 @@ final class RunSaves {
                                 + flight.pending().id()
                                 + " of story "
                                 + flight.draft().story
-                                + " was not recorded, so the next open halts its run: "
+                                + " was not recorded, so the next open settles its run: "
                                 + unsettled.getMessage());
             } catch (final RuntimeException untold) {
                 // The run stays pending for the repair; only the line is lost.

@@ -83,8 +83,23 @@ public interface CommandQueue {
         /** The queue surely never took it, so nothing of it was sent. */
         record NeverTaken() implements Known {}
 
-        /** It waits, runs, is held or left, or the queue cannot tell. */
-        record Untold() implements Known {}
+        /**
+         * It waits, runs, is held or left, or the queue cannot tell.
+         *
+         * @param standing the items of those of its commands that are surely written
+         */
+        record Untold(List<String> standing) implements Known {
+
+            /** Copies the items. */
+            public Untold {
+                standing = List.copyOf(standing);
+            }
+
+            /** A group of which no command is known as written. */
+            public Untold() {
+                this(List.of());
+            }
+        }
     }
 
     /**

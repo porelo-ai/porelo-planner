@@ -224,7 +224,27 @@ public final class WorkRecordGate {
      * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
      */
     public <T> T aloneAfter(final Function<Board, Set<String>> items, final Supplier<T> save) {
-        return afterFlight(() -> items.apply(store.board()), session -> save.get());
+        return aloneAfter(items, Set.of(), save);
+    }
+
+    /**
+     * As {@link #aloneAfter(Function, Supplier)}, waiting for none of the saves named: those left
+     * by a stop, which the queue sends one after another and whose runs and results are settled
+     * only once they ended, so one of them would wait for itself or for one behind it.
+     *
+     * @param items the issues and stories the write touches, named from the board under the lock
+     * @param left the ids of the saves left by a stop and not settled yet
+     * @param save the write
+     * @param <T> what the write answers
+     * @return what the write answered
+     * @throws StoreException.Busy when another save of the items still flies after the wait
+     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
+     */
+    public <T> T aloneAfter(
+            final Function<Board, Set<String>> items,
+            final Set<String> left,
+            final Supplier<T> save) {
+        return afterFlight(() -> items.apply(store.board()), left, session -> save.get());
     }
 
     /**
@@ -233,7 +253,9 @@ public final class WorkRecordGate {
      * record's own bound. The items are named anew under the lock on each try.
      */
     private <T> T afterFlight(
-            final Supplier<Set<String>> named, final Function<WorkRun.Session, T> save) {
+            final Supplier<Set<String>> named,
+            final Set<String> left,
+            final Function<WorkRun.Session, T> save) {
         @Nullable String waited = null;
         while (true) {
             final List<T> done = new ArrayList<>(1);
@@ -243,7 +265,7 @@ public final class WorkRecordGate {
                                 final Set<String> items = named.get();
                                 final Snapshot snapshot = run.read(session);
                                 final RunGuards.InFlight inFlight =
-                                        RunGuards.inFlight(snapshot, items, items);
+                                        RunGuards.inFlight(snapshot, items, items, left);
                                 if (inFlight == null) {
                                     done.add(save.apply(session));
                                     return List.of();
@@ -415,7 +437,8 @@ public final class WorkRecordGate {
     public <T> T movingIssues(
             final Function<Board, Set<String>> items,
             final BiFunction<MovePreview.Running, Moves.Runs, T> save) {
-        return afterFlight(() -> items.apply(store.board()), session -> moves.moved(session, save));
+        return afterFlight(
+                () -> items.apply(store.board()), Set.of(), session -> moves.moved(session, save));
     }
 
     /**

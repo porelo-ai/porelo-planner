@@ -145,9 +145,19 @@ final class RunGuards {
      */
     static @Nullable InFlight inFlight(
             final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
+        return inFlight(snapshot, issues, stories, Set.of());
+    }
+
+    /** As above, passing over the saves whose ids are given. */
+    static @Nullable InFlight inFlight(
+            final Snapshot snapshot,
+            final Set<String> issues,
+            final Set<String> stories,
+            final Set<String> beside) {
         for (final Run run : snapshot.runs().values()) {
             final PendingSave pending = run.pending();
             if (pending != null
+                    && !beside.contains(pending.id())
                     && (owns(run, issues, stories)
                             || pending.items().stream()
                                     .anyMatch(i -> issues.contains(i) || stories.contains(i)))) {
@@ -156,6 +166,7 @@ final class RunGuards {
         }
         for (final Map.Entry<String, HandedResults.Handed> result : snapshot.results().entrySet()) {
             if (HandedResults.PENDING.equals(result.getValue().status())
+                    && !beside.contains(result.getValue().save())
                     && result.getValue().issues().stream().anyMatch(issues::contains)) {
                 for (final Run run : snapshot.runs().values()) {
                     if (run.offers().stream().anyMatch(o -> o.id().equals(result.getKey()))) {

@@ -2018,6 +2018,69 @@ class WorkRecordTest {
     }
 
     @Test
+    void aTakesMarkIsReadBackAndOneNoTakeWritesIsRefusedAtOpen() throws Exception {
+        // Harm: what a take cut off by a stop holds is lost, so its offer is void; or a record
+        // changed on disk gives an offer a claim no take made.
+        final Run run = writeTaskRecord("workstation");
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final String written = Files.readString(file);
+        final var environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final String save = "00000000-0000-0000-0000-00000000000b";
+        final String offer = "00000000-0000-0000-0000-000000000003";
+        final java.util.function.BiFunction<String, Map<String, String>, Path> marked =
+                (of, from) -> {
+                    try {
+                        final ObjectNode document = (ObjectNode) json.readTree(written);
+                        final ObjectNode mark =
+                                ((ObjectNode) document.path("runs").path(run.story()))
+                                        .putObject("pending");
+                        mark.put("id", save).putArray("items").add("AA1");
+                        final ObjectNode take = mark.putObject("take").put("offer", of);
+                        final ObjectNode states = take.putObject("from");
+                        from.forEach(states::put);
+                        return Files.writeString(file, json.writeValueAsString(document));
+                    } catch (final java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                };
+
+        marked.apply(offer, Map.of("AA1", "Backlog"));
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            assertThat(
+                            records.open("project", "https://example.org/store.git", null)
+                                    .locked(WorkRun.Session::read)
+                                    .runs()
+                                    .get(run.story())
+                                    .pending())
+                    .as("a take's mark")
+                    .isEqualTo(
+                            new PendingSave(save, List.of("AA1"))
+                                    .taking(offer, Map.of("AA1", "Backlog")));
+        }
+        for (final Map.Entry<String, Map<String, String>> each :
+                List.of(
+                        Map.entry("offer-1", Map.of("AA1", "Backlog")),
+                        Map.entry(offer, Map.<String, String>of()),
+                        Map.entry(offer, Map.of("AA1", " ")),
+                        Map.entry(offer, Map.of("AA\u00071", "Backlog")))) {
+            marked.apply(each.getKey(), each.getValue());
+            try (WorkRecord records = new WorkRecord(environment, false)) {
+                assertThatThrownBy(
+                                () ->
+                                        records.open(
+                                                        "project",
+                                                        "https://example.org/store.git",
+                                                        null)
+                                                .locked(WorkRun.Session::read))
+                        .as("a mark of %s", each)
+                        .isInstanceOf(WorkRefusal.class)
+                        .hasMessageContaining("fails its check");
+            }
+        }
+    }
+
+    @Test
     void aReaderSeesEveryRunButOneWhoseSaveIsInFlight() throws Exception {
         // Harm: one save in flight freezing what readers see of every other story's run.
         final Run run = writeTaskRecord("workstation");

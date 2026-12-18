@@ -213,31 +213,43 @@ final class StageResults {
                                 return () -> missed;
                             }
                             final StageResult result = stageResult(binding, kind, handIn);
+                            // Of a result that may stand, what surely does is not made again.
+                            final List<String> left =
+                                    known != null && unsure
+                                            ? binding.issues().stream()
+                                                    .filter(known.issues()::contains)
+                                                    .toList()
+                                            : binding.issues();
                             final String save = save(offer, result);
                             if (unsure && wrote(saves.queue(), save)) {
                                 // The queue wrote this very result, whatever was made of its
                                 // issues since: it is never written again over that.
-                                write(session, savedNow(snapshot, offer, task, binding.issues()));
+                                write(
+                                        session,
+                                        savedNow(saves, snapshot, offer, task, binding.issues()));
                                 final HandedResults.Answer stands =
                                         new HandedResults.Answer(
                                                 HandedResults.SAVED, board, binding.issues());
                                 return () -> stands;
                             }
                             final String unowned =
-                                    unowned(board, binding, unsure ? reached(result) : Map.of());
+                                    unowned(
+                                            board,
+                                            binding.of(left),
+                                            unsure ? reached(result) : Map.of());
                             if (unowned != null) {
-                                final List<String> said = List.of("issues: " + unowned);
+                                final List<String> said = said("issues: " + unowned, binding, left);
                                 final Snapshot refused =
                                         HandedResults.with(
                                                 snapshot,
                                                 offer,
                                                 HandedResults.REFUSED,
                                                 task,
-                                                binding.issues(),
+                                                left,
                                                 said,
                                                 "");
                                 final Draft draft = new Draft(run);
-                                for (final String id : binding.issues()) {
+                                for (final String id : left) {
                                     final NextStep.Progress p = draft.progress.get(id);
                                     if (p != null) {
                                         draft.unavailable(
@@ -264,6 +276,7 @@ final class StageResults {
                                             task,
                                             run.story(),
                                             binding,
+                                            left,
                                             result,
                                             board,
                                             judge);
@@ -282,6 +295,7 @@ final class StageResults {
      * @param task the task
      * @param story the story whose run the offer is of
      * @param binding the offer's binding
+     * @param asked the issues the save writes, fewer than the offer's once some surely stand
      * @param before the offer's result before the save
      * @param result the result
      * @param board the board it was judged on
@@ -294,6 +308,7 @@ final class StageResults {
             String task,
             String story,
             NextStep.Binding binding,
+            List<String> asked,
             HandedResults.@Nullable Handed before,
             StageResult result,
             Board board,
@@ -394,18 +409,17 @@ final class StageResults {
             final String task,
             final String story,
             final NextStep.Binding binding,
+            final List<String> asked,
             final StageResult result,
             final Board board,
             final Consumer<Board> judge) {
         final String save = save(offer, result);
         final HandedResults.@Nullable Handed before = snapshot.results().get(offer);
-        session.preflight(HandedResults.pending(snapshot, offer, task, binding.issues(), save));
+        session.preflight(HandedResults.pending(snapshot, offer, task, asked, save));
         final Mark mark =
-                record.mark(
-                        save,
-                        now -> HandedResults.pending(now, offer, task, binding.issues(), save));
+                record.mark(save, now -> HandedResults.pending(now, offer, task, asked, save));
         return new ResultFlight(
-                mark, save, offer, task, story, binding, before, result, board, judge);
+                mark, save, offer, task, story, binding, asked, before, result, board, judge);
     }
 
     /**
@@ -415,7 +429,7 @@ final class StageResults {
      * no longer take it.
      */
     HandedResults.Answer land(final ResultFlight flight) {
-        final List<String> left = new java.util.ArrayList<>(flight.result().ids());
+        final List<String> left = new java.util.ArrayList<>(flight.asked());
         Board board = flight.board();
         for (int again = 0; ; again++) {
             final CommandOutcome outcome;
@@ -435,7 +449,8 @@ final class StageResults {
                 case CommandOutcome.Done done -> {
                     final List<String> issues = flight.binding().issues();
                     settleResult(
-                            flight, now -> savedNow(now, flight.offer(), flight.task(), issues));
+                            flight,
+                            now -> savedNow(saves, now, flight.offer(), flight.task(), issues));
                     final Board after = done.board();
                     return new HandedResults.Answer(
                             HandedResults.SAVED, after == null ? store.board() : after, issues);
@@ -467,7 +482,10 @@ final class StageResults {
         done.forEach(command -> left.remove(((Command.SaveResult) command).issue()));
     }
 
-    /** The commands of a result's issues, each on the version the board shows of its issue. */
+    /**
+     * The commands of a result's issues, each on the version the board shows of its issue and none
+     * needing another, so one that is held keeps none of the others from its save.
+     */
     private CommandGroup group(
             final ResultFlight flight, final List<String> issues, final Board board) {
         final Basis all = Basis.of(board);
@@ -484,7 +502,9 @@ final class StageResults {
                             version == null ? Basis.none() : new Basis(Map.of(id, version)),
                             Recheck.none()));
         }
-        return new CommandGroup(flight.save(), commands, flight.story());
+        final Map<String, List<String>> alone = new java.util.HashMap<>();
+        commands.forEach(command -> alone.put(command.id(), List.of()));
+        return new CommandGroup(flight.save(), commands, flight.story()).needing(alone);
     }
 
     /**
@@ -524,15 +544,15 @@ final class StageResults {
         if (unowned == null) {
             return board;
         }
-        final List<String> said = said("issues: " + unowned, flight, left);
+        final List<String> said = said("issues: " + unowned, flight.binding(), left);
         throw settledAfter(
                 flight, HandedResults.refused(said), now -> refused(now, flight, left, said));
     }
 
     /** A refusal's faults: what was refused, then the issues whose part is saved and stands. */
     private static List<String> said(
-            final String refused, final ResultFlight flight, final List<String> left) {
-        final List<String> stand = standing(flight, left);
+            final String refused, final NextStep.Binding binding, final List<String> left) {
+        final List<String> stand = standing(binding, left);
         return stand.isEmpty()
                 ? List.of(refused)
                 : List.of(
@@ -557,8 +577,8 @@ final class StageResults {
                 : names + " and " + (issues.size() - named) + " more";
     }
 
-    private static List<String> standing(final ResultFlight flight, final List<String> left) {
-        return flight.binding().issues().stream().filter(id -> !left.contains(id)).toList();
+    private static List<String> standing(final NextStep.Binding binding, final List<String> left) {
+        return binding.issues().stream().filter(id -> !left.contains(id)).toList();
     }
 
     /**
@@ -572,6 +592,7 @@ final class StageResults {
             final List<String> said) {
         final boolean ended = !atWork(now, flight.offer());
         return progressed(
+                saves,
                 HandedResults.with(
                         now,
                         flight.offer(),
@@ -583,8 +604,18 @@ final class StageResults {
                 flight.offer(),
                 draft -> {
                     unavailable(draft, left, "its result was refused: " + said.getFirst());
-                    asksNothing(draft, standing(flight, left), ended);
+                    asksNothing(draft, standing(flight.binding(), left), ended);
                 });
+    }
+
+    /** The issues an offer of the run is bound to. */
+    static List<String> bound(final Run run, final String offer) {
+        return run.offers().stream()
+                .filter(o -> o.id().equals(offer))
+                .findFirst()
+                .orElseThrow()
+                .binding()
+                .issues();
     }
 
     static @Nullable Run run(final Snapshot snapshot, final String offer) {
@@ -646,9 +677,10 @@ final class StageResults {
                                             unsure(flight.before())
                                                     ? HandedResults.UNSURE
                                                     : HandedResults.WAITING,
+                                            left,
                                             List.of()),
                                     offer,
-                                    flight.binding().issues(),
+                                    left,
                                     WorkRun.RESULT_WAITS));
         }
         if (untold
@@ -661,12 +693,12 @@ final class StageResults {
                     now -> {
                         if (access) {
                             return asking(
-                                    recorded(now, flight, HandedResults.UNSURE, List.of()),
+                                    recorded(now, flight, HandedResults.UNSURE, left, List.of()),
                                     offer,
                                     left,
                                     WorkRun.RESULT_WAITS);
                         }
-                        return again(now, flight, HandedResults.why(unsureNow(now, flight)));
+                        return again(now, flight, left, HandedResults.UNTOLD);
                     });
         }
         if (ofTheMoment(failed)) {
@@ -681,7 +713,7 @@ final class StageResults {
                                         failure.getMessage() == null
                                                 ? failure.getClass().getSimpleName()
                                                 : failure.getMessage()),
-                        flight,
+                        flight.binding(),
                         left);
         // An Error is thrown on as it is, after its result is recorded as refused.
         return settledAfter(
@@ -692,7 +724,7 @@ final class StageResults {
                     // Once a part stands no hand-in makes the rest again, so the person is asked.
                     return atWork(now, offer) && !stands
                             ? waitEnded(
-                                    recorded(now, flight, HandedResults.REFUSED, said),
+                                    recorded(now, flight, HandedResults.REFUSED, left, said),
                                     offer,
                                     flight.binding().issues(),
                                     why)
@@ -716,6 +748,7 @@ final class StageResults {
                                 : again(
                                         now,
                                         flight,
+                                        left,
                                         "its task ended before its result could be saved"));
     }
 
@@ -741,43 +774,39 @@ final class StageResults {
         return saved;
     }
 
-    private static HandedResults.Handed unsureNow(final Snapshot now, final ResultFlight flight) {
-        return java.util.Objects.requireNonNull(
-                recorded(now, flight, HandedResults.UNSURE, List.of())
-                        .results()
-                        .get(flight.offer()));
-    }
-
     private static Snapshot recorded(
             final Snapshot now,
             final ResultFlight flight,
             final String status,
+            final List<String> issues,
             final List<String> faults) {
-        return HandedResults.with(
-                now, flight.offer(), status, flight.task(), flight.binding().issues(), faults, "");
+        return HandedResults.with(now, flight.offer(), status, flight.task(), issues, faults, "");
     }
 
     /**
      * The result to be handed in again, as one that may stand: by its task while that is at work;
      * once it ended nobody does on their own, so the issues ask the person.
+     *
+     * @param left the issues that do not surely stand, which alone are handed in again
      */
-    private Snapshot again(final Snapshot now, final ResultFlight flight, final String why) {
-        return atWork(now, flight.offer())
-                ? recorded(now, flight, HandedResults.UNSURE, List.of())
-                : asked(now, flight, HandedResults.UNSURE, List.of(), why);
-    }
-
-    /** The outcome recorded, with the issues that ask nobody yet asking the person. */
-    private Snapshot asked(
+    private Snapshot again(
             final Snapshot now,
             final ResultFlight flight,
-            final String status,
-            final List<String> faults,
+            final List<String> left,
             final String why) {
+        final List<String> issues = List.copyOf(left);
+        final Snapshot unsure = recorded(now, flight, HandedResults.UNSURE, issues, List.of());
+        final boolean ended = !atWork(now, flight.offer());
         return progressed(
-                recorded(now, flight, status, faults),
+                saves,
+                unsure,
                 flight.offer(),
-                draft -> unavailable(draft, flight.binding().issues(), why));
+                draft -> {
+                    if (ended) {
+                        unavailable(draft, issues, why);
+                    }
+                    asksNothing(draft, standing(flight.binding(), issues), ended);
+                });
     }
 
     /** Has the issues ask the person for the reason, but those that ask for another already. */
@@ -798,11 +827,16 @@ final class StageResults {
     }
 
     /** The result recorded as saved, its issues asking nothing for it any more. */
-    private Snapshot savedNow(
-            final Snapshot now, final String offer, final String task, final List<String> issues) {
+    static Snapshot savedNow(
+            final RunSaves saves,
+            final Snapshot now,
+            final String offer,
+            final String task,
+            final List<String> issues) {
         // Once the task ended, nothing else of the offer asks for a next step but its result.
         final boolean ended = !atWork(now, offer);
         return progressed(
+                saves,
                 HandedResults.with(now, offer, HandedResults.SAVED, task, issues, List.of(), ""),
                 offer,
                 draft -> asksNothing(draft, issues, ended));
@@ -834,6 +868,7 @@ final class StageResults {
             final List<String> issues,
             final String reason) {
         return progressed(
+                saves,
                 snapshot,
                 offer,
                 draft ->
@@ -855,6 +890,7 @@ final class StageResults {
             final List<String> issues,
             final String why) {
         return progressed(
+                saves,
                 snapshot,
                 offer,
                 draft ->
@@ -867,7 +903,9 @@ final class StageResults {
                                 }));
     }
 
-    private Snapshot progressed(
+    /** The record with a change of what the offer's issues ask. */
+    static Snapshot progressed(
+            final RunSaves saves,
             final Snapshot snapshot,
             final String offer,
             final java.util.function.Consumer<Draft> change) {
@@ -920,7 +958,7 @@ final class StageResults {
                                 + flight.save()
                                 + " of offer "
                                 + flight.offer()
-                                + " was not recorded, so the next open refuses it: "
+                                + " was not recorded, so the next open settles it: "
                                 + unsettled.getMessage());
             } catch (final RuntimeException untold) {
                 // The result stays pending for the repair; only the line is lost.
@@ -941,7 +979,7 @@ final class StageResults {
             }
             case HandedResults.PENDING ->
                     // Its own save is still at the store, which alone settles it; a save a stopped
-                    // planner left is refused by the repair at open.
+                    // planner left is settled at the next open.
                     throw HandedResults.refused(List.of(HandedResults.IN_FLIGHT));
             default -> throw HandedResults.refused(known.faults());
         }

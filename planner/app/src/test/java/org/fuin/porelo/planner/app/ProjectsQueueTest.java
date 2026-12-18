@@ -70,9 +70,6 @@ class ProjectsQueueTest {
 
     private Tracker tracker = Tracker.GITHUB;
 
-    /** The groups a command of which was begun before, settled back to wait at open. */
-    private java.util.Set<String> begunBefore = java.util.Set.of();
-
     /** Null makes the outbox fail to open. */
     private @Nullable List<CommandOutbox.Group> pending = List.of();
 
@@ -363,9 +360,9 @@ class ProjectsQueueTest {
     }
 
     @Test
-    void aRestartSettlesTheRunsGroupsBeforeRepairAndWritesNothingTwice() throws Exception {
-        // Harm: a run's command written twice after a restart, or a run's waiting group sent
-        // behind its halt.
+    void aRestartWritesARunsWaitingGroupOnceAndNothingTwiceAndItsRunsGoOn() throws Exception {
+        // Harm: a run's command written twice after a restart, or a run halted whose save stands
+        // or waits to be sent.
         final String flight = "00000000-0000-0000-0000-0000000000b1";
         final String waiting = "00000000-0000-0000-0000-0000000000b2";
         opening = finished("r1");
@@ -405,23 +402,13 @@ class ProjectsQueueTest {
         projects.put("alpha", A, null);
         assertThat(resumed.await(5, TimeUnit.SECONDS)).as("the resume ended").isTrue();
 
-        assertThat(stores.getLast().writes).as("nothing written again").isZero();
-        assertThat(projects.held("alpha").groups())
-                .as("neither run's group waits to be sent")
-                .allSatisfy(
-                        group ->
-                                assertThat(group.commands())
-                                        .allSatisfy(
-                                                told ->
-                                                        assertThat(told.state())
-                                                                .isNotEqualTo(
-                                                                        CommandOutbox.State
-                                                                                .QUEUED)));
+        assertThat(stores.getLast().writes).as("the waiting one alone written").isEqualTo(1);
+        assertThat(projects.held("alpha").groups()).as("nothing held or waiting").isEmpty();
         final Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
         assertThat(after.runs().values())
                 .allSatisfy(
                         run -> {
-                            assertThat(run.halted()).as("halted").isTrue();
+                            assertThat(run.halted()).as("goes on").isFalse();
                             assertThat(run.pending()).as("mark cleared").isNull();
                         });
     }
@@ -777,13 +764,8 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public boolean fresh(final String group) {
-            return queue.fresh(group);
-        }
-
-        @Override
-        public void unqueue(final String group) {
-            queue.unqueue(group);
+        public void resumesMarked(final Set<String> groups) {
+            queue.resumesMarked(groups);
         }
 
         @Override
@@ -970,9 +952,9 @@ class ProjectsQueueTest {
     }
 
     @Test
-    void aRunsGroupIsHeldBeforeItsRunIsHaltedAndDroppedOnlyWhenNothingOfItBegan() {
-        // Harm: a run's moves written behind its halt; or a group that may stand in part dropped
-        // from the owner account's view.
+    void aRunsGroupThatWaitsIsSentOnUnderItsMarkAndOneRefusedInPartHeldBeforeItsRunIsHalted() {
+        // Harm: a run halted though its save only waits to be sent; its moves written behind its
+        // halt; or a group that may stand in part dropped from the owner account's view.
         final WorkRecord records = durable();
         records.open("alpha", A, null)
                 .locked(
@@ -989,10 +971,9 @@ class ProjectsQueueTest {
         pending =
                 List.of(
                         group(GROUP_NONE, CommandOutbox.State.QUEUED),
-                        group(GROUP_DONE, CommandOutbox.State.DONE),
+                        group(GROUP_DONE, CommandOutbox.State.HELD),
                         group(GROUP_AGAIN, CommandOutbox.State.QUEUED),
                         group(GROUP_WINDOW, CommandOutbox.State.QUEUED));
-        begunBefore = java.util.Set.of(GROUP_AGAIN);
         final Projects projects = projects(records);
 
         projects.put("alpha", A, null);
@@ -1000,44 +981,48 @@ class ProjectsQueueTest {
         assertThat(events)
                 .containsExactly(
                         "open " + A,
-                        "unqueue " + GROUP_NONE,
                         "hold " + GROUP_DONE,
-                        "hold " + GROUP_AGAIN,
+                        "sends on [" + GROUP_NONE + ", " + GROUP_AGAIN + "]",
                         "resume " + A);
         assertThat(made.getFirst().marksWhenHeld)
-                .as("each group settled while its run's mark still stood")
-                .containsExactly(3, 3, 3);
-        final Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
-        assertThat(after.runs().values())
-                .allSatisfy(
-                        run -> {
-                            assertThat(run.halted()).as("halted").isTrue();
-                            assertThat(run.pending()).as("mark cleared").isNull();
-                        });
+                .as("the group held while its run's mark still stood")
+                .containsExactly(3);
+        final Map<String, Run> after =
+                records.open("alpha", A, null).locked(WorkRun.Session::read).runs();
+        assertThat(after.get("ST2").halted()).as("the run of the held one halted").isTrue();
+        assertThat(after.get("ST2").pending()).as("its mark cleared").isNull();
+        for (final String story : List.of("ST1", "ST3")) {
+            assertThat(after.get(story).halted()).as("%s goes on", story).isFalse();
+            assertThat(after.get(story).pending()).as("%s waits for its save", story).isNotNull();
+        }
     }
 
     @Test
-    void aStageResultsGroupIsDroppedWhenNothingOfItBeganAndHeldElse() {
-        // Harm: the queue writes a result after the restart beside the hand-in that makes it anew.
+    void aStageResultsGroupThatWaitsIsSentOnAndOneRefusedInPartIsHeld() {
+        // Harm: a finished result the outbox holds is thrown away by a restart, or the rest of one
+        // that stands in part is sent beside the hand-in that makes it anew.
         durable();
         pending =
                 List.of(
                         group(GROUP_NONE, CommandOutbox.State.QUEUED),
-                        group(GROUP_AGAIN, CommandOutbox.State.QUEUED),
+                        group(GROUP_AGAIN, CommandOutbox.State.HELD),
                         group(GROUP_WINDOW, CommandOutbox.State.QUEUED));
-        begunBefore = java.util.Set.of(GROUP_AGAIN);
 
-        Projects.reconciled(
-                new Fake(A, new Store(tracker), () -> {}),
-                new Snapshot(
-                        1,
-                        Map.of(),
-                        Map.of(),
-                        Map.of("offer-1", saving(GROUP_NONE), "offer-2", saving(GROUP_AGAIN))));
+        final Set<String> waiting =
+                Projects.reconciled(
+                        new Fake(A, new Store(tracker), () -> {}),
+                        new Snapshot(
+                                1,
+                                Map.of(),
+                                Map.of(),
+                                Map.of(
+                                        "offer-1",
+                                        saving(GROUP_NONE),
+                                        "offer-2",
+                                        saving(GROUP_AGAIN))));
 
-        assertThat(events)
-                .as("a window's group alone is left to the queue")
-                .containsExactly("unqueue " + GROUP_NONE, "hold " + GROUP_AGAIN);
+        assertThat(waiting).as("a window's group has no mark").containsExactly(GROUP_NONE);
+        assertThat(events).containsExactly("hold " + GROUP_AGAIN, "sends on [" + GROUP_NONE + "]");
     }
 
     /** A stage's result whose save was in flight. */
@@ -1240,18 +1225,10 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public boolean fresh(final String group) {
-            return !begunBefore.contains(group)
-                    && pending().stream()
-                            .filter(each -> each.id().equals(group))
-                            .flatMap(each -> each.commands().stream())
-                            .allMatch(told -> told.state() == CommandOutbox.State.QUEUED);
-        }
-
-        @Override
-        public void unqueue(final String group) {
-            events.add("unqueue " + group);
-            marks();
+        public void resumesMarked(final Set<String> groups) {
+            if (!groups.isEmpty()) {
+                events.add("sends on " + new java.util.TreeSet<>(groups));
+            }
         }
 
         @Override

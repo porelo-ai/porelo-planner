@@ -51,6 +51,9 @@ public final class HandedResults {
      */
     public static final String UNSURE = "UNSURE";
 
+    /** Why an issue of a result that may stand asks the person. */
+    static final String UNTOLD = "the tracker did not say whether its result was saved";
+
     /** The most outcomes kept; a new one drops the oldest. */
     public static final int MOST_KEPT = 500;
 
@@ -85,7 +88,8 @@ public final class HandedResults {
      * @param status {@value #SAVED}, {@value #MISSING}, {@value #REFUSED}, {@value #PENDING},
      *     {@value #WAITING} or {@value #UNSURE}
      * @param task the task the offer was bound to
-     * @param issues the offer's issues; of a result refused in part those refused alone
+     * @param issues the offer's issues; of a result refused, unsure or pending in part, those alone
+     *     that do not surely stand
      * @param faults the refusal's faults, empty unless refused
      * @param reason why the result is missing, empty unless missing
      * @param order the record's generation when it was written, the oldest the lowest
@@ -776,7 +780,7 @@ public final class HandedResults {
                             + (handed.faults().isEmpty() ? "" : handed.faults().getFirst());
             case PENDING -> "the save of its result is still in flight";
             case WAITING -> "the save of its result waits for the person's access to the forge";
-            case UNSURE -> "the tracker did not say whether its result was saved";
+            case UNSURE -> UNTOLD;
             default -> "its result is saved";
         };
     }

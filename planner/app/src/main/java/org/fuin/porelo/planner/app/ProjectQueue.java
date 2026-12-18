@@ -39,21 +39,6 @@ interface ProjectQueue extends CommandQueue {
     List<CommandOutbox.Group> pending();
 
     /**
-     * Tells whether none of a group's commands was begun, in this run or before.
-     *
-     * @param group the group's id
-     * @return true when every command waits and none was begun before
-     */
-    boolean fresh(String group);
-
-    /**
-     * Removes a group none of whose commands was begun.
-     *
-     * @param group the group's id
-     */
-    void unqueue(String group);
-
-    /**
      * Holds a group for the owner account: each command of it waiting or begun is held; those done
      * stay done, and one held already stays as it is.
      *
@@ -61,6 +46,15 @@ interface ProjectQueue extends CommandQueue {
      * @param why why it is held
      */
     void hold(String group, Throwable why);
+
+    /**
+     * Names the groups waiting at open that the work record marks as a run's or a result's save.
+     * Each runs by {@link #resumeAside} as the others do, and its run or result is settled by
+     * {@link WorkRun#saveEnded} once it ended.
+     *
+     * @param groups the groups' ids
+     */
+    void resumesMarked(Set<String> groups);
 
     /**
      * Takes a group into the outbox and hands it to the project's worker, which writes it after

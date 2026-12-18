@@ -114,6 +114,9 @@ final class CommandRunner implements CommandQueue {
     /** Told when the worker's group is marked begun, so its windows see it saving. */
     private volatile Runnable begun = () -> {};
 
+    /** Told each group the worker or a resume tried, once no thread runs it any more. */
+    private volatile java.util.function.Consumer<String> tried = group -> {};
+
     /** The save on the call whose place this thread has, or null. */
     private final ThreadLocal<@Nullable String> own = new ThreadLocal<>();
 
@@ -465,6 +468,16 @@ final class CommandRunner implements CommandQueue {
         begun = told;
     }
 
+    /**
+     * Tells each group the worker or a resume tried once no thread runs it any more, whether it
+     * ended or still waits.
+     *
+     * @param told takes the group's id; it throws nothing
+     */
+    void onTried(final java.util.function.Consumer<String> told) {
+        tried = told;
+    }
+
     /** Tells the windows that the worker's group began to be written; a failed tell is logged. */
     private void tellBegun(final String group) {
         final boolean worked;
@@ -588,6 +601,7 @@ final class CommandRunner implements CommandQueue {
             } finally {
                 awoken();
                 hand(group);
+                tried.accept(group);
             }
         }
         return true;
@@ -1446,8 +1460,9 @@ final class CommandRunner implements CommandQueue {
      * on which the store laid the write's answer: a later group of the same window is judged on
      * those versions. A version that may carry another writer's change is not kept, so that group
      * is judged on what its caller saw. An agent's group of no window and no caller is kept too,
-     * without versions, so its caller still reads how it ended. A group that does not end written,
-     * or one of a run, is not kept; a keep that fails is logged and leaves the outcome as it is.
+     * without versions, so its caller still reads how it ended. A run's is kept by the outbox as it
+     * ends, with no revision. A group that does not end written is not kept; a keep that fails is
+     * logged and leaves the outcome as it is.
      */
     private CommandOutcome kept(
             final String group,

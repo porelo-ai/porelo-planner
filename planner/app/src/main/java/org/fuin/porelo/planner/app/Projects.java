@@ -580,6 +580,7 @@ public final class Projects {
                     records.open(project, source.repository(), source.branch());
             opened = true;
             final CommandQueue queue;
+            java.util.Set<String> waiting = java.util.Set.of();
             if (records.durable() && store.tracker().kind() == Tracker.Kind.GITHUB) {
                 final ProjectQueue opening =
                         queues.queue(records.place(project), store, () -> told(project));
@@ -604,7 +605,7 @@ public final class Projects {
                             }
                             return read;
                         });
-                reconciled(kept, record.locked(WorkRun.Session::read));
+                waiting = reconciled(kept, record.locked(WorkRun.Session::read));
                 queue = kept;
             } else {
                 // The Git and the local store write a group under their own lock, all or none,
@@ -630,8 +631,9 @@ public final class Projects {
                             place);
             // What its plans need is held again before anything else of it goes on.
             place.look();
-            // Readers no longer repair, so a save that died midway is settled here, once.
-            work.repair();
+            // Readers no longer repair, so a save that died midway is settled here, once; one the
+            // queue still sends when it ended.
+            work.repair(waiting);
             // A released plan whose orders a stop cut off orders each story it left, once; a
             // failure of that is told, and the project opens all the same.
             try {
@@ -708,17 +710,17 @@ public final class Projects {
     }
 
     /**
-     * Settles each run's group the outbox kept, a stage's result among them, before the repair
-     * halts the run: a run's group runs again only through a new Start, never behind its halt. A
-     * group none of whose commands was begun, now or before, is removed, since nothing of it was
-     * written; any other is held for the owner account, as it may stand in part. A stop between
-     * this and the repair leaves the marks, and the next open does the same again, so the order
-     * holds across a crash.
+     * Sorts each save of a run or of a stage's result that the work record still marks, once the
+     * outbox settled what was begun. The queue sends on a run's save whose every command is written
+     * or waits, as judged before the stop, and what waits of a result, whose issues are saved each
+     * for itself. Any other is held whole for the owner account, since a part of it was refused or
+     * may stand unseen. A stop after this leaves the marks, and the next open does the same again.
      *
      * @param queue the project's queue, its outbox open
      * @param snapshot the work record as it stands, a save's pending marks included
+     * @return the ids of the saves the queue still sends, whose marks stay until they ended
      */
-    static void reconciled(final ProjectQueue queue, final Snapshot snapshot) {
+    static java.util.Set<String> reconciled(final ProjectQueue queue, final Snapshot snapshot) {
         final java.util.Set<String> marked = new java.util.HashSet<>();
         for (final Run run : snapshot.runs().values()) {
             final @Nullable PendingSave pending = run.pending();
@@ -726,14 +728,21 @@ public final class Projects {
                 marked.add(pending.id());
             }
         }
-        // A result's save is made anew by its hand-in, never behind it by the queue.
-        snapshot.results().values().forEach(result -> marked.add(result.save()));
+        final java.util.Set<String> results = new java.util.HashSet<>();
+        snapshot.results().values().forEach(result -> results.add(result.save()));
+        marked.addAll(results);
+        final java.util.Set<String> waiting = new java.util.HashSet<>();
         for (final CommandOutbox.Group group : queue.pending()) {
             if (group.earlier() || !marked.contains(group.id())) {
                 continue;
             }
-            if (queue.fresh(group.id())) {
-                queue.unqueue(group.id());
+            final java.util.function.Predicate<CommandOutbox.Told> waits =
+                    told -> told.state() == CommandOutbox.State.QUEUED;
+            if (results.contains(group.id())
+                    ? group.commands().stream().anyMatch(waits)
+                    : group.commands().stream()
+                            .allMatch(waits.or(told -> told.state() == CommandOutbox.State.DONE))) {
+                waiting.add(group.id());
             } else {
                 queue.hold(
                         group.id(),
@@ -741,6 +750,8 @@ public final class Projects {
                                 "", List.of(), "The run's save stopped; a new Start goes on."));
             }
         }
+        queue.resumesMarked(waiting);
+        return waiting;
     }
 
     /**

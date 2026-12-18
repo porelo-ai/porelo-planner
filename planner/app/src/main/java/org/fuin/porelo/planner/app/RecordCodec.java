@@ -126,6 +126,10 @@ final class RecordCodec {
                     marked.putNull("pending");
                 }
             }
+            // A mark written before a take was told apart from a run's other saves names none.
+            if (run.path("pending") instanceof ObjectNode mark && !mark.has("take")) {
+                mark.putNull("take");
+            }
             // A run written before issues' places were kept keeps none.
             if (run instanceof ObjectNode placed && !placed.has("places")) {
                 placed.putObject("places");

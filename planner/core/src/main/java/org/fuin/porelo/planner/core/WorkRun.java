@@ -881,13 +881,34 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Repairs the record once, as a project opens: a run a save left pending, which only a save
-     * that died midway leaves, is halted, and readers of an older record are named their builds. A
-     * result left pending counts as saved when the queue wrote it, else it may stand. Neither
-     * readers nor writers repair, since a run pending while they read is a save's own in flight.
+     * Repairs the record once, as a project opens, for a queue that sends nothing left from before;
+     * see {@link #repair(Set)}.
      */
     public void repair() {
-        parts.saves.repair();
+        repair(Set.of());
+    }
+
+    /**
+     * Repairs the record once, as a project opens and its queue settled what a stop cut off: a run
+     * or a result a save left pending, which only a save that died midway leaves, is settled by
+     * what the queue knows of that save, and readers of an older record are named their builds. One
+     * whose save still waits stays pending until {@link #saveEnded}. Neither readers nor writers
+     * repair, since a run pending while they read is a save's own in flight.
+     *
+     * @param waiting the ids of the saves the queue still sends
+     */
+    public void repair(final Set<String> waiting) {
+        parts.saves.repair(waiting);
+    }
+
+    /**
+     * Settles the run or the result whose save waited as the project opened, now that the queue
+     * ended it, written or not.
+     *
+     * @param save the save's id, one of those {@link #repair(Set)} was given
+     */
+    public void saveEnded(final String save) {
+        parts.saves.ended(save);
     }
 
     /**

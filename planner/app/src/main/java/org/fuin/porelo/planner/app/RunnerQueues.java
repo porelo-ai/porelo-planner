@@ -164,6 +164,9 @@ final class RunnerQueues implements ProjectQueues {
         /** The groups waiting when the outbox opened: the only ones the resume runs. */
         private volatile List<String> atOpen = List.of();
 
+        /** The saves of runs and results among them whose marks in the record still stand. */
+        private final Set<String> marked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
         /** The project's work, once its resume began; the saves held back run under its lock. */
         private volatile @Nullable WorkRun work;
 
@@ -200,6 +203,7 @@ final class RunnerQueues implements ProjectQueues {
             this.saved = saved;
             // Its windows see a queued save start, as they see it end.
             runner.onBegun(saved);
+            runner.onTried(this::settled);
             runner.timedBy(nanos);
             runner.callsWait(limits.services(CommandRunner.CALL_WAIT));
             final java.util.concurrent.locks.@Nullable Lock taken = turn;
@@ -328,17 +332,6 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
-        public boolean fresh(final String group) {
-            return outbox.fresh(group);
-        }
-
-        @Override
-        public void unqueue(final String group) {
-            outbox.unqueue(group);
-            runner.left(group);
-        }
-
-        @Override
         public void hold(final String group, final Throwable why) {
             outbox.hold(group, why);
             runner.left(group);
@@ -370,6 +363,42 @@ final class RunnerQueues implements ProjectQueues {
                                         .daemon(true)
                                         .start(() -> worked(work));
                             });
+        }
+
+        @Override
+        public void resumesMarked(final Set<String> groups) {
+            marked.addAll(groups);
+        }
+
+        /**
+         * Settles the run or the result whose save waited at open, once the queue ended it. One
+         * that cannot be settled now keeps its mark for the next open.
+         */
+        private void settled(final String group) {
+            final @Nullable WorkRun now = work;
+            if (now == null || !marked.contains(group)) {
+                return;
+            }
+            try {
+                if (outbox.pending().stream()
+                        .filter(each -> each.id().equals(group))
+                        .flatMap(each -> each.commands().stream())
+                        .anyMatch(
+                                told ->
+                                        told.state() == CommandOutbox.State.QUEUED
+                                                || told.state() == CommandOutbox.State.IN_FLIGHT)) {
+                    return;
+                }
+                marked.remove(group);
+                now.saveEnded(group);
+                saved.run();
+            } catch (final RuntimeException unsettled) {
+                LOG.warn(
+                        "Group {} left by a stop ended, but its run or result was not settled; the"
+                                + " next open settles it: {}",
+                        LogText.of(group),
+                        LogText.of(String.valueOf(unsettled.getMessage())));
+            }
         }
 
         /** The project's worker: runs each group queued, then tells the windows what it wrote. */
@@ -428,6 +457,7 @@ final class RunnerQueues implements ProjectQueues {
                     work.gate()
                             .aloneAfter(
                                     board -> Touched.by(left, board),
+                                    marked,
                                     () -> {
                                         write.run();
                                         return true;

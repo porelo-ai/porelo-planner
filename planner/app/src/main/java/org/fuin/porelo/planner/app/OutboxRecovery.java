@@ -19,7 +19,9 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandShown;
+import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Version;
+import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,10 +113,19 @@ final class OutboxRecovery {
 
     /**
      * A begun command: done when the board shows all it writes, waiting again when its target
-     * stands at the version judged and the board could show it, held otherwise.
+     * stands at the version judged and the board could show it, held otherwise. A stage's result,
+     * of which a board shows a part only, waits again on the version read now while its issue can
+     * take it: sent again, it writes what of it does not stand yet.
      */
     static Entry settled(final Entry entry, final Board board) {
         final Command command = OutboxStates.command(entry);
+        if (command instanceof Command.SaveResult save && takes(save, board)) {
+            final Version read =
+                    java.util.Objects.requireNonNull(Basis.of(board).of(entry.target()));
+            return entry.judged(Map.of(entry.target(), read.value()))
+                    .to(State.QUEUED, Why.NONE)
+                    .resumed(true);
+        }
         if (shows(command, board)) {
             return entry.to(State.DONE, Why.NONE);
         }
@@ -127,6 +138,26 @@ final class OutboxRecovery {
             return entry.to(State.QUEUED, Why.NONE).resumed(true);
         }
         return entry.to(State.HELD, Why.kept("Changed", entry.target(), "", List.of(), ""));
+    }
+
+    /**
+     * Whether a result's issue stands where the stage worked on it, or where the result moves it,
+     * and no person took it over.
+     */
+    private static boolean takes(final Command.SaveResult save, final Board board) {
+        final @Nullable Issue issue = board.issue(save.issue()).orElse(null);
+        return issue != null
+                && issue.worker() != Worker.MANUAL
+                && (save.result().issues().stream()
+                                .anyMatch(
+                                        given ->
+                                                issue.state().equals(given.from())
+                                                        || issue.state().equals(given.to()))
+                        || save.result().verdicts().stream()
+                                .anyMatch(
+                                        verdict ->
+                                                issue.state().equals(verdict.from())
+                                                        || issue.state().equals(verdict.to())));
     }
 
     /**

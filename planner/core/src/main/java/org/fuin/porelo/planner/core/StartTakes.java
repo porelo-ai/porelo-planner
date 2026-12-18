@@ -366,7 +366,7 @@ final class StartTakes {
                         Recheck.none(),
                         board,
                         WorkRules.buildingEnds(board.workflow(), rules.current()));
-        final PendingSave pending = PendingSave.of(id, move.writes());
+        final PendingSave pending = PendingSave.of(id, move.writes()).taking(offer, move.from());
         final Mark mark;
         try {
             mark = record.mark(id, now -> marked(now, story, offer, pending));
@@ -450,6 +450,32 @@ final class StartTakes {
 
     private static String target(final Command command) {
         return command instanceof Command.Write write ? write.target() : "";
+    }
+
+    /**
+     * Keeps on its offer a take whose save a stop cut off and that is found written. An issue that
+     * left the working state since is marked as moved, so the take is given up before any start.
+     */
+    static void found(final Draft draft, final PendingSave.Taking take, final Board board) {
+        for (final Offer each : List.copyOf(draft.offers)) {
+            if (!each.id().equals(take.offer())) {
+                continue;
+            }
+            final Map<String, String> marks = new LinkedHashMap<>();
+            for (final String id : take.from().keySet()) {
+                final @Nullable Issue now = board.issue(id).orElse(null);
+                final @Nullable String mark =
+                        now == null
+                                ? null
+                                : now.state().equals(each.binding().state())
+                                        ? Takes.mark(now)
+                                        : "moved before the planner read it";
+                if (mark != null) {
+                    marks.put(id, mark);
+                }
+            }
+            draft.set(each.withClaim(Claim.taken(take.from()).marked(marks)));
+        }
     }
 
     /** The record with the take marked on its run; refused where the offer no longer waits. */

@@ -1793,9 +1793,7 @@ final class CommandOutbox implements AutoCloseable {
         for (final Map.Entry<String, List<Entry>> each : groups.entrySet()) {
             final List<Entry> of = each.getValue();
             final Entry first = of.getFirst();
-            // A stage's result is asked for by its hand-in, also after a stop.
-            if (ofRun(first) && !first.kind().equals(RESULT_KIND)
-                    || all.stream().anyMatch(saved -> saved.group().equals(each.getKey()))) {
+            if (all.stream().anyMatch(saved -> saved.group().equals(each.getKey()))) {
                 continue;
             }
             final Part part = part(known, each.getKey());
@@ -1807,7 +1805,9 @@ final class CommandOutbox implements AutoCloseable {
             final Map<String, Made> made = new HashMap<>(part.made());
             created.forEach((id, one) -> made.put(id, new Made(one.item(), one.issues())));
             if (of.stream().anyMatch(e -> e.state() != State.DONE)) {
-                if (toldWhole(of, part.told(), due)) {
+                // A run's own save that stands in part is its run's to settle.
+                if ((!ofRun(first) || first.kind().equals(RESULT_KIND))
+                        && toldWhole(of, part.told(), due)) {
                     all.add(
                             refusal(
                                     of,
@@ -2225,12 +2225,15 @@ final class CommandOutbox implements AutoCloseable {
             return new org.fuin.porelo.planner.store.CommandQueue.Known.Written(
                     saved.get().items());
         }
-        return java.util.stream.Stream.concat(
-                                entries.stream(),
-                                earlier.stream().flatMap(each -> each.entries().stream()))
-                        .anyMatch(entry -> entry.group().equals(group))
-                ? new org.fuin.porelo.planner.store.CommandQueue.Known.Untold()
-                : null;
+        final List<Entry> of = entries.stream().filter(e -> e.group().equals(group)).toList();
+        if (of.isEmpty()
+                && earlier.stream()
+                        .flatMap(each -> each.entries().stream())
+                        .noneMatch(entry -> entry.group().equals(group))) {
+            return null;
+        }
+        return new org.fuin.porelo.planner.store.CommandQueue.Known.Untold(
+                of.stream().filter(e -> e.state() == State.DONE).map(Entry::target).toList());
     }
 
     /**

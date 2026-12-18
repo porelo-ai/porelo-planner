@@ -306,6 +306,9 @@ final class WritePathRig implements AutoCloseable {
      */
     volatile Consumer<String> atSave = method -> {};
 
+    /** Runs before each method the store is called by, with its name. */
+    volatile Consumer<String> atCall = method -> {};
+
     /** Counts the saves handed to the store. */
     private PlanningStore counted(final PlanningStore store) {
         return (PlanningStore)
@@ -313,6 +316,7 @@ final class WritePathRig implements AutoCloseable {
                         PlanningStore.class.getClassLoader(),
                         new Class<?>[] {PlanningStore.class},
                         (proxy, method, arguments) -> {
+                            atCall.accept(method.getName());
                             if (SAVES.contains(method.getName())) {
                                 saves.incrementAndGet();
                                 atSave.accept(method.getName());
@@ -390,6 +394,17 @@ final class WritePathRig implements AutoCloseable {
     /** Gives the project from another branch, so it is opened anew, and reads its board. */
     void giveAnew() throws Exception {
         projects.put(PROJECT, StandInBoard.CLONE, "another");
+        resumed();
+    }
+
+    /** Forgets the project as a planner that ends does, and lets its files go. */
+    void end() {
+        projects.forgetAll();
+    }
+
+    /** Gives the project as a planner that starts does, with every group the open resumes. */
+    void start() throws Exception {
+        projects.put(PROJECT, StandInBoard.CLONE, null);
         resumed();
     }
 
