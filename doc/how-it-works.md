@@ -330,17 +330,19 @@ baselines and forecasts are kept per story, and per issue of no story.
   What a read finds moved is what no save of the planner made, the maker OUTSIDE (MOVED_OUTSIDE). A read is held while
   a call that can save writes to the project or a run's save is marked, and told once that ends; a board the store no
   longer holds is not noted. While no plan runs, no save or read reads the plan or the board.
-- **A window's or a task's save is told by its command's id**: its moves - each item's state before, its maker and
-  its reason - are read before its write and kept with the command in the outbox, and once the write stands each is
-  written as one event whose change names the command in `save`, and the mark is cleared; the board's note after it
-  passes over a move so told. A stop between the write and the event leaves the mark, and the next start writes each
-  event the plan's log does not hold for that command and item yet, so none is lost and none is written twice. A
-  task's save keeps a mark of its own until the comments that name the task on what it changed are queued: they are a
-  save like any other, queued in the same write of the outbox that clears the mark, so a rate limit or a stop delays
-  them and loses none. A mark the plan can never take - that plan no longer runs, or the project keeps it no more - is
-  dropped with a log line saying why; an item no longer in the plan's scope is passed over. A save that moves items of
-  several plans keeps each plan's moves apart, each written to its own plan's log. A run's save is told by its run and
-  keeps no mark. A save of the local directory store writes without the outbox and is told by its board's note alone.
+- **A plan reads the saves that ended, by their number**: each save of a window or a task that ends gets the next
+  number of its project, in the same write that ends it, and is kept with what moved: each item's state before and
+  after, its maker and its reason. No save asks whether a plan listens.
+  - The plan notes in its own log the number it read last, with the events it wrote for it, so a stop between the two
+    loses none and writes none twice.
+  - Each event's change names the command in `save`; the board's note passes over a move so told, and over a move of an
+    item that a save still open may have made.
+  - A plan reads from the number that stood when it started. Saves kept no more are told by the board's note alone,
+    with a line that says so.
+  - A save of the local directory store is numbered as well, in memory.
+  - A run's save is told by its run.
+- **The comments that name the task on what it changed are a save of their own**, queued in the same write that ends
+  the task's save, so a rate limit or a stop delays them and loses none.
 - **After a restart the first read only notes the board**: a move made on the tracker while the planner was down is
   absorbed without an event.
 - **A run's events are written with the work record**, which numbers and commits them; a change of the plan alone, as

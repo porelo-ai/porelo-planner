@@ -804,7 +804,12 @@ class SaveEndingsTest {
         clock.pass(WAIT);
         runner.resumeDue(NO_LOCK);
 
-        assertThat(outbox.pending()).as("nothing asks the person").isEmpty();
+        // What names the task on a part written is a save of its own, which waits for no person.
+        assertThat(outbox.pending())
+                .as("nothing asks the person")
+                .flatExtracting(CommandOutbox.Group::commands)
+                .extracting(CommandOutbox.Told::state)
+                .doesNotContain(CommandOutbox.State.HELD, CommandOutbox.State.REFUSED);
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
         assertThat(state(save).ending()).isEqualTo(SaveEnding.REFUSED);
         assertThat(state(save).reason()).isNotBlank();
