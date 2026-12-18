@@ -503,6 +503,10 @@ class EventsStreamTest {
                     mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
             within(() -> boards(events) >= 1, "the first board", events);
 
+            // The first scheduled poll ends before the Reload: one that waited behind it would
+            // succeed right after it failed and clear the failure before it is seen.
+            within(() -> changes.readEnds("alpha").all() >= 1, "the first scheduled poll", events);
+
             // The stream sees the read under way when a change wakes it.
             mvc.perform(post("/projects/alpha/refresh")).andExpect(status().isOk());
             within(() -> progress.get() != null, "the background read", events);
