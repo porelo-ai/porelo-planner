@@ -584,6 +584,10 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   - `store/api`, the store's interface;
   - `store/git`, the store in Git;
   - `app`, the Spring Boot application serving the REST API.
+- **Every class stands on one of four sides**: tracker, the board and its tracker's data with the cache; planner, the
+  plans, runs and tasks, which uses the tracker's side like any other caller; neutral, used by both and using only its
+  own; and wiring, which puts the parts together at the start. A test holds the direction, with `sides.txt` as the
+  assignment and `side-breaches.txt` as the uses still against it, a list that only gets shorter.
 - **The OpenAPI description is the contract with the window.**
 - **Whether the Build may publish** is read by starting the workflow *Publishing preconditions* by hand: one
   pass or fail line for every secret and variable the publish steps use, for reading, uploading and
