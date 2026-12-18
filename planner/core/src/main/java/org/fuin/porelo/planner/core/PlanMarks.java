@@ -2,16 +2,20 @@ package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanMark;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.work.Marking;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
@@ -32,33 +36,50 @@ import org.jspecify.annotations.Nullable;
  * its issues, written through the store's field write checked against the board the release was
  * judged on; once the plan ended, the mark is cleared on each of its issues not built, and a built
  * issue keeps it. A mark that names another host is never written over nor cleared.
+ *
+ * <p>Marks are ordinary saves of a plain text field, noted in the work record before they are sent:
+ * the note names the group that writes them, under an id drawn anew for each attempt, since a save
+ * made a second time under the same id is answered as written and never sent. A note whose release
+ * did not come to be, as after a stop of the planner, is settled by {@link #settle()}.
  */
 final class PlanMarks {
 
     private final PlanningStore store;
+    private final WorkRun.Record record;
     private final CommandQueue queue;
     private final Supplier<String> host;
+    private final Function<String, @Nullable Plan> plans;
     private final Consumer<String> told;
 
     /** The ended plans this planner cleared since it started, by id, never looked at again. */
     private final Set<String> cleared = ConcurrentHashMap.newKeySet();
 
+    /** The plans whose marks this process writes or settles now, by id: one thread at a time. */
+    private final Set<String> busy = ConcurrentHashMap.newKeySet();
+
     /**
      * The marks of one planner.
      *
      * @param store the planning store
+     * @param record the project's work record, which notes the marks being written
      * @param queue the project's command queue, which writes the marks
      * @param host gives this planner's host id; it fails when the id cannot be read
+     * @param plans reads a plan as last computed by its id, null for none; a read throws {@link
+     *     PlanStore.Unavailable} when the plan's files cannot be read
      * @param told takes one line per mark that was left on an issue
      */
     PlanMarks(
             final PlanningStore store,
+            final WorkRun.Record record,
             final CommandQueue queue,
             final Supplier<String> host,
+            final Function<String, @Nullable Plan> plans,
             final Consumer<String> told) {
         this.store = store;
+        this.record = record;
         this.queue = queue;
         this.host = host;
+        this.plans = plans;
         this.told = told;
     }
 
@@ -67,7 +88,8 @@ final class PlanMarks {
      * lacks it, checked against the board the draft was judged on, and only then the release runs.
      * A mark that cannot be written leaves the draft unreleased: a running plan holds a mark on
      * every one of its issues, so no other planner takes one of them; the person releases again on
-     * the board read anew. A release refused after the marks were written clears them again.
+     * the board read anew. A release refused after the marks were written clears them again. The
+     * marks are noted in the work record first, so a stop at any point leaves none unknown.
      *
      * @param draft the draft as judged
      * @param board the board the draft was judged on
@@ -75,7 +97,9 @@ final class PlanMarks {
      * @param <T> what the release answers
      * @return what the release answered
      * @throws StoreException {@code NotSavable} for an issue whose field names another plan, or the
-     *     store's refusal of a mark; the draft is not released
+     *     store's refusal of a mark, or {@code Busy} while the same draft is released or its marks
+     *     are settled; the draft is not released
+     * @throws WorkRefusal when the marks cannot be noted; nothing is written
      * @throws RuntimeException the release's own refusal, after the marks it wrote were cleared
      */
     <T> T released(final Plan draft, final Board board, final Supplier<T> release) {
@@ -96,20 +120,187 @@ final class PlanMarks {
             }
             marks.put(id, mark);
         }
+        if (!busy.add(draft.id())) {
+            throw new StoreException.Busy("");
+        }
+        try {
+            return released(draft, board, mark, marks, release);
+        } finally {
+            busy.remove(draft.id());
+        }
+    }
+
+    private <T> T released(
+            final Plan draft,
+            final Board board,
+            final String mark,
+            final Map<String, String> marks,
+            final Supplier<T> release) {
+        final String group = UUID.randomUUID().toString();
+        final Marking noted = noted(draft, group);
         @Nullable Board marked = board;
         if (!marks.isEmpty()) {
             try {
-                marked = written(Writes.plans(marks), board);
+                marked = written(group, Writes.plans(marks), board);
             } catch (final RuntimeException refused) {
-                unmark(draft, mark, null, refused);
+                // Whether the queue keeps the group, only the queue can tell.
+                unmark(draft.id(), noted, null, mark, null, refused);
                 throw refused;
             }
         }
+        final T answer;
         try {
-            return release.get();
+            answer = release.get();
         } catch (final RuntimeException refused) {
-            unmark(draft, mark, marked, refused);
+            unmark(draft.id(), noted, group, mark, marked, refused);
             throw refused;
+        }
+        if (draft.scope().ids().containsAll(noted.issues())) {
+            try {
+                forget(draft.id(), noted);
+            } catch (final RuntimeException kept) {
+                // The plan runs: its note is dropped when the notes are looked at next.
+                told.accept(
+                        "The note of the marks of plan "
+                                + draft.id()
+                                + " stays: "
+                                + kept.getMessage());
+            }
+        }
+        return answer;
+    }
+
+    /**
+     * Notes the marks about to be written, before any is sent. What an earlier attempt left is kept
+     * with it: its issues, and its groups that may still be written.
+     */
+    private Marking noted(final Plan draft, final String group) {
+        return record.locked(
+                session -> {
+                    final Snapshot snapshot = session.read();
+                    final Set<String> issues = new LinkedHashSet<>(draft.scope().ids());
+                    final List<String> groups = new ArrayList<>();
+                    final @Nullable Marking before = snapshot.markings().get(draft.id());
+                    if (before != null) {
+                        issues.addAll(before.issues());
+                        before.groups().stream().filter(id -> !ended(id)).forEach(groups::add);
+                    }
+                    groups.add(group);
+                    final Marking note = new Marking(groups, List.copyOf(issues));
+                    session.write(with(snapshot, draft.id(), note));
+                    return note;
+                });
+    }
+
+    /** Drops a note, unless another took its place. */
+    private void forget(final String plan, final Marking note) {
+        record.locked(
+                session -> {
+                    final Snapshot snapshot = session.read();
+                    if (!note.equals(snapshot.markings().get(plan))) {
+                        return false;
+                    }
+                    session.write(with(snapshot, plan, null));
+                    return true;
+                });
+    }
+
+    private static Snapshot with(
+            final Snapshot snapshot, final String plan, final @Nullable Marking note) {
+        final Map<String, Marking> markings = new LinkedHashMap<>(snapshot.markings());
+        if (note == null) {
+            markings.remove(plan);
+        } else {
+            markings.put(plan, note);
+        }
+        return snapshot.withMarkings(Math.addExact(snapshot.generation(), 1), markings);
+    }
+
+    /** Whether a group surely writes nothing any more; one kept refused is let go of. */
+    private boolean ended(final String group) {
+        return switch (queue.known(group)) {
+            case CommandQueue.Known.Written _ -> true;
+            case CommandQueue.Known.NeverTaken _ -> true;
+            case CommandQueue.Known.Untold _ -> queue.letGo(group);
+        };
+    }
+
+    /**
+     * Settles each noted release that did not come to be, as one a stop of the planner cut off:
+     * clears the plan's mark on each noted issue, and drops the note once none is left and no group
+     * of it may still be written. An issue of a plan that runs keeps its mark, and so does a built
+     * one of an ended plan. It does nothing while nothing is noted and never throws: what is left
+     * is told and tried again at the next call.
+     */
+    void settle() {
+        for (final String plan : record.latest().markings().keySet()) {
+            if (!busy.add(plan)) {
+                continue;
+            }
+            try {
+                final @Nullable Marking note = record.latest().markings().get(plan);
+                if (note != null) {
+                    final String mark = new PlanMark(host.get(), plan).text();
+                    settled(plan, note, null, mark, null);
+                }
+            } catch (final RuntimeException left) {
+                told.accept(
+                        "The Plan field of the draft "
+                                + plan
+                                + ", whose release did not end, stays on its issues: "
+                                + left.getMessage());
+            } finally {
+                busy.remove(plan);
+            }
+        }
+    }
+
+    /**
+     * Clears the marks of a release that did not come to be and drops its note where nothing is
+     * left of it.
+     *
+     * @param over the group known to have ended, or null to ask the queue of each
+     * @param known the board the marks left, or null to read the store's
+     */
+    private void settled(
+            final String plan,
+            final Marking note,
+            final @Nullable String over,
+            final String mark,
+            final @Nullable Board known) {
+        // Asked before the board is read: a group that ends between the two stays noted.
+        final boolean ended =
+                note.groups().stream().allMatch(group -> group.equals(over) || ended(group));
+        // The note is dropped only on a board read anew: the one held after a start can be older
+        // than the marks written right before the stop.
+        final Board board = known != null ? known : ended ? store.refresh() : store.board();
+        final @Nullable Plan now = plans.apply(plan);
+        final Set<String> kept =
+                now != null && now.state() == PlanState.RUNNING
+                        ? Set.copyOf(now.scope().ids())
+                        : Set.of();
+        final Built built = new Built(board);
+        final Map<String, String> clear = new LinkedHashMap<>();
+        boolean whole = true;
+        for (final String id : note.issues()) {
+            if (kept.contains(id)) {
+                continue;
+            }
+            final @Nullable Issue issue = board.issue(id).orElse(null);
+            if (issue == null) {
+                whole &= board.faults().isEmpty();
+            } else if (mark.equals(issue.plan())
+                    && (now == null
+                            || now.state() != PlanState.ENDED
+                            || !built.test(issue.state()))) {
+                clear.put(id, "");
+            }
+        }
+        if (!clear.isEmpty()) {
+            written(UUID.randomUUID().toString(), Writes.plans(clear), board);
+        }
+        if (whole && ended) {
+            forget(plan, note);
         }
     }
 
@@ -186,7 +377,7 @@ final class PlanMarks {
             return List.of();
         }
         try {
-            written(Writes.plans(clear), board);
+            written(UUID.randomUUID().toString(), Writes.plans(clear), board);
         } catch (final RuntimeException failed) {
             final List<String> done = reread(clear.keySet());
             told.accept(
@@ -242,34 +433,26 @@ final class PlanMarks {
     }
 
     /**
-     * Clears a draft's mark on each of its issues that shows it, after its release failed, on the
-     * board the marks left or else the store's; a clear that fails is added to the failure and
-     * told, and the issues keep the mark of the draft.
+     * Settles a release that failed, on the board the marks left or else the store's; what fails is
+     * added to the failure and told, and the note stays for the next look.
      */
     private void unmark(
-            final Plan draft,
+            final String plan,
+            final Marking note,
+            final @Nullable String over,
             final String mark,
             final @Nullable Board known,
             final RuntimeException failure) {
-        final Map<String, String> clear = new LinkedHashMap<>();
         try {
-            final Board board = known != null ? known : store.board();
-            for (final String id : draft.scope().ids()) {
-                board.issue(id)
-                        .filter(issue -> mark.equals(issue.plan()))
-                        .ifPresent(issue -> clear.put(id, ""));
-            }
-            if (!clear.isEmpty()) {
-                written(Writes.plans(clear), board);
-            }
+            settled(plan, note, over, mark, known);
         } catch (final RuntimeException left) {
             failure.addSuppressed(left);
             told.accept(
                     "The Plan field of the draft "
-                            + draft.id()
-                            + " stays on "
-                            + clear.keySet()
-                            + ": "
+                            + plan
+                            + " stays on those of "
+                            + note.issues()
+                            + " that show it: "
                             + left.getMessage());
         }
     }
@@ -277,11 +460,13 @@ final class PlanMarks {
     /**
      * Writes the marks through the queue, holding no lock, checked against the board they were
      * judged on, and answers the board after them, or null where the store could not answer one.
+     *
+     * @param id the group's id, under which the queue writes it once
      */
-    private @Nullable Board written(final Writes writes, final Board board) {
+    private @Nullable Board written(final String id, final Writes writes, final Board board) {
         final CommandGroup group =
                 RunCommands.group(
-                        UUID.randomUUID().toString(),
+                        id,
                         "",
                         writes,
                         Basis.of(board),

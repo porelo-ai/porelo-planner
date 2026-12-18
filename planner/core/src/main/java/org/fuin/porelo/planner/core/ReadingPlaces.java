@@ -1745,7 +1745,8 @@ final class ReadingPlaces {
                                     known.reworkComment(),
                                     known.rework(),
                                     known.startRefusal(),
-                                    known.claim()));
+                                    known.claim(),
+                                    known.judged()));
                     draft.compact(known.id());
                     final Run saved =
                             RunSaves.written(

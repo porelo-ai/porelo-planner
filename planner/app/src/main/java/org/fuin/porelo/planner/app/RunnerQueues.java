@@ -415,6 +415,8 @@ final class RunnerQueues implements ProjectQueues {
                         LogText.of(String.valueOf(closed.getMessage())));
                 return;
             }
+            // After the groups that waited: a mark among them is written before it is cleared.
+            work.settleMarks();
             if (ended) {
                 saved.run();
             }

@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,8 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 
@@ -102,6 +105,15 @@ final class StartTakes {
          * @param field the field's text, null when it is empty
          */
         record Unmarked(String issue, @Nullable String field) implements Judged {}
+
+        /**
+         * An item the offer's Start was judged on changed since, and the offer does not stand on
+         * the board any more.
+         *
+         * @param why one line why
+         * @param left the offer's issues the story's work still holds, to be judged anew each
+         */
+        record Stale(String why, List<String> left) implements Judged {}
     }
 
     /** An offer as the record holds it, with its run. */
@@ -152,7 +164,7 @@ final class StartTakes {
                 return new Take.Later("this planner's host id is not read: " + unread.getMessage());
             }
             final Board board = store.board();
-            final Judged judged = judge(board, run, found.offer(), own);
+            final Judged judged = judge(board, rules.current(), run, found.offer(), own);
             switch (judged) {
                 case Judged.Free free -> {
                     return new Take.Free();
@@ -165,22 +177,26 @@ final class StartTakes {
                     return new Take.Later(owed.issue() + " waits to be given back");
                 }
                 case Judged.Anothers anothers -> {
-                    lose(offer, null);
+                    lose(offer, List.of());
                     return new Take.Lost(lost(anothers.issues()));
                 }
                 case Judged.Moved moved -> {
-                    lose(offer, null);
+                    lose(offer, List.of());
                     return new Take.Lost(
                             moved.issue() + " was moved to " + moved.state() + " outside the plan");
                 }
                 case Judged.Unmarked unmarked -> {
-                    lose(offer, null);
+                    lose(offer, List.of());
                     final @Nullable String field = unmarked.field();
                     return new Take.Lost(
                             unmarked.issue()
                                     + "'s Plan field "
                                     + (field == null ? "is empty" : "names " + field)
                                     + ", not this plan");
+                }
+                case Judged.Stale stale -> {
+                    lose(offer, stale.left());
+                    return new Take.Lost(stale.why());
                 }
                 case Judged.Move move -> {
                     final Take take = write(run.story(), offer, board, move);
@@ -202,18 +218,27 @@ final class StartTakes {
      * is lost to a plan's offer, as moved by hand out of the plan's reach; outside a plan it is
      * left, with a binding of no issue, to the judgment of the start's report, as before any take.
      * A plan's offer is lost first for any issue whose field {@code Plan} does not name this host
-     * and the plan, whatever its state.
+     * and the plan, whatever its state. An offer of a Start whose story, issues or blockers changed
+     * since it was judged is first judged anew.
      *
      * @param host this planner's host id; null outside a plan, or for a planner that keeps no plans
      */
     private static Judged judge(
-            final Board board, final Run run, final Offer offer, final @Nullable String host) {
+            final Board board,
+            final Work work,
+            final Run run,
+            final Offer offer,
+            final @Nullable String host) {
         final NextStep.Binding binding = offer.binding();
         if (binding.issues().isEmpty()) {
             return new Judged.Free();
         }
+        final Judged anew = anew(NoStoryRuns.with(board, run), work, run, offer);
+        if (anew != null) {
+            return anew;
+        }
         final Map<String, String> from = new LinkedHashMap<>();
-        final List<String> anothers = new java.util.ArrayList<>();
+        final List<String> anothers = new ArrayList<>();
         for (final String id : binding.issues()) {
             final Issue issue = board.issue(id).orElse(null);
             if (issue == null) {
@@ -252,6 +277,61 @@ final class StartTakes {
             // The start's report judges such an offer as it did before any take.
             return new Judged.Free();
         }
+    }
+
+    /**
+     * Judges an offer of a Start anew where an item it was judged on changed: each issue must still
+     * be the story's, an agent's, in a state its rule takes from or works in, and held back by
+     * nothing.
+     *
+     * @return why the offer does not stand, or null where it does or nothing changed
+     */
+    private static @Nullable Judged anew(
+            final Board board, final Work work, final Run run, final Offer offer) {
+        if (offer.judged().entrySet().stream()
+                .allMatch(each -> stands(board, run.story(), each.getKey(), each.getValue()))) {
+            return null;
+        }
+        final NextStep.Binding binding = offer.binding();
+        final boolean warned = board.holdsWork(run.story()).isPresent();
+        final List<String> left = new ArrayList<>();
+        final List<String> why = new ArrayList<>();
+        for (final String id : binding.issues()) {
+            final Issue issue = board.issue(id).orElse(null);
+            if (issue == null && !board.faults().isEmpty()) {
+                return new Judged.Unread(id);
+            }
+            final boolean ready = issue != null && binding.rule().from().contains(issue.state());
+            if (issue == null || !NextStep.owns(board, binding, id)) {
+                why.add(id + " left the story");
+            } else if (issue.worker() == Worker.MANUAL) {
+                why.add(id + " is worked by a person");
+            } else if (ready) {
+                left.add(id);
+                if (warned
+                        || WorkProposal.free(board, work, binding.state(), List.of(issue), null)
+                                .isEmpty()) {
+                    why.add(id + " is held back");
+                }
+            } else if (!issue.state().equals(binding.state())) {
+                why.add(id + " was moved to " + issue.state());
+            }
+        }
+        return why.isEmpty()
+                ? null
+                : new Judged.Stale(
+                        String.join(", ", why) + " since the start was judged",
+                        StartAcceptance.building(board, work, run.to()) == null ? List.of() : left);
+    }
+
+    /** Whether an item stands at the version a Start was judged on. */
+    private static boolean stands(
+            final Board board, final String story, final String id, final String version) {
+        return (id.equals(story)
+                        ? board.story(id).map(Story::version)
+                        : board.issue(id).map(Issue::version))
+                .filter(now -> now.value().equals(version))
+                .isPresent();
     }
 
     /**
@@ -462,11 +542,17 @@ final class StartTakes {
                 o.reworkComment(),
                 o.rework(),
                 o.startRefusal(),
-                o.claim());
+                o.claim(),
+                o.judged());
     }
 
-    /** Voids an offer another planner's take beat, quietly: nothing asks the person. */
-    private void lose(final String offer, final @Nullable Claim part) {
+    /**
+     * Voids an offer that never starts, quietly: nothing asks the person.
+     *
+     * @param again issues of the offer to judge anew, which the run holds back until each is free
+     *     and then offers by itself
+     */
+    private void lose(final String offer, final List<String> again) {
         record.locked(
                 session -> {
                     final Snapshot snapshot = session.read();
@@ -478,8 +564,10 @@ final class StartTakes {
                         return false;
                     }
                     final Draft draft = new Draft(found.run());
-                    final Offer voided = RunSaves.withStatus(found.offer(), "VOID");
-                    draft.set(part == null ? voided : voided.withClaim(part));
+                    draft.set(RunSaves.withStatus(found.offer(), "VOID"));
+                    again.stream()
+                            .filter(id -> !draft.heldBack.contains(id))
+                            .forEach(draft.heldBack::add);
                     session.write(RunSaves.replace(snapshot, draft.freeze()));
                     return true;
                 });

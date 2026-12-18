@@ -340,6 +340,7 @@ final class StandInTracker implements IssueTracker {
                         FieldNames.STAGES)) {
             defined.add(new Field(new FieldName(number), Field.Kind.NUMBER, List.of()));
         }
+        defined.add(new Field(new FieldName(FieldNames.PLAN), Field.Kind.TEXT, List.of()));
         this.fields = List.copyOf(defined);
     }
 
@@ -468,6 +469,25 @@ final class StandInTracker implements IssueTracker {
      */
     void moves(final String id, final String state) {
         person(held(id).reference(), entry -> entry.column = state);
+    }
+
+    /** A person estimates an issue, as a release asks it of each issue of its draft. */
+    void estimated(final String id, final int minutes) {
+        person(
+                held(id).reference(),
+                entry ->
+                        entry.fields.put(
+                                new FieldName(FieldNames.ESTIMATE),
+                                new FieldValue.Number(java.math.BigDecimal.valueOf(minutes))));
+    }
+
+    /** An issue carries a plan's mark, as a planner that stopped right after it left it. */
+    void marked(final String id, final String plan) {
+        person(
+                held(id).reference(),
+                entry ->
+                        entry.fields.put(
+                                new FieldName(FieldNames.PLAN), new FieldValue.Text(plan)));
     }
 
     /** Whether the part a person changed stands as they left it. */

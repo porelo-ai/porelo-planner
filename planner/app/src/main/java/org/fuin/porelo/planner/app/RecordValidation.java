@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.core.HandedIdeas;
@@ -62,6 +63,7 @@ final class RecordValidation {
         doc.reports().keySet().forEach(Ids::task);
         doc.results().forEach(HandedResults::validate);
         doc.planEvents().keySet().forEach(RecordValidation::planId);
+        doc.markings().forEach(RecordValidation::checkedMarking);
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(
@@ -190,6 +192,7 @@ final class RecordValidation {
                                                 "an offer fails its check", invalid);
                                     }
                                 }
+                                checkedJudged(offer.judged());
                                 final org.fuin.porelo.planner.core.work.Claim claim = offer.claim();
                                 if (claim != null
                                         && claim.marks().values().stream()
@@ -349,6 +352,32 @@ final class RecordValidation {
                                                                                     .issues()
                                                                                     .getFirst())))) {
                 throw new IllegalArgumentException("a place's offer fails its check");
+            }
+        }
+    }
+
+    /** Refuses a version an offer was judged on that names no item or no version. */
+    private static void checkedJudged(final Map<String, String> judged) {
+        judged.forEach(
+                (id, version) -> {
+                    Ids.issue(id);
+                    if (version.isBlank()) {
+                        throw new IllegalArgumentException("an offer fails its check");
+                    }
+                });
+    }
+
+    /** Refuses a note of marks of no plan, under no group as the planner draws them. */
+    private static void checkedMarking(
+            final String plan, final org.fuin.porelo.planner.core.work.Marking marking) {
+        planId(plan);
+        marking.issues().forEach(Ids::issue);
+        if (marking.groups().isEmpty()) {
+            throw new IllegalArgumentException("a note of marks fails its check");
+        }
+        for (final String group : marking.groups()) {
+            if (!java.util.UUID.fromString(group).toString().equals(group)) {
+                throw new IllegalArgumentException("a note of marks fails its check");
             }
         }
     }

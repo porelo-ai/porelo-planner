@@ -15,6 +15,8 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskReport;
 import org.fuin.porelo.planner.core.TaskReports;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.Scope;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -676,7 +678,7 @@ final class WritePaths {
                 path(
                         "orderStoryWork",
                         "orderStoryWork",
-                        "StartOrders.order",
+                        "StartOrders.ordered",
                         (rig, n) -> {
                             final String body = order(rig, "Building", n);
                             return () ->
@@ -690,7 +692,7 @@ final class WritePaths {
                 path(
                         "orderStoryWork, a rework from Review with findings",
                         "orderStoryWork",
-                        "StartOrders.reworkedFromOutside StartOrders.order",
+                        "StartOrders.reworkedFromOutside StartOrders.ordered",
                         (rig, n) -> {
                             rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.moves(id, "Review"));
                             rig.projects.store(WritePathRig.PROJECT).refresh();
@@ -704,6 +706,46 @@ final class WritePaths {
                                             "/stories/{id}/work",
                                             List.of(WritePathRig.story(storyOf(n))),
                                             body.toString());
+                        }));
+        // The marks, noted in the record before they are written as one save, the plan's start in
+        // its log, and then the order of the plan's one story, as orderStoryWork makes it.
+        all.add(
+                path(
+                        "releasePlan, of one story",
+                        "releasePlan",
+                        "PlanMarks.noted PlanMarks.forget",
+                        (rig, n) -> {
+                            final String story = WritePathRig.story(storyOf(n));
+                            rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
+                            rig.givePlannable();
+                            final Plan draft =
+                                    rig.work()
+                                            .releases()
+                                            .create(
+                                                    new Scope(
+                                                            rig.issuesOf(storyOf(n)).stream()
+                                                                    .map(
+                                                                            id ->
+                                                                                    new Scope.Entry(
+                                                                                            id,
+                                                                                            story))
+                                                                    .toList()),
+                                                    WritePathRig.PROJECT)
+                                            .plan();
+                            return () -> {
+                                final JsonNode released =
+                                        rig.call(
+                                                "POST",
+                                                "/plans/{plan}/release",
+                                                List.of(draft.id()),
+                                                "{\"seen\":{\"revision\":"
+                                                        + draft.revision()
+                                                        + "}}");
+                                if (rig.work().work(story) == null) {
+                                    throw new AssertionError(
+                                            "The story is ordered, but: " + released);
+                                }
+                            };
                         }));
         all.add(
                 path(
@@ -1140,9 +1182,8 @@ final class WritePaths {
                                 + " issue not built of every plan that ended: one group checked"
                                 + " against the board as last read, one write per issue, as"
                                 + " setIssueFields writes a field, and nothing while no such field"
-                                + " stands. The rig keeps no plan of its own: its installation and"
-                                + " host id are not set up and a plan starts only from a release,"
-                                + " so no end is driven."));
+                                + " stands. That group is written as releasePlan writes its marks, whose"
+                                + " row counts it."));
         all.add(
                 new Entry(
                         "the Plan field cleared of ended plans, at each pass over the offers",
@@ -1191,17 +1232,18 @@ final class WritePaths {
                         "It writes one event to the plan's log alone, under the record's lock, reads"
                                 + " no board and asks no store or tracker."));
         all.add(
-                undriven(
-                        "releasePlan",
-                        "Before its own write it writes the plan's mark in the Plan field of each"
-                                + " of the plan's issues that lacks it: one group holding no lock,"
-                                + " checked against the board as last read, one write per issue,"
-                                + " as setIssueFields writes a field. Its own write is then one"
-                                + " event to the plan's log, under the record's lock; it then"
-                                + " orders each story of the plan by itself through"
-                                + " StartOrders.order, as orderStoryWork does, so that part costs"
-                                + " that row's once per story, and the rows for one story and for"
-                                + " four are orderStoryWork's own."));
+                new Entry(
+                        "the marks of a release that did not come to be",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No call makes it: once the saves waiting at a start ended and at each pass"
+                                + " over the offers, and only while the work record notes marks of"
+                                + " a release that did not end, it clears the Plan field this"
+                                + " planner wrote on each noted issue, holding no lock: one group,"
+                                + " one write per issue, as setIssueFields writes a field, after"
+                                + " one reading of the board anew. It drops the note through"
+                                + " PlanMarks.forget, as releasePlan does."));
         all.add(
                 new Entry(
                         "the start's plan events of saves kept due",

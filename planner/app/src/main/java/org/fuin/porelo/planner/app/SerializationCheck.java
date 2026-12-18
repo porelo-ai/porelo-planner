@@ -315,7 +315,12 @@ final class SerializationCheck {
                         "plan-1",
                         List.of(
                                 new org.fuin.porelo.planner.store.PlanStore.Line(
-                                        1, "{\"revision\":1,\"kind\":\"PLAN_STARTED\"}"))));
+                                        1, "{\"revision\":1,\"kind\":\"PLAN_STARTED\"}"))),
+                Map.of(
+                        "plan-2",
+                        new org.fuin.porelo.planner.core.work.Marking(
+                                List.of("00000000-0000-0000-0000-000000000006"),
+                                List.of("AA1", "AA2"))));
     }
 
     /** The id of the author's rework a read of its kept push offered. */
@@ -469,7 +474,8 @@ final class SerializationCheck {
                         Map.of("AA1", state),
                         true,
                         true,
-                        Map.of("AA1", "since 2026-01-05T08:00:00Z")));
+                        Map.of("AA1", "since 2026-01-05T08:00:00Z")),
+                Map.of("ST1", "story-version", "AA1", "issue-version"));
     }
 
     /**

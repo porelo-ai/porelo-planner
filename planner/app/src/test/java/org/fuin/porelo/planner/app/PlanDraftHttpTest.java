@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -61,6 +62,9 @@ class PlanDraftHttpTest {
     private MockMvc mvc;
     private Board board;
     private Projects projects;
+
+    /** Runs once after the next write stands on the board, before its caller hears of it. */
+    private @Nullable Runnable afterWrite;
 
     /** What the planner holds of the installation, and what Porelo answers when asked anew. */
     private final AtomicReference<Installation.Fact> installation =
@@ -124,6 +128,11 @@ class PlanDraftHttpTest {
                     @Override
                     public Board save(final Revision revision, final Writes writes) {
                         board = written(board, writes);
+                        final Runnable hook = afterWrite;
+                        if (hook != null) {
+                            afterWrite = null;
+                            hook.run();
+                        }
                         return board;
                     }
                 };
@@ -157,6 +166,37 @@ class PlanDraftHttpTest {
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
+    }
+
+    @Test
+    void theMarksOfAReleaseAStopCutOffAreClearedAfterTheNextStart() throws Exception {
+        // Harm: a stop between a plan's marks and its release leaves marks nobody knows of, which
+        // keep every planner off the issues until a person clears the field by hand.
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        afterWrite =
+                () -> {
+                    throw new AssertionError("stopped");
+                };
+        final Plans draft = projects.work("project").plans(id);
+        assertThatThrownBy(
+                        () ->
+                                projects.work("project")
+                                        .releases()
+                                        .release(
+                                                java.util.Objects.requireNonNull(draft),
+                                                made.path("revision").asLong(),
+                                                "project"))
+                .as("the planner stops as the marks stand")
+                .isInstanceOf(AssertionError.class);
+        assertThat(board.issue("AA1").orElseThrow().plan())
+                .as("the mark stands, the plan does not run")
+                .isEqualTo(projects.host() + "/" + id);
+
+        projects.work("project").clearEndedMarks();
+
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("the mark is cleared").isNull();
+        assertThat(listed("DRAFT")).as("the draft is left as it was").containsExactly(id);
     }
 
     @Test

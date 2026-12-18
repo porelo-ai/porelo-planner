@@ -210,15 +210,22 @@ public final class NextStep {
             return false;
         }
         for (final String id : binding.issues()) {
-            final Issue issue = board.issue(id).orElse(null);
-            if (issue == null
-                    || !binding.repository().equals(issue.repository())
-                    || !(story.issues().contains(id)
-                            || issue.parent() != null && story.issues().contains(issue.parent()))) {
+            if (!owns(board, binding, id)) {
                 return false;
             }
         }
         return !binding.reading() || binding.issues().size() == 1;
+    }
+
+    /** Whether one issue still belongs to the work of a binding, in its story and repository. */
+    static boolean owns(final Board board, final Binding binding, final String id) {
+        final Story story = board.story(binding.story()).orElse(null);
+        final Issue issue = board.issue(id).orElse(null);
+        return story != null
+                && issue != null
+                && binding.repository().equals(issue.repository())
+                && (story.issues().contains(id)
+                        || issue.parent() != null && story.issues().contains(issue.parent()));
     }
 
     /** Plans entry to an offered state; only STARTED calls this. */

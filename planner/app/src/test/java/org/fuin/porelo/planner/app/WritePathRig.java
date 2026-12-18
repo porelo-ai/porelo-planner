@@ -266,8 +266,18 @@ final class WritePathRig implements AutoCloseable {
         forget();
     }
 
+    /** The workflow the project is opened with. */
+    private volatile org.fuin.porelo.planner.store.Workflow workflow = StandInBoard.WORKFLOW;
+
+    /** Gives the project with a workflow that names its backlog, which a plan's release needs. */
+    void givePlannable() throws Exception {
+        workflow = StandInBoard.PLANNABLE;
+        giveUnread();
+        resumed();
+    }
+
     private PlanningStore open() {
-        final TrackedProject project = StandInBoard.project();
+        final TrackedProject project = StandInBoard.project(workflow);
         // As the bean's hold, on the test's clock; no refresh runs, so the counts are the calls'.
         final TokenHold tokens =
                 StoreConfiguration.tokenHold(

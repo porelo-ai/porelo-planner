@@ -7,8 +7,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -22,6 +25,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +35,11 @@ import org.jspecify.annotations.Nullable;
  * run it opens.
  */
 final class StartOrders {
+
+    /**
+     * How often a Start is judged again where what it offers changed since the tracker's answer.
+     */
+    private static final int RETRIES = 2;
 
     private final PlanningStore store;
     private final ProjectRules rules;
@@ -111,37 +120,159 @@ final class StartOrders {
             final WorkOrder.Decision decision,
             final Start start) {
         Ids.story(storyId);
-        final PassOver passOver = start.passOver();
-        return record.locked(
-                session -> {
-                    final Snapshot snapshot = parts.saves.read(session);
-                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
-                    final Board board =
-                            beforeOwed(
-                                    NoStoryRuns.with(
-                                            store.board(), storyId, snapshot.runs().values()),
-                                    snapshot.runs().get(storyId));
-                    final Work work = rules.current();
-                    final List<String> issues =
-                            ordered(
-                                    acceptance
-                                            .accepted(
+        return asked(
+                storyId,
+                () -> waits(storyId, to, decision, start, false),
+                waits ->
+                        record.locked(
+                                session -> {
+                                    final Snapshot snapshot = parts.saves.read(session);
+                                    RunGuards.refuseInFlight(
+                                            snapshot, Set.of(), Set.of(storyId), null);
+                                    final Board board =
+                                            beforeOwed(
+                                                    ordered(snapshot, storyId),
+                                                    snapshot.runs().get(storyId));
+                                    final Work work = rules.current();
+                                    final StartAcceptance.Accepted accepted =
+                                            acceptance.accepted(
                                                     board,
                                                     work,
                                                     storyId,
                                                     to,
                                                     decision,
-                                                    StartAcceptance.running(
-                                                            snapshot,
-                                                            passOver == null
-                                                                    ? Set.of()
-                                                                    : StartAcceptance.raised(
-                                                                            snapshot, storyId,
-                                                                            passOver)))
-                                            .order());
-                    WorkOrder.findings(board, work, to, issues, decision.findings());
-                    return WorkOrder.reworkedFromOutside(board, work, to, issues);
-                });
+                                                    again(snapshot, storyId, start),
+                                                    waits);
+                                    if (accepted == null) {
+                                        return Optional.empty();
+                                    }
+                                    final List<String> issues = ordered(accepted.order());
+                                    WorkOrder.findings(
+                                            board, work, to, issues, decision.findings());
+                                    return Optional.of(
+                                            WorkOrder.reworkedFromOutside(board, work, to, issues));
+                                }));
+    }
+
+    /**
+     * Judges a Start under the record's lock by what the tracker answered of its waits before the
+     * lock was taken, so no save waits for the tracker; where the judgment offers an issue the
+     * answer does not cover, the tracker is asked again and the Start judged anew.
+     *
+     * @param ask asks the tracker, the record free
+     * @param judge judges under the record's lock; empty where the answer does not cover it
+     */
+    private static <T> T asked(
+            final String story,
+            final Supplier<StartAcceptance.Waits> ask,
+            final Function<StartAcceptance.Waits, Optional<T>> judge) {
+        for (int round = 0; round <= RETRIES; round++) {
+            final Optional<T> judged = judge.apply(ask.get());
+            if (judged.isPresent()) {
+                return judged.get();
+            }
+        }
+        throw WorkRefusal.runChanged(story, "The issues to start changed at every look at them.");
+    }
+
+    /**
+     * Asks the tracker of the waits of the issues a Start would offer on the record and the board
+     * as they stand, the record free.
+     *
+     * @param whole whether the Start is judged whole first, so one to be refused asks nothing
+     */
+    private StartAcceptance.Waits waits(
+            final String story,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start,
+            final boolean whole) {
+        final Snapshot snapshot = record.latest();
+        final Board read = ordered(snapshot, story);
+        final Work work = rules.current();
+        final Board board;
+        try {
+            board =
+                    whole
+                            ? startable(snapshot, read, story, to, decision, start)
+                            : beforeOwed(read, snapshot.runs().get(story));
+            return acceptance.ask(board, work, story, to, decision, again(snapshot, story, start));
+        } catch (final WorkRefusal | StoreException.Changed | StoreException.BasisIncomplete no) {
+            // Refused under the lock, on the record as it then stands; only that refusal counts.
+            return StartAcceptance.Waits.NONE;
+        }
+    }
+
+    /** The board a run is ordered on: an issue of no story is ordered as a story of that issue. */
+    private Board ordered(final Snapshot snapshot, final String story) {
+        return NoStoryRuns.with(store.board(), story, snapshot.runs().values());
+    }
+
+    /** The recorded activity a Start is judged by, the issues it passes over worked again. */
+    private static WorkProposal.RunningWork again(
+            final Snapshot snapshot, final String story, final Start start) {
+        final PassOver passOver = start.passOver();
+        return StartAcceptance.running(
+                snapshot,
+                passOver == null ? Set.of() : StartAcceptance.raised(snapshot, story, passOver));
+    }
+
+    /**
+     * Refuses a Start the record or the person's versions do not allow, before its work is judged.
+     *
+     * @param read the board as read
+     * @return the board to judge it on: what the old run's offers took and this order gives back is
+     *     judged as it stood before their takes
+     */
+    private static Board startable(
+            final Snapshot snapshot,
+            final Board read,
+            final String storyId,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start) {
+        final PassOver passOver = start.passOver();
+        Edits.unchanged(
+                read,
+                decision.seen(),
+                passOver == null ? Set.of(storyId) : Set.of(storyId, passOver.issue()));
+        final Run earlier = snapshot.runs().get(storyId);
+        final Board board = beforeOwed(read, earlier);
+        StartAcceptance.standing(storyId, earlier, start);
+        passedOver(storyId, earlier, passOver);
+        unpushedLeft(board, storyId, to, earlier, passOver);
+        allowed(
+                board,
+                snapshot,
+                storyId,
+                to,
+                passOver != null && passOver.reason().equals("SAVE_REFUSED"));
+        if (earlier != null && !earlier.stopped() && !earlier.halted() && followUpWaits(earlier)) {
+            throw WorkRefusal.notAllowed(
+                    WorkProposal.story(board, storyId).state(),
+                    to,
+                    "Work an earlier end offered waits to start.");
+        }
+        replaced(storyId, earlier, start.replaces());
+        return board;
+    }
+
+    /**
+     * The versions a Start's offer is judged on: of its story, its issues and the blockers of those
+     * the board holds.
+     */
+    private static Map<String, String> versions(
+            final Board board, final String story, final List<String> issues) {
+        final Map<String, String> versions = new LinkedHashMap<>();
+        board.story(story).ifPresent(s -> versions.put(story, s.version().value()));
+        for (final String id : issues) {
+            final Issue issue = board.issue(id).orElseThrow();
+            versions.put(id, issue.version().value());
+            for (final String blocker : issue.blockedBy()) {
+                board.issue(blocker).ifPresent(i -> versions.put(blocker, i.version().value()));
+            }
+        }
+        return versions;
     }
 
     /** The issues of an order's tasks, each once, in their order. */
@@ -178,52 +309,44 @@ final class StartOrders {
                 throw WorkRefusal.invalidSettings("A Start passes over no such reason.");
             }
         }
-        // Under the lock because it replaces the run and writes its offers; a save in flight and
-        // the
-        // person's versions are judged anew here, on the record as it stands.
+        return asked(
+                storyId,
+                () -> waits(storyId, to, decision, start, true),
+                waits -> ordered(storyId, to, decision, start, waits));
+    }
+
+    /**
+     * Orders under the lock, because it replaces the run and writes its offers; a save in flight
+     * and the person's versions are judged anew here, on the record as it stands.
+     *
+     * @return the offers, or empty where an issue to offer is not covered by the waits
+     */
+    private Optional<Order> ordered(
+            final String storyId,
+            final String to,
+            final WorkOrder.Decision decision,
+            final Start start,
+            final StartAcceptance.Waits waits) {
         return record.locked(
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
-                    // An issue of no story is ordered as a story of that one issue.
-                    final Board read =
-                            NoStoryRuns.with(store.board(), storyId, snapshot.runs().values());
+                    final Board read = ordered(snapshot, storyId);
                     final Work work = rules.current();
-                    Edits.unchanged(
-                            read,
-                            decision.seen(),
-                            passOver == null ? Set.of(storyId) : Set.of(storyId, passOver.issue()));
                     final Run earlier = snapshot.runs().get(storyId);
-                    // What the old run's offers took and this order gives back is judged as it
-                    // stood before their takes.
-                    final Board board = beforeOwed(read, earlier);
-                    StartAcceptance.standing(storyId, earlier, start);
-                    passedOver(storyId, earlier, passOver);
-                    unpushedLeft(board, storyId, to, earlier, passOver);
-                    final WorkProposal.RunningWork again =
-                            StartAcceptance.running(
-                                    snapshot,
-                                    passOver == null
-                                            ? Set.of()
-                                            : StartAcceptance.raised(snapshot, storyId, passOver));
-                    allowed(
-                            board,
-                            snapshot,
-                            storyId,
-                            to,
-                            passOver != null && passOver.reason().equals("SAVE_REFUSED"));
-                    if (earlier != null
-                            && !earlier.stopped()
-                            && !earlier.halted()
-                            && followUpWaits(earlier)) {
-                        throw WorkRefusal.notAllowed(
-                                WorkProposal.story(board, storyId).state(),
-                                to,
-                                "Work an earlier end offered waits to start.");
-                    }
-                    replaced(storyId, earlier, start.replaces());
+                    final Board board = startable(snapshot, read, storyId, to, decision, start);
                     final StartAcceptance.Accepted accepted =
-                            acceptance.accepted(board, work, storyId, to, decision, again);
+                            acceptance.accepted(
+                                    board,
+                                    work,
+                                    storyId,
+                                    to,
+                                    decision,
+                                    again(snapshot, storyId, start),
+                                    waits);
+                    if (accepted == null) {
+                        return Optional.empty();
+                    }
                     final WorkOrder order = accepted.order();
                     final WorkProposal proposal = accepted.proposal();
                     final WorkRule rule =
@@ -447,6 +570,12 @@ final class StartOrders {
                                                     && o.arguments().place() == null
                                                     && !earlierOffers.contains(o.id()))
                             .forEach(o -> fresh.addAll(o.binding().issues()));
+                    offers.replaceAll(
+                            o ->
+                                    earlierOffers.contains(o.id())
+                                            ? o
+                                            : o.judgedOn(
+                                                    versions(read, storyId, o.binding().issues())));
                     offers.addAll(0, owing(old, offers));
                     final Map<String, IssuePlace> places = carriedPlaces(old, offers, fresh);
                     final List<String> heldBack =
@@ -485,14 +614,15 @@ final class StartOrders {
                                         + " started without the issues that wait: "
                                         + accepted.waiting());
                     }
-                    return new Order(
-                            board.revision().value(),
-                            RunSaves.offered(
-                                    run,
-                                    offers.stream()
-                                            .filter(o -> o.status().equals("OFFERED"))
-                                            .map(Offer::id)
-                                            .toList()));
+                    return Optional.of(
+                            new Order(
+                                    board.revision().value(),
+                                    RunSaves.offered(
+                                            run,
+                                            offers.stream()
+                                                    .filter(o -> o.status().equals("OFFERED"))
+                                                    .map(Offer::id)
+                                                    .toList())));
                 });
     }
 

@@ -48,7 +48,8 @@ final class RecordCodec {
                 doc.results(),
                 doc.followed(),
                 doc.reports(),
-                doc.planEvents());
+                doc.planEvents(),
+                doc.markings());
     }
 
     // A parser's own words can quote the record's content, so they are never passed on.
@@ -95,6 +96,10 @@ final class RecordCodec {
         // A record written before the plan's events were committed by it carries none.
         if (tree instanceof ObjectNode root && !root.path("planEvents").isObject()) {
             root.putObject("planEvents");
+        }
+        // A record written before the marks of a release were noted notes none.
+        if (tree instanceof ObjectNode root && !root.has("markings")) {
+            root.putObject("markings");
         }
         // A record written before stages handed in their results holds none.
         if (tree instanceof ObjectNode root && !root.has("results")) {
@@ -159,6 +164,10 @@ final class RecordCodec {
                     if (offer instanceof ObjectNode object && !object.has(newer)) {
                         object.putNull(newer);
                     }
+                }
+                // An offer made before a Start kept what it was judged on names nothing.
+                if (offer instanceof ObjectNode object && !object.has("judged")) {
+                    object.putObject("judged");
                 }
                 // A take kept before its moves were marked has no marks.
                 if (offer.path("claim") instanceof ObjectNode claim && !claim.has("marks")) {
@@ -282,7 +291,8 @@ final class RecordCodec {
                                     snapshot.results(),
                                     snapshot.followed(),
                                     snapshot.reports(),
-                                    snapshot.planEvents()));
+                                    snapshot.planEvents(),
+                                    snapshot.markings()));
             if (bytes.length > WorkRecord.MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }

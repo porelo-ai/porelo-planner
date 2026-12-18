@@ -80,7 +80,8 @@ final class Draft {
                                         o.reworkComment(),
                                         o.rework(),
                                         o.startRefusal(),
-                                        o.claim()));
+                                        o.claim(),
+                                        o.judged()));
     }
 
     /** Drops what an ended offer no longer needs; current names the offer just judged, if any. */
@@ -152,7 +153,8 @@ final class Draft {
                             o.reworkComment(),
                             o.rework(),
                             o.startRefusal(),
-                            o.claim());
+                            o.claim(),
+                            o.judged());
                 });
     }
 
@@ -179,7 +181,8 @@ final class Draft {
                                         o.reworkComment(),
                                         o.rework(),
                                         o.startRefusal(),
-                                        unstartedEnd(o)));
+                                        unstartedEnd(o),
+                                        o.judged()));
     }
 
     /**

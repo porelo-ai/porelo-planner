@@ -162,12 +162,16 @@ takeStageResult
   four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
 
 orderStoryWork
-  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 1 | 1050 ms | looks -
-  four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 1 | 1050 ms | looks -
+  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
+  four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
 
 orderStoryWork, a rework from Review with findings
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 3 | 1850 ms | looks -
-  four: saves 4 | before Issues 1 | writes batches 4, execute 4 | after Issues 1 | helpers files 1, token 1 | in lock 6 | 3350 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 1 | 1850 ms | looks -
+  four: saves 4 | before Issues 1 | writes batches 4, execute 4 | after Issues 1 | helpers files 1, token 1 | in lock 4 | 3350 ms | looks -
+
+releasePlan, of one story
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
 stopStoryWork
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

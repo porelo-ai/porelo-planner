@@ -1794,12 +1794,7 @@ abstract class WorkRunSupport {
         private void next(final java.util.function.UnaryOperator<Snapshot> change) {
             final Snapshot now = value;
             final Snapshot changed = change.apply(now);
-            final Snapshot next =
-                    new Snapshot(
-                            now.generation() + 1,
-                            changed.runs(),
-                            changed.ideas(),
-                            changed.results());
+            final Snapshot next = changed.withGeneration(now.generation() + 1);
             capacity(next);
             writes++;
             value = next;
@@ -2032,9 +2027,13 @@ abstract class WorkRunSupport {
         /** What asking the tracker of the issues' waits throws, or null for an answer. */
         @Nullable StoreException waitsFailure;
 
+        /** Runs before the tracker answers of the waits, with the issues asked for. */
+        java.util.function.Consumer<java.util.Collection<String>> onWaits = issues -> {};
+
         @Override
         public java.util.Map<String, List<org.fuin.porelo.planner.store.Wait>> waitsNow(
                 final java.util.Collection<String> issues) {
+            onWaits.accept(issues);
             final var failed = waitsFailure;
             if (failed != null) {
                 throw failed;

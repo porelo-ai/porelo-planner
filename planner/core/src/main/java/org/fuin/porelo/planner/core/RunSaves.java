@@ -373,7 +373,8 @@ final class RunSaves {
                                             known.reworkComment(),
                                             known.rework(),
                                             held,
-                                            known.claim()));
+                                            known.claim(),
+                                            known.judged()));
                             known.binding()
                                     .issues()
                                     .forEach(
@@ -505,7 +506,8 @@ final class RunSaves {
                                             known.reworkComment(),
                                             known.rework(),
                                             known.startRefusal(),
-                                            known.claim()));
+                                            known.claim(),
+                                            known.judged()));
                             final Run frozen = draft.freeze();
                             session.write(replace(snapshot, frozen));
                             return java.util.Optional.of(frozen);
@@ -898,7 +900,8 @@ final class RunSaves {
                                         o.reworkComment(),
                                         o.rework(),
                                         o.startRefusal(),
-                                        o.claim()));
+                                        o.claim(),
+                                        o.judged()));
         return draft.freeze();
     }
 
@@ -1075,7 +1078,8 @@ final class RunSaves {
                         accepted.reworkComment(),
                         accepted.rework(),
                         accepted.startRefusal(),
-                        accepted.claim()));
+                        accepted.claim(),
+                        accepted.judged()));
         accepted.binding()
                 .issues()
                 .forEach(
@@ -1205,7 +1209,8 @@ final class RunSaves {
                             old.reworkComment(),
                             old.rework(),
                             old.startRefusal(),
-                            old.claim()));
+                            old.claim(),
+                            old.judged()));
         }
         if (targets.equals(first.issues())) {
             return first;
@@ -1354,7 +1359,8 @@ final class RunSaves {
                 o.startRefusal(),
                 status.equals("VOID") && o.status().equals("OFFERED")
                         ? Draft.unstartedEnd(o)
-                        : o.claim());
+                        : o.claim(),
+                o.judged());
     }
 
     private static Offer withArguments(final Offer o, final WorkOrder.Task arguments) {
@@ -1376,7 +1382,8 @@ final class RunSaves {
                 o.reworkComment(),
                 o.rework(),
                 o.startRefusal(),
-                o.claim());
+                o.claim(),
+                o.judged());
     }
 
     /**

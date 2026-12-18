@@ -1,0 +1,2 @@
+title: A start is judged anew when its story, an issue or a blocker changed before its first save, it asks the tracker without holding up the project's other saves, and a stop in the middle of a plan's release leaves no mark on its issues.
+type: fixed

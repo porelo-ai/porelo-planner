@@ -105,7 +105,6 @@ final class SavesSideBySideGoals {
                     "saveCorrection, a priority (four: 4 calls)",
                     "saveCorrection, labels (four: 4 calls)",
                     "resendSave, of a call",
-                    "orderStoryWork",
                     "orderStoryWork, a rework from Review with findings",
                     "previewCorrection, labels (four: 4 calls)",
                     "opening, a group waits",

@@ -505,7 +505,8 @@ final class ReportIntake {
                 o.reworkComment(),
                 o.rework(),
                 o.startRefusal(),
-                o.claim());
+                o.claim(),
+                o.judged());
     }
 
     /**
@@ -591,7 +592,8 @@ final class ReportIntake {
                         known.reworkComment(),
                         known.rework(),
                         known.startRefusal(),
-                        known.claim());
+                        known.claim(),
+                        known.judged());
         final Draft draft = new Draft(run);
         draft.set(before);
         known.binding()
@@ -957,7 +959,8 @@ final class ReportIntake {
                                                 org.fuin.porelo.planner.core.porelo.OfferStarts
                                                         .START_UNKNOWN)
                                 ? known.claim()
-                                : owedBack(known)));
+                                : owedBack(known),
+                        known.judged()));
         for (final String id : known.binding().issues()) {
             final NextStep.Progress before = draft.progress.get(id);
             if (before == null

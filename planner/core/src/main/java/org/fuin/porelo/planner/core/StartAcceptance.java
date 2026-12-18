@@ -13,14 +13,16 @@ import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What a Start accepts, judged by the run's recorded work and the tracker's waits: the order and
- * proposal, the issues held back and what they wait on. It reads the store's waits alone and
- * depends on nothing that saves a run.
+ * proposal, the issues held back and what they wait on. The tracker is asked of the waits before
+ * the work record is held, and the answer counts only for the issues asked for, as they stood then.
+ * It reads the store's waits alone and depends on nothing that saves a run.
  */
 final class StartAcceptance {
 
@@ -115,37 +117,88 @@ final class StartAcceptance {
             @Nullable String waiting) {}
 
     /**
-     * Accepts a Start and proposes its work, judging a Start into the building rule by its offered
-     * issues' waits as the tracker answers them now: a wait the board holds as done may have opened
-     * again since it was read. A Start of the story's own issues leaves behind each issue whose
-     * wait holds, holds it back with the issues a blocker holds back, and starts the others; it is
-     * refused, naming what they wait on, when every offered issue waits, when the person named the
-     * issues, when the work left is not the offered work without them, or when the person's choices
-     * do not fit the work left, never changed unasked. Other work takes a waiting issue like any
-     * other, so it asks the tracker nothing.
+     * What the tracker answered of the waits of the issues a Start would offer, asked with the work
+     * record free.
+     *
+     * @param asked the issues asked for, each with the version it stood at
+     * @param now the waits the tracker named, by issue
      */
-    Accepted accepted(
+    record Waits(Map<String, Version> asked, Map<String, List<Wait>> now) {
+
+        /** Nothing was asked. */
+        static final Waits NONE = new Waits(Map.of(), Map.of());
+
+        /** Whether the answer covers each of the issues as the board shows it. */
+        private boolean covers(final Board board, final List<String> issues) {
+            return issues.stream()
+                    .allMatch(
+                            id ->
+                                    board.issue(id)
+                                            .filter(i -> i.version().equals(asked.get(id)))
+                                            .isPresent());
+        }
+    }
+
+    /**
+     * Asks the tracker what the issues a Start would offer wait on now; other work than the
+     * building rule's asks nothing. Never called while the work record is held.
+     */
+    Waits ask(
             final Board board,
             final Work work,
             final String story,
             final String to,
             final WorkOrder.Decision decision,
             final WorkProposal.RunningWork again) {
+        if (!WorkProposal.blockersHold(board, work, to)) {
+            return Waits.NONE;
+        }
+        final List<String> offered =
+                proposed(WorkProposal.propose(board, work, story, to, again, decision.issues()));
+        final Map<String, Version> asked = new LinkedHashMap<>();
+        offered.forEach(id -> board.issue(id).ifPresent(i -> asked.put(id, i.version())));
+        return new Waits(asked, store.waitsNow(offered));
+    }
+
+    /**
+     * Accepts a Start and proposes its work, judging a Start into the building rule by its offered
+     * issues' waits as the tracker answered them: a wait the board holds as done may have opened
+     * again since it was read. A Start of the story's own issues leaves behind each issue whose
+     * wait holds, holds it back with the issues a blocker holds back, and starts the others; it is
+     * refused, naming what they wait on, when every offered issue waits, when the person named the
+     * issues, when the work left is not the offered work without them, or when the person's choices
+     * do not fit the work left, never changed unasked. Other work takes a waiting issue like any
+     * other.
+     *
+     * @return what is accepted, or null where an offered issue was not asked for as it stands, so
+     *     the tracker is asked again before the Start is judged
+     */
+    @Nullable Accepted accepted(
+            final Board board,
+            final Work work,
+            final String story,
+            final String to,
+            final WorkOrder.Decision decision,
+            final WorkProposal.RunningWork again,
+            final Waits waits) {
         final WorkOrder order = WorkOrder.accept(board, work, story, to, decision, again);
         final WorkProposal proposal =
                 WorkProposal.propose(board, work, story, to, again, decision.issues());
         final List<String> offered = proposed(proposal);
-        final List<Issue> waiting =
-                WorkProposal.blockersHold(board, work, to) ? waitsNow(board, offered) : List.of();
+        final boolean held = WorkProposal.blockersHold(board, work, to);
+        if (held && !waits.covers(board, offered)) {
+            return null;
+        }
+        final List<Issue> waiting = held ? judged(board, offered, waits.now()) : List.of();
         if (waiting.isEmpty()) {
             return new Accepted(order, proposal, heldBack(board, work, to, proposal), null);
         }
         final String words = WorkProposal.waiting(board, waiting);
         final WorkRefusal refused =
                 WorkRefusal.notAllowed(WorkProposal.story(board, story).state(), to, words);
-        final Set<String> held = new HashSet<>();
-        waiting.forEach(issue -> held.add(issue.id()));
-        final List<String> left = offered.stream().filter(id -> !held.contains(id)).toList();
+        final Set<String> behind = new HashSet<>();
+        waiting.forEach(issue -> behind.add(issue.id()));
+        final List<String> left = offered.stream().filter(id -> !behind.contains(id)).toList();
         if (decision.issues() != null || left.isEmpty()) {
             throw refused;
         }
@@ -154,12 +207,12 @@ final class StartAcceptance {
         final List<String> heldBack = heldBack(now, work, to, rest);
         // The person saw the offered work; work that stood behind the waiting issues is not it.
         if (!new HashSet<>(proposed(rest)).equals(new HashSet<>(left))
-                || !heldBack.containsAll(held)) {
+                || !heldBack.containsAll(behind)) {
             throw refused;
         }
         final WorkOrder narrowed;
         try {
-            narrowed = WorkOrder.accept(now, work, story, to, without(decision, held), again);
+            narrowed = WorkOrder.accept(now, work, story, to, without(decision, behind), again);
         } catch (final WorkRefusal unfit) {
             // What the person chose for the offered work, such as an agent offered only for the
             // risk a waiting issue raised, may not fit the work left; it is refused for the wait.
@@ -173,14 +226,6 @@ final class StartAcceptance {
         final List<String> offered = new ArrayList<>();
         proposal.repositories().forEach(repository -> offered.addAll(repository.issues()));
         return offered;
-    }
-
-    /**
-     * The issues named whose waits hold as the tracker answers now, each with those waits; an issue
-     * the tracker names no waits for is judged by what the board holds.
-     */
-    private List<Issue> waitsNow(final Board board, final List<String> issues) {
-        return judged(board, issues, store.waitsNow(issues));
     }
 
     /**

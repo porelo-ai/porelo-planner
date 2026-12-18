@@ -158,7 +158,17 @@ public final class WorkRun implements RefusedEventResave {
         if (recording != null) {
             features.reads(recording::plansNow);
         }
-        this.marks = plan == null ? null : new PlanMarks(store, queue, plan::host, told);
+        final PlanRecording drafted = recording;
+        this.marks =
+                plan == null || drafted == null
+                        ? null
+                        : new PlanMarks(
+                                store,
+                                record,
+                                queue,
+                                plan::host,
+                                id -> drafted.plans(id).plan(),
+                                told);
         // The stories a resent report waits on, at most one waiter each.
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.parts =
@@ -314,7 +324,20 @@ public final class WorkRun implements RefusedEventResave {
         if (own == null || plans == null) {
             return List.of();
         }
+        own.settle();
         return own.clearEnded(plans.allPlans());
+    }
+
+    /**
+     * Clears the marks of each draft whose release a stop of the planner cut off before it ran:
+     * called once the saves waiting at the planner's start ended, so no mark is written after its
+     * clear. It never throws; what is left is tried again at {@link #clearEndedMarks()}.
+     */
+    public void settleMarks() {
+        final @Nullable PlanMarks own = marks;
+        if (own != null) {
+            own.settle();
+        }
     }
 
     /**

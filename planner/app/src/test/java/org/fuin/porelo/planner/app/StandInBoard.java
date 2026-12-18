@@ -44,14 +44,36 @@ final class StandInBoard {
                             List.of("Finished"))
                     .marked(List.of("In analysis", "Building", "Reading", "Reworking"), "Review");
 
+    /** The same states, building right after the backlog and measured, so its backlog is known. */
+    static final Workflow PLANNABLE =
+            new Workflow(
+                            List.of(
+                                    "Idea",
+                                    "In analysis",
+                                    "Analyzed",
+                                    "Backlog",
+                                    "Building",
+                                    "Reading",
+                                    "Reworking",
+                                    "Review",
+                                    "Finished"),
+                            List.of(),
+                            List.of("Finished"),
+                            List.of("Building"))
+                    .marked(List.of("Building", "Reading", "Reworking"), "Review");
+
     static TrackedProject project() {
+        return project(WORKFLOW);
+    }
+
+    static TrackedProject project(final Workflow workflow) {
         return new TrackedProject(
                 URI.create(StandInTracker.FORGE),
                 StandInTracker.OWNER,
                 "adapter",
                 "7",
                 org.fuin.porelo.planner.store.ProjectRepository.named(REPOSITORIES),
-                WORKFLOW,
+                workflow,
                 "c0ffee0",
                 states -> {
                     for (final String state : WORKFLOW.states()) {

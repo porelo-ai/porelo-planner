@@ -99,8 +99,20 @@ class PlanMarksTest {
 
         final Deque<CommandOutcome> answers = new ArrayDeque<>();
 
+        /** What it knows of a group; as a queue that keeps none unless a test says so. */
+        Known known = new Known.Untold();
+
+        @Override
+        public Known known(final String group) {
+            return known;
+        }
+
+        /** Runs as a group is taken, before anything of it is written. */
+        Runnable onTaken = () -> {};
+
         @Override
         public CommandOutcome submit(final CommandGroup group) {
+            onTaken.run();
             taken.add(group);
             final CommandOutcome given = answers.poll();
             return given != null ? given : new CommandOutcome.Done(null, Map.of());
@@ -121,6 +133,12 @@ class PlanMarksTest {
     }
 
     private final List<String> told = new ArrayList<>();
+
+    /** The project's work record, which outlives a planner that stops. */
+    private final WorkRunSupport.Memory record = new WorkRunSupport.Memory();
+
+    /** The plan the record's log holds, null for a draft never read. */
+    private @Nullable Plan recorded;
 
     private static Board board(final Issue... issues) {
         return new Board(
@@ -178,7 +196,7 @@ class PlanMarksTest {
     }
 
     private PlanMarks marks(final HeldStore store, final Groups queue) {
-        return new PlanMarks(store, queue, () -> HOST, told::add);
+        return new PlanMarks(store, record, queue, () -> HOST, id -> recorded, told::add);
     }
 
     @Test
@@ -305,10 +323,12 @@ class PlanMarksTest {
         final PlanMarks marks =
                 new PlanMarks(
                         new HeldStore(board),
+                        record,
                         queue,
                         () -> {
                             throw new IllegalStateException("The host id cannot be read.");
                         },
+                        id -> recorded,
                         told::add);
         final AtomicInteger releases = new AtomicInteger();
 
@@ -455,6 +475,168 @@ class PlanMarksTest {
 
         assertThat(marks.clearEnded(ended)).as("the rest, tried again").containsExactly("AA2");
         assertThat(queue.plans().getLast()).isEqualTo(Map.of("AA2", ""));
+    }
+
+    /** A release of a draft that the planner's stop cuts off as given, its note left behind. */
+    private void stopped(final PlanMarks marks, final Plan draft, final Board board) {
+        assertThatThrownBy(
+                        () ->
+                                marks.released(
+                                        draft,
+                                        board,
+                                        () -> {
+                                            throw new AssertionError("stopped");
+                                        }))
+                .as("no refusal, so nothing of it is cleaned up")
+                .isInstanceOf(AssertionError.class);
+    }
+
+    @Test
+    void theMarksAreNotedUnderTheirGroupBeforeTheFirstIsWrittenAndForgottenOnceThePlanRuns() {
+        // Harm: a stop right after the write leaves marks no planner knows it wrote.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        final List<org.fuin.porelo.planner.core.work.Marking> noted = new ArrayList<>();
+        queue.onTaken = () -> noted.addAll(record.value.markings().values());
+
+        marks(new HeldStore(board), queue)
+                .released(plan("plan-2", PlanState.DRAFT, "AA1"), board, () -> "released");
+
+        assertThat(noted)
+                .as("noted as the group is sent")
+                .containsExactly(
+                        new org.fuin.porelo.planner.core.work.Marking(
+                                List.of(queue.taken.getFirst().id()), List.of("AA1")));
+        assertThat(record.value.markings()).as("the plan runs").isEmpty();
+    }
+
+    @Test
+    void marksThatCannotBeNotedAreNotWritten() {
+        // Harm: marks stand that a stop would leave unknown.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        record.onLock =
+                () -> {
+                    throw WorkRefusal.recordUnavailable("demo", "The disk is full.");
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                marks(new HeldStore(board), queue)
+                                        .released(
+                                                plan("plan-2", PlanState.DRAFT, "AA1"),
+                                                board,
+                                                () -> "released"))
+                .isInstanceOf(WorkRefusal.class);
+
+        assertThat(queue.taken).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void theNextStartClearsTheMarksOfAReleaseAStopCutOff() {
+        // Harm: the draft's issues stay held on every planner until a person clears the field.
+        final Board board = board(issue("AA1", "Backlog", null), issue("AA2", "Backlog", null));
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        stopped(
+                marks(new HeldStore(board), queue),
+                plan("plan-2", PlanState.DRAFT, "AA1", "AA2"),
+                board);
+        final Board after =
+                board(issue("AA1", "Backlog", MARK), issue("AA2", "Backlog", "host-9/plan-7"));
+
+        marks(new HeldStore(after), queue).settle();
+
+        assertThat(queue.plans().getLast())
+                .as("its own mark alone is cleared")
+                .isEqualTo(Map.of("AA1", ""));
+        assertThat(record.value.markings()).as("nothing is left to settle").isEmpty();
+    }
+
+    @Test
+    void aNoteStaysWhileItsMarksMayStillBeWritten() {
+        // Harm: a save that waited through the stop writes its marks after they were looked for,
+        // and no note tells of them.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        stopped(marks(new HeldStore(board), queue), plan("plan-2", PlanState.DRAFT, "AA1"), board);
+
+        marks(new HeldStore(board), queue).settle();
+
+        assertThat(queue.taken).as("no mark stands, none is cleared").hasSize(1);
+        assertThat(record.value.markings()).as("looked at again later").containsKey("plan-2");
+
+        queue.known = new CommandQueue.Known.Written(List.of());
+        marks(new HeldStore(board(issue("AA1", "Backlog", MARK))), queue).settle();
+
+        assertThat(queue.plans().getLast()).as("the late mark").isEqualTo(Map.of("AA1", ""));
+        assertThat(record.value.markings()).isEmpty();
+    }
+
+    @Test
+    void aPlanThatRanBeforeTheStopKeepsItsMarks() {
+        // Harm: a running plan loses its hold on its issues, and another planner starts them too.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        stopped(marks(new HeldStore(board), queue), plan("plan-2", PlanState.DRAFT, "AA1"), board);
+        recorded = plan("plan-2", PlanState.RUNNING, "AA1");
+
+        marks(new HeldStore(board(issue("AA1", "Backlog", MARK))), queue).settle();
+
+        assertThat(queue.taken).as("nothing is cleared").hasSize(1);
+        assertThat(record.value.markings()).as("the note is dropped").isEmpty();
+    }
+
+    @Test
+    void aSecondMarkingOfADraftIsWrittenUnderAGroupOfItsOwn() {
+        // Harm: the queue answers the second marking as the first one, already made, and the plan
+        // runs on issues that carry no mark.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        final Plan draft = plan("plan-2", PlanState.DRAFT, "AA1");
+        final PlanMarks marks = marks(new HeldStore(board), queue);
+        queue.answers.add(new CommandOutcome.Done(board(issue("AA1", "Backlog", MARK)), Map.of()));
+        assertThatThrownBy(
+                        () ->
+                                marks.released(
+                                        draft,
+                                        board,
+                                        () -> {
+                                            throw WorkRefusal.planChanged("demo");
+                                        }))
+                .isInstanceOf(WorkRefusal.class);
+
+        marks.released(draft, board, () -> "released");
+
+        assertThat(queue.plans())
+                .as("marked, cleared, marked again")
+                .containsExactly(Map.of("AA1", MARK), Map.of("AA1", ""), Map.of("AA1", MARK));
+        assertThat(queue.taken.stream().map(CommandGroup::id).toList())
+                .as("each under an id of its own")
+                .doesNotHaveDuplicates();
+    }
+
+    @Test
+    void aSecondReleaseOfADraftBesideTheFirstIsRefusedAndTouchesNoMark() {
+        // Harm: the second one's failure clears the marks the first one's plan runs under.
+        final Board board = board(issue("AA1", "Backlog", null));
+        final Groups queue = new Groups();
+        final Plan draft = plan("plan-2", PlanState.DRAFT, "AA1");
+        final PlanMarks marks = marks(new HeldStore(board), queue);
+
+        marks.released(
+                draft,
+                board,
+                () -> {
+                    assertThatThrownBy(() -> marks.released(draft, board, () -> "second"))
+                            .isInstanceOf(StoreException.Busy.class);
+                    marks.settle();
+                    return "first";
+                });
+
+        assertThat(queue.plans()).as("the marks alone").containsExactly(Map.of("AA1", MARK));
     }
 
     /** One plan, read as given. */

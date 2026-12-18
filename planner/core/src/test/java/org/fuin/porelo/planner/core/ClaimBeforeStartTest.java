@@ -883,4 +883,87 @@ class ClaimBeforeStartTest extends WorkRunSupport {
             }
         };
     }
+
+    /** The board with the story's issues as given, as after an edit of its list. */
+    private static void listed(final Fixture f, final String... issues) {
+        final org.fuin.porelo.planner.store.Board board = f.store.current;
+        final org.fuin.porelo.planner.store.Story story = board.story("ST1").orElseThrow();
+        f.store.current =
+                new org.fuin.porelo.planner.store.Board(
+                        board.revision(),
+                        board.workflow(),
+                        List.of(
+                                new org.fuin.porelo.planner.store.Story(
+                                        story.id(),
+                                        story.title(),
+                                        story.state(),
+                                        story.priority(),
+                                        null,
+                                        List.of(issues),
+                                        story.description(),
+                                        story.link())),
+                        board.issues(),
+                        board.repositories());
+    }
+
+    @Test
+    void anIssueTakenOutOfItsStoryBetweenTheOrderAndTheTakeIsJudgedAnew() {
+        // Harm: an agent works an issue that left its story, and the story's run keeps it.
+        final Fixture f = twoFree();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered both = planner.order(f);
+        assertThat(both.task().issues()).as("both issues ordered").containsExactly("AA1", "AA2");
+        listed(f, "AA2");
+
+        planner.pass(both);
+
+        assertThat(planner.calls).as("nothing starts on the order as it was").isEmpty();
+        assertThat(planner.offer(both).status()).as("its offer is void").isEqualTo("VOID");
+        assertThat(state(f)).as("the issue that left stays where it stood").isEqualTo("Backlog");
+
+        f.run.freed();
+
+        assertThat(
+                        Objects.requireNonNull(f.run.work("ST1")).offers().stream()
+                                .filter(o -> o.status().equals("OFFERED"))
+                                .flatMap(o -> o.binding().issues().stream())
+                                .toList())
+                .as("the issue still in the story is offered anew, the other never")
+                .containsExactly("AA2");
+    }
+
+    @Test
+    void anIssueWhoseBlockerOpenedAgainBetweenTheOrderAndTheTakeIsJudgedAnew() {
+        // Harm: an agent builds on work that was sent back since the start was judged.
+        final Fixture f = heldBack();
+        f.store.current = moved(f.store.current, "AA1", "Review");
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered second = planner.order(f);
+        assertThat(second.task().issues()).as("free while AA1 is in review").containsExactly("AA2");
+        f.store.current = moved(f.store.current, "AA1", "Backlog");
+
+        planner.pass(second);
+
+        assertThat(planner.calls).as("nothing starts on the order as it was").isEmpty();
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).heldBack())
+                .as("the issue is held back until its blocker is done")
+                .containsExactly("AA2");
+    }
+
+    @Test
+    void anOrderWhoseStoryChangedInNothingItWasJudgedOnStillStarts() {
+        // Harm: an edit of a title or a comment keeps the person's start from ever starting.
+        final Fixture f = twoFree();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered both = planner.order(f);
+        f.store.current =
+                changed(
+                        f.store.current,
+                        "AA2",
+                        i -> i.withVersion(new org.fuin.porelo.planner.store.Version("edited")));
+
+        planner.pass(both);
+
+        assertThat(planner.calls).as("the offer starts as ordered").hasSize(1);
+    }
 }

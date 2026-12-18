@@ -664,4 +664,149 @@ class StartOrdersTest extends WorkRunSupport {
         assertThat(WorkOrder.findingsSection(" Off by one.\n\n- No hint shown.\n* Wrong order \n"))
                 .isEqualTo("- Off by one.\n- No hint shown.\n- Wrong order\n");
     }
+
+    @Test
+    void aStartAsksTheTrackerOfItsWaitsWithTheRecordFree() {
+        // Harm: one slow answer of the tracker stops every save of the project's work record.
+        final Fixture f = twoFree();
+        final List<Boolean> held = new java.util.ArrayList<>();
+        f.store.onWaits = issues -> held.add(f.record.held);
+
+        f.order();
+
+        assertThat(held).as("the record held at each ask").isNotEmpty().containsOnly(false);
+    }
+
+    /** Two issues of the story, each held by a blocker of its own outside the story. */
+    private static Fixture eachBlocked() {
+        final Fixture f = twoFree();
+        final org.fuin.porelo.planner.store.Board board = f.store.current;
+        final List<org.fuin.porelo.planner.store.Issue> issues = new java.util.ArrayList<>();
+        issues.add(blocked(board.issue("AA1").orElseThrow(), List.of("ZZ1")));
+        issues.add(blocked(board.issue("AA2").orElseThrow(), List.of("ZZ2")));
+        for (final String blocker : List.of("ZZ1", "ZZ2")) {
+            issues.add(
+                    new org.fuin.porelo.planner.store.Issue(
+                            blocker, "alpha", "Other", "Backlog", null, List.of(), null, null, ""));
+        }
+        f.store.current =
+                new org.fuin.porelo.planner.store.Board(
+                        board.revision(),
+                        board.workflow(),
+                        board.stories(),
+                        issues,
+                        board.repositories());
+        return f;
+    }
+
+    private static org.fuin.porelo.planner.store.Issue blocked(
+            final org.fuin.porelo.planner.store.Issue issue, final List<String> by) {
+        return new org.fuin.porelo.planner.store.Issue(
+                issue.id(),
+                issue.repository(),
+                issue.title(),
+                issue.state(),
+                issue.size(),
+                by,
+                issue.parent(),
+                issue.link(),
+                issue.text());
+    }
+
+    @Test
+    void anIssueOfferedOnlySinceTheTrackerWasAskedIsAskedForBeforeItIsOffered() {
+        // Harm: work starts on an issue whose blocker outside the project opened again, as the
+        // board's older copy of it says done.
+        final Fixture f = eachBlocked();
+        f.store.current = moved(f.store.current, "ZZ1", "Review");
+        f.store.waitsNow = Map.of("AA2", List.of(waitOn(false)));
+        final List<List<String>> asked = new java.util.ArrayList<>();
+        f.store.onWaits =
+                issues -> {
+                    asked.add(List.copyOf(issues));
+                    f.store.current = moved(f.store.current, "ZZ2", "Review");
+                };
+
+        final Order order = f.order();
+
+        assertThat(asked)
+                .as("asked again with the issue offered since")
+                .containsExactly(List.of("AA1"), List.of("AA1", "AA2"));
+        assertThat(order.tasks())
+                .as("the waiting issue is not offered")
+                .flatExtracting(o -> o.task().issues())
+                .containsExactly("AA1");
+        assertThat(java.util.Objects.requireNonNull(f.run.work("ST1")).heldBack())
+                .as("it is held back until it is free")
+                .containsExactly("AA2");
+    }
+
+    @Test
+    void aStartWhoseIssuesChangeAtEveryAskOfTheTrackerIsRefusedAndRecordsNothing() {
+        // Harm: a board that moves all the time keeps a start asking the tracker without an end.
+        final Fixture f = eachBlocked();
+        f.store.current = moved(f.store.current, "ZZ1", "Review");
+        final java.util.concurrent.atomic.AtomicInteger asks =
+                new java.util.concurrent.atomic.AtomicInteger();
+        f.store.onWaits =
+                issues -> {
+                    if (asks.incrementAndGet() > 20) {
+                        throw new AssertionError("asked without an end");
+                    }
+                    final boolean first = issues.contains("AA1");
+                    f.store.current = moved(f.store.current, "ZZ1", first ? "Backlog" : "Review");
+                    f.store.current = moved(f.store.current, "ZZ2", first ? "Review" : "Backlog");
+                };
+
+        assertThatThrownBy(f::order)
+                .as("the start")
+                .satisfies(e -> assertThat(conflictOf(e)).as("named").isEqualTo("RunChanged"));
+        assertThat(f.run.work("ST1")).as("no run recorded").isNull();
+    }
+
+    @Test
+    void anOfferKeepsTheVersionsOfItsStoryItsIssuesAndTheirBlockersThroughItsChanges() {
+        // Harm: an offer that lost what it was judged on starts on a story that changed since.
+        final Fixture f = eachBlocked();
+        f.store.current = moved(f.store.current, "ZZ1", "Review");
+        final Board board = f.store.current;
+
+        f.order();
+
+        final org.fuin.porelo.planner.core.work.Offer offer =
+                java.util.Objects.requireNonNull(f.run.work("ST1")).offers().getFirst();
+        final Map<String, String> judged =
+                Map.of(
+                        "ST1", board.story("ST1").orElseThrow().version().value(),
+                        "AA1", board.issue("AA1").orElseThrow().version().value(),
+                        "ZZ1", board.issue("ZZ1").orElseThrow().version().value());
+        assertThat(offer.judged()).as("as judged").isEqualTo(judged);
+        assertThat(RunSaves.withStatus(offer, "OFFERED").judged())
+                .as("kept by a change of the offer")
+                .isEqualTo(judged);
+    }
+
+    @Test
+    void twoStartsAtOnceMakeOneRun() {
+        // Harm: two windows start one story at once and two runs, or two agents, work its issues.
+        final Fixture f = twoFree();
+        final List<Order> other = new java.util.ArrayList<>();
+        f.store.onWaits =
+                issues -> {
+                    f.store.onWaits = again -> {};
+                    other.add(f.order());
+                };
+
+        assertThatThrownBy(f::order)
+                .as("the start overtaken while it asked the tracker")
+                .satisfies(e -> assertThat(conflictOf(e)).as("named").isEqualTo("RunChanged"));
+
+        assertThat(
+                        java.util.Objects.requireNonNull(f.run.work("ST1")).offers().stream()
+                                .map(o -> o.id())
+                                .toList())
+                .as("the run of the start that came first stands alone")
+                .containsExactlyElementsOf(
+                        other.getFirst().tasks().stream().map(Offered::offer).toList());
+    }
 }
