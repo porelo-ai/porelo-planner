@@ -123,6 +123,17 @@ public final class Plans {
     }
 
     /**
+     * The plan as its journal keeps it, whatever is known of the installation: what decides whether
+     * the homeserver may go must see a running plan also while the installation cannot be read.
+     *
+     * @return the plan, or null when the project never had one; one whose end passed reads as ended
+     * @throws PlanStore.Unavailable when the plan's files cannot be read
+     */
+    @Nullable Plan recorded() {
+        return current(record.latest(), clock.instant());
+    }
+
+    /**
      * A plan as the plan list names it.
      *
      * @param plan the plan as last computed

@@ -16,8 +16,16 @@ class ProjectRuleTest {
             new ProjectRule(
                     new ProjectRule.Plans() {
                         @Override
-                        public void plan(final String name, final String repository) {
+                        public void plan(
+                                final String name,
+                                final String repository,
+                                final boolean hostedHere) {
                             told.add("plan " + name + " " + repository);
+                        }
+
+                        @Override
+                        public void hosted(final String name, final boolean hostedHere) {
+                            told.add("hosted " + name + " " + hostedHere);
                         }
 
                         @Override
@@ -47,7 +55,7 @@ class ProjectRuleTest {
 
         assertThat(standing)
                 .as("hostedHere alone decides that this machine plans it")
-                .containsExactly(new Standing.Planned("a", "https://x/a"));
+                .containsExactly(new Standing.Planned("a", "https://x/a", true));
         assertThat(told).as("it is planned").containsExactly("plan a https://x/a");
     }
 
@@ -135,7 +143,7 @@ class ProjectRuleTest {
 
         assertThat(standing)
                 .as("the last decision stands")
-                .containsExactly(new Standing.Planned("a", "https://x/a"));
+                .containsExactly(new Standing.Planned("a", "https://x/a", false));
         assertThat(told).as("nothing is dropped or planned again").isEmpty();
     }
 
@@ -181,7 +189,22 @@ class ProjectRuleTest {
 
         assertThat(standing)
                 .as("default names no host that carries it")
-                .containsExactly(new Standing.Planned("a", "https://x/a"));
+                .containsExactly(new Standing.Planned("a", "https://x/a", false));
         assertThat(told).as("planned").containsExactly("plan a https://x/a");
+    }
+
+    @Test
+    void a_project_this_machine_comes_to_host_is_told_so_and_neither_dropped_nor_planned_again() {
+        // Harm: the forge its running plan needs is taken out, or its board closes for a change of
+        // its host alone.
+        rule.apply(List.of(project("a", new Host.None(), false, "https://x/a")));
+        told.clear();
+
+        rule.apply(List.of(project("a", new Host.None(), true, "https://x/a")));
+        rule.apply(List.of(project("a", new Host.None(), false, "https://x/a")));
+
+        assertThat(told)
+                .as("each change is told once, and nothing is opened anew")
+                .containsExactly("hosted a true", "hosted a false");
     }
 }

@@ -35,6 +35,35 @@ The planner asks Porelo once, then serves its last answer and asks again beside 
 seconds old, so no write waits on Porelo; a plan route such an old answer would refuse asks first, so plans are there
 with the first look after the homeserver is. The mock mode always has it.
 
+**While a plan needs a feature of the computer, the planner holds that feature's lock**, so it is not taken out under
+the plan; the lock and its record are Porelo's feature locks under `/run/porelo-features`, a shared `flock(2)` and one
+JSON file beside it:
+
+- **The homeserver (`matrix`) is held** while a plan of any project runs and while a task of a plan is not gone: one at
+  work, or one that is over and that porelod's list still holds. Until porelod's list was read once, a task that is over
+  counts as still there. A plan whose files cannot be read counts as running. Only a homeserver known not to be
+  installed takes this need away; an installation that cannot be read does not.
+- **This computer's forge (`forge`) is held** at the same times for a project Porelo says this computer hosts, and never
+  for one hosted elsewhere.
+- **There is one lock and one record per feature for the whole planner.** The record says why in counts alone, such as
+  `2 running plans, 3 tasks of plans`, since every account of the computer reads it; it names no project and no plan.
+- **The need is looked at** before an opened project first answers, so a planner started anew holds it again by then;
+  after each save; at each change of porelod's list, with every open project at the first list of a connection; when a
+  running plan's end time comes; and when a project is removed. A look waits for nothing and never stops what it
+  follows: one that fails is logged and counts as a need.
+- **A project that cannot be opened holds what its kept record needs all the same**, such as one whose repository
+  cannot be reached when the planner starts: from before its first try until it opens or is removed. A record that cannot
+  be read counts as a need, and the reason says so.
+- **A release takes the homeserver's lock before it judges the draft** and keeps it until the started plan holds it, and
+  with it the forge's for a project this computer hosts. Where the homeserver has no lock file, the installation is read
+  once more, since a removal may just have ended. The release is refused as `HomeserverBeingRemoved` while the
+  homeserver is being taken out, and as `InstallationUnreadable` when the lock or its record cannot be had; the draft
+  stays as it is either way.
+- **A hold refused outside a release stops nothing**: what runs goes on, the log says so once, and the planner asks
+  again at the next look. A feature without a lock file is not installed for the locks, so nothing is held or said. The
+  mock mode holds nothing.
+- **A planner that ends holds nothing**: the kernel lets the lock go with the process, also when it is killed.
+
 ## The planning repository's settings
 
 The planner clones the project's own repository with the person's own Git login and reads its own settings there,

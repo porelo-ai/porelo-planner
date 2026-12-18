@@ -4,10 +4,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -46,7 +48,14 @@ final class TaskWatch implements AutoCloseable {
 
     /** The members of a listed task whose change is one of its project. */
     private static final List<String> SEEN =
-            List.of("project", "recordUpdatedAt", "reports", "ended", "held", "landed");
+            List.of(
+                    "project",
+                    "recordUpdatedAt",
+                    "reports",
+                    "ended",
+                    "held",
+                    "landed",
+                    "callerKey");
 
     private final PoreloCalls calls;
 
@@ -57,6 +66,8 @@ final class TaskWatch implements AutoCloseable {
     private final Predicate<String> known;
 
     private final Consumer<String> changed;
+
+    private final BiConsumer<Map<String, Set<String>>, Boolean> listed;
 
     private final Consumer<String> limitsLine;
 
@@ -83,6 +94,8 @@ final class TaskWatch implements AutoCloseable {
      * @param followed the projects windows follow, told of on each new connection
      * @param known whether the planner was given a project; no other's is read
      * @param changed told of each known project whose tasks changed
+     * @param listed takes the keys of the tasks of each whole list by their project, and whether it
+     *     is the first list of a connection; before anything else is told of that list
      * @param limitsLine told of the limits line on each new connection
      * @param first the first pause
      * @param longest the longest pause
@@ -93,6 +106,7 @@ final class TaskWatch implements AutoCloseable {
             final Supplier<Set<String>> followed,
             final Predicate<String> known,
             final Consumer<String> changed,
+            final BiConsumer<Map<String, Set<String>>, Boolean> listed,
             final Consumer<String> limitsLine,
             final Duration first,
             final Duration longest) {
@@ -101,6 +115,7 @@ final class TaskWatch implements AutoCloseable {
         this.followed = followed;
         this.known = known;
         this.changed = changed;
+        this.listed = listed;
         this.limitsLine = limitsLine;
         this.first = first;
         this.longest = longest;
@@ -241,6 +256,7 @@ final class TaskWatch implements AutoCloseable {
             final @Nullable Account accountBefore = lastAccount;
             last = now;
             lastAccount = account;
+            keys(now, before == null);
             final Set<String> projects = new LinkedHashSet<>();
             // A hold, a usage limit or the deputy set or lifted changes what every plan may start,
             // so each one looks again; its next pass reads them afresh from porelod's list.
@@ -268,6 +284,25 @@ final class TaskWatch implements AutoCloseable {
 
         private static String project(final Map<String, Object> row) {
             return String.valueOf(row.get("project"));
+        }
+    }
+
+    private void keys(final Map<String, Map<String, Object>> rows, final boolean anew) {
+        final Map<String, Set<String>> keys = new HashMap<>();
+        rows.values()
+                .forEach(
+                        row -> {
+                            if (row.get("callerKey") instanceof String key) {
+                                keys.computeIfAbsent(Rows.project(row), any -> new HashSet<>())
+                                        .add(key);
+                            }
+                        });
+        try {
+            listed.accept(keys, anew);
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "The list of tasks was not taken for the features held: {}",
+                    LogText.of(String.valueOf(e.getMessage())));
         }
     }
 

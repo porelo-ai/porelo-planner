@@ -102,10 +102,44 @@ public final class WorkRun implements RefusedEventResave {
             final java.util.function.Consumer<String> told,
             final CommandQueue queue,
             final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan) {
+        this(
+                store,
+                given,
+                clock,
+                told,
+                queue,
+                plan,
+                org.fuin.porelo.planner.core.features.FeatureHolder.none().place("", false));
+    }
+
+    /**
+     * Supplies everything above and the project's place among the holds on this computer's
+     * features, which a release takes and the project's plans are read for.
+     *
+     * @param store the planning store
+     * @param given the durable work record
+     * @param clock the time source
+     * @param told takes one line per issue whose next step is unavailable, and one per save whose
+     *     outcome could not be recorded
+     * @param queue the project's command queue
+     * @param plan the plan's setup, or null for runs that write no plan
+     * @param features the project's place
+     */
+    public WorkRun(
+            final PlanningStore store,
+            final Record given,
+            final Clock clock,
+            final java.util.function.Consumer<String> told,
+            final CommandQueue queue,
+            final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan,
+            final org.fuin.porelo.planner.core.features.FeatureHolder.Place features) {
         final PlanRecording recording =
                 plan == null ? null : new PlanRecording(given, plan, clock, store::board);
         final Record record = recording == null ? given : recording;
         this.recording = recording;
+        if (recording != null) {
+            features.reads(recording::plansNow);
+        }
         this.marks = plan == null ? null : new PlanMarks(store, queue, plan::host, told);
         // The stories a resent report waits on, at most one waiter each.
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -134,7 +168,28 @@ public final class WorkRun implements RefusedEventResave {
                         marks,
                         (story, to, decision, start) ->
                                 parts.orders.order(story, to, decision, start),
-                        told);
+                        told,
+                        features);
+    }
+
+    /**
+     * What a project's plans need of this computer's features is judged by, from its record alone,
+     * as for a project whose store cannot be opened.
+     *
+     * @param record the project's work record
+     * @param plan the plan's setup, whose placements are not asked
+     * @param clock the time source
+     * @return the facts as they stand
+     */
+    public static org.fuin.porelo.planner.core.features.PlansNow plansNow(
+            final Record record,
+            final org.fuin.porelo.planner.core.plan.PlanSetup plan,
+            final Clock clock) {
+        return new PlanRecording(record, plan, clock, WorkRun::noBoard).plansNow();
+    }
+
+    private static org.fuin.porelo.planner.store.Board noBoard() {
+        throw new IllegalStateException("The project is not open.");
     }
 
     /**

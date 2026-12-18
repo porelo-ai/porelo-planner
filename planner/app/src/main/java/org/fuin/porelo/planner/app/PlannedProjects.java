@@ -86,10 +86,12 @@ final class PlannedProjects implements ProjectRule.Plans {
     }
 
     @Override
-    public synchronized void plan(final String name, final String repository) {
+    public synchronized void plan(
+            final String name, final String repository, final boolean hostedHere) {
         if (stopped) {
             return;
         }
+        projects.hostedHere(name, hostedHere);
         final Planned entry = new Planned(repository);
         planned.put(name, entry);
         final Thread thread =
@@ -97,6 +99,11 @@ final class PlannedProjects implements ProjectRule.Plans {
         entry.thread = thread;
         threads.add(thread);
         thread.start();
+    }
+
+    @Override
+    public void hosted(final String name, final boolean hostedHere) {
+        projects.hostedHere(name, hostedHere);
     }
 
     @Override

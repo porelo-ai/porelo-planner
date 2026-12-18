@@ -319,6 +319,37 @@ public final class WorkRecord implements AutoCloseable {
     }
 
     /**
+     * Reads a project's record whether or not the project is open: one open already stays as it is,
+     * any other is opened for the read alone and closed after it.
+     *
+     * @param project the project
+     * @param repository its own repository's clone URL
+     * @param branch the own repository's branch, or null
+     * @param reads what is read of it, waiting for no writer
+     * @param <T> what it answers
+     * @return the answer
+     * @throws RuntimeException when the record cannot be read
+     */
+    <T> T read(
+            final String project,
+            final String repository,
+            final @Nullable String branch,
+            final java.util.function.Function<WorkRun.Record, T> reads) {
+        synchronized (gate(project)) {
+            final Entry existing = entries.get(project);
+            if (existing != null) {
+                return reads.apply(existing);
+            }
+            final WorkRun.Record opened = open(project, repository, branch);
+            try {
+                return reads.apply(opened);
+            } finally {
+                forget(project);
+            }
+        }
+    }
+
+    /**
      * Keeps the project's record, and with it its file guard, until the planner ends: a command of
      * its queue may still be at the store, so no second planner may open its outbox.
      *

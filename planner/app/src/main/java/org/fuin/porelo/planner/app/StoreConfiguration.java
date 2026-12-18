@@ -17,6 +17,7 @@ import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.core.VelocitySamples;
+import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -485,14 +486,18 @@ public class StoreConfiguration {
             final ObjectProvider<LimitFactors> limits,
             final HeldSavesOf held) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return new ChangesRegistry(
-                projects,
-                factors.polling(positive("planner.poll-interval", interval)),
-                factors.polling(positive("planner.github.poll-interval", probed)),
-                Executors.newSingleThreadScheduledExecutor(
-                        Thread.ofVirtual().name("poll-", 0).factory()),
-                factors.polling(ChangesRegistry.LONGEST_WAIT),
-                held);
+        final ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects,
+                        factors.polling(positive("planner.poll-interval", interval)),
+                        factors.polling(positive("planner.github.poll-interval", probed)),
+                        Executors.newSingleThreadScheduledExecutor(
+                                Thread.ofVirtual().name("poll-", 0).factory()),
+                        factors.polling(ChangesRegistry.LONGEST_WAIT),
+                        held);
+        // A save may start or end a plan, or a task of one.
+        changes.onAnnounced(projects::featuresSoon);
+        return changes;
     }
 
     /**
@@ -762,6 +767,7 @@ public class StoreConfiguration {
      * @param installation the Porelo installation the plans start tasks with
      * @param files the planner's private files
      * @param base a state directory given instead of the account's, or blank
+     * @param features holds the features of this computer the plans need
      * @return the registry
      * @throws IllegalStateException outside the mock mode, when the planner's kept host id cannot
      *     be read or made, so the planner does not start
@@ -776,7 +782,8 @@ public class StoreConfiguration {
             final QueryRecords taskRecords,
             final Installation installation,
             final PrivateFiles files,
-            @Value("${planner.state.base:}") final String base) {
+            @Value("${planner.state.base:}") final String base,
+            final FeatureHolder features) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
@@ -801,7 +808,8 @@ public class StoreConfiguration {
                 taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
                 installation,
                 // The kept id alone: a plan's issues name it, so it never changes between starts.
-                new KeptHost(files, System.getenv(), base).id());
+                new KeptHost(files, System.getenv(), base).id(),
+                features);
     }
 
     /**
@@ -818,7 +826,8 @@ public class StoreConfiguration {
                 Projects.Velocities.NONE,
                 Installation.READY,
                 // Only tests open projects so, each registry naming a host of its own.
-                java.util.UUID.randomUUID().toString());
+                java.util.UUID.randomUUID().toString(),
+                FeatureHolder.none());
     }
 
     private static Projects fromGit(
@@ -827,7 +836,8 @@ public class StoreConfiguration {
             final LimitFactors limits,
             final Projects.Velocities velocities,
             final Installation installation,
-            final String host) {
+            final String host,
+            final FeatureHolder features) {
         return new Projects(
                 (project, repository, branch) -> {
                     final CloneUrl url = checkedSource(project, repository, branch);
@@ -841,7 +851,8 @@ public class StoreConfiguration {
                 new RunnerQueues(java.time.Clock.systemUTC(), limits),
                 velocities,
                 installation,
-                host);
+                host,
+                features);
     }
 
     private static CloneUrl checkedSource(

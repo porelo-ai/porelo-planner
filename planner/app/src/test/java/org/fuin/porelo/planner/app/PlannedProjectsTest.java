@@ -118,7 +118,7 @@ class PlannedProjectsTest {
         // restarted it.
         refused = new StoreException.VaultLocked("https://example.org");
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> tried.size() >= 2, "a second try");
         assertThat(projects.known("alpha")).as("known while the vault is locked").isFalse();
         assertThat(planned.state("alpha"))
@@ -139,8 +139,8 @@ class PlannedProjectsTest {
         // window shows it and no run of its own works there, which costs a GitHub request per
         // project and poll.
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
-        planned.plan("beta", REPOSITORY + ".beta");
+        planned.plan("alpha", REPOSITORY, false);
+        planned.plan("beta", REPOSITORY + ".beta", false);
         until(
                 () -> planned.state("alpha").equals(Optional.of(PlannedProjects.State.OPEN)),
                 "alpha");
@@ -155,7 +155,7 @@ class PlannedProjectsTest {
         // be read without one.
         refused = new IllegalArgumentException("no planner.yml");
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(
                 () -> planned.state("alpha").equals(Optional.of(PlannedProjects.State.UNREADABLE)),
                 "the unreadable state");
@@ -169,7 +169,7 @@ class PlannedProjectsTest {
     void aBusyOrUnreachableStoreLeavesTheProjectOpening() throws Exception {
         refused = new StoreException.Unreachable("porelo-store", "no route");
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> tried.size() >= 2, "a second try");
 
         assertThat(planned.state("alpha"))
@@ -183,7 +183,7 @@ class PlannedProjectsTest {
         // as the refusal clears.
         refused = new StoreException.VaultLocked("https://example.org");
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> !tried.isEmpty(), "a first try");
 
         planned.drop("alpha");
@@ -199,7 +199,7 @@ class PlannedProjectsTest {
     @Test
     void aDropOfAnOpenProjectRetiresItAndStopsFollowingIt() throws Exception {
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> planned.state("alpha").equals(Optional.of(PlannedProjects.State.OPEN)), "open");
 
         planned.drop("alpha");
@@ -215,12 +215,12 @@ class PlannedProjectsTest {
         // take the record's file guard and start a queue nothing closes any more.
         refused = new StoreException.VaultLocked("https://example.org");
         final PlannedProjects planned = planned(Duration.ofHours(1), Duration.ofSeconds(10));
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> !tried.isEmpty(), "a first try");
 
         planned.stop();
         refused = null;
-        planned.plan("beta", REPOSITORY);
+        planned.plan("beta", REPOSITORY, false);
         Thread.sleep(100);
 
         assertThat(tried).as("the opens, none after the stop").hasSize(1);
@@ -235,7 +235,7 @@ class PlannedProjectsTest {
         refused = new StoreException.VaultLocked("https://example.org");
         opening = new CountDownLatch(1);
         final PlannedProjects planned = planned(Duration.ofHours(1), Duration.ofSeconds(10));
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> !tried.isEmpty(), "the open");
 
         final Thread stopping = Thread.ofVirtual().start(planned::stop);
@@ -253,7 +253,7 @@ class PlannedProjectsTest {
         // registry, already emptied, never retires.
         opening = new CountDownLatch(1);
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> !tried.isEmpty(), "the open");
 
         planned.stop();
@@ -271,7 +271,7 @@ class PlannedProjectsTest {
         // thread and what it captured.
         final PlannedProjects planned = planned(SOON, SOON);
         for (int round = 0; round < 3; round++) {
-            planned.plan("alpha" + round, REPOSITORY);
+            planned.plan("alpha" + round, REPOSITORY, false);
         }
         until(
                 () ->
@@ -289,7 +289,7 @@ class PlannedProjectsTest {
         // the open ends.
         opening = new CountDownLatch(1);
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> !tried.isEmpty(), "the open");
 
         final Thread dropping = Thread.ofVirtual().start(() -> planned.drop("alpha"));
@@ -310,7 +310,7 @@ class PlannedProjectsTest {
         // Harm: the old repository's store stays open beside the new one, or neither is opened.
         opening = new CountDownLatch(1);
         final PlannedProjects planned = planned(SOON, SOON);
-        planned.plan("alpha", REPOSITORY);
+        planned.plan("alpha", REPOSITORY, false);
         until(() -> !tried.isEmpty(), "the open");
 
         final Thread changing =
@@ -318,7 +318,7 @@ class PlannedProjectsTest {
                         .start(
                                 () -> {
                                     planned.drop("alpha");
-                                    planned.plan("alpha", REPOSITORY + ".other");
+                                    planned.plan("alpha", REPOSITORY + ".other", false);
                                 });
         Thread.sleep(100);
         opening.countDown();

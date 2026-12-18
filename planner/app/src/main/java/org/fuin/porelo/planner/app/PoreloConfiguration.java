@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.core.RestartWatch;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
@@ -102,6 +103,7 @@ public class PoreloConfiguration {
      * @param changes the projects windows follow
      * @param reports read after a change
      * @param places read after a change
+     * @param features told which tasks are there, which tells whether a plan's task is gone
      * @param base a state directory given instead of the account's
      * @param files the start's files
      * @param limits the factors
@@ -116,6 +118,7 @@ public class PoreloConfiguration {
             final PlaceWatch places,
             final TaskFollower follower,
             final OfferStarter starter,
+            final FeatureHolder features,
             @Value("${planner.state.base:}") final String base,
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
@@ -131,6 +134,7 @@ public class PoreloConfiguration {
                     follower.changed(project);
                     starter.changed(project);
                 },
+                features::listed,
                 new KeptLimits(files, System.getenv(), base)::take,
                 factors.polling(TaskWatch.FIRST_PAUSE),
                 factors.polling(TaskWatch.LONGEST_PAUSE));

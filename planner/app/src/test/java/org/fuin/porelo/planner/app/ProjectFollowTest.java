@@ -26,9 +26,15 @@ class ProjectFollowTest {
             new ProjectRule(
                     new ProjectRule.Plans() {
                         @Override
-                        public void plan(final String name, final String repository) {
+                        public void plan(
+                                final String name,
+                                final String repository,
+                                final boolean hostedHere) {
                             planned.incrementAndGet();
                         }
+
+                        @Override
+                        public void hosted(final String name, final boolean hostedHere) {}
 
                         @Override
                         public void drop(final String name) {}

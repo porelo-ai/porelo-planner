@@ -61,6 +61,9 @@ final class LinuxFiles {
 
     private static final long FLOCK_TYPE = 0;
 
+    /** A shared {@code flock(2)}, tried without waiting. */
+    private static final int LOCK_SH_NB = 1 | 4;
+
     private static final int EACCES = 13;
 
     private static final int EINTR = 4;
@@ -144,6 +147,9 @@ final class LinuxFiles {
                         FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS),
                         ERRNO_STATE,
                         Linker.Option.firstVariadicArg(2));
+
+        static final MethodHandle FLOCK =
+                downcall("flock", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT), ERRNO_STATE);
 
         static final MethodHandle GETEUID = downcall("geteuid", FunctionDescriptor.of(JAVA_INT));
 
@@ -284,7 +290,43 @@ final class LinuxFiles {
     }
 
     /**
-     * Lets go of a lock {@link #lock} took, by closing its descriptor.
+     * Opens a lock file of any account to read and takes a shared {@code flock(2)} on it, which
+     * {@code fcntl(2)} locks do not see nor are seen by.
+     *
+     * @param file the lock file
+     * @return the open descriptor holding the lock, or {@code -1} when another holds it exclusively
+     * @throws NoSuchFileException when there is no such file
+     * @throws IllegalStateException when it is a link
+     * @throws IOException when it cannot be opened or locked
+     */
+    static int share(final Path file) throws IOException {
+        requireSupported();
+        try (Arena arena = Arena.ofConfined()) {
+            final MemorySegment state = arena.allocate(CALL_STATE);
+            final int fd = open(arena, state, file, O_RDONLY, 0);
+            boolean held = false;
+            try {
+                while ((int) invoke(Calls.FLOCK, state, fd, LOCK_SH_NB) != 0) {
+                    final int error = errno(state);
+                    if (error == EAGAIN) {
+                        return -1;
+                    }
+                    if (error != EINTR) {
+                        throw failure(file, "cannot be locked", error);
+                    }
+                }
+                held = true;
+                return fd;
+            } finally {
+                if (!held) {
+                    close(state, fd);
+                }
+            }
+        }
+    }
+
+    /**
+     * Lets go of a lock {@link #lock} or {@link #share} took, by closing its descriptor.
      *
      * @param fd the descriptor
      * @throws IOException when it cannot be closed
@@ -293,8 +335,7 @@ final class LinuxFiles {
         try (Arena arena = Arena.ofConfined()) {
             final MemorySegment state = arena.allocate(CALL_STATE);
             if ((int) invoke(Calls.CLOSE, state, fd) != 0 && errno(state) != EINTR) {
-                throw new IOException(
-                        "The project's lock could not be let go: " + name(errno(state)));
+                throw new IOException("The lock could not be let go: " + name(errno(state)));
             }
         }
     }

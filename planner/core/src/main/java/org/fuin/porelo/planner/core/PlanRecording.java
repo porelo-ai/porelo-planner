@@ -11,6 +11,7 @@ import java.util.TreeSet;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.planner.core.features.PlansNow;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
@@ -165,6 +166,32 @@ final class PlanRecording implements WorkRun.Record {
         synchronized (plans) {
             return List.copyOf(plans.values());
         }
+    }
+
+    /**
+     * What the project's plans need of this computer's features is judged by; a plan that cannot be
+     * read is counted, and stops no other plan's look.
+     *
+     * @return the facts as they stand, read without waiting
+     */
+    PlansNow plansNow() {
+        final List<Plan> read = new ArrayList<>();
+        int unread = 0;
+        for (final Plans each : allPlans()) {
+            try {
+                final @Nullable Plan plan = each.recorded();
+                if (plan != null) {
+                    read.add(plan);
+                }
+            } catch (final RuntimeException unreadable) {
+                unread++;
+            }
+        }
+        return PlansNow.of(
+                read,
+                unread,
+                record.latest(),
+                setup.installation().read().kind() != Installation.Kind.HOMESERVER_MISSING);
     }
 
     /** The ids of the plans the runs of a record name. */

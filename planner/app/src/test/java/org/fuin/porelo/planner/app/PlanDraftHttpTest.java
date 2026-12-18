@@ -52,45 +52,47 @@ class PlanDraftHttpTest {
     private final AtomicReference<Installation.Fact> installationNow =
             new AtomicReference<>(Installation.Fact.ready());
 
+    static Board startBoard() {
+        return new Board(
+                new Revision("board@1"),
+                // The backlog is the state before the first measured one.
+                new Workflow(
+                        List.of("Backlog", "Building", "Review", "Done"),
+                        List.of(),
+                        List.of("Done"),
+                        List.of("Building")),
+                List.of(
+                        story("ST1", "AA1", "AA3"),
+                        story("ST2", "AA2"),
+                        story("ST3", "AA5"),
+                        story("ST4", "AA4")),
+                List.of(
+                        issue("AA1", 60.0),
+                        issue("AA2", 30.0),
+                        issue("AA3", 45.0),
+                        issue("AA4", null),
+                        issue("AA5", 20.0),
+                        issue("NS1", 15.0)),
+                new Work(
+                        Map.of(
+                                "Building",
+                                new WorkRule(
+                                        List.of("Backlog"),
+                                        "Review",
+                                        null,
+                                        null,
+                                        WorkRule.Per.REPOSITORY,
+                                        List.of("AGENT"),
+                                        "Build {story}: {issues}; {tasks}",
+                                        Map.of("codex", "model-a"),
+                                        Roles.forRule(null, null))),
+                        List.of()),
+                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
+    }
+
     @BeforeEach
     void serveAFakeBoardThroughTheRealControllersAndAdvice() {
-        board =
-                new Board(
-                        new Revision("board@1"),
-                        // The backlog is the state before the first measured one.
-                        new Workflow(
-                                List.of("Backlog", "Building", "Review", "Done"),
-                                List.of(),
-                                List.of("Done"),
-                                List.of("Building")),
-                        List.of(
-                                story("ST1", "AA1", "AA3"),
-                                story("ST2", "AA2"),
-                                story("ST3", "AA5"),
-                                story("ST4", "AA4")),
-                        List.of(
-                                issue("AA1", 60.0),
-                                issue("AA2", 30.0),
-                                issue("AA3", 45.0),
-                                issue("AA4", null),
-                                issue("AA5", 20.0),
-                                issue("NS1", 15.0)),
-                        new Work(
-                                Map.of(
-                                        "Building",
-                                        new WorkRule(
-                                                List.of("Backlog"),
-                                                "Review",
-                                                null,
-                                                null,
-                                                WorkRule.Per.REPOSITORY,
-                                                List.of("AGENT"),
-                                                "Build {story}: {issues}; {tasks}",
-                                                Map.of("codex", "model-a"),
-                                                Roles.forRule(null, null))),
-                                List.of()),
-                        org.fuin.porelo.planner.store.ProjectRepository.named(
-                                List.of("project", "alpha")));
+        board = startBoard();
         final PlanningStore store =
                 new PlanningStore() {
                     /** The board keeps the field Plan, which a release marks. */
@@ -502,12 +504,12 @@ class PlanDraftHttpTest {
                 .isEqualTo(first);
     }
 
-    private static Story story(final String id, final String... issues) {
+    static Story story(final String id, final String... issues) {
         return new Story(
                 id, "Story " + id, "Backlog", "High", null, List.of(issues), "Description", null);
     }
 
-    private static Issue issue(final String id, final Double estimate) {
+    static Issue issue(final String id, final Double estimate) {
         return new Issue(
                 id,
                 "alpha",
@@ -545,7 +547,7 @@ class PlanDraftHttpTest {
     }
 
     /** The board after the writes: their states, and their field Plan, an empty one cleared. */
-    private static Board written(final Board board, final Writes writes) {
+    static Board written(final Board board, final Writes writes) {
         return new Board(
                 new Revision(board.revision().value() + "+"),
                 board.workflow(),

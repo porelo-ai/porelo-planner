@@ -669,6 +669,7 @@ class OfferStarterTest {
                         Set::of,
                         project -> true,
                         project -> {},
+                        (keys, anew) -> {},
                         line -> {},
                         Duration.ofMillis(5),
                         Duration.ofMillis(20));

@@ -32,6 +32,9 @@ class TaskWatchTest {
 
     private final BlockingQueue<String> told = new LinkedBlockingQueue<>();
 
+    private final BlockingQueue<Map.Entry<Map<String, Set<String>>, Boolean>> listed =
+            new LinkedBlockingQueue<>();
+
     private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
 
     private final BlockingQueue<Instant> looks = new LinkedBlockingQueue<>();
@@ -82,6 +85,7 @@ class TaskWatchTest {
                     () -> Set.of("followed"),
                     project -> !project.equals("ungiven"),
                     told::add,
+                    (keys, anew) -> listed.add(Map.entry(keys, anew)),
                     lines::add,
                     Duration.ofMillis(5),
                     Duration.ofMillis(20));
@@ -323,6 +327,7 @@ class TaskWatchTest {
                         () -> Set.of("followed"),
                         project -> true,
                         told::add,
+                        (keys, anew) -> {},
                         lines::add,
                         Duration.ofMillis(5),
                         Duration.ofMillis(20));
@@ -334,6 +339,25 @@ class TaskWatchTest {
         assertThat(goesOn.poll(5, TimeUnit.SECONDS)).as("goes on").isFalse();
         assertThat(told).as("told after the end").isEmpty();
         assertThat(closing.answers()).as("answers").isFalse();
+    }
+
+    @Test
+    void eachListGivesItsKeysAndTheFirstOfEachConnectionSaysSo() throws Exception {
+        // Harm: a task that went while porelod was away is never known to be gone, so what its plan
+        // needed is held for ever.
+        watch.start();
+        replies.add(list(row("a", "one", "callerKey", "o1"), row("b", "one", "reports", 0)));
+        replies.add(list());
+        replies.add(BROKEN);
+        replies.add(list());
+
+        for (final Map.Entry<Map<String, Set<String>>, Boolean> expected :
+                List.of(
+                        Map.entry(Map.of("one", Set.of("o1")), true),
+                        Map.entry(Map.<String, Set<String>>of(), false),
+                        Map.entry(Map.<String, Set<String>>of(), true))) {
+            assertThat(listed.poll(5, TimeUnit.SECONDS)).as("the next list").isEqualTo(expected);
+        }
     }
 
     private static TaskRecord ended() {

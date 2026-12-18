@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.plan.DraftCheck;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.Scope;
@@ -40,18 +41,21 @@ public final class PlanReleases {
     private final @Nullable PlanMarks marks;
     private final Orders orders;
     private final Consumer<String> told;
+    private final FeatureHolder.Place features;
 
     PlanReleases(
             final PlanningStore store,
             final @Nullable PlanRecording recording,
             final @Nullable PlanMarks marks,
             final Orders orders,
-            final Consumer<String> told) {
+            final Consumer<String> told,
+            final FeatureHolder.Place features) {
         this.store = store;
         this.recording = recording;
         this.marks = marks;
         this.orders = orders;
         this.told = told;
+        this.features = features;
     }
 
     /**
@@ -166,7 +170,7 @@ public final class PlanReleases {
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
      *     DraftEmpty} when it holds no issue, {@code HomeserverBeingRemoved} while the homeserver
-     *     is being taken out
+     *     is being taken out, {@code InstallationUnreadable} when that cannot be told
      * @throws StoreException when a mark was refused: the draft is not released
      */
     public Released release(final Plans draft, final long seen, final String project) {
@@ -176,7 +180,28 @@ public final class PlanReleases {
         }
         final PlanRecording plans = plans(project);
         plans.requireRelease(project);
-        final String host = plans.host();
+        // Held from here on, so the homeserver cannot go between this check and the plan's start.
+        return switch (features.release()) {
+            case FeatureHolder.Removed removed -> throw WorkRefusal.homeserverBeingRemoved(project);
+            case FeatureHolder.Unknown unknown ->
+                    throw WorkRefusal.installationUnreadable(unknown.reason());
+            case FeatureHolder.Releasing held -> {
+                try (held) {
+                    if (!held.locked()) {
+                        plans.requireRelease(project);
+                    }
+                    yield released(own, plans.host(), draft, seen, project);
+                }
+            }
+        };
+    }
+
+    private Released released(
+            final PlanMarks own,
+            final String host,
+            final Plans draft,
+            final long seen,
+            final String project) {
         final Board board = store.board();
         // Judged before any mark is written, so a draft that is not released marks nothing.
         final Plan judged = draft.draft(project);

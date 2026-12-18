@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
@@ -77,13 +78,15 @@ public final class Projects {
      * @param work its work service
      * @param queue the queue its saves are handed to
      * @param kept the same queue when it keeps the saves in an outbox, or null
+     * @param features its place among the holds on this computer's features
      */
     private record Entry(
             Source source,
             PlanningStore store,
             WorkRun work,
             CommandQueue queue,
-            @Nullable ProjectQueue kept) {}
+            @Nullable ProjectQueue kept,
+            FeatureHolder.Place features) {}
 
     private final Map<String, Entry> projects = new ConcurrentHashMap<>();
 
@@ -112,6 +115,17 @@ public final class Projects {
 
     /** The planner's own host id, which its plans' issues carry in their field Plan. */
     private final String host;
+
+    private final FeatureHolder features;
+
+    /** The projects this computer hosts, as Porelo's list says, open here or not. */
+    private final java.util.Set<String> hostedHere = ConcurrentHashMap.newKeySet();
+
+    /**
+     * What the kept records of projects not open hold meanwhile; changed only under the project's
+     * lock.
+     */
+    private final Map<String, FeatureHolder.Place> unopened = new ConcurrentHashMap<>();
 
     private volatile @Nullable Source opensUnknown;
 
@@ -188,6 +202,29 @@ public final class Projects {
             final Velocities velocities,
             final Installation installation,
             final String host) {
+        this(opener, records, queues, velocities, installation, host, FeatureHolder.none());
+    }
+
+    /**
+     * Creates projects as above whose plans hold the features of this computer they need.
+     *
+     * @param opener opens a project's store
+     * @param records the durable or mock work records
+     * @param queues makes the queue of a project whose saves are kept in an outbox
+     * @param velocities makes the velocity samples each project's plan reads
+     * @param installation reads the installation
+     * @param host the planner's own host id, as its state folder keeps it
+     * @param features holds the features
+     */
+    Projects(
+            final Opener opener,
+            final WorkRecord records,
+            final ProjectQueues queues,
+            final Velocities velocities,
+            final Installation installation,
+            final String host,
+            final FeatureHolder features) {
+        this.features = features;
         this.opener = opener;
         this.records = records;
         this.queues = queues;
@@ -204,6 +241,41 @@ public final class Projects {
      */
     String host() {
         return host;
+    }
+
+    /**
+     * Says whether this computer hosts a project, whose plans then need its forge as well; the
+     * project stays as it is, open or not.
+     *
+     * @param project the project's name
+     * @param here whether it does
+     */
+    void hostedHere(final String project, final boolean here) {
+        if (here) {
+            hostedHere.add(project);
+        } else {
+            hostedHere.remove(project);
+        }
+        final Entry open = projects.get(project);
+        if (open != null) {
+            open.features().hostedHere(here);
+        }
+        final FeatureHolder.Place waiting = unopened.get(project);
+        if (waiting != null) {
+            waiting.hostedHere(here);
+        }
+    }
+
+    /**
+     * Looks again, on another thread, at which features a project's plans need, as after a save.
+     *
+     * @param project the project's name
+     */
+    void featuresSoon(final String project) {
+        final Entry open = projects.get(project);
+        if (open != null) {
+            open.features().soon();
+        }
     }
 
     /**
@@ -238,7 +310,7 @@ public final class Projects {
         synchronized (locks.computeIfAbsent(project, any -> new Object())) {
             final Entry known = projects.get(project);
             if (known == null || !known.source().equals(source)) {
-                replace(project, source, known);
+                openAnew(project, source, known);
             }
         }
     }
@@ -269,7 +341,7 @@ public final class Projects {
             }
             final Entry known = projects.get(project);
             if (known == null) {
-                replace(project, source, null);
+                openAnew(project, source, null);
             } else if (!known.source().equals(source)) {
                 return false;
             }
@@ -336,7 +408,68 @@ public final class Projects {
                 throw new IllegalStateException("The project was retired");
             }
             change.run();
-            replace(project, known.source(), known);
+            openAnew(project, known.source(), known);
+        }
+    }
+
+    /**
+     * Opens the project from the source in place of the one known, if any, whose features stay held
+     * until the new one holds what its plans need; held under the project's lock. What its kept
+     * record needs is held before its repository is asked for and as long as it cannot be opened.
+     */
+    private void openAnew(final String project, final Source source, final @Nullable Entry known) {
+        boolean opened = false;
+        try {
+            if (known == null) {
+                holdUnopened(project, source);
+            }
+            replace(project, source, known);
+            opened = true;
+        } finally {
+            if (opened) {
+                letGoUnopened(project);
+            } else {
+                holdUnopened(project, source);
+            }
+            // Last, so the features its plans need stay held while it is opened anew.
+            if (known != null) {
+                known.features().close();
+            }
+        }
+    }
+
+    /** Holds what the kept record of a project not open needs; it never fails. */
+    private void holdUnopened(final String project, final Source source) {
+        final FeatureHolder.Place place = features.place(project, hostedHere.contains(project));
+        final org.fuin.porelo.planner.core.plan.PlanSetup setup =
+                planSetup(
+                        project,
+                        () -> {
+                            throw new IllegalStateException("The project is not open.");
+                        },
+                        () -> null);
+        place.reads(
+                () ->
+                        records.read(
+                                project,
+                                source.repository(),
+                                source.branch(),
+                                record ->
+                                        WorkRun.plansNow(
+                                                record, setup, java.time.Clock.systemUTC())));
+        place.look();
+        final FeatureHolder.@Nullable Place before = unopened.put(project, place);
+        // Read again now that it is found: it may have been said meanwhile.
+        place.hostedHere(hostedHere.contains(project));
+        if (before != null) {
+            before.close();
+        }
+    }
+
+    private void letGoUnopened(final String project) {
+        final FeatureHolder.@Nullable Place waiting = unopened.remove(project);
+        if (waiting != null) {
+            waiting.close();
         }
     }
 
@@ -358,7 +491,7 @@ public final class Projects {
             records.forget(project);
         } finally {
             if (known != null) {
-                retire(project, known);
+                retired(project, known);
             }
         }
         final PlanningStore store =
@@ -369,6 +502,7 @@ public final class Projects {
                                 "store"));
         // Before its first read: the labels that read begins are told when read.
         store.whenChanged(() -> changed.forEach(listener -> listener.accept(project)));
+        final FeatureHolder.Place place = features.place(project, hostedHere.contains(project));
         @Nullable ProjectQueue kept = null;
         boolean opened = false;
         final Entry entry;
@@ -424,7 +558,10 @@ public final class Projects {
                                             LogText.of(why)),
                             // Its corrections are a call's saves, which name a task's call.
                             new CallerQueue(project, queue),
-                            planSetup(project, store, velocities.of(project, store)));
+                            planSetup(project, store::board, velocities.of(project, store)),
+                            place);
+            // What its plans need is held again before anything else of it goes on.
+            place.look();
             // Readers no longer repair, so a save that died midway is settled here, once.
             work.repair();
             // A released plan whose orders a stop cut off orders each story it left, once; a
@@ -437,8 +574,9 @@ public final class Projects {
                         LogText.of(project),
                         LogText.of(unresumed.toString()));
             }
-            entry = new Entry(source, store, work, queue, kept);
+            entry = new Entry(source, store, work, queue, kept, place);
         } catch (final RuntimeException | Error e) {
+            place.close();
             try {
                 boolean drained = true;
                 if (kept != null) {
@@ -464,6 +602,9 @@ public final class Projects {
             throw e;
         }
         projects.put(project, entry);
+        // Read again now that the entry is found: it may have been said while this one opened.
+        place.hostedHere(hostedHere.contains(project));
+        place.soon();
         if (kept != null) {
             kept.resumeAside(entry.work());
         }
@@ -477,13 +618,13 @@ public final class Projects {
      */
     private org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
             final String project,
-            final PlanningStore store,
+            final Supplier<org.fuin.porelo.planner.store.Board> board,
             final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
         return org.fuin.porelo.planner.core.plan.PlanSetup.of(
                 new PlanFileCodec(),
-                new org.fuin.porelo.planner.core.plan.PlanSchedule(store::board, samples),
+                new org.fuin.porelo.planner.core.plan.PlanSchedule(board, samples),
                 new CallerMakers(),
-                () -> org.fuin.porelo.planner.core.plan.PlanRules.of(store.board().work().plan()),
+                () -> org.fuin.porelo.planner.core.plan.PlanRules.of(board.get().work().plan()),
                 why ->
                         LOG.warn(
                                 "The plan of project {} is not written: {}",
@@ -560,8 +701,17 @@ public final class Projects {
         saved.forEach(listener -> listener.accept(project));
     }
 
-    /** Makes a given project unknown, retires its store and tells the listeners. */
+    /** Makes a given project unknown for good, letting go what its plans hold. */
     private void retire(final String project, final Entry known) {
+        try {
+            retired(project, known);
+        } finally {
+            known.features().close();
+        }
+    }
+
+    /** Makes a given project unknown, retires its store and tells the listeners. */
+    private void retired(final String project, final Entry known) {
         projects.remove(project, known);
         known.store().retire();
         retired.forEach(listener -> listener.accept(project));
@@ -575,6 +725,11 @@ public final class Projects {
      * its record's guard until the planner ends, since a command of it may still be at the store.
      */
     public void forgetAll() {
+        for (final String project : List.copyOf(unopened.keySet())) {
+            synchronized (locks.computeIfAbsent(project, any -> new Object())) {
+                letGoUnopened(project);
+            }
+        }
         for (final String project : List.copyOf(projects.keySet())) {
             synchronized (locks.computeIfAbsent(project, any -> new Object())) {
                 final Entry known = projects.get(project);
@@ -624,6 +779,7 @@ public final class Projects {
         synchronized (locks.computeIfAbsent(project, any -> new Object())) {
             final Entry known = projects.get(project);
             final boolean keptElsewhere = removed.test(known != null);
+            letGoUnopened(project);
             if (known == null) {
                 return keptElsewhere;
             }
