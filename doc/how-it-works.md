@@ -20,16 +20,18 @@ for, and how to install it, are on the [overview](index.md).
 
 ## Installation and plans
 
-The planner keeps plans only on the full installation of the computer it runs on. A Start on a story makes no plan
-on either: its work order runs its tasks one after the other - build, reading, rework - free of every plan's lanes and
-WIP limit, and its run carries no plan id. On the minimal installation no run enters a plan at all: no plan event is
-written and no plan bounds a start. Each write of a run of a plan reads the installation anew, so a run started
-without a plan stays without one until it ends. Every plan route, a task's plan tools among them, answers
-`PlansNeedFullInstallation` on the minimal installation, with the step to the full one and its console command as
-Porelo gives them. While the installation cannot be read, a plan route and a new run of a plan are refused as
-`InstallationUnreadable` with the reason, and the board still reads and moves. The workflow and the board carry the
-installation for the window. The planner asks Porelo once, then serves its last answer and asks again beside the
-work once that answer is a few seconds old, so no write waits on Porelo; the mock mode always answers the full one.
+The planner keeps plans only where the Matrix homeserver is installed on the computer it runs on, since the agents of a
+plan write to each other through it; no other feature counts in its place. A Start on a story makes no plan anywhere:
+its work order runs its tasks one after the other - build, reading, rework - free of every plan's lanes and WIP limit,
+and its run carries no plan id. Without the homeserver no run enters a plan at all: no plan event is written and no plan
+bounds a start. Each write of a run of a plan reads the installation anew, so a run started without a plan stays without
+one until it ends. Every plan route, a task's plan tools among them, answers `PlansNeedHomeserver` without it, and the
+window leads to the machine's Installation entry. A homeserver still being installed, or without its gate, group or
+settings, counts as not installed. While Porelo cannot say whether it is installed, a plan route and a new run of a plan
+are refused as `InstallationUnreadable` with the reason, and the board still reads and moves. The workflow and the board
+carry the installation for the window. The planner asks Porelo once, then serves its last answer and asks again beside
+the work once that answer is a few seconds old, so no write waits on Porelo; a plan route such an old answer would
+refuse asks first, so plans are there with the first look after the homeserver is. The mock mode always has it.
 
 ## The planning repository's settings
 
@@ -208,8 +210,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   read, set its issues at the revision seen, and delete it; `POST /projects/{project}/plans/{plan}/release` releases
   it at the revision seen. A task may read a draft, which is not to be acted on; only the person changes or releases
   one. A deleted draft ends as one PLAN_ENDED with the reason DRAFT_DELETED before it ever ran; its log is kept, and no
-  plan path answers it after. Under the minimal installation every one of these paths is refused as
-  PlansNeedFullInstallation before its request is read, changing nothing.
+  plan path answers it after. Without the homeserver every one of these paths is refused as
+  PlansNeedHomeserver before its request is read, changing nothing.
 - **A release orders each story of the plan by itself into it.** Right after the PLAN_STARTED, each story of the
   scope is ordered with its chosen issues alone, toward the state its backlog leads to, in the first mode its work rule
   offers, as a Start that names the released plan; the run it makes names that plan, and the write of the run carries
@@ -437,7 +439,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   where a task of the plan ran and no record names it, where Porelo does not answer, where a story of the plan was
   run again in another plan, or where the work record no longer holds a run of the plan. Titles, the built count
   and checks come from the board the store holds, absent while it holds none, so the list never waits for a board.
-  On the minimal installation it answers `PlansNeedFullInstallation` naming no project. It is offered to the
+  Without the Matrix homeserver it answers `PlansNeedHomeserver` naming no project. It is offered to the
   person's MCP and never to a task: as its path names no project, a task's certificate could not be held to one, so
   a task's signed call answers `NotForAgents` before its signature is judged.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
@@ -501,8 +503,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **Each plan has a folder of its own, `plans/<plan id>/`, beside the work record**, read at each start; a plan id is 1
   to 64 of `a-z`, `0-9` and `-`. An entry of `plans/` that is no plan's folder makes the work record unavailable,
   naming it. A project's one plan kept beside the work record as `plan.json` and `events-*.jsonl`, from before each
-  plan had a folder, is deleted at the start with one line in the log; a work record whose runs name no plan is
-  dropped under the full installation as one reset, since nothing is kept compatible with it.
+  plan had a folder, is deleted at the start with one line in the log, since nothing is kept compatible with it.
 - **`plan.json` holds the plan as its events built it**, with `taken`, the last revision it took, and
   `oldest`, the oldest revision the log keeps; it is replaced whole and forced, at most 16 MiB.
 - **`events-<first revision>.jsonl` hold the events**, one JSON line each, starting with its revision, at most 4 KiB;

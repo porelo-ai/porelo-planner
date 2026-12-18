@@ -8,10 +8,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../client.dart';
+import '../hooks.dart';
 import '../models.dart';
 import 'plan_draft.dart';
 import 'plan_read.dart';
-import 'plans_need_full.dart';
+import 'plans_need_homeserver.dart';
 import 'plans_read.dart';
 
 /// Which plans the page lists, by their state.
@@ -55,6 +56,8 @@ class PlansPage extends StatelessWidget {
     required this.plans,
     required this.onOpen,
     this.machine,
+    this.host,
+    this.provider = '',
     this.projects = const [],
     this.sortKept,
     this.keepSort,
@@ -71,6 +74,12 @@ class PlansPage extends StatelessWidget {
 
   /// The machine's name, or null for this machine.
   final String? machine;
+
+  /// The window, whose Installation entry of [provider] is offered where plans need the homeserver.
+  final PlanningHost? host;
+
+  /// The machine as the window's connection names it; empty where none is known.
+  final String provider;
 
   /// The projects a new plan may be made for.
   final List<String> projects;
@@ -144,8 +153,8 @@ class _PlansPageState extends State<_PlansView> {
     listenable: Listenable.merge([_page.plans, _filter]),
     builder: (context, _) {
       final plans = _page.plans;
-      // The minimal installation keeps no plan: the page names the step to the full one, which scrolls by itself.
-      if (plans.failed?.installation case final installation?) {
+      // Without the homeserver the machine keeps no plan; the notice scrolls by itself.
+      if (plans.failed?.plansNeedHomeserver ?? false) {
         return Padding(
           key: const Key('plans-page'),
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
@@ -154,7 +163,13 @@ class _PlansPageState extends State<_PlansView> {
             children: [
               _crumb(),
               ?_page.pageNote,
-              Expanded(child: PlansNeedFullInstallation(installation: installation)),
+              Expanded(
+                child: PlansNeedHomeserver(
+                  host: _page.host,
+                  provider: _page.provider,
+                  readAgain: () => unawaited(plans.read()),
+                ),
+              ),
             ],
           ),
         );

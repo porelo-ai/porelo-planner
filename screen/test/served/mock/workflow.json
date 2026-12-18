@@ -160,6 +160,6 @@
   "faults" : [ ],
   "reasons" : true,
   "installation" : {
-    "kind" : "FULL"
+    "kind" : "READY"
   }
 }

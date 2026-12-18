@@ -1380,71 +1380,58 @@ class PlanningTracker {
   String toString() => local ? 'PlanningTracker.local($items, $defaultItems)' : 'PlanningTracker.${kind.name}()';
 }
 
-/// The kinds of this computer's installation the planner names.
+/// What the planner says of this computer's installation.
 enum PlanInstallationKind {
-  /// Makes plans.
-  full,
+  /// The Matrix homeserver is installed; the planner makes plans.
+  ready,
 
-  /// Runs a story's tasks one after the other and makes no plan.
-  minimal,
+  /// The Matrix homeserver is not installed, or not completely; a story's tasks run without a plan.
+  homeserverMissing,
 
   /// Cannot be read now; the planner makes no plan write.
   unreadable,
 }
 
-/// This computer's installation as the planner reads it from Porelo, which decides whether the planner makes plans.
+/// Whether this computer has what plans need, as the planner reads it from Porelo.
 @immutable
 class PlanInstallation {
-  /// The full installation, which makes plans.
-  const PlanInstallation.full() : kind = PlanInstallationKind.full, step = '', command = '', reason = '';
+  /// An installation with the Matrix homeserver, which makes plans.
+  const PlanInstallation.ready() : kind = PlanInstallationKind.ready, reason = '';
 
-  /// The minimal installation, with the [step] to the full one and its console [command], both in Porelo's words.
-  const PlanInstallation.minimal({required this.step, required this.command})
-    : kind = PlanInstallationKind.minimal,
-      reason = '';
+  /// An installation without the Matrix homeserver.
+  const PlanInstallation.homeserverMissing() : kind = PlanInstallationKind.homeserverMissing, reason = '';
 
   /// An installation that cannot be read, for [reason].
-  const PlanInstallation.unreadable(this.reason) : kind = PlanInstallationKind.unreadable, step = '', command = '';
+  const PlanInstallation.unreadable(this.reason) : kind = PlanInstallationKind.unreadable;
 
   /// Reads the planner's `installation`; null where it is absent, so that a read that names none leaves the one named
-  /// before standing; a kind the screen does not know is read as the full installation.
+  /// before standing; a kind the screen does not know hides no plan.
   static PlanInstallation? from(Object? json) {
     if (json is! Map<String, dynamic>) return null;
     return switch (json['kind']) {
-      'MINIMAL' => PlanInstallation.minimal(step: _planText(json, 'step'), command: _planText(json, 'command')),
+      'HOMESERVER_MISSING' => const PlanInstallation.homeserverMissing(),
       'UNREADABLE' => PlanInstallation.unreadable(_planText(json, 'reason')),
-      _ => const PlanInstallation.full(),
+      _ => const PlanInstallation.ready(),
     };
   }
 
-  /// Which installation it is.
+  /// Which it is.
   final PlanInstallationKind kind;
-
-  /// Under the minimal installation, the step to the full one, as Porelo words it; empty otherwise.
-  final String step;
-
-  /// Under the minimal installation, that step's console command, as Porelo words it; empty otherwise.
-  final String command;
 
   /// Under an unreadable installation, why it cannot be read; empty otherwise.
   final String reason;
 
-  /// Whether plans need the full installation this computer lacks.
-  bool get plansNeedFull => kind == PlanInstallationKind.minimal;
+  /// Whether plans need the Matrix homeserver this computer lacks.
+  bool get plansNeedHomeserver => kind == PlanInstallationKind.homeserverMissing;
 
   @override
-  bool operator ==(Object other) =>
-      other is PlanInstallation &&
-      other.kind == kind &&
-      other.step == step &&
-      other.command == command &&
-      other.reason == reason;
+  bool operator ==(Object other) => other is PlanInstallation && other.kind == kind && other.reason == reason;
 
   @override
-  int get hashCode => Object.hash(kind, step, command, reason);
+  int get hashCode => Object.hash(kind, reason);
 
   @override
-  String toString() => 'PlanInstallation.${kind.name}($step, $command, $reason)';
+  String toString() => 'PlanInstallation.${kind.name}($reason)';
 }
 
 /// A workflow or a whole board reply; absent fields stay empty.
@@ -1714,11 +1701,11 @@ class PlanningSnapshot {
   /// Where the planner keeps the project's stories and issues; null when it did not say.
   final PlanningTracker? tracker;
 
-  /// This computer's installation as the planner names it; null when it did not say, which is read as the full one.
+  /// This computer's installation as the planner names it; null when it did not say, which hides no plan.
   final PlanInstallation? installation;
 
-  /// Whether the planner says plans need the full installation this computer lacks.
-  bool get plansNeedFull => installation?.plansNeedFull ?? false;
+  /// Whether the planner says plans need the Matrix homeserver this computer lacks.
+  bool get plansNeedHomeserver => installation?.plansNeedHomeserver ?? false;
 
   /// The faults reported by the daemon.
   final List<String> faults;

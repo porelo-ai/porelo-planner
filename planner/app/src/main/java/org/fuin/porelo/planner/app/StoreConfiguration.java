@@ -816,7 +816,7 @@ public class StoreConfiguration {
                 new WorkRecord(Map.of(), true),
                 LimitFactors.DEFAULT,
                 Projects.Velocities.NONE,
-                Installation.FULL,
+                Installation.READY,
                 // Only tests open projects so, each registry naming a host of its own.
                 java.util.UUID.randomUUID().toString());
     }

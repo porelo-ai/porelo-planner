@@ -185,8 +185,8 @@ final class PlanRecording implements WorkRun.Record {
     /**
      * The plan of a run an order makes: the plan of the run it replaces while that plan runs, else
      * the plan the Start names, which only a draft's release names; none for a Start on a story,
-     * which makes no plan and joins none, and none under the minimal installation. A run never
-     * moves to another plan.
+     * which makes no plan and joins none, and none without the homeserver. A run never moves to
+     * another plan.
      */
     @Override
     public @Nullable String planFor(final @Nullable Run old, final @Nullable String into) {
@@ -198,7 +198,11 @@ final class PlanRecording implements WorkRun.Record {
         if (installation.kind() == Installation.Kind.UNREADABLE) {
             throw WorkRefusal.installationUnreadable(Objects.requireNonNull(installation.reason()));
         }
-        if (installation.kind() == Installation.Kind.MINIMAL) {
+        if (installation.kind() == Installation.Kind.HOMESERVER_MISSING) {
+            if (into != null) {
+                // A released plan's story never runs beside its plan; it is ordered again later.
+                throw WorkRefusal.plansNeedHomeserver();
+            }
             return null;
         }
         if (kept != null && runs(kept)) {
@@ -341,7 +345,7 @@ final class PlanRecording implements WorkRun.Record {
             return after;
         }
         // Only a plan a run names, before or after, can change by a write of the runs; a write of
-        // runs of no plan writes as under the minimal installation.
+        // runs of no plan writes as without the homeserver.
         final Set<String> ids = named(before);
         ids.addAll(named(after));
         if (ids.isEmpty()) {
@@ -351,7 +355,7 @@ final class PlanRecording implements WorkRun.Record {
         if (saved) {
             done.settled.addAll(settled(before, after));
         }
-        // Read once a write: under the minimal installation no run makes a plan, and an
+        // Read once a write: without the homeserver no run makes a plan, and an
         // unreadable fact refuses a new run, which might need one, rather than guess its kind.
         final Installation.Fact installation = setup.installation().read();
         if (installation.kind() == Installation.Kind.UNREADABLE) {
@@ -362,7 +366,11 @@ final class PlanRecording implements WorkRun.Record {
             setup.told().accept("No plan events were written: " + reason);
             return after;
         }
-        if (installation.kind() == Installation.Kind.MINIMAL) {
+        if (installation.kind() == Installation.Kind.HOMESERVER_MISSING) {
+            if (startsInAPlan(before, after)) {
+                // The homeserver went after the run's plan was chosen.
+                throw WorkRefusal.plansNeedHomeserver();
+            }
             return after;
         }
         final Map<String, List<PlanStore.Line>> lines = new LinkedHashMap<>(after.planEvents());

@@ -148,7 +148,7 @@ void main() {
     expect(host.openedMachines, ['a-id'], reason: 'this computer\'s page');
   });
 
-  // Harm: the plan view's way to the full installation opens the machine's page but not its Installation entry, or
+  // Harm: the plan view's way to the installation opens the machine's page but not its Installation entry, or
   // a hold's page opens at that entry.
   test('the installation\'s section reaches the window, a plain page opens without one', () {
     final planning = BlockPlanningHost(host, planner: 'planner-here');

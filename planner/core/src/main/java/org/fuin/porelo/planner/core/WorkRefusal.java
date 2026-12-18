@@ -6,6 +6,9 @@ import java.util.Map;
 /** A Spring-free refusal whose parameters contain only checked subjects and fixed reasons. */
 public final class WorkRefusal extends RuntimeException {
 
+    private static final String PLANS_NEED_HOMESERVER =
+            "Plans need the Matrix homeserver on this computer.";
+
     private static final long serialVersionUID = 1L;
     private final String name;
     private final Map<String, Object> parameters;
@@ -372,33 +375,24 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses a plan operation under MINIMAL, using the installation provider's words.
+     * Refuses a plan operation on a computer without the Matrix homeserver.
      *
      * @param project the project's name
-     * @param step the step to FULL
-     * @param command the console command to FULL
      * @return the refusal
      */
-    public static WorkRefusal plansNeedFullInstallation(
-            final String project, final String step, final String command) {
+    public static WorkRefusal plansNeedHomeserver(final String project) {
         return new WorkRefusal(
-                "PlansNeedFullInstallation",
-                "Plans need the full installation. " + step + "; console: " + command,
-                Map.of("project", project, "step", step, "command", command));
+                "PlansNeedHomeserver", PLANS_NEED_HOMESERVER, Map.of("project", project));
     }
 
     /**
-     * Refuses a plan read over every project under the minimal installation, naming no project.
+     * Refuses a plan read over every project on a computer without the Matrix homeserver, naming no
+     * project.
      *
-     * @param step the step to the full installation, in Porelo's words
-     * @param command its console command, in Porelo's words
      * @return the refusal
      */
-    public static WorkRefusal plansNeedFullInstallation(final String step, final String command) {
-        return new WorkRefusal(
-                "PlansNeedFullInstallation",
-                "Plans need the full installation. " + step + "; console: " + command,
-                Map.of("step", step, "command", command));
+    public static WorkRefusal plansNeedHomeserver() {
+        return new WorkRefusal("PlansNeedHomeserver", PLANS_NEED_HOMESERVER, Map.of());
     }
 
     /**

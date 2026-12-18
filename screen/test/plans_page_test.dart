@@ -7,6 +7,7 @@ import 'package:porelo_planning/src/client.dart';
 import 'package:porelo_planning/src/hooks.dart';
 import 'package:porelo_planning/src/plan/plan_draft.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
+import 'package:porelo_planning/src/plan/plans_need_homeserver.dart';
 import 'package:porelo_planning/src/plan/plans_page.dart';
 import 'package:porelo_planning/src/plan/plans_read.dart';
 
@@ -42,6 +43,17 @@ void Function(MockPlanningSource) _without(String id, List<String> left) => (sou
 /// The ids of the page's plans in its first order, by state and then name.
 const _byState = ['ccng-8-9', 'plan-04-06', 'builds-fast', 'telemetry-1', 'ccng-7'];
 
+/// A window that opens a machine's page, recording each provider and section it was asked for.
+class _Window extends Fake implements PlanningHost, PlanningMachinePage {
+  final opened = <(String, String?)>[];
+
+  @override
+  bool openMachinePage({required String provider, String? section}) {
+    opened.add((provider, section));
+    return true;
+  }
+}
+
 class _Shown {
   _Shown(this.source, this.plans);
 
@@ -58,6 +70,8 @@ Future<_Shown> _show(
   void Function(MockPlanningSource source)? setUp,
   List<String> projects = const ['porelo', 'porelo-planner'],
   String? sortKept,
+  PlanningHost? host,
+  String provider = '',
 }) async {
   tester.view
     ..physicalSize = Size(width, 2400)
@@ -76,6 +90,8 @@ Future<_Shown> _show(
       home: Scaffold(
         body: PlansPage(
           plans: plans,
+          host: host,
+          provider: provider,
           projects: projects,
           sortKept: sortKept,
           keepSort: shown.kept.add,
@@ -616,20 +632,30 @@ void main() {
         expect(_rows(tester), isNot(contains(draft.id)));
       });
 
-      // Harm: a minimal installation lists plans it cannot keep, or says nothing of the step to the full one.
-      testWidgets('the minimal installation names the step to the full one and lists nothing', (tester) async {
-        await _show(
+      // Harm: a machine without the homeserver lists plans it cannot keep, or leaves the person without the way to
+      // install it, or opens another machine's entry.
+      testWidgets('a missing homeserver is said with the way to that machine\'s installation', (tester) async {
+        final window = _Window();
+        final shown = await _show(
           tester,
           width: width,
-          setUp: (source) => source.plansRefused = const PlanningRefusal('PlansNeedFullInstallation', {
-            'step': 'Install the full installation.',
-            'command': 'echo marker',
-          }, 'Plans need the full installation.'),
+          host: window,
+          provider: 'workstation',
+          setUp: (source) => source.plansRefused = const PlanningRefusal('PlansNeedHomeserver'),
         );
-        expect(find.byKey(const Key('plan-needs-full')), findsOneWidget);
-        expect(find.byKey(const Key('plan-needs-full step')), findsOneWidget);
+        expect(find.text(PlansNeedHomeserver.sentence), findsOneWidget);
+        expect(
+          find.textContaining(RegExp('minimal|full|sudo|porelo-host-collection', caseSensitive: false)),
+          findsNothing,
+        );
         expect(_rows(tester), isEmpty);
         expect(find.byKey(const Key('plans-none')), findsNothing);
+        await _tap(tester, 'plans-need-homeserver open');
+        expect(window.opened, [('workstation', 'installation')]);
+
+        shown.source.plansRefused = null;
+        await _tap(tester, 'plan-read-again');
+        expect(_rows(tester), _byState, reason: 'the plans kept from before are listed without a restart');
         expect(tester.takeException(), isNull);
       });
 

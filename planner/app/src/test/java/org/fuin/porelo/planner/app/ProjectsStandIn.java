@@ -13,8 +13,8 @@ import org.fuin.porelo.wire.varlink.VarlinkServer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A porelod that lists one project this machine hosts, as the planner plans it, on a computer of
- * the full installation.
+ * A porelod that lists one project this machine hosts, as the planner plans it, on a computer with
+ * the Matrix homeserver.
  */
 final class ProjectsStandIn implements AutoCloseable {
 
@@ -96,7 +96,23 @@ final class ProjectsStandIn implements AutoCloseable {
                 "Installation",
                 Allowed.OWNER,
                 (caller, parameters, replies) ->
-                        replies.last(Map.of("kind", "local", "features", List.of())));
+                        replies.last(
+                                Map.of(
+                                        "kind",
+                                        "local",
+                                        "features",
+                                        List.of(
+                                                Map.of(
+                                                        "name",
+                                                        "matrix",
+                                                        "state",
+                                                        "installed",
+                                                        "before",
+                                                        false,
+                                                        "missing",
+                                                        List.of(),
+                                                        "holders",
+                                                        List.of())))));
         on.method(
                 "WatchProjects",
                 Allowed.OWNER,

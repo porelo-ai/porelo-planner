@@ -277,8 +277,8 @@ public class Problems {
     }
 
     /**
-     * Answers a core refusal with its typed parameters, including the installation provider's step,
-     * console command or failure reason. Those words pass through without replacement.
+     * Answers a core refusal with its typed parameters, including the reason Porelo gives for an
+     * installation it cannot read, whose words pass through without replacement.
      */
     @ExceptionHandler(WorkRefusal.class)
     public ResponseEntity<ProblemDetail> refused(final WorkRefusal refusal) {

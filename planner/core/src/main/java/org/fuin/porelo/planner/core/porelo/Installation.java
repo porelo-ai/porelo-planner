@@ -4,81 +4,76 @@ import java.util.Objects;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.jspecify.annotations.Nullable;
 
-/** The installation fact, supplied afresh without depending on its storage or transport. */
+/**
+ * Whether this computer has what plans need, the Matrix homeserver, supplied afresh without
+ * depending on its storage or transport.
+ */
 @FunctionalInterface
 public interface Installation {
 
-    /** A full installation for callers that supply no installation reader. */
-    Installation FULL = Fact::full;
+    /** A computer with the homeserver, for callers that supply no installation reader. */
+    Installation READY = Fact::ready;
 
     /**
-     * Reads the current fact; an unavailable fact names its reason instead of guessing its kind.
+     * Reads the current fact without waiting on a slow provider; an unavailable fact names its
+     * reason instead of guessing.
      *
      * @return the fact
      */
     Fact read();
 
     /**
-     * Whether the current installation permits plans.
+     * Reads the fact for a person's or a task's call of a plan: one that would refuse it and may be
+     * out of date is asked anew first, so the first call after an installation is right.
      *
-     * @return true only under FULL
-     * @throws WorkRefusal when the fact is unreadable
+     * @return the fact
      */
-    default boolean plansAllowed() {
-        return read().plansAllowed();
+    default Fact readForPlans() {
+        return read();
     }
 
-    /** The installation kind, or the absence of a readable fact. */
+    /** What plans need, or the absence of a readable fact. */
     enum Kind {
-        /** Plans are available. */
-        FULL,
-        /** Work runs without plans. */
-        MINIMAL,
-        /** The installation cannot be determined. */
+        /** The homeserver is installed: plans are available. */
+        READY,
+        /** No homeserver, or one not completely installed: work runs without plans. */
+        HOMESERVER_MISSING,
+        /** It cannot be determined. */
         UNREADABLE
     }
 
     /**
-     * One read of the installation; the port owns the words and command for reaching FULL.
+     * One read of the installation.
      *
      * @param kind the kind, or UNREADABLE
-     * @param step the step to FULL, present only under MINIMAL
-     * @param command the console command, present only under MINIMAL and never executed here
      * @param reason why the fact is unreadable, present only under UNREADABLE
      */
-    record Fact(
-            Kind kind, @Nullable String step, @Nullable String command, @Nullable String reason) {
+    record Fact(Kind kind, @Nullable String reason) {
 
         /** Refuses incomplete or contradictory facts before they can decide a plan write. */
         public Fact {
             Objects.requireNonNull(kind);
-            if (kind == Kind.MINIMAL) {
-                checked(step);
-                checked(command);
-            } else if (step != null || command != null) {
-                throw new IllegalArgumentException("Only MINIMAL names a step to FULL.");
-            }
             if (kind == Kind.UNREADABLE) {
-                checked(reason);
+                if (reason == null || reason.isBlank()) {
+                    throw new IllegalArgumentException("An unreadable fact must name its reason.");
+                }
             } else if (reason != null) {
                 throw new IllegalArgumentException("Only UNREADABLE names a failure reason.");
             }
         }
 
         /**
-         * @return a readable full installation
+         * @return an installation with the homeserver
          */
-        public static Fact full() {
-            return new Fact(Kind.FULL, null, null, null);
+        public static Fact ready() {
+            return new Fact(Kind.READY, null);
         }
 
         /**
-         * @param step the step supplied by the installation provider
-         * @param command its console command
-         * @return a readable minimal installation
+         * @return an installation without the homeserver
          */
-        public static Fact minimal(final String step, final String command) {
-            return new Fact(Kind.MINIMAL, step, command, null);
+        public static Fact homeserverMissing() {
+            return new Fact(Kind.HOMESERVER_MISSING, null);
         }
 
         /**
@@ -86,7 +81,7 @@ public interface Installation {
          * @return an unreadable fact
          */
         public static Fact unreadable(final String reason) {
-            return new Fact(Kind.UNREADABLE, null, null, reason);
+            return new Fact(Kind.UNREADABLE, reason);
         }
 
         /**
@@ -97,19 +92,18 @@ public interface Installation {
             if (kind == Kind.UNREADABLE) {
                 throw WorkRefusal.installationUnreadable(Objects.requireNonNull(reason));
             }
-            return kind == Kind.FULL;
+            return kind == Kind.READY;
         }
 
         /**
          * Refuses a plan operation unless this read permits it.
          *
          * @param project the project's name
-         * @throws WorkRefusal when plans are unavailable, naming the step or failure reason
+         * @throws WorkRefusal when plans are unavailable, or with the failure reason
          */
         public void requirePlans(final String project) {
             if (!plansAllowed()) {
-                throw WorkRefusal.plansNeedFullInstallation(
-                        project, Objects.requireNonNull(step), Objects.requireNonNull(command));
+                throw WorkRefusal.plansNeedHomeserver(project);
             }
         }
 
@@ -117,19 +111,11 @@ public interface Installation {
          * Refuses a plan read over every project unless this read permits it; the refusal names no
          * project.
          *
-         * @throws WorkRefusal when plans are unavailable, naming the step or failure reason
+         * @throws WorkRefusal when plans are unavailable, or with the failure reason
          */
         public void requirePlans() {
             if (!plansAllowed()) {
-                throw WorkRefusal.plansNeedFullInstallation(
-                        Objects.requireNonNull(step), Objects.requireNonNull(command));
-            }
-        }
-
-        private static void checked(final @Nullable String words) {
-            if (words == null || words.isBlank()) {
-                throw new IllegalArgumentException(
-                        "The installation fact must name its reason or step.");
+                throw WorkRefusal.plansNeedHomeserver();
             }
         }
     }

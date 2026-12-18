@@ -243,7 +243,7 @@ abstract interface class PlanningForgeAccess {
 
 /// What a window may also do for the screen: open its own page of the machine whose planner holds a plan, where the
 /// person lifts a hold of the account's starts, or that page's entry of the machine's installation, where the person
-/// takes the step from the minimal installation to the full one.
+/// installs a feature such as the Matrix homeserver.
 ///
 /// Optional: the screen finds it by `host is PlanningMachinePage` and offers no way there to a host without it.
 abstract interface class PlanningMachinePage {

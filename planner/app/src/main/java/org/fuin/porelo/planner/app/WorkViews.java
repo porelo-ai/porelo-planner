@@ -110,7 +110,7 @@ final class WorkViews {
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness) {
-        return workflowOf(board, reasons, tracker, freshness, Installation.Fact.full());
+        return workflowOf(board, reasons, tracker, freshness, Installation.Fact.ready());
     }
 
     /** Maps the project's workflow and installation without a plan read. */
@@ -154,8 +154,6 @@ final class WorkViews {
         return new org.fuin.porelo.planner.app.answers.Installation(
                 org.fuin.porelo.planner.app.answers.Installation.KindEnum.fromValue(
                         fact.kind().name()),
-                fact.step(),
-                fact.command(),
                 fact.reason());
     }
 
@@ -180,7 +178,7 @@ final class WorkViews {
                 plan,
                 placed,
                 new OpenWork.Counter(board),
-                Installation.Fact.full());
+                Installation.Fact.ready());
     }
 
     /**

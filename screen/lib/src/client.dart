@@ -26,14 +26,8 @@ class PlanningRefusal implements Exception {
   /// Whether the service says it has no such call at all, the signal to leave that one feature out.
   final bool notOffered;
 
-  /// The minimal installation a `PlansNeedFullInstallation` refusal names, with the step and the command it sends;
-  /// null for every other refusal.
-  PlanInstallation? get installation => name == 'PlansNeedFullInstallation'
-      ? PlanInstallation.minimal(
-          step: parameters['step'] is String ? parameters['step'] as String : '',
-          command: parameters['command'] is String ? parameters['command'] as String : '',
-        )
-      : null;
+  /// Whether the planner refused a plan because this computer lacks the Matrix homeserver.
+  bool get plansNeedHomeserver => name == 'PlansNeedHomeserver';
 
   @override
   String toString() => description.isNotEmpty

@@ -64,7 +64,7 @@ class PlanListHttpTest {
     private final Map<String, List<TaskRecord>> tasks = new HashMap<>();
 
     private final AtomicReference<Installation.Fact> installation =
-            new AtomicReference<>(Installation.Fact.full());
+            new AtomicReference<>(Installation.Fact.ready());
 
     /** Each issue's state, as the store's saves leave it. */
     private final Map<String, String> states =
@@ -198,9 +198,9 @@ class PlanListHttpTest {
         marks.put("AA1", projects.host() + "/" + running);
         board = board();
         // The story's run is started as no plan's, then named the released plan's.
-        installation.set(Installation.Fact.minimal("Open the installation", "echo marker"));
+        installation.set(Installation.Fact.homeserverMissing());
         json(start("one", "ST1"), 200);
-        installation.set(Installation.Fact.full());
+        installation.set(Installation.Fact.ready());
         final WorkRun one = projects.work("one");
         final Run begun = Objects.requireNonNull(one.snapshot().runs().get("ST1"), "the run");
         assertThat(begun.plan()).as("a run of no plan").isNull();
@@ -469,8 +469,8 @@ class PlanListHttpTest {
     }
 
     @Test
-    void theMinimalInstallationIsRefusedBeforeAnyPlanIsReadAndNamesNoProject() throws Exception {
-        // Harm: a computer of the minimal installation is shown plans that no write keeps going,
+    void aMissingHomeserverIsRefusedBeforeAnyPlanIsReadAndNamesNoProject() throws Exception {
+        // Harm: a computer without the homeserver is shown plans that no write keeps going,
         // or told of a project the read never named; or its plans and task records are read
         // before the refusal.
         commit(
@@ -482,8 +482,10 @@ class PlanListHttpTest {
                         Maker.PERSON,
                         null,
                         Instant.now()));
-        assertThat(json(read(), 200).path("plans")).as("the draft listed while full").hasSize(1);
-        installation.set(Installation.Fact.minimal("Open the installation", "echo marker"));
+        assertThat(json(read(), 200).path("plans"))
+                .as("the draft listed with the homeserver")
+                .hasSize(1);
+        installation.set(Installation.Fact.homeserverMissing());
         installationReads.set(0);
         boardReads.set(0);
         recordsAsked.set(0);
@@ -497,10 +499,7 @@ class PlanListHttpTest {
 
         assertThat(refused.path("title").asString())
                 .as("the refusal")
-                .isEqualTo("PlansNeedFullInstallation");
-        assertThat(refused.path("parameters").path("command").asString())
-                .as("the port's command")
-                .isEqualTo("echo marker");
+                .isEqualTo("PlansNeedHomeserver");
         assertThat(refused.path("parameters").has("project")).as("no project named").isFalse();
     }
 

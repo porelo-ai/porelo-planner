@@ -49,22 +49,17 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   final List<List<String>> planOrders = [];
 
   /// Gives [project]'s board this computer's [installation], as the planner's `installation` names it, and shows the
-  /// board; under a minimal one each plan route is refused as the planner refuses it.
+  /// board; without the homeserver each plan route is refused as the planner refuses it.
   void install(String project, Map<String, dynamic> installation) =>
       push(project, {...board(project), 'installation': installation});
 
-  /// Refuses a plan route of [project] as `PlansNeedFullInstallation` while its board names the minimal installation,
-  /// with the step and the command it names.
+  /// Refuses a plan route of [project] as `PlansNeedHomeserver` while its board says the homeserver is missing.
   void _plansAllowed(String project) {
     final installation = boards[project]?['installation'];
-    if (installation is! Map<String, dynamic> || installation['kind'] != 'MINIMAL') return;
-    final step = installation['step'] is String ? installation['step'] as String : '';
-    final command = installation['command'] is String ? installation['command'] as String : '';
-    throw PlanningRefusal('PlansNeedFullInstallation', {
+    if (installation is! Map<String, dynamic> || installation['kind'] != 'HOMESERVER_MISSING') return;
+    throw PlanningRefusal('PlansNeedHomeserver', {
       'project': project,
-      'step': step,
-      'command': command,
-    }, 'Plans need the full installation: $step Run: $command');
+    }, 'Plans need the Matrix homeserver on this computer.');
   }
 
   @override
@@ -595,8 +590,8 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   final List<String> releases = [];
   final List<String> newPlans = [];
 
-  /// Answers every plan of the machine as the planner does: under the minimal installation of a board it holds,
-  /// refused as `PlansNeedFullInstallation`.
+  /// Answers every plan of the machine as the planner does: while a board it holds says the homeserver is missing,
+  /// refused as `PlansNeedHomeserver`.
   @override
   Future<PlansList> readPlans() async {
     plansReads++;
@@ -755,7 +750,7 @@ class MockPlanningSource implements PlanningSource, PlanningProjectWork, Plannin
   @override
   Future<PlanDurations> readDurations(String project) async {
     // The planner reads the durations through its query route, which knows no installation: unlike the plan's own
-    // routes it is not refused under the minimal one.
+    // routes it is not refused without the homeserver.
     planExtrasReads++;
     if (durationsRefused[project] case final refused?) throw refused;
     return PlanDurations.fromRows(durations[project] ?? const []);

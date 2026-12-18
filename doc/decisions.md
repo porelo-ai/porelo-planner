@@ -20,6 +20,7 @@ What holds and why: one row per decision, and its full text below.
 | Work | [A reported idea is saved once per task and report number, not per read](#a-reported-idea-is-saved-once-per-task-and-report-number-not-per-read) |
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
 | Build | [The planner is built for Linux alone](#the-planner-is-built-for-linux-alone) |
+| Work | [Plans need the Matrix homeserver itself, not a kind of installation](#plans-need-the-matrix-homeserver-itself-not-a-kind-of-installation) |
 | Work | [A move is saved at once, warned where it can do harm](#a-move-is-saved-at-once-warned-where-it-can-do-harm) |
 | Store | [The adapter owns the board's cache; the planner keeps no board content on disk](#the-adapter-owns-the-boards-cache-the-planner-keeps-no-board-content-on-disk) |
 | Screen | [A store's text is shown in its own format, never reaching out](#a-stores-text-is-shown-in-its-own-format-never-reaching-out) |
@@ -415,8 +416,15 @@ and the work record carries each plan's pending events apart, numbered and commi
 only its own groups, so its lanes are busy only with its own work: two plans of one project may start tasks on one
 repository at the same time. The runs stay kept by their story, an issue of no story's by its own id, one run each,
 until one story can run in two plans; only then are they kept by plan as well. Nothing is kept compatible with the one
-plan a project kept before: it is deleted at the start. A run that names no plan is an ordinary run under either
-installation and is kept as it is.
+plan a project kept before: it is deleted at the start. A run that names no plan is an ordinary run, with the
+homeserver or without it, and is kept as it is.
+
+## Plans need the Matrix homeserver itself, not a kind of installation
+
+The agents of a plan write to each other through the Matrix homeserver, so a plan without it starts work its agents
+cannot settle among themselves. The kind of an installation says nothing about it: a machine may have the forge or the
+VM pool alone. The planner therefore reads the state of that one feature and nothing else of Porelo's answer, and a
+homeserver Porelo cannot judge is unreadable, never missing, so the person is not sent to install what is there.
 
 ## A draft is a plan in state DRAFT, released by the start of a plan of its own
 
@@ -429,7 +437,7 @@ plan starts never waits on work no plan holds. The release is one
 PLAN_STARTED under the draft's own id that names its whole scope, never a SCOPE_CHANGED, so it cannot join a running
 plan; the running plans are only read, for the check that names an issue one of them holds, which the person can only
 settle by leaving it out. A release is refused while a check is open, by a value that names the checks rather than by
-an exception, so the caller answers each check. Under the minimal installation every plan route is refused by the
+an exception, so the caller answers each check. Without the homeserver every plan route is refused by the
 installation's own check, so the release adds none of its own.
 
 ## A new draft is made by POST, and a release orders its stories one by one

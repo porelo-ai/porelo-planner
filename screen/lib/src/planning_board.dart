@@ -1301,6 +1301,10 @@ class PlanningBoards extends ChangeNotifier {
     () => client.providers.map((provider) => provider.source).whereType<PlanningPlan>().firstOrNull,
   );
 
+  /// The machine [plans] are read from, as the window's connection names it; empty where none is reached.
+  String get plansProvider =>
+      client.providers.where((provider) => provider.source is PlanningPlan).firstOrNull?.name ?? '';
+
   void _plansChanged() {
     if (!_disposed) notifyListeners();
   }

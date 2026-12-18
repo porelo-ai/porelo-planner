@@ -17,8 +17,9 @@ The fold of a row shows its stories, its lanes with the most sub-agents each, an
 Open shows a running or ended plan in the plan view, and a draft with its issues and open checks. Release releases a
 draft whose checks are settled and names each story or issue of no story the planner did not order; New plan makes an
 empty draft and opens it; Delete the draft, in a draft's menu, deletes it once you confirm it. While a check of a draft
-is open, Release shows the checks instead. On a computer of the minimal installation the page lists no plan and names the step to
-the full installation; a planner that does not answer is said, never shown as a machine without plans.
+is open, Release shows the checks instead. Plans need the Matrix homeserver on the machine: without it the
+page lists no plan and opens the machine's Installation entry, where you install it, and the plans kept from before are
+there again afterwards. A planner that does not answer is said, never shown as a machine without plans.
 
 ## You want to see when all of it is built
 

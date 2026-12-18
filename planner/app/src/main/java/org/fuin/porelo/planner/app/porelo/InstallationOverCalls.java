@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app.porelo;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.planner.app.PoreloCalls;
@@ -10,18 +11,22 @@ import org.fuin.porelo.planner.core.porelo.Installation;
 import org.jspecify.annotations.Nullable;
 
 /**
- * This computer's installation, as Porelo's {@code Installation} answers it: minimal, local or
- * host. Plans need a full one, local or host; under the minimal one Porelo names the step to the
- * full installation and its console command, which the planner shows as given. An answer that
- * cannot be read, a kind Porelo does not name, or a minimal one without its step is unreadable,
- * never taken for either kind. Only the first read waits for Porelo: after it the last answer is
- * served at once, since plan routes, writes under the work record's lock and the board's frames all
- * ask, and one that is a few seconds old is asked again beside the caller, one ask at a time.
+ * This computer's installation, as Porelo's {@code Installation} answers it, of which only the
+ * feature {@code matrix} counts: plans need the Matrix homeserver installed, on a local
+ * installation and a host alike, and no other feature in its place. An answer that cannot be read,
+ * or that says nothing of the homeserver, is unreadable, never taken for a missing one. Only the
+ * first read waits for Porelo: after it the last answer is served at once, since plan routes,
+ * writes under the work record's lock and the board's frames all ask, and one that is a few seconds
+ * old is asked again beside the caller, one ask at a time. A call of a plan that an old answer
+ * would refuse waits for a new one.
  */
 public final class InstallationOverCalls implements Installation {
 
-    /** How long the call may take, before the factor {@code services}. */
-    private static final Duration LIMIT = Duration.ofSeconds(10);
+    /**
+     * How long the call may take, before the factor {@code services}: longer than the 10 s Porelo
+     * waits for its installation, so its own reason arrives.
+     */
+    private static final Duration LIMIT = Duration.ofSeconds(15);
 
     /** How long one answer is taken as the installation. */
     static final Duration KEPT = Duration.ofSeconds(5);
@@ -32,7 +37,11 @@ public final class InstallationOverCalls implements Installation {
 
     private final Clock clock;
 
-    private record Read(Fact fact, Instant at) {}
+    private record Read(Fact fact, Instant at, long turn) {}
+
+    /** Orders the asks, since two may begin at the same instant of the clock. */
+    private final java.util.concurrent.atomic.AtomicLong turns =
+            new java.util.concurrent.atomic.AtomicLong();
 
     private volatile @Nullable Read last;
 
@@ -40,8 +49,8 @@ public final class InstallationOverCalls implements Installation {
             new java.util.concurrent.atomic.AtomicBoolean();
 
     /**
-     * Reads over porelod's socket, outside the mock mode, which reaches no porelod and plans as a
-     * full installation does.
+     * Reads over porelod's socket, outside the mock mode, which reaches no porelod and plans as
+     * with the homeserver.
      *
      * @param calls the calls to porelod
      * @param mock whether the planner serves the mock board
@@ -59,15 +68,14 @@ public final class InstallationOverCalls implements Installation {
     @Override
     public Fact read() {
         if (mock.getAsBoolean()) {
-            return Fact.full();
+            return Fact.ready();
         }
         final @Nullable Read kept = last;
         if (kept == null) {
             // The first read waits for Porelo's answer: there is nothing older to serve.
             return ask();
         }
-        final Instant now = clock.instant();
-        if (!kept.at().plus(KEPT).isAfter(now) || kept.at().isAfter(now)) {
+        if (old(kept)) {
             // Asked beside the caller, which may hold the work record's lock, and once at a time.
             if (asking.compareAndSet(false, true)) {
                 Thread.ofVirtual()
@@ -85,9 +93,35 @@ public final class InstallationOverCalls implements Installation {
         return kept.fact();
     }
 
+    @Override
+    public Fact readForPlans() {
+        final Fact fact = read();
+        final @Nullable Read kept = last;
+        // Only a refusal waits for Porelo: an old answer that allows plans is asked beside.
+        if (fact.kind() == Kind.READY || kept == null) {
+            return fact;
+        }
+        // The ask beside this call may have ended meanwhile: its answer is the newer one.
+        return old(kept) ? ask() : kept.fact();
+    }
+
+    private boolean old(final Read kept) {
+        final Instant now = clock.instant();
+        return !kept.at().plus(KEPT).isAfter(now) || kept.at().isAfter(now);
+    }
+
     private Fact ask() {
+        final long turn = turns.incrementAndGet();
+        final Instant begun = clock.instant();
         final Fact fact = asked();
-        last = new Read(fact, clock.instant());
+        synchronized (asking) {
+            // A slower answer to an earlier ask never replaces that of a later one, nor is told.
+            final @Nullable Read kept = last;
+            if (kept != null && kept.turn() > turn) {
+                return kept.fact();
+            }
+            last = new Read(fact, begun, turn);
+        }
         return fact;
     }
 
@@ -114,20 +148,33 @@ public final class InstallationOverCalls implements Installation {
      * @return the fact
      */
     static Fact fact(final Map<String, Object> answer) {
-        final Object kind = answer.get("kind");
-        if ("local".equals(kind) || "host".equals(kind)) {
-            return Fact.full();
-        }
-        if ("minimal".equals(kind)) {
-            if (answer.get("step") instanceof String step
-                    && !step.isBlank()
-                    && answer.get("command") instanceof String command
-                    && !command.isBlank()) {
-                return Fact.minimal(step, command);
+        if (answer.get("features") instanceof List<?> features) {
+            for (final Object each : features) {
+                if (each instanceof Map<?, ?> feature && "matrix".equals(feature.get("name"))) {
+                    return homeserver(feature);
+                }
             }
-            return Fact.unreadable(
-                    "Porelo answered the minimal installation without the step to the full one.");
         }
-        return Fact.unreadable("Porelo answered an installation it does not name: " + kind + ".");
+        return Fact.unreadable("Porelo's answer says nothing of the Matrix homeserver.");
+    }
+
+    private static Fact homeserver(final Map<?, ?> feature) {
+        final String state = String.valueOf(feature.get("state"));
+        return switch (state) {
+            case "installed" -> Fact.ready();
+            case "absent", "installing", "removing", "partial" -> Fact.homeserverMissing();
+            case "unread" ->
+                    Fact.unreadable(
+                            feature.get("reason") instanceof String reason && !reason.isBlank()
+                                    ? reason
+                                    : "Porelo cannot say whether the Matrix homeserver is"
+                                            + " installed.");
+            default ->
+                    Fact.unreadable(
+                            "Porelo answered a state of the Matrix homeserver the planner does not"
+                                    + " know: "
+                                    + state
+                                    + ".");
+        };
     }
 }

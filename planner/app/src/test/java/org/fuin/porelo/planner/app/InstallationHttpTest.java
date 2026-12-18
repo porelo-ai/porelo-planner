@@ -14,12 +14,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Every plan operation, including the MCP operations, refuses a minimal installation. */
+/**
+ * Every plan operation, including the MCP operations, refuses a computer without the homeserver.
+ */
 class InstallationHttpTest {
 
     private final AtomicReference<Installation.Fact> installation =
-            new AtomicReference<>(
-                    Installation.Fact.minimal("Open the installation", "echo marker"));
+            new AtomicReference<>(Installation.Fact.homeserverMissing());
 
     @Test
     void everyPlanRouteRefusesBeforeItReadsOrWritesAPlanOrParsesItsPayload() throws Exception {
@@ -43,40 +44,34 @@ class InstallationHttpTest {
                     JsonMapper.builder().build().readTree(response.getContentAsString());
             assertThat(problem.path("title").asString())
                     .as("one refusal for every plan route")
-                    .isEqualTo("PlansNeedFullInstallation");
-            assertThat(problem.path("parameters").path("step").asString())
-                    .as("the port supplies the step")
-                    .isEqualTo(installation.get().step());
-            assertThat(problem.path("parameters").path("command").asString())
-                    .as("the port supplies the command")
-                    .isEqualTo("echo marker");
-            assertThat(problem.path("detail").asString())
-                    .as("the refusal names both steps")
-                    .contains("Open the installation", "echo marker");
+                    .isEqualTo("PlansNeedHomeserver");
+            assertThat(problem.path("parameters").path("project").asString())
+                    .as("the project asked for")
+                    .isEqualTo("project");
         }
     }
 
     @Test
-    void theListOfEveryProjectsPlansRefusesTheMinimalAndAnUnreadableInstallation()
+    void theListOfEveryProjectsPlansRefusesAMissingHomeserverAndAnUnreadableInstallation()
             throws Exception {
         // Harm: the list of every plan, which names no project, bypasses the installation's
-        // refusal, or misreports a missing fact as a kind of installation.
+        // refusal, or misreports a missing fact as a missing homeserver.
         final MockMvc mvc = serve();
-        final var minimal =
+        final var missing =
                 mvc.perform(request(HttpMethod.GET, "/plans").with(PersonCalls.mvc()))
                         .andReturn()
                         .getResponse();
-        assertThat(minimal.getStatus())
-                .as("minimal: %s", minimal.getContentAsString())
+        assertThat(missing.getStatus())
+                .as("missing: %s", missing.getContentAsString())
                 .isEqualTo(403);
         assertThat(
                         JsonMapper.builder()
                                 .build()
-                                .readTree(minimal.getContentAsString())
+                                .readTree(missing.getContentAsString())
                                 .path("title")
                                 .asString())
-                .as("the minimal installation's refusal")
-                .isEqualTo("PlansNeedFullInstallation");
+                .as("the missing homeserver's refusal")
+                .isEqualTo("PlansNeedHomeserver");
 
         installation.set(Installation.Fact.unreadable("The installation answer is missing."));
         final var unreadable =
@@ -96,7 +91,7 @@ class InstallationHttpTest {
 
     @Test
     void anUnreadableInstallationRefusesWithItsReason() throws Exception {
-        // Harm: a missing fact is misreported as a minimal or full installation.
+        // Harm: a missing fact is misreported as a missing or installed homeserver.
         installation.set(Installation.Fact.unreadable("The installation answer is missing."));
         final var response =
                 serve().perform(

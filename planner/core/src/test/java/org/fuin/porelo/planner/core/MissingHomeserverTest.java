@@ -33,15 +33,14 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** Work without a plan must still reach its readings and chosen rework. */
-class MinimalInstallationTest {
+class MissingHomeserverTest {
 
     private final FakePoreloStarts porelo = new FakePoreloStarts();
     private final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
     private final FakePlanCodec codec = new FakePlanCodec();
     private final PlannedRecord record = new PlannedRecord(f.record, codec, f.clock);
     private final AtomicReference<Installation.Fact> installation =
-            new AtomicReference<>(
-                    Installation.Fact.minimal("Open the installation", "echo marker"));
+            new AtomicReference<>(Installation.Fact.homeserverMissing());
     private final WorkRun run =
             new WorkRun(
                     f.store,
@@ -60,8 +59,9 @@ class MinimalInstallationTest {
                             "host-1"));
 
     @Test
-    void minimalWorkBuildsReadsAndReworksInOrderWithoutAPlanOrItsGate() {
-        // Harm: a minimal installation writes a plan or its bounds prevent the next task.
+    void workWithoutTheHomeserverBuildsReadsAndReworksInOrderWithoutAPlanOrItsGate() {
+        // Harm: a computer without the homeserver writes a plan or its bounds prevent the next
+        // task.
         final List<String> started = new ArrayList<>();
         final Offered build = order();
         start(build, "build", started);
@@ -99,15 +99,15 @@ class MinimalInstallationTest {
         assertThat(run.snapshot().planEvents()).as("no pending plan events").isEmpty();
         assertThat(run.plans()).as("no plan selected").isNull();
         assertThat(Objects.requireNonNull(run.work("ST1")).plan())
-                .as("a minimal run belongs to no plan")
+                .as("the run belongs to no plan")
                 .isNull();
     }
 
     @Test
-    void makingTheInstallationFullDoesNotAdoptTheRunStartedWithoutAPlan() {
+    void installingTheHomeserverDoesNotAdoptTheRunStartedWithoutAPlan() {
         // Harm: changing installation adds bounds to work that was started without them.
         final Offered build = order();
-        installation.set(Installation.Fact.full());
+        installation.set(Installation.Fact.ready());
         start(build, "build", new ArrayList<>());
         end(build, "build", "Built");
         assertThat(record.planIds()).as("no plan's journal").isEmpty();
@@ -147,6 +147,143 @@ class MinimalInstallationTest {
         assertThat(record.plan("plan-full").read(1, Integer.MAX_VALUE).lines())
                 .as("nothing journaled")
                 .isEmpty();
+    }
+
+    @Test
+    void aReleasedPlansStoryIsRefusedRatherThanRunBesideItsPlan() {
+        // Harm: the homeserver goes between a release and an order, and the story runs free of its
+        // plan's lanes and WIP limit while its issues carry the plan's mark.
+        final WorkRefusal refused =
+                catchThrowableOfType(
+                        () ->
+                                run.order(
+                                        "ST1",
+                                        "Building",
+                                        new WorkOrder.Decision(
+                                                "AGENT",
+                                                Basis.of(f.store.board()),
+                                                null,
+                                                "",
+                                                2,
+                                                null),
+                                        org.fuin.porelo.planner.core.work.Start.into("plan-full")),
+                        WorkRefusal.class);
+        assertThat(refused).as("the order is refused").isNotNull();
+        assertThat(refused.name()).isEqualTo("PlansNeedHomeserver");
+        assertThat(run.snapshot().runs()).as("no run beside the plan").isEmpty();
+    }
+
+    @Test
+    void aRunOfAPlanIsNeverSavedWithoutItsEventsHoweverLateTheHomeserverGoes() {
+        // Harm: the homeserver goes between the choice of the plan and the write, and the plan's
+        // run is kept while its log knows nothing of it.
+        boolean refused = false;
+        boolean ordered = false;
+        for (int there = 0; there < 12; there++) {
+            final Flipping flipping = new Flipping();
+            final WorkRunSupport.Fixture g = new WorkRunSupport.Fixture();
+            final WorkRun late = planned(g, flipping);
+            g.store.mark("ST1", "host-1/plan-1");
+            flipping.missingAfter(there);
+            try {
+                orderInto(late, g);
+                ordered = true;
+            } catch (final WorkRefusal refusal) {
+                refused = true;
+                assertThat(refusal.name())
+                        .as("the refusal after %s reads", there)
+                        .isEqualTo("PlansNeedHomeserver");
+            }
+            flipping.ready();
+            final boolean inPlan =
+                    late.snapshot().runs().values().stream()
+                            .anyMatch(each -> "plan-1".equals(each.plan()));
+            final Plans plans = late.plans("plan-1");
+            assertThat(inPlan)
+                    .as("a run of the plan beside its log, after %s reads", there)
+                    .isEqualTo(plans != null && plans.plan() != null);
+        }
+        assertThat(refused).as("a homeserver gone early refuses").isTrue();
+        assertThat(ordered).as("one that stays long enough does not").isTrue();
+    }
+
+    @Test
+    void aPlanIsNotTakenForEndedWhenTheHomeserverGoesWhileItIsLookedAt() {
+        // Harm: the plan's log keeps no move any more, until the planner starts again.
+        for (int there = 1; there < 6; there++) {
+            final Flipping flipping = new Flipping();
+            final WorkRunSupport.Fixture g = new WorkRunSupport.Fixture();
+            final WorkRun looked = planned(g, flipping);
+            g.store.mark("ST1", "host-1/plan-1");
+            orderInto(looked, g);
+            final Plans plans = Objects.requireNonNull(looked.plans("plan-1"), "plans");
+            plans.saved();
+            flipping.missingAfter(there);
+            plans.polled(g.store.current);
+            flipping.ready();
+            plans.polled(g.store.current);
+
+            g.store.current = WorkRunSupport.moved(g.store.current, "AA1", "Review");
+            plans.polled(g.store.current);
+
+            assertThat(plans.kept())
+                    .as("the move after the homeserver came back, gone after %s reads", there)
+                    .anyMatch(event -> "Review".equals(event.change().get("to")));
+        }
+    }
+
+    /** An installation whose homeserver goes after some more reads. */
+    private static final class Flipping implements Installation {
+
+        private int left = Integer.MAX_VALUE;
+
+        @Override
+        public synchronized Fact read() {
+            if (left == Integer.MAX_VALUE) {
+                return Fact.ready();
+            }
+            if (left == 0) {
+                return Fact.homeserverMissing();
+            }
+            left--;
+            return Fact.ready();
+        }
+
+        synchronized void missingAfter(final int reads) {
+            left = reads;
+        }
+
+        synchronized void ready() {
+            left = Integer.MAX_VALUE;
+        }
+    }
+
+    private static WorkRun planned(
+            final WorkRunSupport.Fixture g, final Installation installation) {
+        final FakePlanCodec codec = new FakePlanCodec();
+        return new WorkRun(
+                g.store,
+                new PlannedRecord(g.record, codec, g.clock),
+                g.clock,
+                g.told::add,
+                g.queue,
+                new PlanSetup(
+                        codec,
+                        new PlanSchedule(g.store::board, Map::of),
+                        work -> Maker.PERSON,
+                        () -> PlanRules.DEFAULT,
+                        () -> "plan-1",
+                        g.told::add,
+                        installation,
+                        "host-1"));
+    }
+
+    private static void orderInto(final WorkRun into, final WorkRunSupport.Fixture g) {
+        into.order(
+                "ST1",
+                "Building",
+                new WorkOrder.Decision("AGENT", Basis.of(g.store.board()), null, "", 2, null),
+                org.fuin.porelo.planner.core.work.Start.into("plan-1"));
     }
 
     @Test
@@ -215,7 +352,7 @@ class MinimalInstallationTest {
                         porelo,
                         new FakeTaskLookup(),
                         report -> {
-                            throw new AssertionError("a minimal start was refused: " + report);
+                            throw new AssertionError("a start was refused: " + report);
                         },
                         "workstation",
                         new StockEnds(new FakeKeyStocks()),

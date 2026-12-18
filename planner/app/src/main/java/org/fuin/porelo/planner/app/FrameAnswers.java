@@ -66,7 +66,7 @@ final class FrameAnswers {
     private boolean toldFault;
 
     FrameAnswers() {
-        this(org.fuin.porelo.planner.core.porelo.Installation.FULL);
+        this(org.fuin.porelo.planner.core.porelo.Installation.READY);
     }
 
     FrameAnswers(final org.fuin.porelo.planner.core.porelo.Installation installation) {

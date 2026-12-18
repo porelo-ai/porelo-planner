@@ -85,16 +85,16 @@ public class PlanService {
     }
 
     /**
-     * Refuses every plan operation, a task's tool among them, unless the installation is the full
-     * one, before its request is parsed or a plan is read; the mock mode answers as it always did.
+     * Refuses every plan operation, a task's tool among them, without the Matrix homeserver, before
+     * its request is parsed or a plan is read; the mock mode answers as it always did.
      *
      * @param project the project's checked name
-     * @throws WorkRefusal PlansNeedFullInstallation under the minimal installation, naming the step
-     *     its fact gives, or InstallationUnreadable with the reason the fact cannot be read
+     * @throws WorkRefusal PlansNeedHomeserver without the homeserver, or InstallationUnreadable
+     *     with the reason the fact cannot be read
      */
     public void requireInstallation(final String project) {
         if (mock == null || mock.getIfAvailable() == null) {
-            projects.installation().requirePlans(project);
+            projects.installationForPlans().requirePlans(project);
         }
     }
 

@@ -33,7 +33,7 @@ public final class PlanReleases {
 
     /** Refusals of an order that say nothing of the story, so it is ordered again at a start. */
     private static final Set<String> UNSURE =
-            Set.of("WorkRecordUnavailable", "InstallationUnreadable");
+            Set.of("WorkRecordUnavailable", "InstallationUnreadable", "PlansNeedHomeserver");
 
     private final PlanningStore store;
     private final @Nullable PlanRecording recording;

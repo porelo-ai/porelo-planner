@@ -147,7 +147,7 @@ public class PlanListService {
      * Every plan of every project, by project name, then in the order they started or were drafted.
      *
      * @return the plans
-     * @throws WorkRefusal {@code PlansNeedFullInstallation} under the minimal installation, before
+     * @throws WorkRefusal {@code PlansNeedHomeserver} without the Matrix homeserver, before
      *     anything is read, {@code InstallationUnreadable} while it cannot be read, {@code
      *     WorkRecordUnavailable} when a project's plans' files cannot be read
      */
@@ -155,7 +155,7 @@ public class PlanListService {
         if (mock != null && mock.getIfAvailable() != null) {
             return mockList();
         }
-        projects.installation().requirePlans();
+        projects.installationForPlans().requirePlans();
         final List<PlanSummary> all = new ArrayList<>();
         for (final String project : projects.names()) {
             all.addAll(of(project));

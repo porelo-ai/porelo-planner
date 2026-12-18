@@ -4948,6 +4948,6 @@
     "warnings" : [ ]
   } ],
   "installation" : {
-    "kind" : "FULL"
+    "kind" : "READY"
   }
 }

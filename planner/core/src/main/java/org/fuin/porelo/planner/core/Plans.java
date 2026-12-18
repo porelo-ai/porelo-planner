@@ -111,12 +111,12 @@ public final class Plans {
      * The plan as last computed, never waiting for a writer: the plan's file with the events the
      * work record carries that the file has not taken yet; one whose end passed reads as ended.
      *
-     * @return the plan, or null when the project never had one or the installation is not known to
-     *     be a full one: no plan bounds a start, or is shown, while no write can keep it going
+     * @return the plan, or null when the project never had one or the homeserver is not known to be
+     *     installed: no plan bounds a start, or is shown, while no write can keep it going
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     public @Nullable Plan plan() {
-        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+        if (setup.installation().read().kind() != Installation.Kind.READY) {
             return null;
         }
         return current(record.latest(), clock.instant());
@@ -138,7 +138,7 @@ public final class Plans {
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     public @Nullable Listed listed() {
-        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+        if (setup.installation().read().kind() != Installation.Kind.READY) {
             return null;
         }
         final Snapshot work = record.latest();
@@ -645,7 +645,7 @@ public final class Plans {
      * @param standing the reasons that stand now
      */
     public void held(final List<PlanHeld> standing) {
-        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+        if (setup.installation().read().kind() != Installation.Kind.READY) {
             return;
         }
         final List<Reason> now = new ArrayList<>();
@@ -930,7 +930,7 @@ public final class Plans {
             setup.told().accept("No plan writes: " + installation.reason());
             return null;
         }
-        if (installation.kind() == Installation.Kind.MINIMAL) {
+        if (installation.kind() == Installation.Kind.HOMESERVER_MISSING) {
             return null;
         }
         final int known = running.get();
@@ -941,7 +941,8 @@ public final class Plans {
             }
             return null;
         }
-        final @Nullable Plan plan = plan();
+        // Not through plan(), which reads the installation again and may find the homeserver gone.
+        final @Nullable Plan plan = current(record.latest(), clock.instant());
         final boolean runs = plan != null && plan.running();
         // A start written meanwhile set the flag after this read; it is not overwritten.
         running.compareAndSet(known, runs ? RUNS : NONE);
@@ -1291,12 +1292,12 @@ public final class Plans {
     /**
      * Every event the plan's log keeps, from the oldest on.
      *
-     * @return the events, in revision order; none while the installation is not known to be a full
-     *     one, as the plan's routes answer none
+     * @return the events, in revision order; none while the homeserver is not known to be
+     *     installed, as the plan's routes answer none
      * @throws PlanStore.Unavailable when the plan's log cannot be read
      */
     public List<PlanEvent> kept() {
-        if (setup.installation().read().kind() != Installation.Kind.FULL) {
+        if (setup.installation().read().kind() != Installation.Kind.READY) {
             return List.of();
         }
         long since = 1;

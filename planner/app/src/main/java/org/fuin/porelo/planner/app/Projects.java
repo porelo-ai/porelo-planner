@@ -154,7 +154,7 @@ public final class Projects {
             final WorkRecord records,
             final ProjectQueues queues,
             final Velocities velocities) {
-        this(opener, records, queues, velocities, Installation.FULL);
+        this(opener, records, queues, velocities, Installation.READY);
     }
 
     /**
@@ -213,6 +213,15 @@ public final class Projects {
      */
     public Installation.Fact installation() {
         return installation.read();
+    }
+
+    /**
+     * The installation for a call of a plan, asked anew where the one known would refuse it.
+     *
+     * @return the fact
+     */
+    public Installation.Fact installationForPlans() {
+        return installation.readForPlans();
     }
 
     /**

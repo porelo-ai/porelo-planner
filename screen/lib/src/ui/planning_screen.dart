@@ -200,6 +200,8 @@ class PlanningScreen extends StatelessWidget {
         return framed(
           PlansPage(
             plans: boards.plans,
+            host: host,
+            provider: boards.plansProvider,
             machine: machine == null || machine.isThisComputer ? null : machine.name,
             projects: boards.projects,
             sortKept: plansSortKept,

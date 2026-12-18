@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * ids: those follow no end, so no reply to a task's event names them. It also names the issues of
  * the story its Start held back from the building work by a blocker or a wait not done, each until
  * its own building work is offered. It names the plan it belongs to, set when its order made it; a
- * run of the minimal installation belongs to none.
+ * run without the homeserver belongs to none.
  */
 public record Run(
         String id,
@@ -56,7 +56,7 @@ public record Run(
         return issues.containsKey(story);
     }
 
-    /** A run of no plan, as the minimal installation makes it. */
+    /** A run of no plan, as one without the homeserver is. */
     public Run(
             final String id,
             final String story,

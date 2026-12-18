@@ -323,7 +323,7 @@ class PlanTest {
     }
 
     @Test
-    void aStartOnAStoryMakesNoPlanAndJoinsNoneUnderTheFullInstallation() {
+    void aStartOnAStoryMakesNoPlanAndJoinsNoneWithTheHomeserver() {
         // Harm: a Start on a story makes a plan or joins the one running, so its tasks wait on
         // a plan's lanes and limits the person never released.
         final Planned p = new Planned();

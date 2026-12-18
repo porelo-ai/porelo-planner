@@ -320,7 +320,8 @@ public final class WorkRun implements RefusedEventResave {
          * @param old the run of the story the new run replaces, or null for none
          * @param into the plan the Start names, or null for none
          * @return the plan's id, or null for a run of no plan or a record that keeps none
-         * @throws WorkRefusal {@code InstallationUnreadable} when the installation cannot be read
+         * @throws WorkRefusal {@code InstallationUnreadable} when the installation cannot be read,
+         *     {@code PlansNeedHomeserver} when the Start names a plan and the homeserver is missing
          */
         default @Nullable String planFor(final @Nullable Run old, final @Nullable String into) {
             return null;

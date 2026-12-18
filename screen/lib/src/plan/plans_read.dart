@@ -60,6 +60,8 @@ class PlanningPlans extends ChangeNotifier {
     } on PlanningRefusal catch (refusal) {
       if (_disposed) return;
       failed = refusal;
+      // Without the homeserver the planner keeps none, so no count of before stands.
+      if (refusal.plansNeedHomeserver) list = null;
     } on PlanningUnsupported catch (unsupported) {
       if (_disposed) return;
       failed = PlanningRefusal('Unsupported', const {}, unsupported.words);

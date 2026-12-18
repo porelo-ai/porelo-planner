@@ -12,7 +12,7 @@ import 'package:porelo_planning/src/models.dart';
 import 'package:porelo_planning/src/plan/plan_gantt.dart';
 import 'package:porelo_planning/src/plan/plan_read.dart';
 import 'package:porelo_planning/src/plan/plan_view.dart';
-import 'package:porelo_planning/src/plan/plans_need_full.dart';
+import 'package:porelo_planning/src/plan/plans_need_homeserver.dart';
 import 'package:porelo_planning/src/planning_board.dart';
 
 import 'support/story_work_support.dart';
@@ -21,11 +21,7 @@ import 'support/story_work_support.dart';
 Map<String, dynamic> _plan() =>
     jsonDecode(File('../planner/app/src/main/resources/mock/plan.json').readAsStringSync()) as Map<String, dynamic>;
 
-/// A step and a command as Porelo would name them; the command is harmless, since the screen only shows it.
-const _step = 'Change this computer to the full installation from the console.';
-const _command = 'echo marker';
-
-const _minimal = {'kind': 'MINIMAL', 'step': _step, 'command': _command};
+const _missing = {'kind': 'HOMESERVER_MISSING'};
 
 /// A board of the mock's stories whose source serves the mock plan, under [installation] where one is given.
 Future<(MockPlanningSource, PlanningBoard)> _board(WidgetTester tester, {Map<String, dynamic>? installation}) async {
@@ -58,8 +54,8 @@ class _Window extends Fake implements PlanningHost, PlanningMachinePage {
 /// A window that opens no machine's page.
 class _PlainWindow extends Fake implements PlanningHost {}
 
-const _openInstallation = Key('plan-needs-full open');
-const _notOpened = Key('plan-needs-full not-opened');
+const _openInstallation = Key('plans-need-homeserver open');
+const _notOpened = Key('plans-need-homeserver not-opened');
 
 /// The plan view of [board] at [width], at 90 minutes into the mock plan; the same view is given another board by
 /// showing it again. [host] and [provider] are the window and the board's machine.
@@ -90,12 +86,8 @@ Future<void> _show(
   await _wait(tester);
 }
 
-/// The planner's refusal of a plan route under the minimal installation, with [_step] and [_command].
-const _refusal = PlanningRefusal('PlansNeedFullInstallation', {
-  'project': 'demo',
-  'step': _step,
-  'command': _command,
-}, 'Plans need the full installation.');
+/// The planner's refusal of a plan route without the homeserver.
+const _refusal = PlanningRefusal('PlansNeedHomeserver', {'project': 'demo'}, 'Plans need the Matrix homeserver.');
 
 /// Opens the first bar of the chart, the mock plan's first step, in the panel beside it.
 Future<void> _openFirstBar(WidgetTester tester) async {
@@ -110,52 +102,43 @@ Future<void> _wait(WidgetTester tester) async {
   await settle(tester);
 }
 
-/// The view says plans need the full installation with [step] and [command], and shows no plan and no way to start
-/// one.
-void _expectNeedsFull({String step = _step, String command = _command}) {
-  expect(find.text(PlansNeedFullInstallation.sentence), findsOneWidget);
-  expect(_text(find.byKey(const Key('plan-needs-full step'))).data, step, reason: "the step in Porelo's words");
-  final shown = find.byKey(const Key('plan-needs-full command'));
-  expect(shown.evaluate().single.widget, isA<SelectableText>(), reason: 'the command can be copied');
-  expect((shown.evaluate().single.widget as SelectableText).data, command, reason: "the command in Porelo's words");
+/// The view says plans need the homeserver, names no kind of installation, no command and no package, and shows no
+/// plan and no way to start one.
+void _expectNeedsHomeserver() {
+  expect(find.text(PlansNeedHomeserver.sentence), findsOneWidget);
+  expect(find.textContaining(RegExp('minimal|full|sudo|porelo-host-collection', caseSensitive: false)), findsNothing);
   expect(find.byKey(const Key('plan-gantt')), findsNothing);
   expect(find.byKey(const Key('plan-list')), findsNothing);
   expect(find.byKey(const Key('plan-none')), findsNothing);
   expect(find.text('Start work'), findsNothing);
 }
 
-Text _text(Finder finder) => finder.evaluate().single.widget as Text;
-
 void main() {
-  // Harm: on the minimal installation the person sees an empty plan or an offer to start one that the planner
-  // refuses, and is never told which step makes plans possible.
+  // Harm: without the homeserver the person sees an empty plan or an offer to start one that the planner refuses,
+  // and is never told what makes plans possible.
   for (final width in [1600.0, 390.0]) {
-    testWidgets('the minimal installation shows why no plan is drawn and the step, at width $width', (t) async {
-      final (source, board) = await _board(t, installation: _minimal);
+    testWidgets('a missing homeserver is said in place of the plan, at width $width', (t) async {
+      final (source, board) = await _board(t, installation: _missing);
       await _show(t, board, width: width);
-      _expectNeedsFull();
-      expect(find.byKey(const Key('plan-read-again')), findsNothing, reason: 'the board names the installation');
+      _expectNeedsHomeserver();
       expect(source.planReads, 0, reason: 'the board names the installation, so no plan route is asked');
       expect(source.planExtrasReads, 0);
     });
   }
 
-  // Harm: the person on the minimal installation is left to find the window's Installation entry alone, or the
+  // Harm: the person without the homeserver is left to find the window's Installation entry alone, or the
   // button opens another machine's page or the page without its Installation entry.
   for (final width in [1600.0, 390.0]) {
     testWidgets('a window with machine pages offers the Installation entry of the board\'s machine, at width $width', (
       t,
     ) async {
-      final (_, board) = await _board(t, installation: _minimal);
+      final (_, board) = await _board(t, installation: _missing);
       final window = _Window();
       await _show(t, board, width: width, host: window, provider: 'workstation');
-      _expectNeedsFull();
+      _expectNeedsHomeserver();
       final button = find.byKey(_openInstallation);
       expect(button, findsOneWidget);
       expect(find.descendant(of: button, matching: find.text('Open the installation')), findsOneWidget);
-      final step = t.getTopLeft(find.byKey(const Key('plan-needs-full step'))).dy;
-      final command = t.getTopLeft(find.byKey(const Key('plan-needs-full command'))).dy;
-      expect(t.getTopLeft(button).dy, inExclusiveRange(step, command), reason: 'the button stands between the two');
       expect(window.opened, isEmpty);
       await t.tap(button);
       await _wait(t);
@@ -167,18 +150,18 @@ void main() {
 
   // Harm: a button that opens nothing, where the window has no machine pages or the board names no machine.
   testWidgets('no button without a window that opens machine pages or without the board\'s machine', (t) async {
-    final (_, board) = await _board(t, installation: _minimal);
+    final (_, board) = await _board(t, installation: _missing);
     final hosts = <(PlanningHost?, String)>[(null, 'workstation'), (_PlainWindow(), 'workstation'), (_Window(), '')];
     for (final (host, provider) in hosts) {
       await _show(t, board, host: host, provider: provider);
-      _expectNeedsFull();
+      _expectNeedsHomeserver();
       expect(find.byKey(_openInstallation), findsNothing, reason: '$host for "$provider"');
     }
   });
 
   // Harm: a window that no longer lists the machine leaves the button's press without an answer.
   testWidgets('a window that does not open the page is said so in one line', (t) async {
-    final (_, board) = await _board(t, installation: _minimal);
+    final (_, board) = await _board(t, installation: _missing);
     final window = _Window()..lists = false;
     await _show(t, board, host: window, provider: 'workstation');
     await t.tap(find.byKey(_openInstallation));
@@ -186,93 +169,160 @@ void main() {
     expect(window.opened, [('workstation', PlanningMachinePage.installation)]);
     expect(
       (find.byKey(_notOpened).evaluate().single.widget as Text).data,
-      'The window no longer lists this board\'s machine, so its installation was not opened.',
+      'The window no longer lists this machine, so its installation was not opened.',
     );
-    _expectNeedsFull();
+    _expectNeedsHomeserver();
   });
 
   // Harm: a planner that names the installation only in its refusal of the plan leaves the person with the refusal's
   // bare name, or with Start work.
-  testWidgets('a plan read refused as needing the full installation shows the same state', (t) async {
+  testWidgets('a plan read refused as needing the homeserver shows the same state', (t) async {
     final (source, board) = await _board(t);
-    source.planReadError = const PlanningRefusal('PlansNeedFullInstallation', {
-      'project': 'demo',
-      'step': 'Another step.',
-      'command': 'echo other marker',
-    }, 'Plans need the full installation.');
+    source.planReadError = _refusal;
     await _show(t, board);
-    _expectNeedsFull(step: 'Another step.', command: 'echo other marker');
+    _expectNeedsHomeserver();
   });
 
   // Harm: an installation changed while the view is open leaves the old view, so the plan stays hidden after the
   // step was taken, or a plan the planner no longer keeps stays drawn.
   testWidgets('a board that names another installation changes the view both ways', (t) async {
-    final (source, board) = await _board(t, installation: const {'kind': 'FULL'});
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
     await _show(t, board);
-    expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the full installation draws the plan');
-    expect(find.byKey(const Key('plan-needs-full')), findsNothing);
+    expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the installed homeserver draws the plan');
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
     final reads = source.planReads;
-    source.install('demo', _minimal);
+    source.install('demo', _missing);
     await _wait(t);
-    _expectNeedsFull();
-    expect(source.planReads, reads, reason: 'no plan route is asked under the minimal installation');
-    source.install('demo', const {'kind': 'FULL'});
+    _expectNeedsHomeserver();
+    expect(source.planReads, reads, reason: 'no plan route is asked without the homeserver');
+    source.install('demo', const {'kind': 'READY'});
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
-    expect(find.byKey(const Key('plan-needs-full')), findsNothing);
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
     expect(source.planReads, greaterThan(reads), reason: 'the plan is read anew');
   });
 
-  // Harm: a refusal read while the board still named the full installation leaves the notice for good, so the plan
+  // Harm: a refusal read while the board still named the homeserver installed leaves the notice for good, so the plan
   // never shows again after the step was taken.
   testWidgets('a refusal the board does not back can be read again, and the plan then shows', (t) async {
-    final (source, board) = await _board(t, installation: const {'kind': 'FULL'});
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
     source.planReadError = _refusal;
     await _show(t, board);
-    _expectNeedsFull();
+    _expectNeedsHomeserver();
     source.planReadError = null;
     await t.tap(find.byKey(const Key('plan-read-again')));
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
-    expect(find.byKey(const Key('plan-needs-full')), findsNothing);
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
   });
 
-  // Harm: an old refusal keeps the notice after the board names the full installation again, while the plan is read.
-  testWidgets('a refusal is dropped once the board names the minimal installation and then the full one', (t) async {
-    final (source, board) = await _board(t, installation: const {'kind': 'FULL'});
+  // Harm: the board tells the installation only with its next change, so the person who installed the homeserver and
+  // comes back is told it is missing until something else changes on the board.
+  testWidgets('a board that still says missing is overruled by the person\'s own read', (t) async {
+    final (source, board) = await _board(t, installation: _missing);
     source.planReadError = _refusal;
     await _show(t, board);
-    _expectNeedsFull();
-    source.install('demo', _minimal);
+    await t.tap(find.byKey(const Key('plan-read-again')));
     await _wait(t);
-    _expectNeedsFull();
-    expect(find.byKey(const Key('plan-read-again')), findsNothing, reason: 'the board names the installation now');
+    expect(source.planReads, 1, reason: 'the person\'s read asks the planner');
+    _expectNeedsHomeserver();
+    // The planner has the homeserver now; no change of the board tells the view.
+    source.planReadError = null;
+    source.boards['demo'] = {
+      ...source.boards['demo']!,
+      'installation': const {'kind': 'READY'},
+    };
+    await t.tap(find.byKey(const Key('plan-read-again')));
+    await _wait(t);
+    expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
+  });
+
+  // Harm: a second press while the first read is still under way is lost, so the notice stays though the homeserver
+  // is there.
+  testWidgets('the person\'s read asked while one runs still asks the planner after it', (t) async {
+    final (source, board) = await _board(t, installation: _missing);
+    final gate = Completer<void>();
+    source
+      ..planReadError = _refusal
+      ..planGate = gate;
+    await _show(t, board);
+    await t.tap(find.byKey(const Key('plan-read-again')));
+    await _wait(t);
+    await t.tap(find.byKey(const Key('plan-read-again')));
+    await _wait(t);
+    expect(source.planReads, 1, reason: 'one read at a time');
+    source
+      ..planReadError = null
+      ..planGate = null
+      ..boards['demo'] = {
+        ...source.boards['demo']!,
+        'installation': const {'kind': 'READY'},
+      };
+    gate.complete();
+    await _wait(t);
+    expect(source.planReads, 2);
+    expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
+  });
+
+  // Harm: a plan from before the homeserver was taken away is drawn again as if it stood, once a later read fails for
+  // another reason.
+  testWidgets('a plan refused for the homeserver is not shown again when the planner is out of reach', (t) async {
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
+    await _show(t, board);
+    expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
+    source.planReadError = _refusal;
+    source.install('demo', const {'kind': 'UNREADABLE', 'reason': 'porelod did not answer'});
+    await _wait(t);
+    _expectNeedsHomeserver();
+    source
+      ..planReadError = null
+      ..planUnreachable = true;
+    await t.tap(find.byKey(const Key('plan-read-again')));
+    await _wait(t);
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
+    expect(find.byKey(const Key('plan-gantt')), findsNothing, reason: 'the plan from before is not drawn');
+  });
+
+  // Harm: an old refusal keeps the notice after the board names the homeserver again, while the plan is read.
+  testWidgets('a refusal is dropped once the board names the homeserver missing and then there', (t) async {
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
+    source.planReadError = _refusal;
+    await _show(t, board);
+    _expectNeedsHomeserver();
+    source.install('demo', _missing);
+    await _wait(t);
+    _expectNeedsHomeserver();
     source
       ..planReadError = null
       ..planGate = Completer<void>();
-    source.install('demo', const {'kind': 'FULL'});
+    source.install('demo', const {'kind': 'READY'});
     await _wait(t);
-    expect(find.byKey(const Key('plan-needs-full')), findsNothing, reason: 'the refusal is not shown while it reads');
+    expect(
+      find.byKey(const Key('plans-need-homeserver')),
+      findsNothing,
+      reason: 'the refusal is not shown while it reads',
+    );
     source.planGate!.complete();
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
   });
 
-  // Harm: a plan and its open step from before the minimal installation flash back when the full one returns.
-  testWidgets('a plan and its open step are dropped under the minimal installation, not shown again', (t) async {
-    final (source, board) = await _board(t, installation: const {'kind': 'FULL'});
+  // Harm: a plan and its open step from before the homeserver was missing flash back when it returns.
+  testWidgets('a plan and its open step are dropped without the homeserver, not shown again', (t) async {
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
     await _show(t, board);
     await _openFirstBar(t);
-    source.install('demo', _minimal);
+    source.install('demo', _missing);
     await _wait(t);
-    _expectNeedsFull();
+    _expectNeedsHomeserver();
     expect(find.byKey(const Key('plan-panel')), findsNothing);
     source.planGate = Completer<void>();
-    source.install('demo', const {'kind': 'FULL'});
+    source.install('demo', const {'kind': 'READY'});
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsNothing, reason: 'the old plan is not shown while it reads');
     expect(find.byKey(const Key('plan-panel')), findsNothing, reason: 'the old step is not shown while it reads');
-    expect(find.byKey(const Key('plan-needs-full')), findsNothing);
+    expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
     source.planGate!.complete();
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the plan read anew is drawn');
@@ -280,15 +330,15 @@ void main() {
   });
 
   // Harm: a view given another board keeps the first board's installation, so that board's plan is never read.
-  testWidgets('a view given another board reads its plan once that board names the full installation', (t) async {
-    final (_, first) = await _board(t, installation: const {'kind': 'FULL'});
+  testWidgets('a view given another board reads its plan once that board names the homeserver installed', (t) async {
+    final (_, first) = await _board(t, installation: const {'kind': 'READY'});
     await _show(t, first);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
-    final (other, second) = await _board(t, installation: _minimal);
+    final (other, second) = await _board(t, installation: _missing);
     await _show(t, second);
-    _expectNeedsFull();
+    _expectNeedsHomeserver();
     expect(other.planReads, 0);
-    other.install('demo', const {'kind': 'FULL'});
+    other.install('demo', const {'kind': 'READY'});
     await _wait(t);
     expect(other.planReads, 1, reason: 'the other board at the same revision names another installation');
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
@@ -297,7 +347,7 @@ void main() {
   // Harm: a view opened before the board's first answer asks the planner a plan route it refuses.
   testWidgets('a view opened before the board answers waits for the installation it names', (t) async {
     final source = MockPlanningSource()..boardGate = Completer<void>();
-    source.boards['demo'] = {...mockPlanningBoard(), 'installation': _minimal};
+    source.boards['demo'] = {...mockPlanningBoard(), 'installation': _missing};
     source.plans['demo'] = _plan();
     final board = PlanningBoard(source, 'demo');
     addTearDown(() async {
@@ -309,8 +359,8 @@ void main() {
     expect(source.planReads, 0);
     source.boardGate!.complete();
     await _wait(t);
-    expect(board.snapshot?.plansNeedFull, isTrue, reason: 'the board answered');
-    _expectNeedsFull();
+    expect(board.snapshot?.plansNeedHomeserver, isTrue, reason: 'the board answered');
+    _expectNeedsHomeserver();
     expect(source.planReads, 0);
   });
 
@@ -330,51 +380,51 @@ void main() {
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
   });
 
-  // Harm: a plan answered just before the minimal installation asks the planner for its events and durations.
-  testWidgets('a plan answered after the board named the minimal installation is dropped, its extras not asked', (
+  // Harm: a plan answered just before the homeserver is missing asks the planner for its events and durations.
+  testWidgets('a plan answered after the board named the homeserver missing is dropped, its extras not asked', (
     t,
   ) async {
-    final (source, board) = await _board(t, installation: const {'kind': 'FULL'});
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
     source.planGate = Completer<void>();
     await _show(t, board);
     expect(source.planReads, 1);
-    source.install('demo', _minimal);
+    source.install('demo', _missing);
     await _wait(t);
     source.planGate!.complete();
     await _wait(t);
-    _expectNeedsFull();
-    expect(source.planExtrasReads, 0, reason: 'neither events nor durations are asked under the minimal installation');
+    _expectNeedsHomeserver();
+    expect(source.planExtrasReads, 0, reason: 'neither events nor durations are asked without the homeserver');
   });
 
   group('the planner\'s installation as the screen reads it', () {
-    // Harm: the planner's own answer is misread, so the full installation hides the plan.
-    test('the served workflow and board name the full installation', () {
+    // Harm: the planner's own answer is misread, so an installed homeserver hides the plan.
+    test('the served workflow and board name the homeserver installed', () {
       for (final name in ['workflow.json', 'board-event.json']) {
         final json = jsonDecode(File('test/served/mock/$name').readAsStringSync()) as Map<String, dynamic>;
         final snapshot = PlanningSnapshot.from(json);
-        expect(snapshot.installation, const PlanInstallation.full(), reason: name);
-        expect(snapshot.plansNeedFull, isFalse, reason: name);
+        expect(snapshot.installation, const PlanInstallation.ready(), reason: name);
+        expect(snapshot.plansNeedHomeserver, isFalse, reason: name);
       }
     });
 
     // Harm: an older planner that names no installation hides every plan.
-    test('a board that names no installation or an unknown kind is read as the full one', () {
-      expect(PlanningSnapshot.from(const {'revision': 'r1'}).plansNeedFull, isFalse);
+    test('a board that names no installation or an unknown kind hides no plan', () {
+      expect(PlanningSnapshot.from(const {'revision': 'r1'}).plansNeedHomeserver, isFalse);
       expect(
         PlanningSnapshot.from(const {
           'revision': 'r1',
           'installation': {'kind': 'OTHER'},
-        }).plansNeedFull,
+        }).plansNeedHomeserver,
         isFalse,
       );
     });
 
     // Harm: a change of installation the stream sends as a delta is dropped, so the view keeps the old one.
-    test('a delta that names the minimal installation carries it into the board', () {
+    test('a delta that names the homeserver missing carries it into the board', () {
       final board = {
         ...mockPlanningBoard(),
         'revision': 'r1',
-        'installation': const {'kind': 'FULL'},
+        'installation': const {'kind': 'READY'},
       };
       final merged = PlanningJson.merged(board, 0, {
         'frame': 1,
@@ -385,32 +435,29 @@ void main() {
         'removedStories': const <Object?>[],
         'noStory': const <Object?>[],
         'removedIssues': const <Object?>[],
-        'installation': _minimal,
+        'installation': _missing,
       });
-      expect(
-        PlanningSnapshot.from(merged!).installation,
-        const PlanInstallation.minimal(step: _step, command: _command),
-      );
+      expect(PlanningSnapshot.from(merged!).installation, const PlanInstallation.homeserverMissing());
     });
 
-    // Harm: a kind the screen does not know keeps an earlier minimal installation, so the plan stays hidden; or a read
-    // that names none drops the minimal one, so the plan is asked for and refused.
-    test('a later read with an unknown kind names the full installation, and one without it keeps the earlier', () {
-      final minimal = PlanningSnapshot.from(const {'revision': 'r1', 'installation': _minimal});
+    // Harm: a kind the screen does not know keeps an earlier missing homeserver, so the plan stays hidden; or a read
+    // that names none drops the missing one, so the plan is asked for and refused.
+    test('a later read with an unknown kind names the homeserver installed, and one without it keeps the earlier', () {
+      final missing = PlanningSnapshot.from(const {'revision': 'r1', 'installation': _missing});
       final unknown = PlanningSnapshot.from(const {
         'revision': 'r2',
         'installation': {'kind': 'OTHER'},
       });
       final absent = PlanningSnapshot.from(const {'revision': 'r2'});
-      expect(PlanningSnapshot.keeping(unknown, minimal).installation, const PlanInstallation.full());
-      expect(PlanningSnapshot.fromParts(minimal, unknown).installation, const PlanInstallation.full());
-      expect(PlanningSnapshot.keeping(absent, minimal).installation, minimal.installation);
-      expect(PlanningSnapshot.fromParts(minimal, absent).installation, minimal.installation);
+      expect(PlanningSnapshot.keeping(unknown, missing).installation, const PlanInstallation.ready());
+      expect(PlanningSnapshot.fromParts(missing, unknown).installation, const PlanInstallation.ready());
+      expect(PlanningSnapshot.keeping(absent, missing).installation, missing.installation);
+      expect(PlanningSnapshot.fromParts(missing, absent).installation, missing.installation);
     });
 
-    // Harm: a delta that leaves the installation out drops the minimal one, so the plan is asked for and refused.
-    test('a delta that names no installation keeps the minimal one', () {
-      final board = {...mockPlanningBoard(), 'revision': 'r1', 'installation': _minimal};
+    // Harm: a delta that leaves the installation out drops the missing one, so the plan is asked for and refused.
+    test('a delta that names no installation keeps the missing one', () {
+      final board = {...mockPlanningBoard(), 'revision': 'r1', 'installation': _missing};
       final merged = PlanningJson.merged(board, 0, {
         'frame': 1,
         'after': 0,
@@ -421,19 +468,13 @@ void main() {
         'noStory': const <Object?>[],
         'removedIssues': const <Object?>[],
       });
-      expect(
-        PlanningSnapshot.from(merged!).installation,
-        const PlanInstallation.minimal(step: _step, command: _command),
-      );
+      expect(PlanningSnapshot.from(merged!).installation, const PlanInstallation.homeserverMissing());
     });
 
-    // Harm: a refusal of another name is taken for the installation, or the installation's refusal loses its step.
-    test('only a PlansNeedFullInstallation refusal names the minimal installation', () {
-      expect(
-        const PlanningRefusal('PlansNeedFullInstallation', {'step': _step, 'command': _command}).installation,
-        const PlanInstallation.minimal(step: _step, command: _command),
-      );
-      expect(const PlanningRefusal('NoPlan').installation, isNull);
+    // Harm: a refusal of another name hides the plans behind the homeserver's notice.
+    test('only a PlansNeedHomeserver refusal says the homeserver is missing', () {
+      expect(_refusal.plansNeedHomeserver, isTrue);
+      expect(const PlanningRefusal('NoPlan').plansNeedHomeserver, isFalse);
     });
   });
 }

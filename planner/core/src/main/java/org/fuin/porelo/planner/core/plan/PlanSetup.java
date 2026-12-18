@@ -42,7 +42,7 @@ public record PlanSetup(
     }
 
     /**
-     * A setup whose caller already requires a full installation.
+     * A setup whose caller already requires the Matrix homeserver.
      *
      * @param codec writes and reads the events and the plan's file
      * @param placements places the groups
@@ -60,7 +60,7 @@ public record PlanSetup(
             final Supplier<String> ids,
             final Consumer<String> told,
             final String host) {
-        this(codec, placements, makers, rules, ids, told, Installation.FULL, host);
+        this(codec, placements, makers, rules, ids, told, Installation.READY, host);
     }
 
     /**

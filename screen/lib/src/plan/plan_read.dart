@@ -61,7 +61,7 @@ abstract interface class PlanningPlan {
   Future<void> deleteDraft(String project, String plan, int seen);
 
   /// Every plan the planner of this machine keeps, of every project it plans here: running, drafted and ended, each
-  /// once with its figures. Under the minimal installation it is refused as `PlansNeedFullInstallation`.
+  /// once with its figures. Without the Matrix homeserver it is refused as `PlansNeedHomeserver`.
   Future<PlansList> readPlans();
 
   /// Releases the draft [plan] of [project], seen at its revision [seen], into a running plan of its own, and answers

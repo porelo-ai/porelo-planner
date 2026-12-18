@@ -2726,11 +2726,11 @@ paths:
         or were drafted, the oldest first; several plans of one project, two running among them, stand side by side. A
         deleted draft is left out.
         A project whose plans' files cannot be read answers WorkRecordUnavailable (503) for the whole list. The mock
-        mode answers five plans of its two open projects, its times counted from the read. Under the minimal
-        installation it answers PlansNeedFullInstallation (403), naming no project, and while the installation cannot
-        be read InstallationUnreadable (503), before anything is read; the mock mode answers as it always did. It is
-        offered to the person's MCP and never to a task: a task's call answers NotForAgents (403) before its signature
-        is judged, as its path names no project to hold the task's certificate to.
+        mode answers five plans of its two open projects, its times counted from the read. Without the Matrix homeserver
+        it answers PlansNeedHomeserver (403), naming no project, and while the installation cannot be read
+        InstallationUnreadable (503), before anything is read; the mock mode answers as it always did. It is offered to
+        the person's MCP and never to a task: a task's call answers NotForAgents (403) before its signature is judged,
+        as its path names no project to hold the task's certificate to.
       tags: [plan]
       responses:
         '200':
@@ -2742,7 +2742,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
@@ -2759,7 +2759,7 @@ paths:
         starts from the release of its draft and a Start on a story enters none, so several plans of one project may run
         at once; a plan is read, ended, renamed, previewed and given inputs under `/projects/{project}/plans/{plan}`. A
         project that never had a plan answers an empty list. A read never waits for a writer. The mock mode lists its
-        fixed plan. Under the minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as
+        fixed plan. Without the Matrix homeserver it answers PlansNeedHomeserver (403), a task's tool call as
         well, and while the installation cannot be read InstallationUnreadable (503), before its request is read; the
         mock mode answers as it always did.
       tags: [plan]
@@ -2775,7 +2775,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoSuchProject'
         '503':
@@ -2792,9 +2792,9 @@ paths:
         Its bounds are the work rules' `plan`, else the planner's defaults, as a plan started by a run takes them. The
         change is one DRAFT_CHANGED event of the person's; nothing runs, nothing is written on the board, and no store
         or tracker is asked beside the board as last read, on which the answer names the draft's open checks. An issue
-        named twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Under the minimal installation it answers PlansNeedFullInstallation (403) to the
-        person, and while the installation cannot be read InstallationUnreadable (503), before its request is read. The
-        mock mode keeps no draft and answers NoPlan (404).
+        named twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Without the Matrix
+        homeserver it answers PlansNeedHomeserver (403) to the person, and while the installation cannot be read
+        InstallationUnreadable (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       requestBody:
         required: true
@@ -2814,7 +2814,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '503':
@@ -2839,10 +2839,9 @@ paths:
         draft, and a Start on a story enters no plan and joins none. A read never waits for a recompute: it answers the
         plan as last computed. The plan names no person and no account: a maker is a kind, and a task is named by its role and its
         offer. A plan id of no form answers InvalidName (400), and one the project does not hold NoPlan (404). The mock
-        mode answers a fixed plan of agent lanes, its times counted from the read, under the id `mock-plan`. Under the
-        minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and while the
-        installation cannot be read InstallationUnreadable (503), before its request is read; the mock mode answers as
-        it always did.
+        mode answers a fixed plan of agent lanes, its times counted from the read, under the id `mock-plan`. Without the
+        Matrix homeserver it answers PlansNeedHomeserver (403), a task's tool call as well, and while the installation
+        cannot be read InstallationUnreadable (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       parameters:
         - name: placements
@@ -2864,7 +2863,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '503':
@@ -2883,8 +2882,8 @@ paths:
         reason that the person ended it. Tasks that run go on; groups not started stay not started and join a later plan
         only by the person. `seen` names the plan's revision the person saw; another revision is refused as PlanChanged
         (409). Answers the plan as it then stands. Answers NoPlan (404) for a plan the project does not hold or one that
-        no longer runs; the project's other plans stay as they are. Under the minimal installation it answers
-        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        no longer runs; the project's other plans stay as they are. Without the Matrix homeserver it answers
+        PlansNeedHomeserver (403) to the person, and while the installation cannot be read InstallationUnreadable
         (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       requestBody:
@@ -2905,7 +2904,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -2936,8 +2935,8 @@ paths:
         task's call whose offer the planner's record does not hold is given to no maker, and its moves are not told. A
         deputy's or an assistant's write that names no reason code is refused as ReasonMissing (400). Events name ids of
         runs, offers and saves only, nothing bound to an account. A `since` that is not one whole number from 1 on
-        answers InvalidName (400), and a plan the project does not hold NoPlan (404). Under the minimal installation it
-        answers PlansNeedFullInstallation (403), a task's tool call as well, and while the installation cannot be read
+        answers InvalidName (400), and a plan the project does not hold NoPlan (404). Without the Matrix homeserver it
+        answers PlansNeedHomeserver (403), a task's tool call as well, and while the installation cannot be read
         InstallationUnreadable (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       parameters:
@@ -2961,7 +2960,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '410':
@@ -2987,8 +2986,8 @@ paths:
         story's forecast ends one PLACED event of the planner's that names the INPUT_CHANGED event's revision in
         `movedBy`. Nothing is written on the board: the order is the plan's own, and the board's priorities stay.
         Answers the placements the inputs give, at the plan's revision after them. Answers NoPlan (404) for a plan the
-        project does not hold or one that no longer runs. Under the minimal installation it answers
-        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        project does not hold or one that no longer runs. Without the Matrix homeserver it answers
+        PlansNeedHomeserver (403) to the person, and while the installation cannot be read InstallationUnreadable
         (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       requestBody:
@@ -3009,7 +3008,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -3038,8 +3037,8 @@ paths:
         call. A story the board does not hold, an issue of the order that neither the plan nor the further story holds,
         one named twice, or sub-agents above 4 for a lane are refused as InvalidInput (400), a further story's id of no
         form as InvalidName (400), a body of another shape as InvalidSettings (400). Answers NoPlan (404) for a plan the
-        project does not hold or one that no longer runs. The mock mode answers its fixed plan, nothing moved. Under the
-        minimal installation it answers PlansNeedFullInstallation (403), a task's tool call as well, and while the
+        project does not hold or one that no longer runs. The mock mode answers its fixed plan, nothing moved. Without
+        the Matrix homeserver it answers PlansNeedHomeserver (403), a task's tool call as well, and while the
         installation cannot be read InstallationUnreadable (503), before its request is read; the mock mode answers as
         it always did.
       tags: [plan]
@@ -3069,7 +3068,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -3091,8 +3090,8 @@ paths:
         or an unpaired surrogate is refused as InvalidInput (400). The change is one PLAN_RENAMED event of the person's
         in the plan's log, its change naming the new name in `name`; it places nothing anew, writes nothing on the board
         and reaches no store or tracker. Answers the plan, without its placements, at its revision after the rename.
-        Answers NoPlan (404) for a plan the project does not hold or one that no longer runs. Under the minimal
-        installation it answers PlansNeedFullInstallation (403) to the person, and while the installation cannot be read
+        Answers NoPlan (404) for a plan the project does not hold or one that no longer runs. Without the Matrix
+        homeserver it answers PlansNeedHomeserver (403) to the person, and while the installation cannot be read
         InstallationUnreadable (503), before its request is read; the mock mode answers as it always did.
       tags: [plan]
       requestBody:
@@ -3113,7 +3112,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -3142,8 +3141,8 @@ paths:
         of any computer, or holds a text that is no plan's mark (HELD_BY_PLAN), each with what it names and how the
         person settles it. A draft is the person's choice in the making: nothing of it runs, and it is not to be acted
         on, by a task least of all, until the person releases it. Answers NoPlan (404) for a plan the project does not
-        hold, one that is no draft, and a deleted draft. Under the minimal installation it answers
-        PlansNeedFullInstallation (403), a task's tool call as well, and while the installation cannot be read
+        hold, one that is no draft, and a deleted draft. Without the Matrix homeserver it answers
+        PlansNeedHomeserver (403), a task's tool call as well, and while the installation cannot be read
         InstallationUnreadable (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       responses:
@@ -3158,7 +3157,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '503':
@@ -3174,7 +3173,7 @@ paths:
         rules; nothing runs and nothing is written on the board. Answers the draft with its open checks. An issue named
         twice, an id of no form, or more than 500 issues are refused as InvalidSettings (400). Answers NoPlan (404) for
         a plan the project does not hold, one that is no draft, and a deleted draft; a new draft is made by createDraft.
-        Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and while the
+        Without the Matrix homeserver it answers PlansNeedHomeserver (403) to the person, and while the
         installation cannot be read InstallationUnreadable (503), before its request is read. The mock mode keeps no
         draft and answers NoPlan (404).
       tags: [plan]
@@ -3196,7 +3195,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -3212,8 +3211,8 @@ paths:
         (409). The draft ends as one PLAN_ENDED event of the person's with the reason DRAFT_DELETED before it ever ran;
         its log is kept, and no plan path answers it after: getProjectPlans and listPlans leave it out, and every other
         path answers NoPlan (404). Nothing is written on the board. Answers NoPlan (404) for a plan the project does
-        not hold, one that is no draft, and a draft already deleted. Under the minimal installation it answers
-        PlansNeedFullInstallation (403) to the person, and while the installation cannot be read InstallationUnreadable
+        not hold, one that is no draft, and a draft already deleted. Without the Matrix homeserver it answers
+        PlansNeedHomeserver (403) to the person, and while the installation cannot be read InstallationUnreadable
         (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       parameters:
@@ -3233,7 +3232,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -3275,7 +3274,7 @@ paths:
         Busy (503) when the project stayed busy; Unreachable (504) when the tracker did not answer. Read the draft
         again and release anew. A release refused after its marks were written still tells the project's windows of
         the board it changed. Answers NoPlan (404) for a plan the project does not hold, one that is no draft, and a
-        deleted draft. Under the minimal installation it answers PlansNeedFullInstallation (403) to the person, and
+        deleted draft. Without the Matrix homeserver it answers PlansNeedHomeserver (403) to the person, and
         while the installation cannot be read InstallationUnreadable (503), before its request is read, changing
         nothing. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
@@ -3297,7 +3296,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/PlansNeedFullInstallation'
+          $ref: '#/components/responses/PlansNeedHomeserver'
         '404':
           $ref: '#/components/responses/NoPlan'
         '409':
@@ -4429,12 +4428,10 @@ components:
                   item: PL3
                   warnings:
                     - 'Plan line 1: Built at the request of a reviewer.'
-    PlansNeedFullInstallation:
+    PlansNeedHomeserver:
       description: >-
-        PlansNeedFullInstallation(project,step,command): this computer has the minimal installation, which makes no
-        plan; listPlans, which reads every project, names no project. `step` names the step to the full installation and
-        `command` its console command, both as Porelo's answer about the installation gives them, and the detail says
-        both; the planner writes neither and runs neither. A task's call of an operation only the person calls answers
+        PlansNeedHomeserver(project): the Matrix homeserver, which plans need, is not installed on this computer, or
+        not completely; listPlans, which reads every project, names no project. A task's call of an operation only the person calls answers
         NotForAgents instead, as that response says.
       content:
         application/problem+json:
@@ -4987,24 +4984,17 @@ components:
 
     Installation:
       description: >-
-        This computer's installation, the WSL distribution's own on Windows, as Porelo reads it. FULL makes plans;
-        MINIMAL runs a story's tasks one after the other with no plan, and names the step to the full installation
-        and its console command; UNREADABLE names why it cannot be read: the planner then makes no plan write and
-        the board still reads and moves. The mock mode answers FULL.
+        Whether this computer, the WSL distribution on Windows, has what plans need, as Porelo reads it. READY, the
+        Matrix homeserver is installed: the planner makes plans. HOMESERVER_MISSING, it is not installed, or not
+        completely: a story's tasks run one after the other with no plan, whatever else is installed. UNREADABLE
+        names why it cannot be read: the planner then makes no plan write and the board still reads and moves. The
+        mock mode answers READY.
       type: object
       required: [kind]
       properties:
         kind:
           type: string
-          enum: [FULL, MINIMAL, UNREADABLE]
-        step:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: string
-          description: Under MINIMAL, the step to the full installation, in Porelo's words.
-        command:
-          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
-          type: string
-          description: Under MINIMAL, the console command of that step, in Porelo's words; the planner never runs it.
+          enum: [READY, HOMESERVER_MISSING, UNREADABLE]
         reason:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -5095,7 +5085,7 @@ components:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
             This computer's installation, which decides whether the planner makes plans; a window that reads none
-            reads it as the full installation.
+            takes plans as available.
           allOf:
             - $ref: '#/components/schemas/Installation'
 
@@ -9073,12 +9063,6 @@ components:
               description: >-
                 For Busy, the time in UTC after which the planner sends itself a save the tracker turned away for its
                 rate limit; present only for such a save.
-            step:
-              type: string
-              description: For PlansNeedFullInstallation, the step to the full installation, in Porelo's words.
-            command:
-              type: string
-              description: For PlansNeedFullInstallation, that step's console command, in Porelo's words.
             reason:
               type: string
             issues:
