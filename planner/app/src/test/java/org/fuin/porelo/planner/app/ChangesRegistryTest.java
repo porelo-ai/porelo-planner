@@ -622,7 +622,12 @@ class ChangesRegistryTest {
         // Harm: a save answered with the read's failure instead of its own refusal or board, so
         // the window is offered no token, or told a written save failed and makes it again.
         projects.put("alpha", "one", null);
+        remote.put("one", "two");
         final Changes.Subscription one = registry.subscribe("alpha");
+        // The first poll has read, so only the save's own read meets the refusal below.
+        assertThat(one.next(Duration.ofSeconds(5)).map(board -> board.revision().value()))
+                .as("the first poll's board")
+                .contains("two");
         boardRefused = new StoreException.Unreachable("porelo-store", "timed out");
         registry.saved("alpha");
         assertThat(one.open()).as("the stream after a read that failed").isTrue();
