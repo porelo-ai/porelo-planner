@@ -26,6 +26,11 @@ const _narrow = 600.0;
 const planningHeldSavesExplanation =
     'Saves made on the board that GitHub did not accept. Nothing is lost: each waits here until you resend or drop it.';
 
+/// What the section says of itself while one of its saves may be written already.
+const planningHeldSavesOpenExplanation =
+    'Saves that need your decision, and saves the planner is still looking up on GitHub. Nothing is lost: each waits '
+    'here until it is saved, or until you resend or drop it.';
+
 /// Why the held saves could not be read, in at most three lines, until a read succeeds.
 class _HeldReadProblem extends StatelessWidget {
   const _HeldReadProblem({required this.project, required this.words});
@@ -119,7 +124,7 @@ class BoardHeldSavesView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Whose saves the notes speak of, as the area says while saves are held.
-                _HeldSavesHead(project: project, machine: machine, count: null, actions: const []),
+                _HeldSavesHead(project: project, machine: machine, saves: null, actions: const []),
                 if (readProblem != null) _HeldReadProblem(project: project, words: readProblem),
                 if (board.heldNotes.isNotEmpty) _HeldNotes(board: board),
               ],
@@ -128,10 +133,17 @@ class BoardHeldSavesView extends StatelessWidget {
         );
       }
       // A save the planner says would set an issue back is resent only one by one, by its own Resend anyway.
-      // A new item the tracker may already hold is resent only one by one, after its own question.
+      // A new item the tracker may already hold is resent only one by one, after its own question, and a save being
+      // looked up is sent by the planner itself where it is missing.
       final resendable = [
         for (final save in saves)
-          if (save.resendable && !save.savesUnreadable && !save.movesBack && !save.mayStand) save.id,
+          if (save.resendable &&
+              !save.savesUnreadable &&
+              !save.movesBack &&
+              !save.mayStand &&
+              !save.lookedUp &&
+              save.matches.isEmpty)
+            save.id,
       ];
       final droppable = [
         for (final save in saves)
@@ -149,7 +161,7 @@ class BoardHeldSavesView extends StatelessWidget {
               _HeldSavesHead(
                 project: project,
                 machine: machine,
-                count: saves.length,
+                saves: saves,
                 actions: [
                   if (resendable.isNotEmpty)
                     OutlinedButton(
@@ -216,7 +228,11 @@ class BoardHeldSavesView extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(count == 1 ? 'Drop the held save?' : 'Drop all $count held saves?'),
-        content: const Text('Nothing of them is written to GitHub; the board then shows GitHub\'s values again.'),
+        content: Text(
+          lines.any((line) => line.ending == 'UNKNOWN' || line.ending == 'HELD')
+              ? 'Nothing more of them is written to GitHub; what stands there already stays.'
+              : 'Nothing of them is written to GitHub; the board then shows GitHub\'s values again.',
+        ),
         actions: [
           TextButton(
             key: Key('held-saves-drop-all-cancel $project'),
@@ -237,21 +253,24 @@ class BoardHeldSavesView extends StatelessWidget {
     }
   }
 
-  /// Resends [save] once the person agrees, when it makes a new item the tracker may already hold; at once otherwise.
+  /// Resends [save] once the person agrees, when the tracker may already hold it; at once otherwise.
   Future<void> _resend(BuildContext context, HeldSave save) async {
-    if (save.mayStand) {
+    if (save.mayStand || save.lookedUp) {
       final id = save.id;
       final standing = [for (final command in save.commands) ?command.creates?.standing];
       final agreed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text(planningHeldResendQuestion),
+          title: Text(save.mayStand ? planningHeldResendQuestion : planningHeldResendLookedUpQuestion),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(planningHeldResendWarning, key: Key('held-save-resend-warning')),
+                Text(
+                  save.mayStand ? planningHeldResendWarning : planningHeldResendLookedUpWarning,
+                  key: const Key('held-save-resend-warning'),
+                ),
                 for (final item in standing)
                   Padding(
                     padding: const EdgeInsets.only(top: Space.small),
@@ -332,7 +351,7 @@ class BoardKeptHeldSavesView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _HeldSavesHead(project: project, machine: machine, count: saves.length, actions: const []),
+            _HeldSavesHead(project: project, machine: machine, saves: saves, actions: const []),
             BoardHeldSaveLines(saves: saves, project: project, machine: machine),
           ],
         ),
@@ -343,14 +362,14 @@ class BoardKeptHeldSavesView extends StatelessWidget {
 
 /// The section's head: its title and what it is, with [actions] at its top right, or under it when narrow.
 class _HeldSavesHead extends StatelessWidget {
-  const _HeldSavesHead({required this.project, required this.machine, required this.count, required this.actions});
+  const _HeldSavesHead({required this.project, required this.machine, required this.saves, required this.actions});
 
   final String project;
   final String? machine;
 
-  /// How many held saves the section shows, said in its title, since the window counts the section as one row; null
+  /// The held saves the section shows, counted in its title, since the window counts the section as one row; null
   /// where none is left and only notes or a failed read stand, which the title then counts not and explains not.
-  final int? count;
+  final List<HeldSave>? saves;
   final List<Widget> actions;
 
   @override
@@ -360,14 +379,16 @@ class _HeldSavesHead extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          planningHeldSavesTitle(project, machine, count: count),
+          planningHeldSavesTitle(project, machine, count: saves?.length),
           key: Key('held-saves-title $project'),
           style: theme.textTheme.titleMedium,
         ),
-        if (count != null) ...[
+        if (saves case final shown?) ...[
           const SizedBox(height: Space.tight),
           Text(
-            planningHeldSavesExplanation,
+            shown.any((save) => save.ending == 'UNKNOWN' || save.ending == 'HELD')
+                ? planningHeldSavesOpenExplanation
+                : planningHeldSavesExplanation,
             key: Key('held-saves-explanation $project'),
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
@@ -574,7 +595,7 @@ class BoardHeldSaveLine extends StatelessWidget {
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   if (issue != null) _issue(theme, issue),
-                  _chip(theme, 'held', 'Held', strong: true),
+                  _chip(theme, 'held', planningHeldSaveEnding(save), strong: !save.lookedUp),
                   _chip(theme, 'reason', planningHeldSaveReasonShort(save)),
                   _chip(theme, 'tries', planningHeldSaveTries(save)),
                 ],
@@ -686,7 +707,8 @@ class BoardHeldSaveLine extends StatelessWidget {
 
   /// The items the line would change, for the Details control's label.
   String _targets() {
-    final targets = {for (final command in save.commands) command.target};
+    final open = save.open.isEmpty ? save.commands : save.open;
+    final targets = {for (final command in open) command.target};
     return targets.isEmpty ? 'a held save' : planningShown(targets.join(', '), multiline: false);
   }
 
@@ -805,16 +827,25 @@ class BoardHeldSaveLine extends StatelessWidget {
             Text(planningHeldSaveWhere(save, project), key: Key('held-save-where $id'), style: quiet),
           if (save.commands.length > 1) ...[
             const SizedBox(height: Space.tight),
-            Text('Parts of this save', style: head),
-            for (final command in save.commands)
+            Text('Still to be saved', style: head),
+            for (final command in save.open)
               Text(planningHeldCommand(command), key: Key('held-save-command ${command.id}'), style: quiet),
+            if (save.commands.length - save.open.length case final written when written > 0)
+              Text(
+                '$written of its ${save.commands.length} parts ${written == 1 ? 'is' : 'are'} saved already.',
+                key: Key('held-save-written $id'),
+                style: quiet,
+              ),
           ],
         ]),
-        _block(theme, 'why', 'Why it is held', [
+        _block(theme, 'why', save.lookedUp ? 'How it stands' : 'Why it is held', [
           Text(
             save.reason.isEmpty ? 'The planner names no reason.' : planningShown(save.reason, multiline: false),
             key: Key('held-save-why $id'),
           ),
+          // The reason may name them itself; nothing is said twice.
+          if (save.matches.any((match) => !save.reason.contains(match)))
+            Text(planningHeldMatches(save), key: Key('held-save-matches $id')),
           if (answer != null) ...[
             const SizedBox(height: Space.tight),
             Container(
@@ -914,6 +945,10 @@ class BoardHeldSaveLine extends StatelessWidget {
     if (save.savesUnreadable) {
       return 'The planner\'s list of the saves in this line cannot be read, so it is neither resent nor dropped here.';
     }
+    if (save.lookedUp) {
+      return 'Nothing for now. The planner reads the board again to tell whether the save is written, and sends by '
+          'itself what is missing. It asks you only if it cannot tell.';
+    }
     if (!save.resendable && planningHeldSaveReasonShort(save) == 'Not allowed') {
       return 'The planner refused this save for what it would write, so sending it again cannot pass. Drop it: the '
           'board then shows GitHub\'s value again, and the change can be made anew.';
@@ -926,9 +961,17 @@ class BoardHeldSaveLine extends StatelessWidget {
       return 'The issue stands past this save, so sending it again would move the issue back. Drop it: the board '
           'then shows GitHub\'s value again. Resend anyway only if you want the issue back there.';
     }
+    if (save.matches.isNotEmpty) {
+      return 'Look on GitHub at the items named above. If one of them is this save\'s, drop the save; if none is, '
+          'resend it.';
+    }
     if (save.mayStand) {
       return 'Look on GitHub first whether the new item stands. If it does, drop the save; if it does not, resend '
           'it.';
+    }
+    if (save.ending == 'HELD') {
+      return 'Look on GitHub whether what is shown above stands already. If it does, drop the save; if it does not, '
+          'resend it.';
     }
     return 'Resend once GitHub answers again; the save is sent as it is shown above. Drop it if the change is no '
         'longer wanted: the board then shows GitHub\'s value again.';
@@ -1058,6 +1101,7 @@ String planningHeldSaveMovesBack(HeldChange change) => planningShown(
 /// The story or issue a held save is about: its first change's, else its first command's; null where it names none.
 String? planningHeldSaveIssue(HeldSave save) {
   if (save.changes.isNotEmpty) return save.changes.first.target;
+  if (save.open.isNotEmpty) return save.open.first.target;
   if (save.commands.isNotEmpty) return save.commands.first.target;
   return null;
 }
@@ -1086,9 +1130,26 @@ String _where(String target, List<String> names, String project) {
       : 'Moves $target on the board of project $project and sets its $others.';
 }
 
-/// Why a held save is held, in a few words for its chip: by the reason of its first command refused or held.
+/// How a held save stands, in a word or three for its chip.
+String planningHeldSaveEnding(HeldSave save) => switch (save.ending) {
+  'UNKNOWN' => 'Being looked up',
+  'REFUSED' => 'Refused',
+  _ => 'Held',
+};
+
+/// The items on the tracker that read like what a held save makes, in one sentence.
+String planningHeldMatches(HeldSave save) =>
+    planningShown('These read like it on GitHub: ${save.matches.join(', ')}', multiline: false);
+
+/// Why a held save is held, in a few words for its chip: by the kind of a failure nobody foresaw, else that it may be
+/// written, else by the reason of its first command refused or held.
 String planningHeldSaveReasonShort(HeldSave save) {
   final command = save.commands.where((each) => each.state == 'REFUSED' || each.state == 'HELD').firstOrNull;
+  if (command != null && command.failure.isNotEmpty) {
+    return planningShown('Failed: ${command.failure}', multiline: false);
+  }
+  if (save.lookedUp) return 'May be written';
+  if (save.matches.isNotEmpty) return 'Similar items found';
   return switch (command?.reason) {
     'Unreachable' => 'GitHub unreachable',
     'Changed' || 'StaleRevision' => 'Changed on GitHub',
@@ -1130,8 +1191,27 @@ String planningHeldTryLine(HeldSave save, int at, HeldTry tried, {DateTime? now}
     'HELD' => 'held',
     _ => 'not known',
   };
-  return planningShown('$time · $how · $result', multiline: false);
+  return planningShown('$time · $how · $result${_outcomes(tried)}', multiline: false);
 }
+
+/// How each command of a try over several ended, the items that ended alike together; empty for a try of one.
+String _outcomes(HeldTry tried) {
+  final by = <String, List<String>>{};
+  for (final outcome in tried.outcomes) {
+    (by[_endingWords(outcome.ending)] ??= []).add(outcome.target);
+  }
+  return [for (final MapEntry(:key, :value) in by.entries) ' · $key: ${value.join(', ')}'].join();
+}
+
+String _endingWords(String ending) => switch (ending) {
+  'SAVED' => 'saved',
+  'REFUSED' => 'refused',
+  'NOT_SENT' => 'not sent',
+  'UNKNOWN' => 'may be written',
+  'NEEDLESS' => 'not needed',
+  'HELD' => 'held',
+  _ => 'not known',
+};
 
 const _counted = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
@@ -1212,22 +1292,31 @@ const planningHeldResendWarning =
     'The tracker did not say whether the last try made it, so it may already stand; sending it again may make a '
     'second one.';
 
+/// The question before a save the planner is looking up is sent again.
+const planningHeldResendLookedUpQuestion = 'Send the save again?';
+
+/// Why the question is asked.
+const planningHeldResendLookedUpWarning =
+    'It may already be written. The planner is reading the board again to tell, and sends what is missing by itself.';
+
 /// The item that already stands under a held create's title.
 String planningHeldStanding(HeldStanding item) =>
     planningShown('Already standing under this title: ${item.id} ${item.title}', multiline: false);
 
 /// One command: its target, where it stands and why.
 String planningHeldCommand(HeldCommand command) {
-  final state = switch (command.state) {
-    'QUEUED' => 'waiting',
-    'DONE' => 'saved',
-    'REFUSED' => 'refused',
-    'HELD' => 'held',
-    _ => 'not known',
-  };
+  final state = command.ending.isNotEmpty
+      ? _endingWords(command.ending)
+      : switch (command.state) {
+          'QUEUED' => 'waiting',
+          'DONE' => 'saved',
+          'REFUSED' => 'refused',
+          'HELD' => 'held',
+          _ => 'not known',
+        };
   final reason = command.reason.isEmpty || command.reason == 'NONE'
       ? ''
-      : ' · ${command.reason}${command.subject.isEmpty ? '' : ': ${command.subject}'}';
+      : ' · ${command.failure.isEmpty ? command.reason : 'failed: ${command.failure}'}${command.subject.isEmpty ? '' : ': ${command.subject}'}';
   return planningShown('${command.target} · $state$reason', multiline: false);
 }
 
@@ -1255,7 +1344,9 @@ String planningHeldSaveDetails(HeldSave save, {required String project, String? 
   final lines = [
     planningHeldSavesTitle(project, machine),
     planningHeldSaveSource(save),
+    if (save.ending.isNotEmpty) 'Ending: ${planningHeldSaveEnding(save)}',
     if (save.reason.isNotEmpty) 'Why: ${save.reason}',
+    if (save.matches.isNotEmpty) planningHeldMatches(save),
     'Saves: ${save.savesUnreadable ? 'the list cannot be read' : save.saves.join(', ')}',
     for (final change in save.changes)
       'Change: ${change.target} ${change.field}: ${_read(change)} to ${change.saved ?? 'removed'}'
@@ -1264,7 +1355,7 @@ String planningHeldSaveDetails(HeldSave save, {required String project, String? 
     if (answer != null) 'Answer: ${planningHeldAnswer(answer)}',
     if (answer?.requestId case final id?) 'Request id: ${_oneLine(id)}',
     for (final tried in save.tries)
-      'Try: ${utc(tried.at)} · ${tried.result} · ${tried.reason}'
+      'Try: ${utc(tried.at)} · ${tried.result} · ${tried.reason}${_outcomes(tried)}'
           '${tried.answer == null ? '' : ' · ${planningHeldAnswer(tried.answer!)}'}',
     for (final command in save.commands) 'Command: ${planningHeldCommand(command)}',
     for (final command in save.commands)

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.planner.app.answers.HeldStanding;
+import org.fuin.porelo.planner.app.answers.SaveEnding;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandShown;
 import org.fuin.porelo.planner.store.Ids;
@@ -129,10 +130,24 @@ final class UnknownOutcomes {
          * resend may make that item twice.
          */
         UNTOLD(
-                "The tracker did not say whether the new item was made; sending it again may make a"
-                        + " second one.",
-                "The tracker did not say whether %s got the new item; sending it again may make a"
-                        + " second one."),
+                "The new item may have been made; the tracker did not say, and the planner is"
+                        + " reading the board again to tell. Sending it again now may make a second"
+                        + " one.",
+                "The new item may have been made in %s; the tracker did not say, and the planner is"
+                        + " reading the board again to tell. Sending it again now may make a second"
+                        + " one."),
+        /** It changes what stands, its one try ended untold, and no board has judged it yet. */
+        LOOKING(
+                "The save may have been written; the tracker did not say, and the planner is"
+                        + " reading the board again to tell.",
+                "The save to %s may have been written; the tracker did not say, and the planner is"
+                        + " reading the board again to tell."),
+        /** The board told it, and the planner keeps it written or sends what is missing. */
+        SETTLING(
+                "The save may have been written in part; the planner read the board again and"
+                        + " settles the save by itself.",
+                "The save to %s may have been written in part; the planner read the board again"
+                        + " and settles the save by itself."),
         /** The tracker's side looked it up to the end and cannot tell either. */
         LOOKED(
                 "The tracker was searched for the save and it is still not sure whether it was"
@@ -178,7 +193,8 @@ final class UnknownOutcomes {
      *     are not sent
      * @param versions for one to be sent again, the versions its own write left of the items the
      *     rest is judged on, so that write is no change to refuse the rest for
-     * @param matches what the tracker named as like the save, for {@link Cause#ALIKE}
+     * @param matches the items like what the save makes: those the tracker named, for {@link
+     *     Cause#ALIKE}, or those the board holds, for {@link Cause#TWICE}
      */
     record Judgment(
             Verdict verdict,
@@ -207,11 +223,12 @@ final class UnknownOutcomes {
         /** The words for the person, with the first of what the tracker named. */
         String words(final String subject) {
             final List<String> named =
-                    matches.stream()
-                            .map(HeldSaveLines::clean)
-                            .filter(each -> !each.isEmpty())
-                            .limit(MOST_NAMED)
-                            .toList();
+                    (cause == Cause.ALIKE ? matches : List.<String>of())
+                            .stream()
+                                    .map(HeldSaveLines::clean)
+                                    .filter(each -> !each.isEmpty())
+                                    .limit(MOST_NAMED)
+                                    .toList();
             return cause.words(subject)
                     + (named.isEmpty() ? "" : " It names " + String.join(", ", named) + ".");
         }
@@ -423,7 +440,7 @@ final class UnknownOutcomes {
             return Judgment.held(Cause.ALIKE, tried.matches());
         }
         final List<String> items = new ArrayList<>();
-        final List<Found> held = new ArrayList<>();
+        final List<Look> held = new ArrayList<>();
         final List<CommandOutbox.Told> stand = new ArrayList<>();
         final List<CommandOutbox.Told> unfinished = new ArrayList<>();
         final List<CommandOutbox.Told> missing = new ArrayList<>();
@@ -439,12 +456,19 @@ final class UnknownOutcomes {
                 }
                 case NONE -> missing.add(told);
                 case UNFINISHED -> unfinished.add(told);
-                default -> held.add(look.found());
+                default -> held.add(look);
             }
         }
         for (final Found worst : WORST) {
-            if (held.contains(worst)) {
-                return Judgment.held(cause(worst));
+            if (held.stream().anyMatch(look -> look.found() == worst)) {
+                return Judgment.held(
+                        cause(worst),
+                        held.stream()
+                                .filter(look -> look.found() == worst)
+                                .flatMap(look -> look.items().stream())
+                                .distinct()
+                                .limit(CommandOutbox.MOST_MATCHES)
+                                .toList());
             }
         }
         if (missing.isEmpty() && unfinished.isEmpty()) {
@@ -539,50 +563,157 @@ final class UnknownOutcomes {
     }
 
     /**
-     * The words for a held save the planner leaves to the person after judging it: one whose write
-     * the tracker did not tell twice, or one a board read past the tracker's lag cannot settle,
-     * each with its own cause; empty for any other, which keeps the words of its reason.
+     * How a held save stands.
+     *
+     * @param ending REFUSED when nothing of what is open was written, UNKNOWN while the planner
+     *     tells by itself whether it was, HELD when a person decides
+     * @param words the sentence for it, or empty where its reason's own words say why
+     * @param matches the items like what it makes, none where none is known
+     */
+    record Ended(SaveEnding ending, Optional<String> words, List<String> matches) {
+
+        /** Copies the matches. */
+        Ended {
+            matches = List.copyOf(matches);
+        }
+
+        static Ended of(final SaveEnding ending) {
+            return new Ended(ending, Optional.empty(), List.of());
+        }
+    }
+
+    /**
+     * How a group stands that is refused or held: one whose write the tracker did not tell is being
+     * looked up until a board read past the tracker's lag judged it, and is then left to the person
+     * when that board cannot settle it, or when it ended so twice, each with its own words.
      *
      * @param group the group
      * @param board the board shown beside it, or null where none is
      * @param readAt when that board's read began, or empty when its store tells no time
      * @param clock the clock the wait is measured by
      * @param wait the wait after an untold try
-     * @return the sentence
+     * @param looked what the planner's look for its commands showed, or empty before it looked
+     * @return how it stands
      */
-    static Optional<String> words(
+    static Ended ended(
             final CommandOutbox.Group group,
             final @Nullable Board board,
             final Optional<Instant> readAt,
             final Clock clock,
-            final Duration wait) {
-        if (!group.story().isEmpty() || group.earlier()) {
-            return Optional.empty();
+            final Duration wait,
+            final java.util.function.Function<CommandOutbox.Try, Optional<Map<String, Sought>>>
+                    looked) {
+        final Optional<CommandOutbox.Try> untold = judgeable(group);
+        if (untold.isEmpty()) {
+            return Ended.of(
+                    unwritten(group.commands(), group.tries())
+                            ? SaveEnding.REFUSED
+                            : SaveEnding.HELD);
         }
-        final Optional<CommandOutbox.Try> newest = newest(group);
-        if (newest.isEmpty() || !untold(newest.get())) {
-            return Optional.empty();
-        }
+        final CommandOutbox.Try tried = untold.get();
         final String subject = subject(group, board);
         if (untoldTries(group) > 1) {
-            return Optional.of(Cause.AGAIN.words(subject));
+            return new Ended(
+                    SaveEnding.HELD, Optional.of(Cause.AGAIN.words(subject)), tried.matches());
         }
-        if (board != null
-                && readAt.isPresent()
-                && HeldSaveLines.stopped(group)
-                && trusted(newest.get().at(), readAt.get(), clock, wait)) {
-            // A list of held saves asks the tracker nothing.
-            final Judgment judged = judge(group, board, readAt.get(), newest.get(), Map.of());
-            // A board that settles it, written or not, leaves the save its own reason until the
-            // settling or the resend takes it out of the list.
-            return judged.verdict() == Verdict.HELD
-                    ? Optional.of(judged.words(subject))
-                    : Optional.empty();
+        if (board != null && readAt.isPresent() && trusted(tried.at(), readAt.get(), clock, wait)) {
+            final Optional<Map<String, Sought>> looks = looked.apply(tried);
+            if (looks.isPresent()) {
+                final Judgment judged = judge(group, board, readAt.get(), tried, looks.get());
+                return judged.verdict() == Verdict.HELD
+                        ? new Ended(
+                                SaveEnding.HELD,
+                                Optional.of(judged.words(subject)),
+                                judged.matches())
+                        : new Ended(
+                                SaveEnding.UNKNOWN,
+                                Optional.of(Cause.SETTLING.words(subject)),
+                                List.of());
+            }
         }
         // Not judged yet: a create sent again now may make its item twice.
-        return group.commands().stream().anyMatch(told -> mayStand(group, told))
-                ? Optional.of(Cause.UNTOLD.words(subject))
-                : Optional.empty();
+        final Cause open =
+                group.commands().stream().anyMatch(told -> mayStand(group, told))
+                        ? Cause.UNTOLD
+                        : Cause.LOOKING;
+        return new Ended(SaveEnding.UNKNOWN, Optional.of(open.words(subject)), List.of());
+    }
+
+    /** Whether nothing that is open was written: refused first, and no try of it ended held. */
+    private static boolean unwritten(
+            final List<CommandOutbox.Told> commands, final List<CommandOutbox.Try> tries) {
+        return commands.stream()
+                        .map(CommandOutbox.Told::state)
+                        .filter(
+                                state ->
+                                        state == CommandOutbox.State.REFUSED
+                                                || state == CommandOutbox.State.HELD)
+                        .findFirst()
+                        .filter(state -> state == CommandOutbox.State.REFUSED)
+                        .isPresent()
+                && tries.stream()
+                        .noneMatch(
+                                tried ->
+                                        tried.result() == CommandOutbox.State.HELD
+                                                || tried.outcomes()
+                                                        .containsValue(CommandOutbox.State.HELD));
+    }
+
+    /**
+     * How one command of a refused or held group ended. One held that was surely never sent, as it
+     * fell with one before it, is not sent; where the tries do not tell which of several was sent,
+     * each is told as the save is, so none that may stand is told as not sent.
+     *
+     * @param told the command
+     * @param group its group
+     * @param save how the group stands
+     * @return the command's ending
+     */
+    static SaveEnding ending(
+            final CommandOutbox.Told told, final CommandOutbox.Group group, final SaveEnding save) {
+        return switch (told.state()) {
+            case DONE -> SaveEnding.SAVED;
+            case QUEUED, IN_FLIGHT -> SaveEnding.NOT_SENT;
+            case REFUSED -> SaveEnding.REFUSED;
+            case HELD ->
+                    !sent(told, group)
+                            ? SaveEnding.NOT_SENT
+                            : save == SaveEnding.REFUSED ? SaveEnding.HELD : save;
+        };
+    }
+
+    private static boolean sent(final CommandOutbox.Told told, final CommandOutbox.Group group) {
+        final java.util.Set<String> named = new java.util.HashSet<>();
+        long single = 0;
+        for (final CommandOutbox.Try tried : group.tries()) {
+            named.addAll(tried.outcomes().keySet());
+            if (tried.outcomes().get(told.id()) == CommandOutbox.State.HELD) {
+                return true;
+            }
+            if (tried.outcomes().isEmpty() && tried.result() == CommandOutbox.State.HELD) {
+                single++;
+            }
+        }
+        final List<CommandOutbox.Told> stopped =
+                group.commands().stream()
+                        .filter(
+                                each ->
+                                        each.state() == CommandOutbox.State.HELD
+                                                || each.state() == CommandOutbox.State.REFUSED)
+                        .toList();
+        final boolean first = stopped.getFirst().id().equals(told.id());
+        if (group.tries().isEmpty()) {
+            return first;
+        }
+        if (single == 0) {
+            return false;
+        }
+        // One try is the first stopped command's, unless that one was refused or is named by a try
+        // of several: then it is not known whose it is.
+        final boolean ofFirst =
+                stopped.getFirst().state() == CommandOutbox.State.HELD
+                        && !named.contains(stopped.getFirst().id());
+        return single > 1 || !ofFirst || first;
     }
 
     /**
@@ -771,7 +902,12 @@ final class UnknownOutcomes {
     private static Look all(final List<Look> looks) {
         for (final Found worst : WORST) {
             if (looks.stream().anyMatch(look -> look.found() == worst)) {
-                return Look.of(worst);
+                return new Look(
+                        worst,
+                        looks.stream()
+                                .filter(look -> look.found() == worst)
+                                .flatMap(look -> look.items().stream())
+                                .toList());
             }
         }
         if (looks.stream().allMatch(look -> look.found() == Found.ONE)) {
@@ -893,7 +1029,7 @@ final class UnknownOutcomes {
         return switch (after.size()) {
             case 0 -> Look.of(before ? Found.OLDER : Found.NONE);
             case 1 -> new Look(Found.ONE, after);
-            default -> Look.of(Found.MANY);
+            default -> new Look(Found.MANY, after);
         };
     }
 

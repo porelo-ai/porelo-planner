@@ -178,9 +178,13 @@ void main() {
       reason: 'each target with its state and reason',
     );
     expect(
-      tester.widget<Text>(find.byKey(const Key('held-save-command $_window/0'))).data,
-      'I1 · saved',
-      reason: 'a command written already, without a reason',
+      find.byKey(const Key('held-save-command $_window/0')),
+      findsNothing,
+      reason: 'a command written already is not still to be saved',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-written $_window'))).data,
+      '1 of its 2 parts is saved already.',
     );
     expect(
       find.text('Kept from git@example.org:a/old.git on planning; it is never written here.'),
@@ -340,6 +344,79 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('held-save-details $_window')), findsNothing, reason: 'closed again');
     expect(source.resent, isEmpty);
+  });
+
+  // Harm: the person cannot tell which of two items is the save's, so it is made a third time or the wrong one is kept.
+  testWidgets('a save two items read like names both and says what to do', (tester) async {
+    final held = {
+      ..._held().first,
+      'ending': 'HELD',
+      'matches': ['example-lib#31', 'example-lib#32'],
+    };
+    final copied = _copies(tester);
+    await _shown(tester, [held]);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+
+    String text(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+    expect(text('held-save-matches $_window'), 'These read like it on GitHub: example-lib#31, example-lib#32');
+    expect(text('held-save-help $_window'), contains('drop the save'));
+    await tester.tap(find.byKey(const Key('held-save-copy $_window')));
+    await settle(tester);
+    expect(copied.last, contains('example-lib#31, example-lib#32'));
+  });
+
+  // Harm: one broken call over several items reads as if every one of them failed, or as several tries.
+  testWidgets('one try over several commands names how each ended', (tester) async {
+    final held = {
+      ..._held().first,
+      'ending': 'UNKNOWN',
+      'tries': [
+        {
+          'at': '2026-05-06T07:00:00Z',
+          'result': 'HELD',
+          'reason': 'The server could not be reached.',
+          'outcomes': [
+            {'command': '$_window/0', 'target': 'I1', 'ending': 'SAVED'},
+            {'command': '$_window/1', 'target': 'I2', 'ending': 'UNKNOWN'},
+            {'command': '$_window/2', 'target': 'I3', 'ending': 'UNKNOWN'},
+          ],
+        },
+      ],
+    };
+    await _shown(tester, [held]);
+    expect(find.text('1 try'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+    expect(
+      tester.widget<SelectableText>(find.byKey(const Key('held-save-try $_window 0'))).data,
+      endsWith(' · held · saved: I1 · may be written: I2, I3'),
+    );
+  });
+
+  // Harm: a fault of the planner's own reads as a rule that forbids the change, so nobody looks into it.
+  testWidgets('a save that failed unexpectedly shows the kind of the failure on its card', (tester) async {
+    final held = {
+      ..._held().first,
+      'ending': 'HELD',
+      'commands': [
+        {
+          'id': '$_window/0',
+          'kind': 'WRITE',
+          'target': 'I2',
+          'state': 'HELD',
+          'reason': 'NotOffered',
+          'ending': 'HELD',
+          'failure': 'IllegalStateException',
+          'subject': '',
+        },
+      ],
+    };
+    await _shown(tester, [held]);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('held-save-chip $_window reason'))).data,
+      'Failed: IllegalStateException',
+    );
   });
 
   // Harm: a folded line that hides how many saves and tries it holds, resends each save, or closes under the person
@@ -728,7 +805,7 @@ void main() {
   testWidgets('the Details control names its targets and whether it is open', (tester) async {
     final semantics = tester.ensureSemantics();
     await _shown(tester, _held());
-    final details = find.bySemanticsLabel(RegExp('^Details of I1, I2'));
+    final details = find.bySemanticsLabel(RegExp('^Details of I2'));
 
     expect(tester.getSemantics(details), isSemantics(hasExpandedState: true, isExpanded: false));
     await tester.tap(find.byKey(const Key('held-save-open $_window')));

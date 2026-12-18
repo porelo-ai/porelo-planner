@@ -783,12 +783,20 @@ class MockModeTest {
         final java.util.Map<String, JsonNode> byId = new java.util.HashMap<>();
         saves.forEach(each -> byId.put(each.path("id").asString(), each));
         assertThat(byId.keySet())
-                .as("the folded line and the review's three")
+                .as("the folded line and the review's five")
                 .containsExactlyInAnyOrder(
                         MockHeldSaves.SAVE,
                         MockHeldSaves.LONG,
                         MockHeldSaves.CONTENT,
-                        MockHeldSaves.BACK);
+                        MockHeldSaves.BACK,
+                        MockHeldSaves.LOOKED,
+                        MockHeldSaves.ALIKE);
+        assertThat(byId.get(MockHeldSaves.LOOKED).path("ending").asString())
+                .as("a lost answer is being looked up")
+                .isEqualTo("UNKNOWN");
+        assertThat(byId.get(MockHeldSaves.ALIKE).path("matches").size())
+                .as("both items that read like it")
+                .isEqualTo(2);
         assertThat(
                         byId.get(MockHeldSaves.BACK)
                                 .path("changes")
@@ -820,7 +828,7 @@ class MockModeTest {
                                 .statusCode())
                 .as("its resend refused")
                 .isEqualTo(422);
-        assertThat(heldSaves("review").size()).as("all four still held").isEqualTo(4);
+        assertThat(heldSaves("review").size()).as("all six still held").isEqualTo(6);
     }
 
     /** The held saves of a project, as its own read answers them. */

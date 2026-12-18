@@ -224,10 +224,11 @@ paths:
           in: query
           required: false
           description: >-
-            Also three saves to look at the held saves by: one whose details are a long table, the blockers of eight
+            Also five saves to look at the held saves by: one whose details are a long table, the blockers of eight
             issues refused as changed on the forge, a text refused as not savable for its own words, which can only
-            be dropped, and one that would move an issue in Review back to Implementing, its state change told with
-            `movesBack`, beside a priority not written yet.
+            be dropped, one that would move an issue in Review back to Implementing, its state change told with
+            `movesBack`, beside a priority not written yet, a move whose answer was lost, told as UNKNOWN, and a new
+            issue two items read like, told as HELD with its `matches`.
           schema:
             type: boolean
             default: false
@@ -2019,7 +2020,8 @@ paths:
       description: >-
         Every save the project's outbox keeps refused or held for the person, the groups written to this
         project's repository and branch first, in the order they were taken, then those kept from another
-        source; empty when nothing is held, and on a store whose saves go through no outbox. A group stays here
+        source; empty when nothing is held, and on a store whose saves go through no outbox. An agent's save refused
+        is not among them: `GET /projects/{project}/saves/{save}` tells its caller. A group stays here
         until it is resent and written whole, or dropped. A window's group also leaves on its own, dropped by the
         planner as it tells a board read after the group's newest try, when every change its commands not yet
         written make is a state, worker, priority, size or estimate that board already holds, or an issue's
@@ -2116,9 +2118,11 @@ paths:
         Answers a save's state by the save id a queued move's answer named, or by the `requestKey` its caller gave it; an
         id wins over a key of the same form: QUEUED while it waits in the project's
         queue, SAVING while it is being written or a part of it is written and the rest waits for the tracker, SAVED with
-        the revision it left once it is written whole, or HELD with the reason, in the words
-        `GET /projects/{project}/saves` carries, once it was refused or held. One whose caller was told its refusal is
-        not among the held saves of `GET /projects/{project}/saves`: nothing of it waits for a decision.
+        the revision it left once it is written whole, or HELD with the reason once it was refused or held. With HELD,
+        `ending` says what comes next. After REFUSED nothing of what was refused was written, and of an agent's save no
+        person is asked: its caller reads the board, corrects the save and sends what is missing anew, with a new
+        `requestKey`. UNKNOWN may have been written and HELD waits for a person: its caller sends neither again. HELD
+        without `ending` is a save stopped on its call that may stand in part: its caller reads the board first.
         It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
         save is kept to be read, the newest 1000 of the project. For a save it does not hold the answer says which it
         is: NeverTaken (404), it surely never came and may be sent; NoLongerKept (410), it was taken and has left;
@@ -5096,7 +5100,9 @@ components:
       description: >-
         The caller's own key of this save, drawn once for it, such as a random UUID. The same key with the same
         content answers as the first call did and makes nothing new, also after the planner restarted; a repeat while
-        the first call still runs waits for it. The same key with other content, or from another caller, is refused
+        the first call still runs waits for it. So a save that was queued and then refused needs a new key to be sent
+        anew: its old key answers that it was queued, and sends nothing. A call itself refused with nothing written
+        frees its key. The same key with other content, or from another caller, is refused
         as RequestKeyReused and writes nothing; `confirm` is content. So is a key whose save is no longer kept: the
         board is read before anything is sent again. `GET /projects/{project}/saves/{save}` takes the key in place of the save's id. The key stays with the planner and is written into no issue. The newest 1000
         ended saves of a project are kept; in a project without an adapter they are kept only until the planner stops.
@@ -5780,6 +5786,26 @@ components:
           description: >-
             Why the save is held, in one plain sentence of the planner's fixed words for the reason of its first
             command refused or held, naming what the reason is about where there is something.
+        ending:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/SaveEnding'
+          description: >-
+            How the save stands: REFUSED when nothing of what is listed was written; UNKNOWN when it may have been
+            written and the planner reads the board again by itself to tell, so a person need not decide yet; HELD when
+            a person has to decide. Absent from a planner that does not tell it; `reason` says the same in words.
+        matches:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: >-
+            The items on the tracker that read like what the save makes, by their references, where the planner cannot
+            tell whether one of them is the save's own; absent when it names none.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
         changes:
           type: array
           maxItems: 2000
@@ -5838,7 +5864,9 @@ components:
           type: array
           minItems: 1
           maxItems: 200
-          description: Every command of the group in its order, those already written included.
+          description: >-
+            Every command of the group in its order, those already written included, each with its own `state` and
+            `ending`; what is still to be saved are those not DONE.
           items:
             $ref: '#/components/schemas/HeldCommand'
 
@@ -5918,6 +5946,43 @@ components:
           allOf:
             - $ref: '#/components/schemas/HeldAnswer'
           description: The forge's answer to the try; absent when it gave none.
+        outcomes:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: >-
+            How each command of the try ended, for one call over several commands that failed whole; absent for a try
+            of one command.
+          items:
+            $ref: '#/components/schemas/HeldOutcome'
+
+    HeldOutcome:
+      description: How one command of a try over several ended.
+      type: object
+      required: [command, target, ending]
+      properties:
+        command:
+          description: The command's id, as its save's `commands` names it.
+          type: string
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{1,3}$'
+        target:
+          description: What the command writes, as a command's `target` names it.
+          type: string
+          maxLength: 256
+        ending:
+          $ref: '#/components/schemas/SaveEnding'
+
+    SaveEnding:
+      description: >-
+        How a save or a command of it ended, by one name everywhere. SAVED stands at the tracker. REFUSED was refused
+        before it wrote anything. NOT_SENT was not sent: it waits for the commands before it, or for the tracker, and is
+        sent by the planner, or with the save it waits in. UNKNOWN may have been written: the tracker did not say, and
+        the planner reads the board again to tell, so it is never told as not saved. NEEDLESS wrote nothing, since the
+        board shows it already or a later change replaced it. HELD waits for a person to decide. A reader treats a name
+        it does not know as none.
+      type: string
+      enum: [SAVED, REFUSED, NOT_SENT, UNKNOWN, NEEDLESS, HELD]
 
     HeldAnswer:
       description: >-
@@ -5984,6 +6049,21 @@ components:
           description: >-
             Why the command is refused or held, as the store's refusal of that name; NotOffered for a failure that
             is none of them, NONE for a command queued or done.
+        ending:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/SaveEnding'
+          description: >-
+            How the command itself ended: SAVED for one DONE; UNKNOWN for one that may have been written and is being
+            looked up; NOT_SENT for one never sent, as behind another; REFUSED or HELD otherwise.
+        failure:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            The kind of a failure the planner did not foresee, by its class alone, absent for any other
+            reason; its words stand in the planner's log with the save's id.
+          type: string
+          minLength: 1
+          maxLength: 128
         subject:
           type: string
           maxLength: 256
@@ -6359,7 +6439,7 @@ components:
       description: >-
         Where a queued save stands: QUEUED while it waits whole, SAVING while it is being written or a part of it is
         written and the rest waits, SAVED once written whole with the revision it left, and a note when the planner
-        itself ended it, HELD once it was refused or held for the person, with the reason.
+        itself ended it, HELD once it was refused or held, with the reason.
       type: object
       required: [id, state, items]
       properties:
@@ -6368,6 +6448,18 @@ components:
         state:
           type: string
           enum: [QUEUED, SAVING, SAVED, HELD]
+        ending:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          allOf:
+            - $ref: '#/components/schemas/SaveEnding'
+          description: >-
+            How the save ended or why it waits: SAVED or NEEDLESS with the state SAVED; REFUSED, UNKNOWN or HELD with
+            the state HELD; NOT_SENT while it waits for the tracker. After REFUSED nothing of what was refused was
+            written, and of an agent's save no person is asked: its caller reads the board, corrects the save and
+            sends what is missing anew with a new `requestKey`, since the old key answers as the first call did.
+            UNKNOWN may have been written and the planner looks it up, so it is read again later; HELD waits for a
+            person. Its caller sends neither again. Absent while it waits for its
+            turn or is written, and for a save stopped part way on its call that may stand further than `items` names.
         revision:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: The revision the save left; present exactly when SAVED.
@@ -6378,7 +6470,8 @@ components:
           type: string
           maxLength: 512
           description: >-
-            Why the save is held, in the words `GET /projects/{project}/saves` carries for it; present exactly when HELD.
+            Why the save was refused or is held, in one plain sentence of the planner's fixed words; present exactly
+            when HELD.
         note:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -6392,7 +6485,8 @@ components:
           type: array
           description: >-
             The items the save writes, each once, in the order of its commands, a story whose priority it raised included;
-            of a save stopped part way on its call, those of which a write stands.
+            of a save stopped part way on its call, those of which a write stands; of one that ended REFUSED and left the
+            queue, the same where a part stands, and every item it would have written where none does.
           items:
             type: string
     PendingSave:

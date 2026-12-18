@@ -357,8 +357,9 @@ Each command of a save ends on its own, and the outbox keeps how, whoever made t
 
 - **Saved**: it stands at the tracker.
 - **Refused**: nothing of it was written and its caller is told the reason. It leaves the saves that wait, and what it
-  would have written can be read by its id for as long as the outbox keeps ended saves. Only a refusal nobody waits
-  for, as a queued save's, is held for the person.
+  would have written can be read by its id for as long as the outbox keeps ended saves. A queued
+  save of a window that is refused is held for the person; one a task queued is not, and the task reads the refusal
+  by the save's id.
 - **Not sent**: the tracker limited its calls, or the project stayed busy. It keeps its place over a restart and is
   sent again by the planner once the tracker's own wait has passed, a day at the longest, and only what is missing of
   it.

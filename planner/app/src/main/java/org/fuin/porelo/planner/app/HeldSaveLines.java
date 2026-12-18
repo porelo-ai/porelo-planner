@@ -12,8 +12,10 @@ import org.fuin.porelo.planner.app.answers.HeldAnswer;
 import org.fuin.porelo.planner.app.answers.HeldChange;
 import org.fuin.porelo.planner.app.answers.HeldCommand;
 import org.fuin.porelo.planner.app.answers.HeldCreate;
+import org.fuin.porelo.planner.app.answers.HeldOutcome;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.app.answers.HeldTry;
+import org.fuin.porelo.planner.app.answers.SaveEnding;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Writes;
@@ -241,19 +243,35 @@ final class HeldSaveLines {
             if (saves.size() == 1) {
                 return newest;
             }
-            final List<CommandOutbox.Try> kept =
+            final List<Map.Entry<CommandOutbox.Group, CommandOutbox.Try>> kept =
                     groups.stream()
-                            .flatMap(group -> group.tries().stream())
-                            .sorted(java.util.Comparator.comparing(CommandOutbox.Try::at))
+                            .flatMap(
+                                    group ->
+                                            group.tries().stream()
+                                                    .map(tried -> Map.entry(group, tried)))
+                            .sorted(
+                                    java.util.Comparator.comparing(
+                                            (Map.Entry<CommandOutbox.Group, CommandOutbox.Try>
+                                                            each) -> each.getValue().at()))
                             .toList();
             final List<HeldTry> tries =
                     kept.subList(Math.max(0, kept.size() - MOST_TRIES), kept.size()).stream()
-                            .map(HeldSaveLines::tried)
+                            .map(each -> tried(each.getValue(), each.getKey()))
                             .toList();
+            // One folded in that may be written is never hidden by a newer one that is not.
+            final HeldSave stands =
+                    newest.ending() != SaveEnding.REFUSED
+                            ? newest
+                            : saves.stream()
+                                    .filter(each -> each.ending() == SaveEnding.UNKNOWN)
+                                    .reduce((older, newer) -> newer)
+                                    .orElse(newest);
             return new HeldSave(
                     newest.id(),
                     saves.stream().map(HeldSave::id).toList(),
-                    newest.reason(),
+                    stands.reason(),
+                    stands.ending(),
+                    stands.matches(),
                     newest.changes(),
                     tries.isEmpty() ? null : tries.getLast().answer(),
                     tries,
@@ -429,9 +447,10 @@ final class HeldSaveLines {
             unshown(logged, project, group, "its source cannot be told as the board describes");
             return Optional.empty();
         }
+        final Stands stands = stands(saves, group, board, readAt);
         final List<HeldCommand> commands = new ArrayList<>();
         for (final CommandOutbox.Told told : group.commands()) {
-            final Optional<HeldCommand> command = command(told, group, board);
+            final Optional<HeldCommand> command = command(told, group, board, stands.ending());
             if (command.isEmpty()) {
                 unshown(
                         logged,
@@ -467,29 +486,10 @@ final class HeldSaveLines {
                     "what it would change cannot be told as the board describes");
             return Optional.empty();
         }
-        final CommandOutbox.Told stopped =
-                group.commands().stream()
-                        .filter(t -> STOPPED.contains(t.state()))
-                        .findFirst()
-                        .orElseThrow();
-        final @Nullable SaveFailure why = stopped.why();
-        // A save whose untold write the planner leaves to the person says why it does.
-        final String reason =
-                UnknownOutcomes.words(
-                                group,
-                                board,
-                                group.earlier() ? Optional.empty() : readAt,
-                                saves.clock(),
-                                saves.untoldWait())
-                        .orElseGet(
-                                () ->
-                                        why == null
-                                                ? HeldReasons.of("", "")
-                                                : HeldReasons.of(why.name(), clean(why.subject())));
         final List<CommandOutbox.Try> kept = group.tries();
         final List<HeldTry> tries =
                 kept.subList(Math.max(0, kept.size() - MOST_TRIES), kept.size()).stream()
-                        .map(HeldSaveLines::tried)
+                        .map(each -> tried(each, group))
                         .toList();
         final @Nullable HeldAnswer answer = tries.isEmpty() ? null : tries.getLast().answer();
         final boolean run = !group.story().isEmpty();
@@ -501,7 +501,9 @@ final class HeldSaveLines {
                 new HeldSave(
                         group.id(),
                         List.of(group.id()),
-                        reason,
+                        stands.reason(),
+                        stands.ending(),
+                        stands.matches().isEmpty() ? null : stands.matches(),
                         changes,
                         answer,
                         tries,
@@ -514,20 +516,100 @@ final class HeldSaveLines {
     }
 
     /** A try as the board tells it: the outbox keeps only sound ones, so each fits the board. */
-    private static HeldTry tried(final CommandOutbox.Try kept) {
+    private static HeldTry tried(final CommandOutbox.Try kept, final CommandOutbox.Group group) {
         final CommandOutbox.Answer answer = kept.answer();
         return new HeldTry(
                 kept.at().toString(),
                 kept.result() == CommandOutbox.State.REFUSED
                         ? HeldTry.ResultEnum.REFUSED
                         : HeldTry.ResultEnum.HELD,
-                HeldReasons.of(kept.why().name(), clean(kept.why().subject())),
+                HeldReasons.of(kept.why().name(), clean(kept.why().subject()), kept.why().thrown()),
                 answer.equals(CommandOutbox.Answer.NONE)
                         ? null
                         : new HeldAnswer(
                                 answer.status(),
                                 answer.text(),
-                                answer.requestId().isEmpty() ? null : answer.requestId()));
+                                answer.requestId().isEmpty() ? null : answer.requestId()),
+                outcomes(kept, group));
+    }
+
+    /** How each command of one try over several ended; null for a try of one. */
+    private static @Nullable List<HeldOutcome> outcomes(
+            final CommandOutbox.Try kept, final CommandOutbox.Group group) {
+        final List<HeldOutcome> outcomes = new ArrayList<>();
+        for (final CommandOutbox.Told told : group.commands()) {
+            final CommandOutbox.@Nullable State state = kept.outcomes().get(told.id());
+            if (state != null) {
+                outcomes.add(
+                        new HeldOutcome(
+                                told.id(),
+                                makes(told.kind()) ? named(told.target()) : told.target(),
+                                switch (state) {
+                                    case DONE -> SaveEnding.SAVED;
+                                    case REFUSED -> SaveEnding.REFUSED;
+                                    case HELD ->
+                                            kept.untold() ? SaveEnding.UNKNOWN : SaveEnding.HELD;
+                                    case QUEUED, IN_FLIGHT -> SaveEnding.NOT_SENT;
+                                }));
+            }
+        }
+        return outcomes.isEmpty() ? null : List.copyOf(outcomes);
+    }
+
+    /**
+     * How a refused or held group stands, in the words told everywhere.
+     *
+     * @param ending its ending
+     * @param reason why, in one sentence
+     * @param matches the items like what it makes; empty where none is known
+     */
+    record Stands(SaveEnding ending, String reason, List<String> matches) {}
+
+    /**
+     * Tells how a refused or held group stands, asking the tracker nothing.
+     *
+     * @param saves the project's held saves
+     * @param group the group
+     * @param board the board shown beside it, or null where none is
+     * @param readAt when that board was read, or empty when its store tells no time
+     * @return how it stands
+     */
+    static Stands stands(
+            final HeldSaves saves,
+            final CommandOutbox.Group group,
+            final @Nullable Board board,
+            final Optional<java.time.Instant> readAt) {
+        final CommandOutbox.Told stopped =
+                group.commands().stream()
+                        .filter(t -> STOPPED.contains(t.state()))
+                        .findFirst()
+                        .orElseThrow();
+        final @Nullable SaveFailure why = stopped.why();
+        final UnknownOutcomes.Ended ended =
+                UnknownOutcomes.ended(
+                        group,
+                        board,
+                        readAt,
+                        saves.clock(),
+                        saves.untoldWait(),
+                        tried -> saves.looked(group, tried));
+        return new Stands(
+                ended.ending(),
+                ended.words()
+                        .orElseGet(
+                                () ->
+                                        why == null
+                                                ? HeldReasons.of("", "")
+                                                : HeldReasons.of(
+                                                        why.name(),
+                                                        clean(why.subject()),
+                                                        stopped.thrown())),
+                ended.matches().stream()
+                        .map(HeldSaveLines::clean)
+                        .filter(each -> !each.isEmpty())
+                        .distinct()
+                        .limit(CommandOutbox.MOST_MATCHES)
+                        .toList());
     }
 
     /**
@@ -544,7 +626,8 @@ final class HeldSaveLines {
     private static Optional<HeldCommand> command(
             final CommandOutbox.Told told,
             final CommandOutbox.Group group,
-            final @Nullable Board board) {
+            final @Nullable Board board,
+            final SaveEnding save) {
         final HeldCommand.KindEnum kind = KINDS.get(told.kind());
         if (kind == null) {
             return Optional.empty();
@@ -576,6 +659,8 @@ final class HeldSaveLines {
                         target,
                         state,
                         reason,
+                        UnknownOutcomes.ending(told, group, save),
+                        told.thrown().isEmpty() ? null : told.thrown(),
                         clean(subject),
                         CREATES.contains(kind) && told.state() != CommandOutbox.State.DONE
                                 ? creates(told, group, board)

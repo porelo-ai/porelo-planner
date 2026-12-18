@@ -401,6 +401,9 @@ class UnknownOutcomesTest {
         assertThat(saves.resent).isEmpty();
         assertThat(saves.landed).isEmpty();
         assertThat(told(saves, board, read)).extracting(HeldSave::reason).containsExactly(TWICE);
+        assertThat(told(saves, board, read).getFirst().matches())
+                .as("both named, so the person need not search")
+                .containsExactly("porelo-store#7", "porelo-store#8");
     }
 
     @Test
@@ -994,8 +997,9 @@ class UnknownOutcomesTest {
 
     /** The words for a create's one untold try, before any board judged it. */
     private static final String UNTOLD_CREATE =
-            "The tracker did not say whether porelo-store got the new item; sending it again may"
-                    + " make a second one.";
+            "The new item may have been made in porelo-store; the tracker did not say, and the"
+                    + " planner is reading the board again to tell. Sending it again now may make a"
+                    + " second one.";
 
     private static HeldCommand only(final Kept saves, final Board board, final Instant readAt) {
         final List<HeldSave> told = told(saves, board, readAt);

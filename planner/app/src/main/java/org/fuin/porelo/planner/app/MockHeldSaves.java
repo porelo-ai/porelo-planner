@@ -35,6 +35,12 @@ public final class MockHeldSaves {
      */
     public static final String BACK = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d93";
 
+    /** The review's move whose answer was lost: it may be written and is being looked up. */
+    public static final String LOOKED = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d94";
+
+    /** The review's new issue two items of the tracker read like, so a person decides. */
+    public static final String ALIKE = "0b1d5a7e-4c2f-4e8a-9d3b-6f1e2a7c5d95";
+
     /** The issue the save {@link #BACK} would move back, in Review on the mock board. */
     public static final String PASSED = "MX24"; // not-a-citation: a mock board id
 
@@ -94,8 +100,9 @@ public final class MockHeldSaves {
     }
 
     /**
-     * Gives a project given before the two held saves and the review's three beside them, to look
-     * at the held saves by: {@link #LONG}, {@link #CONTENT} and {@link #BACK}.
+     * Gives a project given before the two held saves and the review's five beside them, to look at
+     * the held saves by: {@link #LONG}, {@link #CONTENT}, {@link #BACK}, {@link #LOOKED} and {@link
+     * #ALIKE}.
      *
      * @param project the project's name
      * @return false for a project not planned
@@ -105,7 +112,7 @@ public final class MockHeldSaves {
             return false;
         }
         held.computeIfAbsent(project, p -> ConcurrentHashMap.newKeySet())
-                .addAll(List.of(LONG, CONTENT, BACK));
+                .addAll(List.of(LONG, CONTENT, BACK, LOOKED, ALIKE));
         return true;
     }
 
@@ -120,7 +127,7 @@ public final class MockHeldSaves {
             @Override
             public List<CommandOutbox.Group> groups() {
                 final Set<String> saves = held.getOrDefault(project, Set.of());
-                return List.of(FOLDED, SAVE, LONG, CONTENT, BACK).stream()
+                return List.of(FOLDED, SAVE, LONG, CONTENT, BACK, LOOKED, ALIKE).stream()
                         .filter(saves::contains)
                         .map(id -> group(project, id))
                         .toList();
@@ -140,6 +147,21 @@ public final class MockHeldSaves {
             @Override
             public RefusedEventResave runs() {
                 return HeldSaves.NO_RUNS;
+            }
+
+            /** The mock's lost answer stays looked up, so a window can show it. */
+            @Override
+            public java.util.Optional<Map<String, org.fuin.porelo.planner.store.Sought>> looks(
+                    final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public java.util.Optional<Map<String, org.fuin.porelo.planner.store.Sought>> looked(
+                    final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+                return LOOKED.equals(group.id())
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(Map.of());
             }
 
             // How a save of the mock's own queue ended is the project's, as outside mock mode.
@@ -243,6 +265,33 @@ public final class MockHeldSaves {
                                     changed,
                                     CommandOutbox.Answer.NONE)));
         }
+        if (LOOKED.equals(id)) {
+            return untold(
+                    source,
+                    new CommandOutbox.Told(
+                            id + "/0",
+                            "write",
+                            PASSED,
+                            CommandOutbox.State.HELD,
+                            LOST.failure(),
+                            List.of(),
+                            states(Map.of(PASSED, "Implementing"))),
+                    List.of());
+        }
+        if (ALIKE.equals(id)) {
+            final String repository = given.repository();
+            return untold(
+                    source,
+                    new CommandOutbox.Told(
+                            id + "/0",
+                            "createIssue",
+                            repository,
+                            CommandOutbox.State.HELD,
+                            LOST.failure(),
+                            List.of(),
+                            issue(repository)),
+                    List.of("example-lib#31", "example-lib#32"));
+        }
         if (CONTENT.equals(id)) {
             final CommandOutbox.Why refused =
                     new CommandOutbox.Why(
@@ -288,6 +337,60 @@ public final class MockHeldSaves {
                 false,
                 "",
                 SAVE.equals(id) ? tries(held) : List.of(firstTry()));
+    }
+
+    /** Why a save whose answer was lost is kept. */
+    private static final CommandOutbox.Why LOST = new CommandOutbox.Why("Unreachable", "", "");
+
+    /** A save of one command whose one try ended without the tracker telling whether it stands. */
+    private static CommandOutbox.Group untold(
+            final CommandOutbox.Source source,
+            final CommandOutbox.Told told,
+            final List<String> matches) {
+        return new CommandOutbox.Group(
+                source,
+                told.id().substring(0, told.id().indexOf('/')),
+                List.of(told),
+                false,
+                "",
+                List.of(
+                        new CommandOutbox.Try(
+                                FIRST.plusSeconds(1800),
+                                CommandOutbox.State.HELD,
+                                LOST,
+                                CommandOutbox.Answer.NONE,
+                                FIRST.plusSeconds(1790),
+                                true,
+                                !matches.isEmpty(),
+                                matches,
+                                Map.of())));
+    }
+
+    private static CommandOutbox.Changes issue(final String repository) {
+        final Map<String, Writes.Reason> none = Map.of();
+        return new CommandOutbox.Changes(
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                none,
+                none,
+                Map.of(),
+                Map.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                "",
+                List.of(
+                        new CommandOutbox.IssueData(
+                                repository,
+                                "Say which file could not be read",
+                                "",
+                                "AGENT",
+                                List.of(),
+                                Map.of())));
     }
 
     /** The older save's one try, refused. */
@@ -362,23 +465,14 @@ public final class MockHeldSaves {
 
     /** The state of {@link #PASSED} set back to Implementing, and a priority it does not hold. */
     private static CommandOutbox.Changes back() {
+        return states(Map.of(PASSED, "Implementing"));
+    }
+
+    private static CommandOutbox.Changes states(final Map<String, String> states) {
         final Map<String, Writes.Reason> none = Map.of();
         return new CommandOutbox.Changes(
-                Map.of(PASSED, "Implementing"),
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                none,
-                none,
-                Map.of(),
-                Map.of(),
-                List.of(),
-                List.of(),
-                false,
-                List.of(),
-                List.of(),
-                "",
-                List.of());
+                states, Map.of(), Map.of(), Map.of(), none, none, Map.of(), Map.of(), List.of(),
+                List.of(), false, List.of(), List.of(), "", List.of());
     }
 
     private static CommandOutbox.Changes priority() {

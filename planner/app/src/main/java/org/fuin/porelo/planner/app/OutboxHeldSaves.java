@@ -92,7 +92,18 @@ final class OutboxHeldSaves implements HeldSaves {
     public java.util.Optional<Stopped> stopped(final String group) {
         return outbox.saved(group)
                 .filter(CommandOutbox.Saved::stopped)
-                .map(saved -> new Stopped(saved.why().failure(), saved.items()));
+                .map(
+                        saved ->
+                                // A queued save leaves as refused only when nothing of it is
+                                // uncertain, and names its refused commands; one stopped on its
+                                // call names none.
+                                saved.refused().isEmpty()
+                                        ? new Stopped(saved.why().failure(), saved.items())
+                                        : new Stopped(
+                                                saved.why().failure(),
+                                                saved.items(),
+                                                saved.why().thrown(),
+                                                true));
     }
 
     @Override
@@ -147,6 +158,17 @@ final class OutboxHeldSaves implements HeldSaves {
     public java.util.Optional<java.util.Map<String, org.fuin.porelo.planner.store.Sought>> looks(
             final CommandOutbox.Group group, final CommandOutbox.Try tried) {
         return runner.looks(group, tried);
+    }
+
+    @Override
+    public java.util.Optional<java.util.Map<String, org.fuin.porelo.planner.store.Sought>> looked(
+            final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+        return runner.looked(group.id(), tried);
+    }
+
+    @Override
+    public boolean waits(final String group) {
+        return outbox.waitsUntil(group).isPresent();
     }
 
     @Override

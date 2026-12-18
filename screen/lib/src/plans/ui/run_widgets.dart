@@ -118,7 +118,7 @@ String planningRunFacts(RunTask task) =>
     ' · held ${task.held ?? 'unknown'}';
 
 /// What Porelo refused a start with, in words: the rule and the detail a broken start rule names, and any other refusal
-/// by its name, each with Porelo's own words after it.
+/// by its name, each with Porelo's own words after it; a start the planner itself did not make is said as the planner's.
 String planningStartRefusalWords(PlanningStartRefusal refusal) {
   // Each part within the planner's own bounds, cleaned and cut as a place is; a value empty once cleaned is unnamed.
   String said(String key) {
@@ -132,6 +132,7 @@ String planningStartRefusalWords(PlanningStartRefusal refusal) {
   final words = switch (name) {
     'StartRuleBroken' => 'Porelo refused the start: it breaks the rule ${said('rule')}: ${said('detail')}',
     'RightsChanged' => 'Porelo refused the start: the rights differ from those the task started with',
+    'NotStartedByPlanner' => 'The planner did not make the start',
     _ => 'Porelo refused the start: $name',
   };
   final detail = _cut(refusal.detail, most: 1000, multiline: true);

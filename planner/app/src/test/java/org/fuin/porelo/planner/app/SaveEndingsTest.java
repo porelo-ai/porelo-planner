@@ -28,6 +28,11 @@ import org.fuin.porelo.issues.api.command.CommandResult;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.app.answers.HeldChange;
+import org.fuin.porelo.planner.app.answers.HeldCommand;
+import org.fuin.porelo.planner.app.answers.HeldOutcome;
+import org.fuin.porelo.planner.app.answers.HeldSave;
+import org.fuin.porelo.planner.app.answers.SaveEnding;
 import org.fuin.porelo.planner.app.answers.SaveState;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Basis;
@@ -377,6 +382,21 @@ class SaveEndingsTest {
                                                 save.commands().stream()
                                                         .map(Command::id)
                                                         .toList()));
+        assertThat(held())
+                .singleElement()
+                .satisfies(
+                        told ->
+                                assertThat(told.tries())
+                                        .singleElement()
+                                        .satisfies(
+                                                tried -> {
+                                                    assertThat(tried.outcomes())
+                                                            .extracting(HeldOutcome::target)
+                                                            .containsExactly(id(0), id(1), id(2));
+                                                    assertThat(tried.outcomes())
+                                                            .extracting(HeldOutcome::ending)
+                                                            .containsOnly(SaveEnding.UNKNOWN);
+                                                }));
     }
 
     @Test
@@ -756,6 +776,146 @@ class SaveEndingsTest {
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aTasksQueuedSaveRefusedWithNothingWrittenIsReadByItsTaskAndNotHeldForThePerson(
+            final boolean inPart) {
+        // Harm: the person is asked to resend or drop a save of an agent's that wrote nothing and
+        // that the agent corrects and sends anew by itself.
+        if (inPart) {
+            refusesOneAndLimitsTheNext();
+        } else {
+            next.set(
+                    batches ->
+                            batches.stream()
+                                    .<BatchResult>map(
+                                            batch ->
+                                                    new BatchResult.NotWritten(
+                                                            batch.id(),
+                                                            batch.commands().getFirst().id(),
+                                                            new Failure.Refused(
+                                                                    null, "Not in this state.")))
+                                    .toList());
+        }
+        final CommandGroup save = movingAll("Backlog").by("task:alpha:coder");
+        outbox.enqueue(save);
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+        clock.pass(WAIT);
+        runner.resumeDue(NO_LOCK);
+
+        assertThat(outbox.pending()).as("nothing asks the person").isEmpty();
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).ending()).isEqualTo(SaveEnding.REFUSED);
+        assertThat(state(save).reason()).isNotBlank();
+    }
+
+    @Test
+    void aTasksQueuedSaveThatMayBeWrittenStaysWithThePerson() {
+        // Harm: an agent's save that may stand leaves unseen, or is told to the agent as refused,
+        // and is made twice.
+        losesTheAnswer(0);
+        final CommandGroup save =
+                moving(new Writes(Map.of(id(0), "Backlog"), Map.of())).by("task:alpha:coder");
+        outbox.enqueue(save);
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+
+        assertThat(outbox.pending()).hasSize(1);
+        assertThat(state(save).ending()).isEqualTo(SaveEnding.UNKNOWN);
+    }
+
+    @Test
+    void aSaveStoppedOnItsCallThatMayStandInPartIsNotToldAsRefused() {
+        // Harm: an agent is told that nothing of what stopped was written, sends it anew, and what
+        // stands is made twice.
+        final String unsure = java.util.UUID.randomUUID().toString();
+        final String sure = java.util.UUID.randomUUID().toString();
+        outbox.keepStopped(
+                unsure,
+                "",
+                List.of(id(0)),
+                new CommandOutbox.Why("PartlySaved", "example-project", ""));
+        outbox.keepStopped(sure, "", List.of(id(0)), new CommandOutbox.Why("Changed", id(1), ""));
+
+        assertThat(service.state("alpha", unsure).ending()).isNull();
+        assertThat(service.state("alpha", unsure).reason()).contains("may have been written");
+        assertThat(service.state("alpha", sure).ending()).isEqualTo(SaveEnding.REFUSED);
+    }
+
+    /** The held saves as the person reads them. */
+    private List<HeldSave> held() {
+        final Board board = store.board();
+        return HeldSaveLines.answers(
+                "alpha",
+                new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS),
+                board,
+                store.boardReadAt(board));
+    }
+
+    @Test
+    void aMoveWhoseAnswerWasLostIsToldAsPerhapsWrittenAndAlikeEverywhere() {
+        // Harm: a move that may stand is told as not saved, so it is made again by hand or by the
+        // agent that sent it.
+        losesTheAnswer(0);
+        final CommandGroup save =
+                moving(new Writes(Map.of(id(0), "Backlog"), Map.of())).from("window-1");
+        outbox.enqueue(save);
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+
+        assertThat(state(save).ending()).isEqualTo(SaveEnding.UNKNOWN);
+        assertThat(state(save).reason())
+                .contains("may have been written", "reading the board again");
+        assertThat(held())
+                .singleElement()
+                .satisfies(
+                        told -> {
+                            assertThat(told.ending()).isEqualTo(SaveEnding.UNKNOWN);
+                            assertThat(told.reason()).isEqualTo(state(save).reason());
+                            assertThat(told.commands().getFirst().ending())
+                                    .isEqualTo(SaveEnding.UNKNOWN);
+                        });
+    }
+
+    @Test
+    void aHeldSaveMarksWhatIsWrittenAndWhatIsStillToBeSaved() {
+        // Harm: the person saves again by hand what stands already.
+        next.set(
+                batches -> {
+                    final List<BatchResult> results =
+                            new ArrayList<>(memory.execute(batches.subList(0, 1), WAIT));
+                    for (final Batch batch : batches.subList(1, batches.size())) {
+                        results.add(
+                                new BatchResult.NotWritten(
+                                        batch.id(),
+                                        batch.commands().getFirst().id(),
+                                        new Failure.Refused(null, "Not in this state.")));
+                    }
+                    return results;
+                });
+        final CommandGroup save = movingAll("Backlog").from("window-1");
+        outbox.enqueue(save);
+        restart();
+        runner.resume(outbox.waiting(), NO_LOCK);
+
+        assertThat(held())
+                .singleElement()
+                .satisfies(
+                        told -> {
+                            assertThat(told.ending()).isEqualTo(SaveEnding.REFUSED);
+                            assertThat(told.commands())
+                                    .extracting(HeldCommand::ending)
+                                    .containsExactly(
+                                            SaveEnding.SAVED,
+                                            SaveEnding.REFUSED,
+                                            SaveEnding.REFUSED);
+                            assertThat(told.changes())
+                                    .extracting(HeldChange::target)
+                                    .doesNotContain(id(0));
+                        });
+    }
+
     /** Runs the worker over the groups queued until none may be sent now, then ends it. */
     private void worked() throws InterruptedException {
         final CommandRunner working = runner;
@@ -916,6 +1076,9 @@ class SaveEndingsTest {
         assertThat(Files.readString(directory.resolve(CommandOutbox.FILE)))
                 .doesNotContain("secret-token");
         assertThat(String.valueOf(state(save).reason())).doesNotContain("secret", "/home");
+        assertThat(held().getFirst().commands().getFirst().failure())
+                .as("the kind of the failure, so the person can tell which")
+                .isEqualTo("IllegalStateException");
     }
 
     @Test
@@ -1658,6 +1821,8 @@ class SaveEndingsTest {
         assertThat(outbox.tries(save.id()).getFirst().matches())
                 .as("named for the person")
                 .containsExactly("example-project#77");
+        assertThat(state(save).ending()).isEqualTo(SaveEnding.HELD);
+        assertThat(held().getFirst().matches()).containsExactly("example-project#77");
     }
 
     /** A task's save that moves the first issue. */

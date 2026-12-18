@@ -128,7 +128,23 @@ final class HeldReasons {
      * @return the sentence; the one for an unknown reason when the kind has no words
      */
     static String of(final String kind, final String subject) {
+        return of(kind, subject, "");
+    }
+
+    /**
+     * The sentence for a reason, naming the kind of a failure the planner did not foresee.
+     *
+     * @param kind the reason's kind
+     * @param subject what it is about, its words already cleaned; empty for nothing
+     * @param thrown the failure's class by its simple name; empty for any other reason
+     * @return the sentence
+     */
+    static String of(final String kind, final String subject, final String thrown) {
         final Words words = WORDS.getOrDefault(kind, UNKNOWN);
-        return subject.isEmpty() ? words.plain() : words.named().replace("%s", subject);
+        final String said =
+                subject.isEmpty() ? words.plain() : words.named().replace("%s", subject);
+        return thrown.isEmpty()
+                ? said
+                : said.substring(0, said.length() - 1) + " (" + thrown + ").";
     }
 }

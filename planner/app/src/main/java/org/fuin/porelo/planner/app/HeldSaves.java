@@ -86,12 +86,39 @@ interface HeldSaves {
      *
      * @param why why it was stopped
      * @param items the items it writes
+     * @param thrown the class of a failure the planner did not foresee, empty for any other
+     * @param sure whether surely nothing of what was stopped was written
      */
-    record Stopped(SaveFailure why, List<String> items) {
+    record Stopped(SaveFailure why, List<String> items, String thrown, boolean sure) {
+
+        /**
+         * The refusals made before anything is written. Any other one, as a tracker that did not
+         * answer or a save written in part, may have left more than the items name.
+         */
+        private static final java.util.Set<String> BEFORE_WRITING =
+                java.util.Set.of(
+                        "NoSuchStory",
+                        "NoSuchIssue",
+                        "WorkflowMissing",
+                        "CredentialRefused",
+                        "NoForgeAccess",
+                        "VaultLocked",
+                        "ItemsDirectoryRefused",
+                        "StaleRevision",
+                        "Changed",
+                        "BasisIncomplete",
+                        "NotSavable",
+                        "InStory",
+                        "Busy");
 
         /** Copies the items. */
         public Stopped {
             items = List.copyOf(items);
+        }
+
+        /** One stopped on its call, of which only the reason tells whether more may stand. */
+        Stopped(final SaveFailure why, final List<String> items) {
+            this(why, items, "", BEFORE_WRITING.contains(why.name()));
         }
     }
 
@@ -169,6 +196,28 @@ interface HeldSaves {
     default java.util.Optional<java.util.Map<String, org.fuin.porelo.planner.store.Sought>> looks(
             final CommandOutbox.Group group, final CommandOutbox.Try tried) {
         return java.util.Optional.of(java.util.Map.of());
+    }
+
+    /**
+     * What the last look for the commands of a held group showed, asking the tracker nothing.
+     *
+     * @param group the group
+     * @param tried its untold try
+     * @return the looks by command id; empty when that try was not looked up yet
+     */
+    default java.util.Optional<java.util.Map<String, org.fuin.porelo.planner.store.Sought>> looked(
+            final CommandOutbox.Group group, final CommandOutbox.Try tried) {
+        return java.util.Optional.of(java.util.Map.of());
+    }
+
+    /**
+     * Tells whether a group waits for the tracker to take calls again.
+     *
+     * @param group the group's id
+     * @return true while it waits so
+     */
+    default boolean waits(final String group) {
+        return false;
     }
 
     /**

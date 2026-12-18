@@ -137,14 +137,24 @@ extension SaveTracker on ProjectBoard {
   /// without either.
   String? refusalOf(String key) => _cardRefusals[key]?.words ?? _heldWords(key);
 
-  /// The words of a save the board holds that would move [key]'s item, with the planner's reason; null without one.
+  /// The words of a save the board holds that would move [key]'s item, by how the planner says it ended, with its
+  /// reason; null without one.
   String? _heldWords(String key) {
     final id = key.startsWith('issue ') ? key.substring('issue '.length) : key;
     for (final held in heldSaves) {
       if (held.earlier || !held.changes.any((change) => change.target == id && change.field == 'state')) continue;
-      return planningShown(
-        held.reason.isEmpty ? '$id was not saved; see Held saves.' : '$id was not saved: ${held.reason}',
-      );
+      return planningShown(switch (held.ending) {
+        // One that may stand is never said as not saved, or the person makes it again.
+        'UNKNOWN' =>
+          held.reason.isEmpty
+              ? '$id may have been saved; the planner is reading the board again to tell.'
+              : held.reason,
+        'HELD' =>
+          held.reason.isEmpty
+              ? 'A save of $id waits for you; see Held saves.'
+              : 'A save of $id waits for you: ${held.reason}',
+        _ => held.reason.isEmpty ? '$id was not saved; see Held saves.' : '$id was not saved: ${held.reason}',
+      });
     }
     return null;
   }

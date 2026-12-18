@@ -102,6 +102,11 @@ void main() {
       words('StartRuleBroken', parameters: {'rule': '', 'detail': 'd' * 500}),
       'Porelo refused the start: it breaks the rule not named: ${'d' * planningMostPlaceText}…',
     );
+    expect(
+      words('NotStartedByPlanner', detail: 'The issue moved on.'),
+      'The planner did not make the start. The issue moved on.',
+      reason: 'Porelo was never asked',
+    );
     expect(words('Other', detail: '\u202Ea\nb'), 'Porelo refused the start: Other. a\nb', reason: 'lines stay');
     expect(words('Other', detail: 'w' * 1200), 'Porelo refused the start: Other. ${'w' * 1000}…');
     expect(words('Other', detail: '\u200B\u2066 '), 'Porelo refused the start: Other', reason: 'no words, none said');

@@ -296,6 +296,49 @@ void main() {
     expect(find.byKey(Key('held-save-resend $save')), findsOneWidget);
   });
 
+  // Harm: a move that may stand on the tracker is told as not saved, so the person makes it a second time by hand.
+  testWidgets('a move the tracker did not confirm is said as perhaps written on its card and in the held saves', (
+    tester,
+  ) async {
+    final source = MockPlanningSource()
+      ..boards['checkout'] = _board()
+      ..queueMoves = true;
+    final plans = await _show(tester, source);
+    final board = plans.boards.selected!;
+    await board.move('S2', 'Done');
+    await settle(tester);
+    final save = source.queuedSaves.single;
+    const reason =
+        'The save to S2 may have been written; the tracker did not say, and the planner is reading the board again '
+        'to tell.';
+
+    source.endSaveHeld(save, reason, ending: 'UNKNOWN');
+    await settle(tester);
+
+    expect(tester.widget<Text>(find.byKey(const Key('planning-card-refused S2'))).data, reason);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: BoardHeldSavesView(board: board)),
+        ),
+      ),
+    );
+    await settle(tester);
+    String text(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+    expect(text('held-save-chip $save held'), 'Being looked up');
+    expect(text('held-saves-explanation checkout'), isNot(contains('did not accept')));
+    expect(
+      find.byKey(const Key('held-saves-resend-all checkout')),
+      findsNothing,
+      reason: 'the planner sends it itself',
+    );
+    await tester.tap(find.byKey(Key('held-save-open $save')));
+    await settle(tester);
+    expect(text('held-save-why $save'), reason);
+    expect(find.textContaining('not saved'), findsNothing);
+    expect(source.moveCalls, hasLength(1));
+  });
+
   // Harm: a board opened while the planner still writes the person's earlier moves shows them as standing still.
   testWidgets('a board opened anew shows a card saving while the planner\'s queue holds its move', (tester) async {
     final source = MockPlanningSource()

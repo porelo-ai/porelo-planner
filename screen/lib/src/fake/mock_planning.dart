@@ -1308,10 +1308,15 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     _announce(queued.project);
   }
 
-  /// Takes [save] off the pending saves and holds it for the person with [reason], resendable, announcing the board.
-  void endSaveHeld(String save, String reason) {
+  /// How each held save ended and why, by its id, as [readSave] tells it.
+  final _heldEndings = <String, ({String? ending, String reason})>{};
+
+  /// Takes [save] off the pending saves and holds it for the person with [reason], resendable, announcing the board;
+  /// [ending] and [matches] are told as the planner tells them, and left out where not given, as by an older one.
+  void endSaveHeld(String save, String reason, {String? ending, List<String> matches = const []}) {
     final queued = _queued.remove(save) ?? (throw StateError('The mock holds no queued save $save.'));
     _held[save] = queued;
+    _heldEndings[save] = (ending: ending, reason: reason);
     final current = board(queued.project);
     boards[queued.project] = {
       ...current,
@@ -1321,6 +1326,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           'id': save,
           'saves': [save],
           'reason': reason,
+          'ending': ?ending,
+          if (matches.isNotEmpty) 'matches': matches,
           'changes': queued.changes,
           // A save is held only once a send was tried: the try that ended it.
           'tries': [
@@ -1336,7 +1343,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
                 'kind': 'WRITE',
                 'target': change['target'],
                 'state': 'HELD',
-                'reason': 'Changed',
+                'reason': ending == 'UNKNOWN' ? 'Unreachable' : 'Changed',
+                'ending': ?ending,
                 'subject': change['target'],
               },
           ],
@@ -1871,7 +1879,14 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       return SaveState.from({'id': save, 'state': queued.state, 'items': <String>[]});
     }
     if (_held[save] case final held? when held.project == project) {
-      return SaveState.from({'id': save, 'state': 'HELD', 'items': <String>[]});
+      final told = _heldEndings[save];
+      return SaveState.from({
+        'id': save,
+        'state': 'HELD',
+        'ending': ?told?.ending,
+        'reason': ?told?.reason,
+        'items': <String>[],
+      });
     }
     if (_keyed[(project, save)] case (_, final first)) {
       var ended = false;

@@ -5,6 +5,12 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../shared/reading.dart';
 
+/// The names the planner gives how a save or a command of it ended.
+const _endings = {'SAVED', 'REFUSED', 'NOT_SENT', 'UNKNOWN', 'NEEDLESS', 'HELD'};
+
+/// How [map]'s save or command ended, by the planner's name; empty where it names none, or one not known here.
+String _readEnding(Map<String, dynamic> map) => _endings.contains(map['ending']) ? map['ending'] as String : '';
+
 /// One command of a save the planner keeps for the person, told by its kind, its target and where it stands; what it
 /// would change is in its save's [HeldSave.changes].
 class HeldCommand {
@@ -15,6 +21,8 @@ class HeldCommand {
       target = readText(map, 'target'),
       state = readText(map, 'state'),
       reason = readText(map, 'reason'),
+      ending = _readEnding(map),
+      failure = readText(map, 'failure'),
       subject = readText(map, 'subject'),
       creates = map['creates'] is Map<String, dynamic> && (map['creates'] as Map<String, dynamic>)['title'] is String
           ? HeldCreate.from(map['creates'] as Map<String, dynamic>)
@@ -34,6 +42,12 @@ class HeldCommand {
 
   /// Why it is refused or held, as the planner names the refusal; NONE for one queued or done.
   final String reason;
+
+  /// How the command itself ended: SAVED, REFUSED, NOT_SENT, UNKNOWN or HELD; empty when the planner did not tell it.
+  final String ending;
+
+  /// The kind of a failure the planner did not foresee, by its class; empty for any other reason.
+  final String failure;
 
   /// What the reason is about; empty when it names nothing.
   final String subject;
@@ -178,6 +192,18 @@ class HeldAnswer {
   final String? requestId;
 }
 
+/// How one command of a try over several ended.
+class HeldOutcome {
+  /// Reads the fields the planner reports.
+  HeldOutcome.from(Map<String, dynamic> map) : target = readText(map, 'target'), ending = _readEnding(map);
+
+  /// The issue or story the command writes, or the repository it writes to.
+  final String target;
+
+  /// How it ended, by the planner's name; empty when it named none.
+  final String ending;
+}
+
 /// One try of a held save that ended refused or held.
 class HeldTry {
   /// Reads the fields the planner reports.
@@ -185,7 +211,8 @@ class HeldTry {
     : at = readTime(map['at']),
       result = readText(map, 'result'),
       reason = readText(map, 'reason'),
-      answer = HeldAnswer.read(map['answer']);
+      answer = HeldAnswer.read(map['answer']),
+      outcomes = readRecords(map['outcomes'], HeldOutcome.from);
 
   /// When it ended, in UTC; null where the planner gave no time, or one without its zone.
   final DateTime? at;
@@ -198,6 +225,9 @@ class HeldTry {
 
   /// The forge's answer to it; null when it gave none.
   final HeldAnswer? answer;
+
+  /// How each command of a try over several ended; empty for a try of one.
+  final List<HeldOutcome> outcomes;
 }
 
 /// Where one save stands, as `GET /projects/{project}/saves/{save}` answers.
@@ -207,6 +237,8 @@ class SaveState {
   SaveState.from(Map<String, dynamic> map)
     : id = readText(map, 'id'),
       state = readText(map, 'state'),
+      ending = _readEnding(map),
+      reason = readText(map, 'reason'),
       revision = readText(map, 'revision'),
       items = List.unmodifiable([if (map['items'] case final List<dynamic> items) ...items.whereType<String>()]),
       note = map['state'] == 'SAVED' && map['note'] is String && (map['note'] as String).trim().isNotEmpty
@@ -218,6 +250,12 @@ class SaveState {
 
   /// QUEUED, SAVING, SAVED or HELD.
   final String state;
+
+  /// How it ended or why it waits, by the planner's name; empty when the planner told none.
+  final String ending;
+
+  /// Why it was refused or is held, in one plain sentence of the planner's words; empty otherwise.
+  final String reason;
 
   /// The revision a written save left; empty otherwise.
   final String revision;
@@ -263,6 +301,8 @@ class HeldSave {
       branch = readText(map, 'branch'),
       commands = readRecords(map['commands'], HeldCommand.from),
       reason = readText(map, 'reason'),
+      ending = _readEnding(map),
+      matches = List.unmodifiable(readStrings(map['matches'])),
       changes = readRecords(map['changes'], HeldChange.from),
       answer = HeldAnswer.read(map['answer']),
       tries = readRecords(map['tries'], HeldTry.from),
@@ -292,6 +332,13 @@ class HeldSave {
   /// Why it is held, in one plain sentence of the planner's words.
   final String reason;
 
+  /// How it stands: REFUSED when nothing still open was written, UNKNOWN while the planner looks up whether it was, HELD
+  /// when a person decides; empty from a planner that does not tell it.
+  final String ending;
+
+  /// The items on the tracker that read like what it makes, by their references; empty when the planner names none.
+  final List<String> matches;
+
   /// What it would change, one line per field of an item; empty when it changes no field the board names.
   final List<HeldChange> changes;
 
@@ -309,6 +356,12 @@ class HeldSave {
   /// ids, or not ending with [id]. Such a line is neither resent nor dropped, since the saves either would reach are
   /// not known.
   bool get savesUnreadable => saves.isEmpty;
+
+  /// Whether it may be written and the planner is looking that up by itself.
+  bool get lookedUp => ending == 'UNKNOWN';
+
+  /// The commands of it still to be saved, those already written left out.
+  Iterable<HeldCommand> get open => commands.where((command) => command.state != 'DONE');
 
   /// Whether sending it again would set an issue back, as the planner says of one of its [changes].
   bool get movesBack => changes.any((change) => change.movesBack);

@@ -768,6 +768,20 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * What the last look for a held group's commands showed, asking the store nothing.
+     *
+     * @param group the group's id
+     * @param tried its untold try
+     * @return the looks by command id, or empty when that try was not looked up yet
+     */
+    java.util.Optional<Map<String, org.fuin.porelo.planner.store.Sought>> looked(
+            final String group, final CommandOutbox.Try tried) {
+        return java.util.Optional.ofNullable(looks.get(group))
+                .filter(look -> look.tried().equals(tried.at()))
+                .map(Looks::shown);
+    }
+
+    /**
      * Sends a held window's group again on the planner's own judgment, each command with the
      * versions it was judged on, only while it stands as judged: its one untold try, its newest,
      * ended at the time given, and the wait after it passed by the outbox's own clock. A group
@@ -1558,6 +1572,11 @@ final class CommandRunner implements CommandQueue {
         }
     }
 
+    /** Whether a task queued a group, which reads how it ended by itself. */
+    private boolean readByTask(final String group) {
+        return !outbox.caller(group).isEmpty();
+    }
+
     /** The board a group is about to be written on, or null when it cannot be read. */
     private @Nullable Board boardBefore(final String group) {
         try {
@@ -1762,8 +1781,8 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Ends a group whose rules could not be judged or refused it, before anything of it was begun:
-     * one the tracker limited waits and is sent again, one whose caller waits for this answer
-     * leaves as refused, and any other is kept for the owner account.
+     * one the tracker limited waits and is sent again, one whose caller waits for this answer or is
+     * a task leaves as refused, and any other is kept for the owner account.
      */
     private CommandOutcome unjudged(
             final String group,
@@ -1793,7 +1812,7 @@ final class CommandRunner implements CommandQueue {
                 // group, which the owner account saves again.
                 outbox.begin(first.id());
                 outbox.refused(first.id(), refused, false, null);
-            } else if (answered && outbox.fresh(group)) {
+            } else if ((answered || readByTask(group)) && outbox.fresh(group)) {
                 outbox.refuse(group, refused);
             } else {
                 // A group recovered or sent again: kept for the owner account, never dropped.
@@ -2006,8 +2025,8 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * The answer of a group nothing of which waits: written whole, or refused for its first command
-     * that does not stand. A refused one whose caller waits for this answer leaves the held saves,
-     * as its caller is told why; what may stand unseen stays for the person.
+     * that does not stand. A refused one whose caller waits for this answer, or is a task that
+     * reads it by the save's id, leaves the held saves; what may stand unseen stays for the person.
      */
     private CommandOutcome stopped(
             final Run run,
@@ -2018,7 +2037,7 @@ final class CommandRunner implements CommandQueue {
             return new CommandOutcome.Done(read ? after(answer, written) : null, run.created());
         }
         final @Nullable Board board = after(answer, written);
-        if (run.answered() && !run.ofRun()) {
+        if (!run.ofRun() && (run.answered() || readByTask(run.group()))) {
             told(run, board);
         } else if (!run.ofRun() && answer.board() == null) {
             try {
@@ -2423,7 +2442,7 @@ final class CommandRunner implements CommandQueue {
         if (run.stopped().isEmpty()) {
             return waiting;
         }
-        if (run.answered()) {
+        if (run.answered() || !run.ofRun() && readByTask(run.group())) {
             told(run, board);
         }
         return refused(run, true);
