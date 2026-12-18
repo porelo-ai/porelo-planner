@@ -74,6 +74,8 @@ class HeldSavesServiceTest {
 
     private HeldSavesService service;
 
+    private HeldSaves saves;
+
     private static Board board(final String revision) {
         return new Board(
                 new Revision(revision),
@@ -99,7 +101,22 @@ class HeldSavesServiceTest {
                                 state == CommandOutbox.State.QUEUED
                                         ? null
                                         : new SaveFailure("Changed", "porelo-store", List.of()),
-                                List.of())),
+                                List.of(),
+                                OutboxStates.entry(
+                                                id,
+                                                new org.fuin.porelo.planner.store.Command.Write(
+                                                        id + "/0",
+                                                        "ST1",
+                                                        new org.fuin.porelo.planner.store.Writes(
+                                                                Map.of(),
+                                                                Map.of("ST1", "Finished")),
+                                                        org.fuin.porelo.planner.store.Basis.none(),
+                                                        org.fuin.porelo.planner.store.Recheck
+                                                                .none()),
+                                                OWN.repository(),
+                                                "",
+                                                "")
+                                        .changes())),
                 earlier,
                 story);
     }
@@ -118,7 +135,7 @@ class HeldSavesServiceTest {
                         return current;
                     }
                 };
-        final HeldSaves saves =
+        saves =
                 new HeldSaves() {
                     @Override
                     public List<CommandOutbox.Group> groups() {
@@ -132,6 +149,12 @@ class HeldSavesServiceTest {
                         kept.removeIf(each -> each.id().equals(group));
                         current = board("r2");
                         return new CommandOutcome.Done(current, Map.of());
+                    }
+
+                    @Override
+                    public CommandOutcome resendUntold(
+                            final String group, final java.time.Instant tried) {
+                        return resend(group);
                     }
 
                     @Override
@@ -189,14 +212,20 @@ class HeldSavesServiceTest {
 
     /** A run of ST1 whose save in flight writes ST1, or none when the mark is null. */
     private static Snapshot runWith(final Snapshot record, final @Nullable PendingSave mark) {
+        return runWith(record, "ST1", mark);
+    }
+
+    /** A run of the story given whose save in flight is the mark, or none when it is null. */
+    private static Snapshot runWith(
+            final Snapshot record, final String story, final @Nullable PendingSave mark) {
         final Map<String, Run> runs =
                 mark == null
                         ? Map.of()
                         : Map.of(
-                                "ST1",
+                                story,
                                 new Run(
                                         "55555555-5555-4555-8555-555555555555",
-                                        "ST1",
+                                        story,
                                         "Finished",
                                         "work",
                                         "",
@@ -265,6 +294,70 @@ class HeldSavesServiceTest {
         assertThat(resending.get(5, TimeUnit.SECONDS).revision())
                 .as("the revision after the resend")
                 .isEqualTo("r2");
+        assertThat(resent).as("resent once, after the save ended").containsExactly(WINDOW);
+    }
+
+    @Test
+    void aHeldSaveThatPutsAnIssueIntoAStoryWaitsForASaveInFlightOnThatIssue() throws Exception {
+        // Harm: a held change of a story's list sent beside a run's save of an issue it takes in,
+        // so the two writes of that issue race.
+        kept.add(taking("AA1"));
+
+        waitsForASaveOf("AA1", () -> service.resend("alpha", WINDOW));
+    }
+
+    @Test
+    void aSaveSentAgainByThePlannerWaitsForASaveInFlightOnAnIssueItPutsIntoAStory()
+            throws Exception {
+        // Harm: the planner's own resend of an untold save races the same way, with nobody there
+        // to see it.
+        final CommandOutbox.Group group = taking("AA1");
+        kept.add(group);
+
+        waitsForASaveOf(
+                "AA1",
+                () ->
+                        changes.resentAlone(
+                                "alpha",
+                                saves,
+                                group,
+                                java.time.Instant.parse("2026-05-06T07:08:09Z")));
+    }
+
+    /** A held save that gives ST1 the one issue named. */
+    private static CommandOutbox.Group taking(final String issue) {
+        return new CommandOutbox.Group(
+                OWN,
+                WINDOW,
+                List.of(
+                        new CommandOutbox.Told(
+                                WINDOW + "/0",
+                                "storyIssues",
+                                "ST1",
+                                CommandOutbox.State.REFUSED,
+                                new SaveFailure("Changed", "porelo-store", List.of()),
+                                List.of(),
+                                OutboxStates.ids(List.of(issue)))),
+                false,
+                "");
+    }
+
+    /** Sends the held save while another story's run saves the issue: once, after that save. */
+    private void waitsForASaveOf(final String issue, final java.util.function.Supplier<?> sent)
+            throws Exception {
+        final WorkRun.Record record =
+                records.open("alpha", "git@example.org:a/porelo-store.git", null);
+        final PendingSave pending = new PendingSave(RUN, List.of(issue));
+        final WorkRun.Mark mark = record.mark(RUN, s -> runWith(s, "ST9", pending));
+
+        final CompletableFuture<?> resending = CompletableFuture.supplyAsync(sent);
+        assertThatThrownBy(() -> resending.get(800, TimeUnit.MILLISECONDS))
+                .as("the resend is not answered while the issue's save flies")
+                .isInstanceOf(TimeoutException.class);
+        assertThat(resent).as("nothing resent while the save flies").isEmpty();
+        record.outcome(mark, s -> runWith(s, "ST9", null));
+
+        resending.get(5, TimeUnit.SECONDS);
         assertThat(resent).as("resent once, after the save ended").containsExactly(WINDOW);
     }
 

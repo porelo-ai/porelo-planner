@@ -43,7 +43,7 @@ class QueuedSavesTest {
     @TempDir Path directory;
 
     /** Runs a group's write at once, as a project with no other writer would. */
-    private static final CommandRunner.Around NO_LOCK = (items, write) -> write.run();
+    private static final CommandRunner.Around NO_LOCK = (left, write) -> write.run();
 
     private static final Fields SIZE = new Fields(Set.of(Fields.Field.SIZE), "M", null, null, null);
 

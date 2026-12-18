@@ -323,18 +323,46 @@ final class OutboxStates {
      * is read again from the store and must stand at its version, not only the target.
      */
     static Command command(final Entry entry) {
+        return command(entry.id(), entry.kind(), entry.target(), entry.judged(), entry.changes());
+    }
+
+    /**
+     * The commands of a group that are not written yet, as the outbox tells them.
+     *
+     * @param told the group's commands
+     * @return those still to be written, in order
+     */
+    static List<Command> unwritten(final List<CommandOutbox.Told> told) {
+        return told.stream()
+                .filter(each -> each.state() != CommandOutbox.State.DONE)
+                .map(
+                        each ->
+                                command(
+                                        each.id(),
+                                        each.kind(),
+                                        each.target(),
+                                        each.judged(),
+                                        each.changes()))
+                .toList();
+    }
+
+    private static Command command(
+            final String commandId,
+            final String kind,
+            final String target,
+            final Map<String, String> judged,
+            final Changes changes) {
         final Map<String, Version> versions = new LinkedHashMap<>();
-        entry.judged().forEach((id, version) -> versions.put(id, new Version(version)));
+        judged.forEach((id, version) -> versions.put(id, new Version(version)));
         final Basis basis = new Basis(versions);
         final Recheck recheck = fresh(versions);
-        final Changes changes = entry.changes();
-        return switch (entry.kind()) {
+        return switch (kind) {
             case "write" -> {
                 final Map<String, Worker> workers = new LinkedHashMap<>();
                 changes.workers().forEach((id, worker) -> workers.put(id, Worker.valueOf(worker)));
                 yield new Command.Write(
-                        entry.id(),
-                        entry.target(),
+                        commandId,
+                        target,
                         new Writes(
                                 changes.issueStates(),
                                 changes.storyStates(),
@@ -352,8 +380,8 @@ final class OutboxStates {
                 final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
                 values.keySet().forEach(name -> named.add(Fields.Field.valueOf(name)));
                 yield new Command.SetFields(
-                        entry.id(),
-                        entry.target(),
+                        commandId,
+                        target,
                         new Fields(
                                 named,
                                 values.get("SIZE"),
@@ -393,8 +421,8 @@ final class OutboxStates {
                 final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
                 changes.removed().forEach(part -> removed.add(TextEdit.Part.valueOf(part)));
                 yield new Command.SetText(
-                        entry.id(),
-                        entry.target(),
+                        commandId,
+                        target,
                         new TextEdit(
                                 TextEdit.Kind.valueOf(need(changes.values(), "kind")),
                                 changes.values().get("title"),
@@ -407,11 +435,9 @@ final class OutboxStates {
                         recheck);
             }
             case "blockers" ->
-                    new Command.SetBlockers(
-                            entry.id(), entry.target(), changes.ids(), basis, recheck);
+                    new Command.SetBlockers(commandId, target, changes.ids(), basis, recheck);
             case "storyIssues" ->
-                    new Command.SetStoryIssues(
-                            entry.id(), entry.target(), changes.ids(), basis, recheck);
+                    new Command.SetStoryIssues(commandId, target, changes.ids(), basis, recheck);
             case "labels" -> {
                 final List<RepositoryWarning.Call> calls = new ArrayList<>();
                 for (final CallData call : changes.calls()) {
@@ -422,20 +448,20 @@ final class OutboxStates {
                                     call.set().get("color"),
                                     call.set().get("description")));
                 }
-                yield new Command.CorrectLabels(entry.id(), entry.target(), calls);
+                yield new Command.CorrectLabels(commandId, target, calls);
             }
-            case "comment" -> new Command.Comment(entry.id(), entry.target(), changes.text());
+            case "comment" -> new Command.Comment(commandId, target, changes.text());
             case "createIssue" -> {
                 if (changes.issues().size() != 1) {
                     throw new IllegalArgumentException("one issue");
                 }
                 yield new Command.CreateIssue(
-                        entry.id(), issue(changes.issues().getFirst()), basis, recheck);
+                        commandId, issue(changes.issues().getFirst()), basis, recheck);
             }
             case "createIdea" -> {
                 final Map<String, String> values = changes.values();
                 yield new Command.CreateIdea(
-                        entry.id(),
+                        commandId,
                         new NewIdea(
                                 need(values, "title"),
                                 need(values, "gain"),
@@ -448,7 +474,7 @@ final class OutboxStates {
             case "createStory" -> {
                 final Map<String, String> values = changes.values();
                 yield new Command.CreateStory(
-                        entry.id(),
+                        commandId,
                         new StoryFromIssues(
                                 need(values, "title"),
                                 need(values, "gain"),
@@ -458,8 +484,7 @@ final class OutboxStates {
                         basis,
                         recheck);
             }
-            case "addUnlisted" ->
-                    new Command.AddUnlisted(entry.id(), entry.target(), basis, recheck);
+            case "addUnlisted" -> new Command.AddUnlisted(commandId, target, basis, recheck);
             default -> throw new IllegalArgumentException("an unknown kind");
         };
     }

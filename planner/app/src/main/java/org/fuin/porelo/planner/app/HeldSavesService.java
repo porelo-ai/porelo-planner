@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Touched;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -119,9 +120,10 @@ public class HeldSavesService {
                         given.work()
                                 .gate()
                                 .aloneAfter(
-                                        group.commands().stream()
-                                                .map(CommandOutbox.Told::target)
-                                                .collect(Collectors.toSet()),
+                                        now ->
+                                                Touched.by(
+                                                        OutboxStates.unwritten(group.commands()),
+                                                        now),
                                         () -> {
                                             final Board before = store.board();
                                             final var done =

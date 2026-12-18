@@ -209,7 +209,7 @@ class HeldSavesEndpointTest {
                 told(
                         id,
                         1,
-                        "porelo-store",
+                        "AA1",
                         CommandOutbox.State.REFUSED,
                         new SaveFailure("Changed", "porelo-store", List.of())));
     }
@@ -872,7 +872,7 @@ class HeldSavesEndpointTest {
     }
 
     private static CommandOutbox.Group assigned(final String id, final int minute) {
-        return setting(id, OWN, false, "", "someone", Map.of(), minute);
+        return setting(id, OWN, false, "", "MANUAL", Map.of(), minute);
     }
 
     @Test
@@ -882,9 +882,9 @@ class HeldSavesEndpointTest {
         final CommandOutbox.Source other = new CommandOutbox.Source("other-store", "");
         saves.kept.add(assigned(OLDER, 1));
         saves.kept.add(setting(WINDOW, OWN, false, "", "another", Map.of(), 2));
-        saves.kept.add(setting(ELSEWHERE, other, true, "", "someone", Map.of(), 3));
-        saves.kept.add(setting(RUN, OWN, false, "ST1", "someone", Map.of(), 4));
-        saves.kept.add(setting(RUNNING, OWN, false, "", "someone", Map.of("AA1", "Low"), 5));
+        saves.kept.add(setting(ELSEWHERE, other, true, "", "MANUAL", Map.of(), 3));
+        saves.kept.add(setting(RUN, OWN, false, "ST1", "MANUAL", Map.of(), 4));
+        saves.kept.add(setting(RUNNING, OWN, false, "", "MANUAL", Map.of("AA1", "Low"), 5));
         saves.kept.add(assigned(NEWER, 6));
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
@@ -1015,7 +1015,7 @@ class HeldSavesEndpointTest {
         // Harm: a save kept from before, never written here, is resent with this source's; or a
         // line's tries are told out of their order.
         saves.kept.add(triedAt(assigned(OLDER, 1), 1, 5));
-        saves.kept.add(setting(save(1), OWN, true, "", "someone", Map.of(), 2));
+        saves.kept.add(setting(save(1), OWN, true, "", "MANUAL", Map.of(), 2));
         saves.kept.add(triedAt(assigned(NEWER, 3), 3));
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
@@ -1098,8 +1098,8 @@ class HeldSavesEndpointTest {
     @Test
     void aRunsLineIsResentOnlyWhenItsNewestIsResavable() throws Exception {
         // Harm: a halted run's newest save is resent around its run's Stop or Start.
-        saves.kept.add(setting(OLDER, OWN, false, "ST1", "someone", Map.of(), 1));
-        saves.kept.add(setting(NEWER, OWN, false, "ST1", "someone", Map.of(), 2));
+        saves.kept.add(setting(OLDER, OWN, false, "ST1", "MANUAL", Map.of(), 1));
+        saves.kept.add(setting(NEWER, OWN, false, "ST1", "MANUAL", Map.of(), 2));
         saves.resavable.add(OLDER);
 
         mvc.perform(post("/projects/alpha/saves/" + OLDER + "/resend"))

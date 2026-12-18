@@ -719,19 +719,21 @@ public final class ChangesRegistry implements AutoCloseable {
 
     /**
      * Sends a held window's group whose write the tracker did not tell again, as a person's resend
-     * is sent: after every run's save in flight that writes one of its items.
+     * is sent: after every run's save in flight of an issue or story it touches.
      */
-    private org.fuin.porelo.planner.store.CommandOutcome resentAlone(
+    org.fuin.porelo.planner.store.CommandOutcome resentAlone(
             final String project,
             final HeldSaves saves,
             final CommandOutbox.Group group,
             final java.time.Instant tried) {
-        final java.util.Set<String> items = new java.util.HashSet<>();
-        group.commands().forEach(told -> items.add(told.target()));
+        final List<org.fuin.porelo.planner.store.Command> left =
+                OutboxStates.unwritten(group.commands());
         return projects.given(project)
                 .work()
                 .gate()
-                .aloneAfter(items, () -> saves.resendUntold(group.id(), tried));
+                .aloneAfter(
+                        board -> org.fuin.porelo.planner.store.Touched.by(left, board),
+                        () -> saves.resendUntold(group.id(), tried));
     }
 
     /**

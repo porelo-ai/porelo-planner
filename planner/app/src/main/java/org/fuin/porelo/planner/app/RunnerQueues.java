@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Touched;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -335,10 +336,10 @@ final class RunnerQueues implements ProjectQueues {
         /** The project's worker: runs each group queued, then tells the windows what it wrote. */
         private void worked(final WorkRun work) {
             runner.work(
-                    (items, write) ->
+                    (left, write) ->
                             around(work)
                                     .run(
-                                            items,
+                                            left,
                                             () -> {
                                                 write.run();
                                                 saved.run();
@@ -375,12 +376,12 @@ final class RunnerQueues implements ProjectQueues {
             }
         }
 
-        /** Runs a group's write under the work record's lock after any save on its targets. */
+        /** Runs a group's write under the work record's lock after any save on what it touches. */
         private CommandRunner.Around around(final WorkRun work) {
-            return (items, write) ->
+            return (left, write) ->
                     work.gate()
                             .aloneAfter(
-                                    items,
+                                    board -> Touched.by(left, board),
                                     () -> {
                                         write.run();
                                         return true;

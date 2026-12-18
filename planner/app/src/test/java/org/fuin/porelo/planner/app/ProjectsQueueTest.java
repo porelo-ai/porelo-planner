@@ -390,6 +390,74 @@ class ProjectsQueueTest {
     }
 
     @Test
+    void aStorysListResumedAtOpenIsWrittenOnlyAfterASaveInFlightOnAnIssueItTakesIn()
+            throws Exception {
+        // Harm: a queued change of a story's list written while a run of another story saves an
+        // issue that list takes in, since only the story was waited for.
+        final String resumed = "00000000-0000-0000-0000-0000000000c7";
+        final String save = "00000000-0000-0000-0000-0000000000d3";
+        final Board stages = staging();
+        opening =
+                new Board(
+                        stages.revision(),
+                        stages.workflow(),
+                        List.of(
+                                new org.fuin.porelo.planner.store.Story(
+                                        "ST1", "A story", "Idea", "High", null, List.of(), "",
+                                        null)),
+                        stages.issues(),
+                        stages.repositories());
+        queuedBefore(
+                new CommandGroup(
+                        resumed,
+                        List.of(
+                                new Command.SetStoryIssues(
+                                        resumed + "/0",
+                                        "ST1",
+                                        List.of("AA1"),
+                                        org.fuin.porelo.planner.store.Basis.of(opening),
+                                        org.fuin.porelo.planner.store.Recheck.none()))));
+        final WorkRecord records = durable(Duration.ofSeconds(10));
+        final CountDownLatch begin = new CountDownLatch(1);
+        final Projects projects = resumedAfter(records, begin);
+        final CountDownLatch told = new CountDownLatch(1);
+        projects.onSaved(project -> told.countDown());
+        projects.put("alpha", A, null);
+        final List<String> order = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch written = new CountDownLatch(1);
+        stores.getLast().onWrite =
+                command -> {
+                    order.add("resumed");
+                    written.countDown();
+                };
+        final WorkRun.Record record = records.open("alpha", A, null);
+        final WorkRun.Mark mark =
+                record.mark(
+                        save,
+                        now ->
+                                now.withRuns(
+                                        now.generation(), Map.of("ST2", marked("ST2", "1", save))));
+
+        try {
+            begin.countDown();
+
+            assertThat(written.await(1, TimeUnit.SECONDS))
+                    .as("nothing written while the issue's save flies")
+                    .isFalse();
+            order.add("outcome");
+            record.outcome(
+                    mark,
+                    now -> now.withRuns(now.generation(), Map.of("ST2", run("ST2", "1", null))));
+            assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+            assertThat(order)
+                    .as("the list written after the save's outcome")
+                    .containsExactly("outcome", "resumed");
+        } finally {
+            record.abandon(mark);
+        }
+    }
+
+    @Test
     void aGroupResumedAtOpenBesideASaveThatOutlivesTheWaitStaysQueuedAndTheNextStillRuns()
             throws Exception {
         // Harm: a save queued before a restart written beside a save in flight on its issue that

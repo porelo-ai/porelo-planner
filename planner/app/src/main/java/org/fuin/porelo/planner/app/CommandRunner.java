@@ -440,12 +440,12 @@ final class CommandRunner implements CommandQueue {
         /**
          * Runs the write once the items are free to write.
          *
-         * @param items the targets of the group's commands
+         * @param left the group's commands not written yet, which name what the write touches
          * @param write the group's run
          * @throws RuntimeException when the lock is not had, such as {@code StoreException.Busy}
          *     after the wait; the group then stays as it was
          */
-        void run(Set<String> items, Runnable write);
+        void run(List<Command> left, Runnable write);
     }
 
     /**
@@ -456,7 +456,7 @@ final class CommandRunner implements CommandQueue {
      * later start names it again.
      *
      * <p>Each group is taken first, so a resend of it meanwhile answers that it runs already, and
-     * then run inside {@code around} with its commands' targets: it waits there for the lock a
+     * then run inside {@code around} with its commands left to write: it waits there for the lock a
      * staged move holds across its stages and for a save in flight on the same items. A group whose
      * wait fails is logged and stays waiting for the next open; one the runner began to drain for
      * while it waited is not run.
@@ -547,8 +547,7 @@ final class CommandRunner implements CommandQueue {
      * open settles the group against what the tracker holds.
      */
     private boolean resumed(final String group, final Around around, final boolean queuedWork) {
-        final Set<String> items = new LinkedHashSet<>();
-        outbox.told(group).forEach(command -> items.add(command.target()));
+        final List<Command> left = OutboxStates.unwritten(outbox.told(group));
         final java.util.concurrent.atomic.AtomicBoolean ran =
                 new java.util.concurrent.atomic.AtomicBoolean();
         synchronized (gate) {
@@ -558,7 +557,7 @@ final class CommandRunner implements CommandQueue {
             waitingResume = Thread.currentThread();
         }
         around.run(
-                Set.copyOf(items),
+                left,
                 () -> {
                     // The wait is over: no drain interrupts the write that follows.
                     synchronized (gate) {

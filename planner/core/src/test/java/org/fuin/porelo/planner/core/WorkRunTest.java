@@ -2735,7 +2735,7 @@ class WorkRunTest extends WorkRunSupport {
                         () ->
                                 f.run.gate()
                                         .aloneAfter(
-                                                Set.of(issue),
+                                                board -> Set.of(issue),
                                                 () -> {
                                                     ran.incrementAndGet();
                                                     return issue;
@@ -2930,7 +2930,7 @@ class WorkRunTest extends WorkRunSupport {
                         () ->
                                 f.run.gate()
                                         .aloneAfter(
-                                                Set.of("AA1"),
+                                                board -> Set.of("AA1"),
                                                 () -> {
                                                     ran.set(true);
                                                     return "written";

@@ -125,15 +125,18 @@ public final class WorkRecordGate {
      * saves, and runs it once no save in flight writes or owns one of them, a stage result's among
      * them: while one does it waits for that save to end, at most the record's own bound.
      *
-     * @param items the issues and stories the write writes
+     * <p>The items are named from the board read under the lock, anew after each wait, so a list
+     * that takes in an issue waits for the saves of the story that holds it by then.
+     *
+     * @param items the issues and stories the write touches, named from the board under the lock
      * @param save the write
      * @param <T> what the write answers
      * @return what the write answered
      * @throws StoreException.Busy when a save of the items still flies after the wait
      * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
      */
-    public <T> T aloneAfter(final Set<String> items, final Supplier<T> save) {
-        return afterFlight(() -> items, session -> save.get());
+    public <T> T aloneAfter(final Function<Board, Set<String>> items, final Supplier<T> save) {
+        return afterFlight(() -> items.apply(store.board()), session -> save.get());
     }
 
     /**

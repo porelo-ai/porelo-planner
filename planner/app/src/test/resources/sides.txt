@@ -333,6 +333,7 @@ store.TextFormat tracker
 store.TokenHold tracker
 store.TokenSource tracker
 store.TopicLabels tracker
+store.Touched tracker
 store.TrackedProject tracker
 store.TrackedStores tracker
 store.Tracker tracker

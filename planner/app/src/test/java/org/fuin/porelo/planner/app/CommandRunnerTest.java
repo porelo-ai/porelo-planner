@@ -57,7 +57,7 @@ class CommandRunnerTest {
     @TempDir Path directory;
 
     /** Runs a resumed group's write at once, as a project with no other writer would. */
-    private static final CommandRunner.Around NO_LOCK = (items, write) -> write.run();
+    private static final CommandRunner.Around NO_LOCK = (left, write) -> write.run();
 
     private static Issue issue(final String id, final String state) {
         return new Issue(
@@ -791,8 +791,10 @@ class CommandRunnerTest {
                         () ->
                                 runner.resume(
                                         again.waiting(),
-                                        (items, write) -> {
-                                            asked.add(items);
+                                        (left, write) -> {
+                                            asked.add(
+                                                    org.fuin.porelo.planner.store.Touched.by(
+                                                            left, store.board()));
                                             waiting.countDown();
                                             try {
                                                 if (!free.await(10, TimeUnit.SECONDS)) {
@@ -838,8 +840,9 @@ class CommandRunnerTest {
         final boolean ended =
                 runner.resume(
                         again.waiting(),
-                        (items, write) -> {
-                            if (items.contains("AA1")) {
+                        (left, write) -> {
+                            if (org.fuin.porelo.planner.store.Touched.by(left, store.board())
+                                    .contains("AA1")) {
                                 throw new StoreException.Busy("porelo-lib");
                             }
                             write.run();
@@ -866,7 +869,7 @@ class CommandRunnerTest {
                         () ->
                                 runner.resume(
                                         again.waiting(),
-                                        (items, write) -> {
+                                        (left, write) -> {
                                             waiting.countDown();
                                             try {
                                                 free.await(10, TimeUnit.SECONDS);
@@ -913,7 +916,7 @@ class CommandRunnerTest {
                                 resumed.complete(
                                         runner.resume(
                                                 again.waiting(),
-                                                (items, write) -> {
+                                                (left, write) -> {
                                                     waiting.countDown();
                                                     try {
                                                         // The lock a staged move holds, as the
