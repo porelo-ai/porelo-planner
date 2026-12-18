@@ -12,11 +12,14 @@ import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.command.Command.MoveTo;
+import org.fuin.porelo.issues.api.command.Members;
 import org.fuin.porelo.issues.api.model.BatchId;
 import org.fuin.porelo.issues.api.model.CommandId;
 import org.fuin.porelo.issues.api.model.FieldName;
 import org.fuin.porelo.issues.api.model.Issue;
+import org.fuin.porelo.issues.api.model.IssueId;
 import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.model.LocalId;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Command;
@@ -438,6 +441,66 @@ class PlanRunTest {
                 .as("the new issue is answered under that name")
                 .extracting(issue -> issue.ref().value())
                 .contains(java.util.Objects.requireNonNull(done.created()).item());
+    }
+
+    // Harm: an issue a batch hung under a new story and took out again is laid back under it, and
+    // one that moved on to a second new story is shown under both.
+    @Test
+    void aMadeIssueIsToldWithTheLinksTheLastCommandOfItsBatchLeft() {
+        final IssueRef one = rig.tracker.seed("One", "Backlog");
+        final IssueRef two = rig.tracker.seed("Two", "Backlog");
+        final IssueRef three = rig.tracker.seed("Three", "Backlog");
+        final LocalId story = new LocalId("story");
+        final LocalId other = new LocalId("other");
+        final LocalId child = new LocalId("child");
+        final Batch batch =
+                new Batch(
+                        new BatchId("links"),
+                        List.of(
+                                create("c1", story),
+                                create("c2", other),
+                                create("c3", child),
+                                children("c4", story, new Members.Exactly<>(List.of(one, two))),
+                                children("c5", story, new Members.Exactly<>(List.of(two, child))),
+                                children(
+                                        "c6",
+                                        story,
+                                        new Members.Changed<>(List.of(three), List.of(two))),
+                                children("c7", other, Members.<IssueId>add(child))));
+
+        final PlanRun.Ran ran =
+                run.run(
+                        new Batches.Plan(
+                                List.of(new Batches.Planned(batch, List.of("links"))), List.of()));
+
+        assertThat(made(ran, "c1").children()).as("the first story's").containsExactly(three);
+        assertThat(made(ran, "c2").children())
+                .as("the second story's")
+                .containsExactlyElementsOf(refsTitled("c3"));
+        assertThat(made(ran, "c3").parent())
+                .as("the story the issue ended under")
+                .isEqualTo(refsTitled("c2").getFirst());
+    }
+
+    private org.fuin.porelo.issues.api.command.Command create(final String id, final LocalId as) {
+        return new org.fuin.porelo.issues.api.command.Command.CreateIssue(
+                new CommandId(id), as, rig.tracker.scope(), id, "", null);
+    }
+
+    private static org.fuin.porelo.issues.api.command.Command children(
+            final String id, final IssueId parent, final Members<IssueId> members) {
+        return new org.fuin.porelo.issues.api.command.Command.SetChildren(
+                new CommandId(id), parent, members);
+    }
+
+    private List<IssueRef> refsTitled(final String title) {
+        return rig.tracker.refs().stream()
+                .filter(ref -> rig.tracker.copyOf(ref).title.equals(title))
+                .toList();
+    }
+
+    private PlanRun.Made made(final PlanRun.Ran ran, final String title) {
+        return java.util.Objects.requireNonNull(ran.made().get(refsTitled(title).getFirst()));
     }
 
     // Harm: a command that writes nothing sent to the tracker costs a call for nothing.

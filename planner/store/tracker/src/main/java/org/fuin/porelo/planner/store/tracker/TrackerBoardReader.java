@@ -23,6 +23,7 @@ import org.fuin.porelo.issues.api.model.FieldName;
 import org.fuin.porelo.issues.api.model.FieldValue;
 import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.model.Part;
 import org.fuin.porelo.issues.api.model.Schema;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.BoardContent;
@@ -112,8 +113,15 @@ public final class TrackerBoardReader implements BoardReader {
      */
     private @Nullable Map<String, Issue> takenIn;
 
-    /** What the last look laid of an issue held: the issue before it, null for none, and after. */
-    private record LookLaid(@Nullable Issue before, @Nullable Issue after) {}
+    /**
+     * What the last look laid of an issue held: the issue before it, null for none, and after, with
+     * the last save's answer kept for it before and after.
+     */
+    private record LookLaid(
+            @Nullable Issue before,
+            @Nullable Issue after,
+            @Nullable Saved savedBefore,
+            @Nullable Saved savedAfter) {}
 
     /**
      * The issues the last look laid among those held, until the store takes or drops its board: a
@@ -131,29 +139,42 @@ public final class TrackerBoardReader implements BoardReader {
     private final Set<String> unanswered = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * The issues a save laid with the place on the project, column or fields it wrote, which the
-     * tracker's read did not carry yet, each at the version read, as {@link
-     * MadeReads.Completed#key} names it.
+     * The issues a save laid with what it wrote and the tracker's read did not carry yet, each at
+     * the version read, as {@link MadeReads.Completed#key} names it, with the parts filled in.
      */
-    private final Set<String> filled = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /**
-     * For each issue filled in and read since as its save left it: the version the window was shown
-     * before, and the version that read gave, while the issue is held at that one.
-     */
-    private final Map<IssueRef, Map.Entry<String, String>> confirmed =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Set<Part>> filled = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * An issue as the tracker answered the last save of it.
      *
-     * @param before the version the window was shown of it when that save began
-     * @param after the issue as that save's answer gave it
+     * @param before the tracker's version of it when that save began, as {@link #shown} gives it,
+     *     or null for an issue that save made
+     * @param after the issue as that save laid it
      * @param shown the version the window is shown of it since
+     * @param first the workflow's first state when that save made the issue, else null
+     * @param laid whether an issue that save made was held since
+     * @param whole whether the tracker gave an issue that save made whole, as the save left it: in
+     *     the read after the save or in a later one
      */
-    private record Saved(String before, Issue after, String shown) {}
+    private record Saved(
+            @Nullable String before,
+            Issue after,
+            String shown,
+            @Nullable String first,
+            boolean laid,
+            boolean whole) {
 
-    /** The last save's answer for each issue, while the issue is held at one of its versions. */
+        /** Whether that save made the issue and a read gives it as that save left it. */
+        boolean madeAs(final Issue fresh) {
+            return first != null && MadeReads.asLeft(after, first, fresh);
+        }
+    }
+
+    /**
+     * The last save's answer for each issue: while the issue is held at one of its versions, and
+     * for an issue that save made until the next save of it, until a read gives it otherwise once
+     * the tracker gave it whole, or until a whole read lacks it.
+     */
     private final Map<IssueRef, Saved> saved = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
@@ -432,6 +453,12 @@ public final class TrackerBoardReader implements BoardReader {
             if (waiting != null) {
                 keep(waiting, laid, named);
             }
+            for (final String reference : laid) {
+                final Issue now = named.get(reference);
+                if (now != null) {
+                    followed(now);
+                }
+            }
         }
     }
 
@@ -536,33 +563,33 @@ public final class TrackerBoardReader implements BoardReader {
                     }
                 });
         final Map<IssueRef, String> stands = new java.util.HashMap<>();
-        if (!filled.isEmpty() || !confirmed.isEmpty()) {
-            // Once a read laid its issue anew, an issue filled in, or confirmed, is held no more.
+        if (!filled.isEmpty()) {
+            // Once a read laid its issue anew, an issue filled in is held no more.
             final Set<String> held = new java.util.HashSet<>();
             byRef.values().forEach(issue -> held.add(MadeReads.Completed.key(issue)));
-            filled.retainAll(held);
-            confirmed
-                    .entrySet()
-                    .removeIf(
-                            each -> {
-                                final Issue now = byRef.get(each.getKey().value());
-                                return now == null
-                                        || !now.version()
-                                                .value()
-                                                .equals(each.getValue().getValue());
-                            });
-            confirmed.forEach((ref, versions) -> stands.put(ref, versions.getKey()));
+            filled.keySet().retainAll(held);
         }
-        // An issue held at any other version was changed by someone else since.
+        saved.forEach(
+                (ref, last) -> {
+                    final Issue now = last.first() == null ? null : byRef.get(ref.value());
+                    if (now != null && last.madeAs(now)) {
+                        stands.put(ref, last.shown());
+                    }
+                });
+        // An issue held at any other version was changed by someone else since. One a save made is
+        // kept: a tracker may show it in steps until it stands whole as that save left it.
         saved.entrySet()
                 .removeIf(
                         each -> {
+                            if (each.getValue().first() != null) {
+                                return false;
+                            }
                             final Issue now = byRef.get(each.getKey().value());
                             final String version = now == null ? "" : shown(now.version());
                             return !version.equals(each.getValue().before())
                                     && !version.equals(each.getValue().shown());
                         });
-        return new Seen(seen, Set.copyOf(filled), stands);
+        return new Seen(seen, Map.copyOf(filled), stands);
     }
 
     @Override
@@ -712,7 +739,98 @@ public final class TrackerBoardReader implements BoardReader {
      * @param after the issue as the answer gives it
      */
     void savedAs(final String before, final Issue after) {
-        saved.put(after.ref(), new Saved(before, after, shown(after.version())));
+        // The window may be shown the version a create answered for the tracker's later one.
+        final Issue was = held.get(after.ref().value());
+        final String began =
+                was != null && shownOf(was).equals(before) ? shown(was.version()) : before;
+        saved.put(after.ref(), new Saved(began, after, shown(after.version()), null, true, true));
+    }
+
+    /**
+     * Keeps an issue a save made as that save lays it: the version it is shown at now stands for
+     * each later one the tracker gives it at while it reads as the save left it, since the tracker
+     * may show a made issue's place on the project, its values and its links only later. One read
+     * otherwise is shown at the tracker's own version, since a person may have changed it.
+     *
+     * @param after the issue as the save lays it
+     * @param first the workflow's first state
+     */
+    void madeAs(final Issue after, final String first) {
+        final boolean whole = !filled.containsKey(MadeReads.Completed.key(after));
+        saved.put(after.ref(), new Saved(null, after, shown(after.version()), first, false, whole));
+    }
+
+    /**
+     * Follows what a read gave of an issue a save made: one it gives otherwise once the tracker
+     * gave it whole is forgotten, so the version its create answered never comes back, not even
+     * when a person undoes a change. Until then a read that differs may be one the tracker lags in.
+     */
+    private void followed(final Issue now) {
+        saved.computeIfPresent(
+                now.ref(),
+                (ref, last) -> {
+                    if (last.first() == null) {
+                        return last;
+                    }
+                    final boolean left = last.madeAs(now);
+                    if (!left && last.whole()) {
+                        return null;
+                    }
+                    final boolean whole =
+                            last.whole() || left && !now.version().equals(last.after().version());
+                    return last.laid() && whole == last.whole()
+                            ? last
+                            : new Saved(
+                                    null, last.after(), last.shown(), last.first(), true, whole);
+                });
+    }
+
+    /**
+     * Forgets each issue a save made that the whole board now held lacks, and follows the others,
+     * once every save's answer and read laid over that board is laid.
+     */
+    void wholeHeld() {
+        synchronized (heldLock) {
+            for (final Map.Entry<IssueRef, Saved> each : saved.entrySet()) {
+                if (each.getValue().first() == null || !each.getValue().laid()) {
+                    // A save's answer not laid yet is missing from no board.
+                    continue;
+                }
+                final Issue now = held.get(each.getKey().value());
+                if (now == null) {
+                    saved.remove(each.getKey(), each.getValue());
+                } else {
+                    followed(now);
+                }
+            }
+        }
+    }
+
+    /**
+     * Forgets an issue a save made whose answer is not laid: the window is shown the version of the
+     * read that laid it, or of the next one.
+     *
+     * @param ref the issue
+     */
+    void madeNotLaid(final IssueRef ref) {
+        saved.remove(ref);
+    }
+
+    /**
+     * Whether a read gives an issue as the save that made it left it, with no save of it since.
+     *
+     * @param fresh the issue as read
+     * @return true when it does
+     */
+    boolean asMade(final Issue fresh) {
+        final Saved last = saved.get(fresh.ref());
+        return last != null && last.madeAs(fresh);
+    }
+
+    /** The version the window is shown of an issue: the one its create answered while it stands. */
+    private String shownOf(final Issue issue) {
+        final Saved last = saved.get(issue.ref());
+        return last != null && last.madeAs(issue) ? last.shown() : shown(issue.version());
     }
 
     /**
@@ -766,6 +884,15 @@ public final class TrackerBoardReader implements BoardReader {
                             // Laid anew since, by a save or a read: that stands.
                             return;
                         }
+                        final IssueRef issue = new IssueRef(ref);
+                        if (saved.get(issue) == change.savedAfter()) {
+                            final Saved savedBefore = change.savedBefore();
+                            if (savedBefore == null) {
+                                saved.remove(issue);
+                            } else {
+                                saved.put(issue, savedBefore);
+                            }
+                        }
                         final Issue before = change.before();
                         if (before == null) {
                             held.remove(ref);
@@ -784,28 +911,14 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * Notes the issues a save laid with project values its read did not carry, which a write must
-     * not expect on their versions.
+     * Notes the issues a save laid with parts its read did not carry, which a write must not expect
+     * on their versions.
      *
-     * @param keys each issue at its version, as {@link MadeReads.Completed#key} names it
+     * @param parts the parts filled in of each issue at its version, as {@link
+     *     MadeReads.Completed#key} names it
      */
-    void filledIn(final Set<String> keys) {
-        filled.addAll(keys);
-    }
-
-    /**
-     * Notes an issue filled in that a read gave again as its save left it, with the tracker's
-     * values now: the version the window was shown stands for the new one while it is held.
-     *
-     * @param ref the issue
-     * @param shown the version the window was shown of it, filled in
-     * @param now the tracker's version the read gave
-     */
-    void confirmed(
-            final IssueRef ref,
-            final String shown,
-            final org.fuin.porelo.issues.api.model.Version now) {
-        confirmed.put(ref, Map.entry(shown, now.value()));
+    void filledIn(final Map<String, Set<Part>> parts) {
+        filled.putAll(parts);
     }
 
     /**
@@ -990,9 +1103,22 @@ public final class TrackerBoardReader implements BoardReader {
             if (given != null) {
                 touched.addAll(given.keySet());
             }
-            touched.forEach(ref -> before.put(ref, held.get(ref)));
+            final Map<String, @Nullable Saved> savedBefore = new LinkedHashMap<>();
+            touched.forEach(
+                    ref -> {
+                        before.put(ref, held.get(ref));
+                        savedBefore.put(ref, saved.get(new IssueRef(ref)));
+                    });
             looked = apply(base, delta);
-            touched.forEach(ref -> changes.put(ref, new LookLaid(before.get(ref), held.get(ref))));
+            touched.forEach(
+                    ref ->
+                            changes.put(
+                                    ref,
+                                    new LookLaid(
+                                            before.get(ref),
+                                            held.get(ref),
+                                            savedBefore.get(ref),
+                                            saved.get(new IssueRef(ref)))));
             lookLaid = changes;
         }
         return looked.withTokens(
@@ -1223,7 +1349,7 @@ public final class TrackerBoardReader implements BoardReader {
      * Gives one issue of the board as a project item, with the tracker's version, or answers null
      * with a fault for one the mapping cannot place: one without a number.
      */
-    private static BoardModel.@Nullable ProjectItem item(
+    private BoardModel.@Nullable ProjectItem item(
             final ProjectConfig config,
             final Issue issue,
             final Map<String, Field> defined,
@@ -1276,12 +1402,12 @@ public final class TrackerBoardReader implements BoardReader {
                 values,
                 WHOLE,
                 values.size(),
-                shown(issue.version()));
+                shownOf(issue));
     }
 
     /**
-     * The version the window is shown of an issue: the SHA-256 of the tracker's own version, which
-     * is opaque and of any form, so the window's versions keep their one form.
+     * The form the window is shown a tracker's version in: the SHA-256 of the tracker's own
+     * version, which is opaque and of any form, so the window's versions keep their one form.
      */
     static String shown(final org.fuin.porelo.issues.api.model.Version version) {
         try {

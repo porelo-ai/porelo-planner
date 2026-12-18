@@ -5,16 +5,19 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.fuin.porelo.issues.api.model.FieldName;
 import org.fuin.porelo.issues.api.model.FieldValue;
 import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.issues.api.model.Part;
 import org.fuin.porelo.issues.api.view.IssueSet;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandWritten;
+import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -26,7 +29,8 @@ import org.slf4j.LoggerFactory;
  * of its answer, or answer it before its project holds it or before the batch hung its issues under
  * it, and tells the caller to read it by name; it may even leave a creation out of its created map.
  * Every made issue is read by name once, after the whole batch, and that read is laid over the
- * answer; a placed issue still read off the project is laid with what the save wrote of it.
+ * answer; a placed issue still read off the project, or without the links the batch gave it, is
+ * laid with what the save wrote of it.
  */
 final class MadeReads {
 
@@ -38,17 +42,18 @@ final class MadeReads {
      * @param commands each planner command's outcome, a create the tracker left unnamed named by
      *     what the read found where it could tell
      * @param issues the issues to lay on the board, the answer's and those read by name
-     * @param filled each issue laid with the place on the project, column or fields the save wrote
-     *     that the tracker's read did not carry yet, as {@link #key} names it with the version
-     *     read, which holds none of them
+     * @param filled each issue laid with what the save wrote that the tracker's read did not carry
+     *     yet, as {@link #key} names it with the version read, and the parts filled in, which that
+     *     version does not hold, as {@link Seen#filledParts} tells them
      */
-    record Completed(List<CommandWritten> commands, List<Issue> issues, Set<String> filled) {
+    record Completed(
+            List<CommandWritten> commands, List<Issue> issues, Map<String, Set<Part>> filled) {
 
         /** Copies the lists. */
         Completed {
             commands = List.copyOf(commands);
             issues = List.copyOf(issues);
-            filled = Set.copyOf(filled);
+            filled = Map.copyOf(filled);
         }
 
         /**
@@ -63,7 +68,7 @@ final class MadeReads {
 
         /** The outcomes and issues, none of them filled in. */
         Completed(final List<CommandWritten> commands, final List<Issue> issues) {
-            this(commands, issues, Set.of());
+            this(commands, issues, Map.of());
         }
     }
 
@@ -239,36 +244,93 @@ final class MadeReads {
     }
 
     /**
-     * The issues with each one the save made and put on the project, still answered off it or
-     * without its column or fields, laid as on the project with the column and fields the save
-     * wrote where the answer has none: the tracker's project catches up later, and the board never
-     * shows it gone or without a state. Each such issue keeps the tracker's version, which holds
-     * none of what is filled in, and is named filled in at that version: a write on it expects no
-     * place on the project, and one that would guard its column or a field reads it by name first
-     * and is refused as changed unless the tracker now gives it as the save left it, so a person's
-     * change made meanwhile is never written over.
+     * Whether a read gives an issue as a save left it: on the project, in the column, with the
+     * fields and under the links that save wrote, every other part as read before. The board's
+     * order is left out, since a reordering is never a conflict. An issue the save moved to no
+     * column stands so in none, and in the first one too, where a project may put each item added
+     * to it: the board shows both alike. The columns it may move to are left out too: a tracker
+     * names them only of an issue on the project, so a read that lags the project has none.
+     *
+     * @param was the issue as the save's answer was laid
+     * @param first the workflow's first state
+     * @param fresh the issue as read since
+     * @return true when nothing a person sees of it differs
+     */
+    static boolean asLeft(final Issue was, final String first, final Issue fresh) {
+        return fresh.onBoard()
+                && fresh.archived() == was.archived()
+                && (Objects.equals(fresh.column(), was.column())
+                        || was.column() == null && first.equals(fresh.column()))
+                && unordered(fresh.fields()).equals(unordered(was.fields()))
+                && Objects.equals(fresh.title(), was.title())
+                && Objects.equals(fresh.body(), was.body())
+                && Objects.equals(fresh.type(), was.type())
+                && fresh.open() == was.open()
+                && Objects.equals(fresh.closeReason(), was.closeReason())
+                && Set.copyOf(fresh.assignees()).equals(Set.copyOf(was.assignees()))
+                && Set.copyOf(fresh.labels()).equals(Set.copyOf(was.labels()))
+                && Objects.equals(fresh.parent(), was.parent())
+                && Set.copyOf(fresh.children()).equals(Set.copyOf(was.children()))
+                && Set.copyOf(fresh.blockedBy()).equals(Set.copyOf(was.blockedBy()));
+    }
+
+    private static Map<FieldName, FieldValue> unordered(final Map<FieldName, FieldValue> fields) {
+        final Map<FieldName, FieldValue> all = new LinkedHashMap<>(fields);
+        all.remove(new FieldName(FieldNames.RANK));
+        return all;
+    }
+
+    /**
+     * The issues with each one the save made and put on the project, still answered off it, without
+     * its column or fields, or without its parent or children, laid with what the save wrote where
+     * the answer has none: the tracker catches up later, and the board never shows it gone, without
+     * a state or without its issues. Each such issue keeps the tracker's version, which holds none
+     * of what is filled in, and is named filled in at that version: a write on it expects no place
+     * on the project, and one that would guard another part filled in reads it by name first and is
+     * refused as changed unless the tracker now gives it as the save left it, so a person's change
+     * made meanwhile is never written over.
      */
     private static Completed completed(
             final List<CommandWritten> commands, final PlanRun.Ran ran, final List<Issue> issues) {
-        final Set<String> filled = new LinkedHashSet<>();
+        final Map<String, Set<Part>> filled = new LinkedHashMap<>();
         return new Completed(commands, placed(ran, issues, filled), filled);
     }
 
     private static List<Issue> placed(
-            final PlanRun.Ran ran, final List<Issue> issues, final Set<String> filled) {
+            final PlanRun.Ran ran, final List<Issue> issues, final Map<String, Set<Part>> filled) {
         final List<Issue> laid = new ArrayList<>();
         for (final Issue issue : issues) {
             final PlanRun.Made made = ran.made().get(issue.ref());
-            if (made == null
-                    || !made.placed()
-                    || issue.onBoard() && issue.column() != null && !issue.fields().isEmpty()) {
+            if (made == null || !made.placed()) {
                 laid.add(issue);
                 continue;
             }
-            final Map<FieldName, FieldValue> fields = new LinkedHashMap<>(made.fields());
-            fields.putAll(issue.fields());
+            final Set<Part> lacking = new LinkedHashSet<>();
+            if (!issue.onBoard()
+                    || issue.column() == null && made.column() != null
+                    || !unordered(issue.fields())
+                            .keySet()
+                            .containsAll(unordered(made.fields()).keySet())) {
+                lacking.add(Part.Own.ON_BOARD);
+            }
+            if (issue.parent() == null && made.parent() != null) {
+                lacking.add(Part.Own.PARENT);
+            }
+            if (!issue.children().containsAll(made.children())) {
+                lacking.add(Part.Own.CHILDREN);
+            }
+            if (lacking.isEmpty()) {
+                laid.add(issue);
+                continue;
+            }
+            final Map<FieldName, FieldValue> fields = new LinkedHashMap<>(issue.fields());
+            if (lacking.contains(Part.Own.ON_BOARD)) {
+                made.fields().forEach(fields::putIfAbsent);
+            }
+            final Set<IssueRef> children = new LinkedHashSet<>(made.children());
+            children.addAll(issue.children());
             // The version stays the tracker's, which holds none of what is filled in here.
-            filled.add(Completed.key(issue));
+            filled.put(Completed.key(issue), Set.copyOf(lacking));
             laid.add(
                     new Issue(
                             issue.ref(),
@@ -287,8 +349,10 @@ final class MadeReads {
                             issue.closeReason(),
                             issue.assignees(),
                             issue.labels(),
-                            issue.parent(),
-                            issue.children(),
+                            issue.parent() != null ? issue.parent() : made.parent(),
+                            lacking.contains(Part.Own.CHILDREN)
+                                    ? List.copyOf(children)
+                                    : issue.children(),
                             issue.blockedBy(),
                             true,
                             issue.archived(),

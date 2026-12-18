@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.local;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.Fields;
@@ -650,6 +652,30 @@ class LocalDirectoryStoreTest {
                 .as("its story lists it")
                 .hasValueSatisfying(ids -> assertThat(ids).contains(issue.id()));
         assertThat(store().board().issue(issue.id())).as("the board read again").isPresent();
+    }
+
+    @Test
+    void theVersionsACreateAnswersAreTheOnesTheNextReadGives() {
+        // Harm: the first change of a story just made from an idea is refused as changed, though
+        // nobody touched it, since the board read next holds it at another version.
+        final NewIdea.Added idea =
+                store().createIdea(
+                                store().board().revision(),
+                                new NewIdea(
+                                        "An idea",
+                                        "A gain",
+                                        "A test",
+                                        "High",
+                                        List.of(new NewIssue("engine", "First", "One.", "S"))));
+        final Set<String> made = new java.util.HashSet<>(idea.issues());
+        made.add(idea.story());
+
+        final Basis answered = Basis.of(idea.board());
+
+        assertThat(made).as("the story and its issue").hasSize(2);
+        assertThatCode(() -> answered.unchanged(store().board(), made))
+                .as("the versions answered, judged on the board read again")
+                .doesNotThrowAnyException();
     }
 
     @Test

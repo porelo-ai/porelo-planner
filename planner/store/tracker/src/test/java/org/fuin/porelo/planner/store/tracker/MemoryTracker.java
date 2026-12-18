@@ -84,6 +84,7 @@ public final class MemoryTracker implements IssueTracker {
         List<IssueRef> blockedBy = new ArrayList<>();
         boolean onBoard;
         public @Nullable String column;
+        boolean archived;
         Map<FieldName, FieldValue> fields = new LinkedHashMap<>();
         final List<String> comments = new ArrayList<>();
         public long changedAt;
@@ -110,6 +111,7 @@ public final class MemoryTracker implements IssueTracker {
             copy.children = new ArrayList<>(children);
             copy.blockedBy = new ArrayList<>(blockedBy);
             copy.onBoard = onBoard;
+            copy.archived = archived;
             copy.column = column;
             copy.fields = new LinkedHashMap<>(fields);
             copy.comments.addAll(comments);
@@ -165,6 +167,9 @@ public final class MemoryTracker implements IssueTracker {
      */
     private final Set<IssueRef> fieldless = new LinkedHashSet<>();
 
+    /** The issues made while creates were answered without their links, still so. */
+    private final Set<IssueRef> linkless = new LinkedHashSet<>();
+
     /**
      * How an execute answers the issues its batches made, as the batch contract allows a tracker
      * to: an issue that could not be read is left out, and the caller reads it by name.
@@ -188,6 +193,12 @@ public final class MemoryTracker implements IssueTracker {
          * fields yet, as a project that holds the item before its values.
          */
         ON_PROJECT_WITHOUT_FIELDS,
+
+        /**
+         * Each made issue answered, and read in every way, without its parent and its children
+         * until {@link #linksShown} is called for it, as a tracker whose links lag its issues.
+         */
+        WITHOUT_LINKS,
 
         /** The created map names no made issue, and the answer's issues leave every one out. */
         UNNAMED,
@@ -584,6 +595,20 @@ public final class MemoryTracker implements IssueTracker {
     }
 
     /**
+     * Makes every later read answer the issue with its parent and children as they stand.
+     *
+     * @param ref the issue
+     */
+    public void linksShown(final IssueRef ref) {
+        lock.lock();
+        try {
+            linkless.remove(ref);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Makes the issue readable by name again.
      *
      * @param ref the issue
@@ -825,6 +850,11 @@ public final class MemoryTracker implements IssueTracker {
             e = held.copy();
             e.column = null;
             e.fields = new LinkedHashMap<>();
+        } else if (linkless.contains(held.ref)) {
+            // Its parent and children not shown yet.
+            e = held.copy();
+            e.parent = null;
+            e.children = new ArrayList<>();
         } else {
             e = held;
         }
@@ -854,7 +884,7 @@ public final class MemoryTracker implements IssueTracker {
                 e.children,
                 e.blockedBy,
                 e.onBoard,
-                false,
+                e.archived,
                 e.column,
                 movesTo,
                 e.fields,
@@ -1037,6 +1067,9 @@ public final class MemoryTracker implements IssueTracker {
         }
         if (answersCreated == Created.ON_PROJECT_WITHOUT_FIELDS) {
             fieldless.addAll(created.values());
+        }
+        if (answersCreated == Created.WITHOUT_LINKS) {
+            linkless.addAll(created.values());
         }
         final List<Issue> issues =
                 named.stream()

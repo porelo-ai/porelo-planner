@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.issues.api.Failure;
@@ -14,8 +15,10 @@ import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.command.CommandResult;
+import org.fuin.porelo.issues.api.command.Members;
 import org.fuin.porelo.issues.api.model.CommandId;
 import org.fuin.porelo.issues.api.model.Issue;
+import org.fuin.porelo.issues.api.model.IssueId;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.LocalId;
 import org.fuin.porelo.issues.api.model.Part;
@@ -130,6 +133,8 @@ final class PlanRun {
      * @param placed whether the batch put it on the project and the tracker answered that done
      * @param column the column the batch moved it to, or null when it moved it to none
      * @param fields the project's fields the batch set on it
+     * @param parent the issue the batch hung it under, or null for none
+     * @param children the issues the batch hung under it
      */
     record Made(
             org.fuin.porelo.issues.api.model.ScopeRef scope,
@@ -138,11 +143,14 @@ final class PlanRun {
             Map<
                             org.fuin.porelo.issues.api.model.FieldName,
                             org.fuin.porelo.issues.api.model.FieldValue>
-                    fields) {
+                    fields,
+            @Nullable IssueRef parent,
+            List<IssueRef> children) {
 
-        /** Copies the fields. */
+        /** Copies the fields and the children. */
         Made {
             fields = Map.copyOf(fields);
+            children = List.copyOf(children);
         }
     }
 
@@ -232,6 +240,7 @@ final class PlanRun {
             final Batches.Planned planned, final BatchResult.Written written) {
         final Map<CommandId, CommandResult> results = new LinkedHashMap<>();
         written.commands().forEach(result -> results.put(result.command(), result));
+        final Links links = Links.of(planned, results, written);
         final Map<IssueRef, Made> made = new LinkedHashMap<>();
         final List<org.fuin.porelo.issues.api.command.Command> commands =
                 planned.batch().commands();
@@ -267,9 +276,100 @@ final class PlanRun {
                     default -> {}
                 }
             }
-            made.put(ref, new Made(create.scope(), placed, column, fields));
+            made.put(
+                    ref,
+                    new Made(
+                            create.scope(),
+                            placed,
+                            column,
+                            fields,
+                            links.parents().get(ref),
+                            links.children().getOrDefault(ref, List.of())));
         }
         return made;
+    }
+
+    /**
+     * The links the commands of a batch that stand leave among the issues it names, each as the
+     * last of them set it.
+     *
+     * @param parents the parent of each issue hung under one
+     * @param children the issues hung under each parent, in their order
+     */
+    private record Links(Map<IssueRef, IssueRef> parents, Map<IssueRef, List<IssueRef>> children) {
+
+        static Links of(
+                final Batches.Planned planned,
+                final Map<CommandId, CommandResult> results,
+                final BatchResult.Written written) {
+            final Links links = new Links(new LinkedHashMap<>(), new LinkedHashMap<>());
+            for (final org.fuin.porelo.issues.api.command.Command each :
+                    planned.batch().commands()) {
+                final boolean done =
+                        results.get(each.id()) instanceof CommandResult.Done
+                                || results.get(each.id()) instanceof CommandResult.Unchanged;
+                if (!done
+                        || !(each
+                                instanceof
+                                org.fuin.porelo.issues.api.command.Command.SetChildren set)) {
+                    continue;
+                }
+                final IssueRef parent = named(set.issue(), written);
+                if (parent == null) {
+                    continue;
+                }
+                switch (set.children()) {
+                    case Members.Exactly<IssueId> exactly -> {
+                        links.takeOut(
+                                parent,
+                                List.copyOf(links.children().getOrDefault(parent, List.of())));
+                        links.hang(parent, named(exactly.all(), written));
+                    }
+                    case Members.Changed<IssueId> changed -> {
+                        links.takeOut(parent, named(changed.removed(), written));
+                        links.hang(parent, named(changed.added(), written));
+                    }
+                }
+            }
+            return links;
+        }
+
+        private void takeOut(final IssueRef parent, final List<IssueRef> gone) {
+            gone.forEach(child -> parents.remove(child, parent));
+            children.computeIfAbsent(parent, none -> new ArrayList<>()).removeAll(gone);
+        }
+
+        /** Hangs issues under a parent, each out of the one this batch hung it under before. */
+        private void hang(final IssueRef parent, final List<IssueRef> added) {
+            for (final IssueRef child : added) {
+                final IssueRef before = parents.put(child, parent);
+                if (before != null && !before.equals(parent)) {
+                    Objects.requireNonNull(children.get(before)).remove(child);
+                }
+                final List<IssueRef> under =
+                        children.computeIfAbsent(parent, none -> new ArrayList<>());
+                if (!under.contains(child)) {
+                    under.add(child);
+                }
+            }
+        }
+    }
+
+    private static List<IssueRef> named(
+            final List<IssueId> ids, final BatchResult.Written written) {
+        final List<IssueRef> refs = new ArrayList<>();
+        for (final IssueId id : ids) {
+            final IssueRef ref = named(id, written);
+            if (ref != null) {
+                refs.add(ref);
+            }
+        }
+        return refs;
+    }
+
+    /** The tracker's reference of an issue a batch names, or null for one its answer left out. */
+    private static @Nullable IssueRef named(final IssueId id, final BatchResult.Written written) {
+        return id instanceof IssueRef ref ? ref : written.created().get(id);
     }
 
     /** Whether a failure of the whole call is certain to come before anything was sent. */

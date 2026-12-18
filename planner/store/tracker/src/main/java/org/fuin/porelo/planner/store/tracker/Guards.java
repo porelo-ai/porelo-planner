@@ -146,20 +146,21 @@ final class Guards {
                     final String id = seen.idOf(ref);
                     if (id != null && !parts.isEmpty()) {
                         final org.fuin.porelo.issues.api.model.Issue issue = seen.issue(id);
-                        if (!seen.filledIn(issue)) {
+                        final Set<Part> filled = seen.filledParts(issue);
+                        if (filled.isEmpty()) {
                             expectations.add(
                                     new Expectation(
                                             ref,
                                             issue.version(),
                                             parts.contains(WHOLE) ? Set.of() : parts));
                         } else {
-                            if (guardsFilled(parts)) {
-                                // Its version holds no column or field: it is read first, and the
+                            if (guardsFilled(parts, filled)) {
+                                // Its version lacks what is guarded: it is read first, and the
                                 // write judged on that read or refused.
                                 seen.readFirst(ref);
                             }
                             final Set<Part> expected = new LinkedHashSet<>(parts);
-                            expected.remove(Part.Own.ON_BOARD);
+                            expected.removeAll(filled);
                             if (!expected.isEmpty()) {
                                 expectations.add(new Expectation(ref, issue.version(), expected));
                             }
@@ -170,12 +171,20 @@ final class Guards {
     }
 
     /**
-     * Whether a guard asks for a column or field, or the whole issue: on an issue a save filled in,
-     * whose version holds none of them, it cannot be expected unread.
+     * Whether a guard asks for a part a save filled in, or the whole issue: the issue's version
+     * lacks it, so it cannot be expected unread. The place on the project alone needs no read: the
+     * save put the issue there.
      */
-    private static boolean guardsFilled(final Set<Part> parts) {
-        return parts.stream()
-                .anyMatch(part -> part == Part.Own.COLUMN || part instanceof Part.BoardField);
+    private static boolean guardsFilled(final Set<Part> parts, final Set<Part> filled) {
+        return parts.contains(WHOLE)
+                || filled.contains(Part.Own.ON_BOARD)
+                        && parts.stream()
+                                .anyMatch(
+                                        part ->
+                                                part == Part.Own.COLUMN
+                                                        || part instanceof Part.BoardField)
+                || filled.stream()
+                        .anyMatch(part -> part != Part.Own.ON_BOARD && parts.contains(part));
     }
 
     /**

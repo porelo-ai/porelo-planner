@@ -807,7 +807,20 @@ public final class TrackerStore implements PlanningStore {
      * @return the board held after them
      */
     Board answered(final SaveMark mark, final List<org.fuin.porelo.issues.api.model.Issue> issues) {
+        return answered(mark, issues, Set.of(), "");
+    }
+
+    /** Lays an answer as {@link #answered(SaveMark, List)} does, some of its issues made by it. */
+    private Board answered(
+            final SaveMark mark,
+            final List<org.fuin.porelo.issues.api.model.Issue> issues,
+            final Set<org.fuin.porelo.issues.api.model.IssueRef> made,
+            final String first) {
         final TrackerBoardReader reader = through();
+        // Before the answer counts as begun: every read laid over it is then shown by what it made.
+        issues.stream()
+                .filter(issue -> made.contains(issue.ref()))
+                .forEach(issue -> reader.madeAs(issue, first));
         final long began = order.begin();
         final Snapshot before = mark.board();
         if (before != null) {
@@ -818,29 +831,39 @@ public final class TrackerStore implements PlanningStore {
                 }
             }
         }
-        return served(
-                guarded(
-                                () -> {
-                                    final Snapshot held = snapshot;
-                                    if (held == null) {
-                                        throw new StoreException.Unreadable(
-                                                config.own(), "no board is held yet");
-                                    }
-                                    final List<org.fuin.porelo.issues.api.model.Issue> newer =
-                                            unchangedSince(mark, held, issues);
-                                    // Laid on the newest board in one step, and over a whole read
-                                    // under
-                                    // way, as it comes: never read back.
-                                    final Snapshot fresh =
-                                            merged(reader.answered(held, newer), began);
-                                    if (fresh == null) {
-                                        throw new StoreException.Unreadable(
-                                                config.own(),
-                                                "the board was read under other project files meanwhile");
-                                    }
-                                    return fresh;
-                                })
-                        .board());
+        try {
+            return served(
+                    guarded(
+                                    () -> {
+                                        final Snapshot held = snapshot;
+                                        if (held == null) {
+                                            throw new StoreException.Unreadable(
+                                                    config.own(), "no board is held yet");
+                                        }
+                                        final List<org.fuin.porelo.issues.api.model.Issue> newer =
+                                                unchangedSince(mark, held, issues);
+                                        issues.stream()
+                                                .filter(issue -> !newer.contains(issue))
+                                                .map(org.fuin.porelo.issues.api.model.Issue::ref)
+                                                .filter(made::contains)
+                                                .forEach(reader::madeNotLaid);
+                                        // Laid on the newest board in one step, and over a whole
+                                        // read under way, as it comes: never read back.
+                                        final Snapshot fresh =
+                                                merged(reader.answered(held, newer), began);
+                                        if (fresh == null) {
+                                            throw new StoreException.Unreadable(
+                                                    config.own(),
+                                                    "the board was read under other project files meanwhile");
+                                        }
+                                        return fresh;
+                                    })
+                            .board());
+        } catch (final RuntimeException notLaid) {
+            // No window is shown what was not laid: the next read shows the tracker's own version.
+            made.forEach(reader::madeNotLaid);
+            throw notLaid;
+        }
     }
 
     /**
@@ -1303,10 +1326,11 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Reads by name the issues a save filled in whose column or fields a write would guard, which
-     * their versions do not hold, and lays each that the tracker now gives with them as its save
-     * left it. One the read still gives without them, or gives otherwise, refuses the write as
-     * changed: a person may have changed what the save wrote, and nothing is written unguarded.
+     * Reads by name the issues a write would guard a part a save filled in of, which their versions
+     * do not hold, and lays each that the tracker now gives with it as its save left it, shown at
+     * the version that save answered. One the read still gives without them, or gives otherwise,
+     * refuses the write as changed: a person may have changed what the save wrote, and nothing is
+     * written unguarded.
      */
     private void confirmFilled(
             final TrackerBoardReader reader, final Snapshot held, final Seen seen) {
@@ -1315,48 +1339,14 @@ public final class TrackerStore implements PlanningStore {
                 read = reader.named(held.config(), refs).issues();
         final List<org.fuin.porelo.issues.api.model.Issue> lay = new ArrayList<>();
         for (final org.fuin.porelo.issues.api.model.IssueRef ref : refs) {
-            final String id = seen.idOf(ref);
-            final org.fuin.porelo.issues.api.model.Issue was = id == null ? null : seen.find(id);
             final org.fuin.porelo.issues.api.model.Issue fresh = read.get(ref);
-            if (was == null || fresh == null || !asLeft(was, fresh)) {
+            if (fresh == null || !reader.asMade(fresh)) {
                 throw new StoreException.Changed(ids(seen, Set.copyOf(refs)));
             }
             lay.add(fresh);
         }
         final long began = order.begin();
         merged(reader.answered(current(), lay), began);
-        for (final org.fuin.porelo.issues.api.model.Issue fresh : lay) {
-            final String id = seen.idOf(fresh.ref());
-            final org.fuin.porelo.issues.api.model.Issue was = id == null ? null : seen.find(id);
-            if (was != null) {
-                reader.confirmed(
-                        fresh.ref(), TrackerBoardReader.shown(was.version()), fresh.version());
-            }
-        }
-    }
-
-    /**
-     * Whether a read gives an issue filled in with the tracker's own project values, and as the
-     * issue was held: on the project, in the column and with the fields the save wrote, every other
-     * part as read before.
-     */
-    private static boolean asLeft(
-            final org.fuin.porelo.issues.api.model.Issue was,
-            final org.fuin.porelo.issues.api.model.Issue fresh) {
-        return fresh.onBoard()
-                && fresh.column() != null
-                && Objects.equals(fresh.column(), was.column())
-                && fresh.fields().equals(was.fields())
-                && Objects.equals(fresh.title(), was.title())
-                && Objects.equals(fresh.body(), was.body())
-                && Objects.equals(fresh.type(), was.type())
-                && fresh.open() == was.open()
-                && Objects.equals(fresh.closeReason(), was.closeReason())
-                && Set.copyOf(fresh.assignees()).equals(Set.copyOf(was.assignees()))
-                && Set.copyOf(fresh.labels()).equals(Set.copyOf(was.labels()))
-                && Objects.equals(fresh.parent(), was.parent())
-                && Set.copyOf(fresh.children()).equals(Set.copyOf(was.children()))
-                && Set.copyOf(fresh.blockedBy()).equals(Set.copyOf(was.blockedBy()));
     }
 
     /** The planner's ids of issues seen, or their references where it has none. */
@@ -1422,7 +1412,11 @@ public final class TrackerStore implements PlanningStore {
             final Board board =
                     completed.issues().isEmpty()
                             ? held.board()
-                            : answered(mark, completed.issues());
+                            : answered(
+                                    mark,
+                                    completed.issues(),
+                                    ran.made().keySet(),
+                                    now.workflow().states().getFirst());
             return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
         } catch (final StoreException refusal) {
             throw refusal;
@@ -3282,6 +3276,9 @@ public final class TrackerStore implements PlanningStore {
         if (whole) {
             // A whole board held: its issues come in with it.
             takenInWhole();
+            if (parts.reader() instanceof TrackerBoardReader reader) {
+                reader.wholeHeld();
+            }
             // A whole read held, however it was asked: no failed one waits any longer.
             clearWholeWait();
         }

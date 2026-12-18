@@ -58,6 +58,10 @@ final class TrackerBoards {
     final java.util.concurrent.atomic.AtomicReference<@Nullable RuntimeException> executeThrows =
             new java.util.concurrent.atomic.AtomicReference<>();
 
+    /** Runs once right before the next execute is sent, after every read of its save, when set. */
+    final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> beforeExecute =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
     /** Rewrites the next execute's answer once, as a tracker that answers otherwise would. */
     final java.util.concurrent.atomic.AtomicReference<
                     java.util.function.@Nullable UnaryOperator<List<BatchResult>>>
@@ -107,6 +111,10 @@ final class TrackerBoards {
 
                 @Override
                 public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
+                    final Runnable first = beforeExecute.getAndSet(null);
+                    if (first != null) {
+                        first.run();
+                    }
                     final RuntimeException fails = executeThrows.getAndSet(null);
                     if (fails != null) {
                         throw fails;
