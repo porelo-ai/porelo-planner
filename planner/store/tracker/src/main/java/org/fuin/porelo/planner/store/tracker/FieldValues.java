@@ -1,6 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
-import java.util.LinkedHashMap;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.issues.api.model.FieldName;
@@ -8,23 +8,33 @@ import org.fuin.porelo.issues.api.model.FieldValue;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Compares a board's field values. A tracker may answer a choice as plain text while it does not
- * know the field's definition yet, as it does for an organization's own issue field, and as a
- * choice later: both name the same value.
+ * Compares a board's field values. A tracker may answer any value as plain text while it does not
+ * know the field's definition yet, as it does for an organization's own issue field, and in the
+ * field's own kind later: both are the same value.
  */
 final class FieldValues {
 
     private FieldValues() {}
 
     /**
-     * Whether two values are the same, a choice and a text by their words.
+     * Whether two values are the same: a text and a value of another kind by what the text says in
+     * that kind, two numbers by their size.
      *
      * @param one a value, or null for none
      * @param other another, or null for none
      * @return true when they are the same value
      */
     static boolean same(final @Nullable FieldValue one, final @Nullable FieldValue other) {
-        return Objects.equals(plain(one), plain(other));
+        if (one instanceof FieldValue.Text text && other != null) {
+            return says(text.value(), other);
+        }
+        if (other instanceof FieldValue.Text text && one != null) {
+            return says(text.value(), one);
+        }
+        if (one instanceof FieldValue.Number some && other instanceof FieldValue.Number others) {
+            return some.value().compareTo(others.value()) == 0;
+        }
+        return Objects.equals(one, other);
     }
 
     /**
@@ -36,7 +46,9 @@ final class FieldValues {
      */
     static boolean same(
             final Map<FieldName, FieldValue> some, final Map<FieldName, FieldValue> others) {
-        return plain(some).equals(plain(others));
+        return some.keySet().equals(others.keySet())
+                && some.entrySet().stream()
+                        .allMatch(field -> same(field.getValue(), others.get(field.getKey())));
     }
 
     /**
@@ -45,18 +57,27 @@ final class FieldValues {
      * @param value the value
      */
     static @Nullable String words(final @Nullable FieldValue value) {
-        return plain(value) instanceof FieldValue.Text text ? text.value() : null;
+        return switch (value) {
+            case FieldValue.Text text -> text.value();
+            case FieldValue.Option option -> option.name();
+            case null, default -> null;
+        };
     }
 
-    private static @Nullable FieldValue plain(final @Nullable FieldValue value) {
-        return value instanceof FieldValue.Option option
-                ? new FieldValue.Text(option.name())
-                : value;
-    }
-
-    private static Map<FieldName, FieldValue> plain(final Map<FieldName, FieldValue> fields) {
-        final Map<FieldName, FieldValue> plain = new LinkedHashMap<>();
-        fields.forEach((name, value) -> plain.put(name, Objects.requireNonNull(plain(value))));
-        return plain;
+    /** Whether a text names the value given, in that value's kind. */
+    private static boolean says(final String text, final FieldValue value) {
+        return switch (value) {
+            case FieldValue.Text other -> text.equals(other.value());
+            case FieldValue.Option option -> text.equals(option.name());
+            case FieldValue.Iteration iteration -> text.equals(iteration.title());
+            case FieldValue.Date date -> text.equals(date.value().toString());
+            case FieldValue.Number number -> {
+                try {
+                    yield new BigDecimal(text).compareTo(number.value()) == 0;
+                } catch (final NumberFormatException noNumber) {
+                    yield false;
+                }
+            }
+        };
     }
 }
