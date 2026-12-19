@@ -30,6 +30,14 @@ final class RealClock implements StandInClock {
         return System.nanoTime();
     }
 
+    /**
+     * A monotonic time in nanoseconds that runs as fast as what this clock lets pass: at a factor
+     * of a tenth, ten seconds of it go by in one. At a factor of zero it is the real one.
+     */
+    long planned() {
+        return factor > 0 ? (long) (System.nanoTime() / factor) : System.nanoTime();
+    }
+
     @Override
     public void pass(final Duration time) {
         final long scaled = (long) (time.toNanos() * factor);

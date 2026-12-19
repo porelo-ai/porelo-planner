@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
@@ -29,8 +30,8 @@ final class MeasureNewTree implements MeasureTree {
     }
 
     @Override
-    public WorkRecord records(final Path state) {
-        return new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), System::nanoTime);
+    public WorkRecord records(final Path state, final RealClock clock) {
+        return new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), clock::planned);
     }
 
     @Override
@@ -40,18 +41,24 @@ final class MeasureNewTree implements MeasureTree {
 
     @Override
     public TrackedStores store(
-            final StandInTracker tracker, final TokenSource tokens, final double factor) {
+            final IssueTracker tracker, final TokenSource tokens, final RealClock clock) {
         return StoreConfiguration.adapters(
-                StoreConfiguration.tokenHold(tokens, TrackerStore.HOLD_BOUND, System::nanoTime),
+                StoreConfiguration.tokenHold(tokens, TrackerStore.HOLD_BOUND, clock::planned),
                 adapter -> (access, board) -> tracker,
-                Duration.ofMinutes(2));
+                Duration.ofMinutes(2),
+                opener ->
+                        clock.factor() == 1
+                                ? opener.timed(clock::planned)
+                                // The refresh of what is held sleeps in real time, so beside
+                                // shortened times it would come late: a save asks by itself.
+                                : opener.timed(clock::planned).refreshing(refresh -> {}));
     }
 
     @Override
-    public jakarta.servlet.Filter callLog() {
+    public jakarta.servlet.Filter callLog(final RealClock clock) {
         // As the planner's own filters: the call's log around the hold of its saves.
-        final CallLog log = new CallLog(System::nanoTime);
-        final SaveHolds holds = new SaveHolds(System::nanoTime);
+        final CallLog log = new CallLog(clock::planned);
+        final SaveHolds holds = new SaveHolds(clock::planned);
         return (request, response, chain) ->
                 log.doFilter(request, response, (in, out) -> holds.doFilter(in, out, chain));
     }

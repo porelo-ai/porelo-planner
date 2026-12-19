@@ -302,7 +302,6 @@ class MeasurementsTest {
         final List<Sample> samples = new ArrayList<>();
         for (int i = 0; i < WARMUP + REPEATS; i++) {
             final Callable<Object> call = prepared.of(i);
-            rig.settle();
             rig.forget();
             final long started = System.nanoTime();
             call.call();
@@ -320,10 +319,9 @@ class MeasurementsTest {
      * measure, which is timed alone; the write is waited for.
      */
     private Sample besideFour(final MeasureRig rig, final Callable<Object> call) throws Exception {
-        rig.settle();
         rig.forget();
         final CountDownLatch inFlight = new CountDownLatch(1);
-        rig.github.gate(
+        rig.tracker.gate(
                 request -> {
                     if (request.write()) {
                         inFlight.countDown();
@@ -348,7 +346,7 @@ class MeasurementsTest {
         final long took = System.nanoTime() - started;
         final Sample sample = sample(rig, took, Thread.currentThread().getName());
         writer.join();
-        rig.github.gate(null);
+        rig.tracker.gate(null);
         return sample;
     }
 
@@ -494,7 +492,6 @@ class MeasurementsTest {
             text(rig, 40).call();
             four(rig, 0).call();
         }
-        rig.settle();
         final Path file = state.resolve("profile.jfr");
         long took;
         try (Recording recording = new Recording()) {
@@ -509,7 +506,6 @@ class MeasurementsTest {
             recording.stop();
             recording.dump(file);
         }
-        rig.settle();
         final Map<String, Integer> top = new TreeMap<>();
         final Map<String, Integer> cause = new TreeMap<>();
         int total = 0;

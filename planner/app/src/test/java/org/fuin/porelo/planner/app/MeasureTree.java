@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedStores;
 
@@ -18,17 +19,20 @@ interface MeasureTree {
     /** The build's name in a table. */
     String name();
 
-    /** Keeps the work record in the folder, as the planner does. */
-    WorkRecord records(Path state);
+    /** Keeps the work record in the folder, as the planner does, its waits timed by the clock. */
+    WorkRecord records(Path state, RealClock clock);
 
     /** The queues of a project's commands. */
     ProjectQueues queues();
 
-    /** The opener of the projects an adapter serves, over the stand-in. */
-    TrackedStores store(StandInTracker tracker, TokenSource tokens, double factor);
+    /**
+     * The opener of the projects an adapter serves, over the tracker, what it holds aged by the
+     * clock.
+     */
+    TrackedStores store(IssueTracker tracker, TokenSource tokens, RealClock clock);
 
     /** The filter that logs a call's phases, or null where the build has none. */
-    jakarta.servlet.Filter callLog();
+    jakarta.servlet.Filter callLog(RealClock clock);
 
     /** The lines the call log wrote since the last take; none where the build has no log. */
     List<Line> takeLines();

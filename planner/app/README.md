@@ -13,3 +13,6 @@ Run from the source with restarts on every compile, from the repository's root:
 `./mvnw -s settings.xml -Pdev -pl planner/app -am compile spring-boot:run`. A second terminal compiles a changed module
 with `./mvnw -o -q -s settings.xml -pl <module> compile`, and the planner restarts with it on the same sockets, with a new run that tasks learn
 from `GET /run`.
+
+How long the saves of the busiest day wait, how that is replayed and the figures measured:
+[Measuring the busiest day's saves](src/measure/README.md).

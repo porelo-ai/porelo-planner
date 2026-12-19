@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -42,6 +43,32 @@ final class MeasureRig implements AutoCloseable {
     final Projects projects;
     final MockMvc mvc;
 
+    /** Tells where a queued save stands, as getSave does. */
+    final HeldSavesService saves;
+
+    private final Tracking tracking;
+    private final ChangesRegistry changes;
+    private final WorkRecord records;
+
+    /** What stands between the store and the stand-in, and how long the helpers take. */
+    interface Tracking {
+
+        /** The tracker the store asks, over the stand-in. */
+        default IssueTracker tracker(final StandInTracker held, final RealClock clock) {
+            return held;
+        }
+
+        /** The time the token helper takes. */
+        default Duration token() {
+            return Duration.ofMillis(TOKEN_MILLIS);
+        }
+
+        /** The time the project's files helper takes. */
+        default Duration files() {
+            return Duration.ofMillis(FILES_MILLIS);
+        }
+    }
+
     /**
      * Opens the project and reads its board.
      *
@@ -49,16 +76,30 @@ final class MeasureRig implements AutoCloseable {
      * @param factor what the stand-in's times are multiplied by
      */
     MeasureRig(final Path state, final double factor) {
+        this(state, factor, factor, new Tracking() {});
+    }
+
+    /**
+     * Opens the project over a tracker of its own and reads its board.
+     *
+     * @param state the folder the work record and the outbox lie in
+     * @param factor what every time is multiplied by
+     * @param held what the stand-in's own times are multiplied by: zero where the tracker before it
+     *     takes them
+     * @param tracking the tracker before the stand-in and the helpers' times
+     */
+    MeasureRig(final Path state, final double factor, final double held, final Tracking tracking) {
+        this.tracking = tracking;
         clock = new RealClock(factor);
-        final WorkRecord records = tree.records(state);
-        tracker = new StandInTracker(clock, StandInBoard.WORKFLOW.states(), () -> false);
+        records = tree.records(state, clock);
+        tracker =
+                new StandInTracker(
+                        new RealClock(held), StandInBoard.WORKFLOW.states(), () -> false);
         StandInBoard.fill(tracker);
         projects =
                 new Projects(
-                        Openers.ruled(() -> open(factor), StandInBoard::rules),
-                        records,
-                        tree.queues());
-        final ChangesRegistry changes =
+                        Openers.ruled(this::open, StandInBoard::rules), records, tree.queues());
+        changes =
                 new ChangesRegistry(
                         projects,
                         Duration.ofHours(1),
@@ -66,8 +107,9 @@ final class MeasureRig implements AutoCloseable {
                         Executors.newSingleThreadScheduledExecutor(),
                         ChangesRegistry.LONGEST_WAIT,
                         projects::held);
+        saves = new HeldSavesService(projects, changes, projects::held);
         final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
-        final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, System::nanoTime);
+        final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, clock::planned);
         final BoardService service =
                 BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
         final var builder =
@@ -92,7 +134,7 @@ final class MeasureRig implements AutoCloseable {
                                                 new TaskHelds(),
                                                 QueryRecords.none())))
                         .setControllerAdvice(new Problems(projects));
-        final jakarta.servlet.Filter log = tree.callLog();
+        final jakarta.servlet.Filter log = tree.callLog(clock);
         if (log != null) {
             builder.addFilters(log);
         }
@@ -102,22 +144,22 @@ final class MeasureRig implements AutoCloseable {
         forget();
     }
 
-    private org.fuin.porelo.planner.store.PlanningStore open(final double factor) {
+    private org.fuin.porelo.planner.store.PlanningStore open() {
         final TrackedProject project = StandInBoard.project();
         final TokenSource tokens =
                 origin -> {
                     final long started = clock.nanos();
-                    clock.pass(Duration.ofMillis(TOKEN_MILLIS));
+                    clock.pass(tracking.token());
                     tracker.spend("helper token", clock.nanos() - started);
                     return "github_pat_stand_in_0123456789";
                 };
-        return tree.store(tracker, tokens, factor)
+        return tree.store(tracking.tracker(tracker, clock), tokens, clock)
                 .open(
                         StandInBoard.PROJECT,
                         project,
                         () -> {
                             final long started = clock.nanos();
-                            clock.pass(Duration.ofMillis(FILES_MILLIS));
+                            clock.pass(tracking.files());
                             tracker.spend("helper files", clock.nanos() - started);
                             return project;
                         });
@@ -146,17 +188,7 @@ final class MeasureRig implements AutoCloseable {
     MockHttpServletResponse send(
             final String method, final String path, final List<String> ids, final String body)
             throws Exception {
-        final MockHttpServletResponse answer =
-                mvc.perform(
-                                MockMvcRequestBuilders.request(
-                                                HttpMethod.valueOf(method),
-                                                "/projects/" + StandInBoard.PROJECT + path,
-                                                ids.toArray())
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .requestAttr(Caller.ATTRIBUTE, Caller.WINDOW)
-                                        .content(body))
-                        .andReturn()
-                        .getResponse();
+        final MockHttpServletResponse answer = answered(method, path, ids, body);
         if (answer.getStatus() / 100 != 2) {
             throw new IllegalStateException(
                     method
@@ -171,6 +203,22 @@ final class MeasureRig implements AutoCloseable {
                                             Math.min(300, answer.getContentAsString().length())));
         }
         return answer;
+    }
+
+    /** Sends a call of the window and answers whatever it is answered, a refusal too. */
+    MockHttpServletResponse answered(
+            final String method, final String path, final List<String> ids, final String body)
+            throws Exception {
+        return mvc.perform(
+                        MockMvcRequestBuilders.request(
+                                        HttpMethod.valueOf(method),
+                                        "/projects/" + StandInBoard.PROJECT + path,
+                                        ids.toArray())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .requestAttr(Caller.ATTRIBUTE, Caller.WINDOW)
+                                .content(body))
+                .andReturn()
+                .getResponse();
     }
 
     /** The versions of the items named, as a window that saw them sends them. */
@@ -193,5 +241,10 @@ final class MeasureRig implements AutoCloseable {
     }
 
     @Override
-    public void close() {}
+    public void close() {
+        changes.close();
+        // Closes the store, whose hold refresh would keep the board and the stand-in alive.
+        projects.forgetAll();
+        records.close();
+    }
 }
