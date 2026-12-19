@@ -249,6 +249,7 @@ final class UnknownOutcomes {
         UNDATED,
         OLDER,
         PARTLY,
+        ALIKE,
         UNSURE
     }
 
@@ -267,6 +268,7 @@ final class UnknownOutcomes {
                     Found.UNBEGUN,
                     Found.UNDATED,
                     Found.OLDER,
+                    Found.ALIKE,
                     Found.UNSURE,
                     Found.PARTLY);
 
@@ -488,9 +490,10 @@ final class UnknownOutcomes {
         final java.util.Set<String> own = new java.util.HashSet<>();
         stand.forEach(told -> own.add(Rebasing.target(OutboxStates.command(entry(told)))));
         unfinished.forEach(told -> own.addAll(told.judged().keySet()));
-        if (!unchanged(missing, board, own)) {
-            // An item it was judged on moved since by someone else: sent again, it would be
-            // written over that change unseen.
+        if (over(missing, unfinished, own) || !unchanged(missing, board, own)) {
+            // An item it was judged on moved since by someone else, or what moved it beside the
+            // save's own part cannot be told: sent again, it would be written over that change
+            // unseen.
             return Judgment.held(Cause.CHANGED);
         }
         final Map<String, Version> versions = new java.util.HashMap<>();
@@ -509,6 +512,47 @@ final class UnknownOutcomes {
                 List.of());
     }
 
+    /**
+     * Whether what is missing of a save would write over a part of an item the save itself moved
+     * on: that item's version tells no more whether a person changed the part since, and the outbox
+     * keeps no value it held, so the person decides. A comment, a reason and a new item write over
+     * nothing.
+     */
+    private static boolean over(
+            final List<CommandOutbox.Told> missing,
+            final List<CommandOutbox.Told> unfinished,
+            final java.util.Set<String> own) {
+        return missing.stream()
+                        .filter(told -> SETS.contains(told.kind()))
+                        .anyMatch(
+                                told ->
+                                        own.contains(told.target())
+                                                || told.kind().equals("write")
+                                                        && written(told.changes()).stream()
+                                                                .anyMatch(own::contains))
+                || unfinished.stream()
+                        .filter(told -> told.kind().equals("write"))
+                        .map(CommandOutbox.Told::changes)
+                        .anyMatch(
+                                changes ->
+                                        changes.issueStates().size() > 1
+                                                || !changes.storyStates().isEmpty()
+                                                || !changes.workers().isEmpty()
+                                                || !changes.priorities().isEmpty()
+                                                || !changes.values().isEmpty());
+    }
+
+    /** The items whose values a write sets. */
+    private static java.util.Set<String> written(final CommandOutbox.Changes changes) {
+        final java.util.Set<String> items = new java.util.HashSet<>();
+        items.addAll(changes.issueStates().keySet());
+        items.addAll(changes.storyStates().keySet());
+        items.addAll(changes.workers().keySet());
+        items.addAll(changes.priorities().keySet());
+        items.addAll(changes.values().keySet());
+        return items;
+    }
+
     private static Cause cause(final Found found) {
         return switch (found) {
             case MANY -> Cause.TWICE;
@@ -517,6 +561,7 @@ final class UnknownOutcomes {
             case UNDATED -> Cause.UNDATED;
             case OLDER -> Cause.OLDER;
             case PARTLY -> Cause.PARTLY;
+            case ALIKE -> Cause.ALIKE;
             default -> Cause.UNSURE;
         };
     }
@@ -819,6 +864,7 @@ final class UnknownOutcomes {
             return Look.of(Found.UNSURE);
         }
         if (HeldChanges.settled(told, board, Optional.of(readAt))
+                        && !HeldChanges.passed(told, board, Optional.of(readAt))
                 || CommandShown.shows(OutboxStates.command(entry(told)), board)) {
             return new Look(Found.ONE, List.of(told.target()));
         }
@@ -922,8 +968,8 @@ final class UnknownOutcomes {
     }
 
     /**
-     * Whether a comment was written longer before the try than the clocks may differ by: the same
-     * words are often written under an issue again, so it is no part of the save.
+     * Whether a comment or item was made longer before the try than the clocks may differ by, so it
+     * is no part of the save.
      */
     private static boolean older(final Made made, final Instant since) {
         return made.created() != null && made.created().isBefore(since.minus(LAG));
@@ -956,7 +1002,7 @@ final class UnknownOutcomes {
             }
         }
         unlisted(board, repository, data.title(), made);
-        return found(of(made, alike), since);
+        return edited(found(of(made, alike), since), made, since);
     }
 
     /** Those of the items that have the text looked for too, where the store told which have. */
@@ -988,7 +1034,7 @@ final class UnknownOutcomes {
             }
         }
         unlisted(board, repository, title, made);
-        return found(of(made, alike), since);
+        return edited(found(of(made, alike), since), made, since);
     }
 
     private static void unlisted(
@@ -998,6 +1044,20 @@ final class UnknownOutcomes {
                 made.add(new Made(issue.id(), issue.created()));
             }
         }
+    }
+
+    /**
+     * A create whose text no item has, beside an item of its title made since its try began: a
+     * person may have edited the text of the item the try made, so it is never made again unasked.
+     */
+    private static Look edited(
+            final Look look, final List<Made> made, final @Nullable Instant since) {
+        if (look.found() != Found.NONE || since == null) {
+            return look;
+        }
+        final List<String> newer =
+                made.stream().filter(each -> !older(each, since)).map(Made::id).toList();
+        return newer.isEmpty() ? look : new Look(Found.ALIKE, newer);
     }
 
     /** An item of the title looked for, with when it was made, if told. */

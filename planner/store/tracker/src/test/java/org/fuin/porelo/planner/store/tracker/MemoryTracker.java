@@ -73,7 +73,7 @@ public final class MemoryTracker implements IssueTracker {
         final IssueRef ref;
         public final long number;
         public String title;
-        String body = "";
+        public String body = "";
         @Nullable String type;
         public boolean open = true;
         @Nullable CloseReason closeReason;
@@ -85,7 +85,7 @@ public final class MemoryTracker implements IssueTracker {
         boolean onBoard;
         public @Nullable String column;
         boolean archived;
-        Map<FieldName, FieldValue> fields = new LinkedHashMap<>();
+        public Map<FieldName, FieldValue> fields = new LinkedHashMap<>();
         final List<String> comments = new ArrayList<>();
         public long changedAt;
 
@@ -305,6 +305,7 @@ public final class MemoryTracker implements IssueTracker {
             entry.onBoard = column != null;
             entry.column = column;
             entries.put(entry.ref, entry);
+            dates(entry.ref.value());
             logged(entry);
             return entry.ref;
         } finally {

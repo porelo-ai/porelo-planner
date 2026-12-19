@@ -751,7 +751,7 @@ final class CommandRunner implements CommandQueue {
         for (final Command command : OutboxStates.unwritten(group.commands())) {
             final org.fuin.porelo.planner.store.@Nullable Sought sought;
             try {
-                sought = store.sought(command);
+                sought = store.sought(sinceTried(command));
             } catch (final RuntimeException unread) {
                 LOG.warn(
                         "Looking for what stands of group {} failed: {}",
@@ -2495,7 +2495,7 @@ final class CommandRunner implements CommandQueue {
      */
     private GroupWritten call(final Run run, final List<Command> pending) {
         try {
-            return store.write(run.judged(), pending);
+            return store.write(run.judged(), pending.stream().map(this::sinceTried).toList());
         } catch (final RuntimeException failed) {
             final List<CommandWritten> each = new ArrayList<>();
             final boolean before = StoreException.refusedBeforeWriting(failed);
@@ -2510,6 +2510,24 @@ final class CommandRunner implements CommandQueue {
             }
             return new GroupWritten(each, null);
         }
+    }
+
+    /**
+     * A create with when its earliest earlier try began, less what the clocks may differ by, so the
+     * store takes what that try made and nothing made before; any other command as it is.
+     */
+    private Command sinceTried(final Command command) {
+        if (!(command instanceof Command.Create)) {
+            return command;
+        }
+        final java.time.@Nullable Instant began = outbox.since(command.id());
+        return Command.Create.since(
+                command,
+                began == null
+                        ? null
+                        : began.equals(CommandOutbox.NOW)
+                                ? Command.Create.UNKNOWN
+                                : began.minus(UnknownOutcomes.LAG));
     }
 
     /** Whether a command was not sent: told so, or turned away by a busy store. */

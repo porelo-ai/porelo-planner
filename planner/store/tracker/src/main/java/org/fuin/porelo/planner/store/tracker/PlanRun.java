@@ -187,6 +187,7 @@ final class PlanRun {
         final Map<IssueRef, Issue> issues = new LinkedHashMap<>();
         final Map<String, Failure> failures = new LinkedHashMap<>();
         final Map<IssueRef, Made> made = new LinkedHashMap<>();
+        final Map<LocalId, IssueRef> as = new LinkedHashMap<>();
         if (!plan.batches().isEmpty()) {
             final List<Batch> batches =
                     plan.batches().stream().map(Batches.Planned::batch).toList();
@@ -217,6 +218,7 @@ final class PlanRun {
                     each = outcome(planned, results.get(i), issues, failures);
                     if (results.get(i) instanceof BatchResult.Written written) {
                         made.putAll(made(planned, written));
+                        as.putAll(written.created());
                     }
                 }
                 each.forEach((id, written) -> outcomes.merge(id, written, PlanRun::worse));
@@ -250,6 +252,8 @@ final class PlanRun {
                                                                                 + part)
                                                         .toList()),
                                         PlanRun::worse));
+        plan.named()
+                .forEach((id, all) -> outcomes.computeIfPresent(id, (i, w) -> named(w, all, as)));
         outcomes.keySet().stream()
                 .filter(id -> !(outcomes.get(id) instanceof CommandWritten.NotSent))
                 .toList()
@@ -613,6 +617,37 @@ final class PlanRun {
             return new CommandWritten.Done(id, created(id, planned, written));
         }
         return sent ? new CommandWritten.Unchanged(id) : new CommandWritten.NotSent(id);
+    }
+
+    /**
+     * The outcome of a create that took an item an earlier try left, naming that item: it stands as
+     * the create's own, also where nothing was left to write on it. An issue of it the tracker
+     * named nothing for is left out.
+     */
+    private static CommandWritten named(
+            final CommandWritten written,
+            final List<IssueId> all,
+            final Map<LocalId, IssueRef> as) {
+        final List<String> refs =
+                all.stream()
+                        .map(
+                                id ->
+                                        switch (id) {
+                                            case IssueRef ref -> ref;
+                                            case LocalId local -> as.get(local);
+                                        })
+                        .filter(java.util.Objects::nonNull)
+                        .map(IssueRef::value)
+                        .toList();
+        final CommandOutcome.Created created =
+                new CommandOutcome.Created(refs.getFirst(), refs.subList(1, refs.size()));
+        return switch (written) {
+            case CommandWritten.Done done -> new CommandWritten.Done(done.command(), created);
+            case CommandWritten.Unchanged same -> new CommandWritten.Done(same.command(), created);
+            case CommandWritten.Partly partly ->
+                    new CommandWritten.Partly(partly.command(), partly.why(), created);
+            default -> written;
+        };
     }
 
     /** What a planner command's creates made, the story first when it made one. */

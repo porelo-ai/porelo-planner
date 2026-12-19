@@ -54,7 +54,8 @@ final class OutboxRecovery {
                     && entry.needs().stream().anyMatch(waits::contains)) {
                 // Begun together with one it cannot stand without that waits again: it waits
                 // behind it, as one that may stand, so its run finds it standing or refuses it.
-                final Entry again = entry.to(State.QUEUED, Why.NONE).resumed(true);
+                final Entry again =
+                        entry.to(State.QUEUED, Why.NONE).resumed(true).begun(entry.begun());
                 next.add(again);
                 waits.add(entry.id());
                 settled.put(entry.id(), State.QUEUED);

@@ -394,7 +394,12 @@ class WindowCommandsTest {
         assertThat(held.path("state").asString()).as("never told saved").isEqualTo("HELD");
         assertThat(held.path("reason").asString())
                 .isEqualTo("CD01 was changed elsewhere since it was read.");
-        assertThat(held.path("items").toString()).isEqualTo("[\"AB01\",\"CD01\"]");
+        assertThat(held.path("items").toString())
+                .as("the item that stands, not the one refused")
+                .isEqualTo("[\"AB01\"]");
+        assertThat(held.path("ending").asString(""))
+                .as("not told as surely unwritten")
+                .isNotEqualTo("REFUSED");
     }
 
     @Test

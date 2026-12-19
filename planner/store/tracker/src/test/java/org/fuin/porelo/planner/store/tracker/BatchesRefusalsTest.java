@@ -619,7 +619,7 @@ class BatchesRefusalsTest {
                         entry.body =
                                 org.fuin.porelo.planner.store.issues.NewItemTexts.issueBody(asked));
         final Command.CreateIssue create =
-                new Command.CreateIssue("new", asked, Basis.none(), Recheck.none());
+                new Command.CreateIssue("new", asked, Basis.none(), Recheck.none(), SINCE);
 
         final Batch batch = BatchesRig.only(plans(left).plan(create));
 
@@ -648,6 +648,122 @@ class BatchesRefusalsTest {
 
     // ------------------------------------------------------------------ resumed tries
 
+    /** Before anything the tracker in memory dates. */
+    private static final java.time.Instant SINCE = java.time.Instant.EPOCH.plusMillis(1);
+
+    // Harm: an item whose making the tracker does not place after an earlier try of unknown begin
+    // is taken as that try's, and a person's own issue is written over.
+    @Test
+    void anIssueAlikeIsNeverTakenWhenTheBeginOfTheEarlierTryIsNotKnown() {
+        final org.fuin.porelo.planner.store.NewIssue asked = newIssue("memory", "It works.", null);
+        final IssueRef left = rig.tracker.seed("Make it", null);
+        rig.tracker.asPerson(
+                left,
+                entry ->
+                        entry.body =
+                                org.fuin.porelo.planner.store.issues.NewItemTexts.issueBody(asked));
+
+        assertThatThrownBy(
+                        () ->
+                                plans(left)
+                                        .plan(
+                                                new Command.CreateIssue(
+                                                        "new",
+                                                        asked,
+                                                        Basis.none(),
+                                                        Recheck.none(),
+                                                        Command.Create.UNKNOWN)))
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("none of them is taken");
+    }
+
+    // Harm: a story a person gave another priority is set back when the resend completes it.
+    @Test
+    void aMarkedStoryKeepsThePriorityAPersonGaveIt() {
+        final IssueRef x = rig.tracker.seed("X", "Doing");
+        final Command.CreateStory create = createStory(x);
+        final IssueRef made = rig.story("A story");
+        rig.tracker.asPerson(
+                made,
+                entry -> {
+                    entry.body = "Made before.\n\n" + create.story().marker() + "\n";
+                    entry.fields.put(
+                            new org.fuin.porelo.issues.api.model.FieldName("Priority"),
+                            new org.fuin.porelo.issues.api.model.FieldValue.Option("Low"));
+                });
+
+        final Batch batch = BatchesRig.only(plans(x, made).plan(create));
+
+        assertThat(batch.commands())
+                .filteredOn(org.fuin.porelo.issues.api.command.Command.SetField.class::isInstance)
+                .extracting(
+                        c ->
+                                ((org.fuin.porelo.issues.api.command.Command.SetField) c)
+                                        .field()
+                                        .value())
+                .as("the rank alone")
+                .containsExactly("Rank");
+    }
+
+    // Harm: an idea whose story a person ranked Low is made a second time, or set back to High.
+    @Test
+    void anIdeaSentAgainTakesItsStoryAndIssueAsAPersonLeftThem() {
+        final org.fuin.porelo.planner.store.NewIssue part = newIssue("memory", "It works.", null);
+        final org.fuin.porelo.planner.store.NewIdea idea =
+                new org.fuin.porelo.planner.store.NewIdea(
+                        "An idea", "A gain", "A test", "High", List.of(part));
+        final IssueRef story = rig.story("An idea");
+        final IssueRef child = rig.tracker.seed("Make it", "Doing");
+        rig.tracker.asPerson(
+                story,
+                entry -> {
+                    entry.body =
+                            org.fuin.porelo.planner.store.issues.NewItemTexts.storyBody(idea, "");
+                    entry.fields.put(
+                            new org.fuin.porelo.issues.api.model.FieldName("Priority"),
+                            new org.fuin.porelo.issues.api.model.FieldValue.Option("Low"));
+                });
+        rig.tracker.asPerson(
+                child,
+                entry -> {
+                    entry.body = org.fuin.porelo.planner.store.issues.NewItemTexts.issueBody(part);
+                    entry.fields.put(
+                            new org.fuin.porelo.issues.api.model.FieldName("Priority"),
+                            new org.fuin.porelo.issues.api.model.FieldValue.Option("Low"));
+                });
+        link(story, child);
+
+        final Batch batch =
+                BatchesRig.only(
+                        plans(story, child)
+                                .plan(
+                                        new Command.CreateIdea(
+                                                "idea",
+                                                idea,
+                                                Basis.none(),
+                                                Recheck.none(),
+                                                SINCE)));
+
+        assertThat(batch.commands())
+                .as("only the ranks and the worker the try left out")
+                .allSatisfy(
+                        c ->
+                                assertThat(c)
+                                        .isInstanceOf(
+                                                org.fuin.porelo.issues.api.command.Command.SetField
+                                                        .class))
+                .extracting(
+                        c ->
+                                ((org.fuin.porelo.issues.api.command.Command.SetField) c).issue()
+                                        + " "
+                                        + ((org.fuin.porelo.issues.api.command.Command.SetField) c)
+                                                .field())
+                .containsExactlyInAnyOrder(
+                        story.value() + " Rank",
+                        child.value() + " Worker",
+                        child.value() + " Rank");
+    }
+
     private static final org.fuin.porelo.issues.api.model.FieldName RANK =
             new org.fuin.porelo.issues.api.model.FieldName("Rank");
 
@@ -668,7 +784,11 @@ class BatchesRefusalsTest {
                         plans(left)
                                 .plan(
                                         new Command.CreateIssue(
-                                                "new", asked, Basis.none(), Recheck.none())));
+                                                "new",
+                                                asked,
+                                                Basis.none(),
+                                                Recheck.none(),
+                                                SINCE)));
 
         assertThat(batch.commands())
                 .as("nothing is made again")
@@ -742,7 +862,11 @@ class BatchesRefusalsTest {
                         plans(left)
                                 .plan(
                                         new Command.CreateIdea(
-                                                "idea", idea, Basis.none(), Recheck.none())));
+                                                "idea",
+                                                idea,
+                                                Basis.none(),
+                                                Recheck.none(),
+                                                SINCE)));
 
         assertThat(batch.commands())
                 .as("the story left is taken and given its rank")

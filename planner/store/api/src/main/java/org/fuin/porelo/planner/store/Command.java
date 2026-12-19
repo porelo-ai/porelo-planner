@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -265,7 +266,30 @@ public sealed interface Command
             permits Command.CreateIssue,
                     Command.CreateIdea,
                     Command.CreateStory,
-                    Command.AddUnlisted {}
+                    Command.AddUnlisted {
+
+        /** The begin of an earlier try that is not known. */
+        Instant UNKNOWN = Instant.EPOCH;
+
+        /**
+         * A creation that takes what an earlier try of it made since the time given.
+         *
+         * @param create the creation
+         * @param since when the earliest such try began, null for none
+         * @return the creation, as it is for one that makes no item anew
+         */
+        static Command since(final Command create, final @Nullable Instant since) {
+            return switch (create) {
+                case CreateIssue one ->
+                        new CreateIssue(one.id(), one.issue(), one.basis(), one.recheck(), since);
+                case CreateIdea one ->
+                        new CreateIdea(one.id(), one.idea(), one.basis(), one.recheck(), since);
+                case CreateStory one ->
+                        new CreateStory(one.id(), one.story(), one.basis(), one.recheck(), since);
+                default -> create;
+            };
+        }
+    }
 
     /**
      * A new issue.
@@ -274,12 +298,30 @@ public sealed interface Command
      * @param issue what the owner account wrote
      * @param basis the versions of what its rule read, the story it goes under among them
      * @param recheck the read set checked again
+     * @param since when the earliest earlier try of it that may have made something began, less
+     *     what the clocks may differ by; null for none, {@link Create#UNKNOWN} when that is not
+     *     known
      */
-    record CreateIssue(String id, NewIssue issue, Basis basis, Recheck recheck) implements Create {
+    record CreateIssue(
+            String id, NewIssue issue, Basis basis, Recheck recheck, @Nullable Instant since)
+            implements Create {
 
         /** Checks the id. */
         public CreateIssue {
             named(id);
+        }
+
+        /**
+         * A creation no earlier try of was sent.
+         *
+         * @param id the command's id
+         * @param issue what is made
+         * @param basis the versions of what its rule read
+         * @param recheck the read set checked again
+         */
+        public CreateIssue(
+                final String id, final NewIssue issue, final Basis basis, final Recheck recheck) {
+            this(id, issue, basis, recheck, null);
         }
     }
 
@@ -290,12 +332,30 @@ public sealed interface Command
      * @param idea the idea
      * @param basis the versions of what its rule read
      * @param recheck the read set checked again
+     * @param since when the earliest earlier try of it that may have made something began, less
+     *     what the clocks may differ by; null for none, {@link Create#UNKNOWN} when that is not
+     *     known
      */
-    record CreateIdea(String id, NewIdea idea, Basis basis, Recheck recheck) implements Create {
+    record CreateIdea(
+            String id, NewIdea idea, Basis basis, Recheck recheck, @Nullable Instant since)
+            implements Create {
 
         /** Checks the id. */
         public CreateIdea {
             named(id);
+        }
+
+        /**
+         * A creation no earlier try of was sent.
+         *
+         * @param id the command's id
+         * @param idea what is made
+         * @param basis the versions of what its rule read
+         * @param recheck the read set checked again
+         */
+        public CreateIdea(
+                final String id, final NewIdea idea, final Basis basis, final Recheck recheck) {
+            this(id, idea, basis, recheck, null);
         }
     }
 
@@ -306,13 +366,33 @@ public sealed interface Command
      * @param story the story
      * @param basis the versions of what its rule read, the issues it takes among them
      * @param recheck the read set checked again
+     * @param since when the earliest earlier try of it that may have made something began, less
+     *     what the clocks may differ by; null for none, {@link Create#UNKNOWN} when that is not
+     *     known
      */
-    record CreateStory(String id, StoryFromIssues story, Basis basis, Recheck recheck)
+    record CreateStory(
+            String id, StoryFromIssues story, Basis basis, Recheck recheck, @Nullable Instant since)
             implements Create {
 
         /** Checks the id. */
         public CreateStory {
             named(id);
+        }
+
+        /**
+         * A creation no earlier try of was sent.
+         *
+         * @param id the command's id
+         * @param story what is made
+         * @param basis the versions of what its rule read
+         * @param recheck the read set checked again
+         */
+        public CreateStory(
+                final String id,
+                final StoryFromIssues story,
+                final Basis basis,
+                final Recheck recheck) {
+            this(id, story, basis, recheck, null);
         }
     }
 

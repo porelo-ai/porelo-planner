@@ -315,15 +315,22 @@ final class HeldSettling {
         if (tried.isEmpty() || !readAt.isAfter(tried.get())) {
             return false;
         }
-        if (UnknownOutcomes.judgeable(group).isPresent() && closes(group, board)) {
-            // The board shows the state and not whether the tracker closed the issue with its
-            // reason, so the look after the wait tells whether the move stands whole.
-            return false;
-        }
         final List<CommandOutbox.Told> open =
                 group.commands().stream()
                         .filter(told -> told.state() != CommandOutbox.State.DONE)
                         .toList();
+        if (UnknownOutcomes.judgeable(group).isPresent()
+                && (closes(group, board)
+                        || open.stream()
+                                .anyMatch(
+                                        told ->
+                                                HeldChanges.passed(
+                                                        told, board, Optional.of(readAt))))) {
+            // The board shows the state and not whether the tracker closed the issue with its
+            // reason, nor whether an issue someone moved on ever stood in the state saved, so the
+            // look after the wait tells whether the move stands whole.
+            return false;
+        }
         final java.util.Set<String> freed =
                 group.commands().stream()
                         .flatMap(told -> told.changes().issueStates().keySet().stream())

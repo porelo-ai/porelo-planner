@@ -789,6 +789,173 @@ class UnknownOutcomesTest {
                                 + " written; check it there before you resend or drop it.");
     }
 
+    private static UnknownOutcomes.Judgment lookedUp(
+            final java.util.Set<String> alike, final Instant made) {
+        final CommandOutbox.Group save =
+                held(
+                        "createIssue",
+                        REPOSITORY,
+                        changes(
+                                Map.of(),
+                                List.of(
+                                        new CommandOutbox.IssueData(
+                                                REPOSITORY,
+                                                TITLE,
+                                                "",
+                                                "AGENT",
+                                                List.of(),
+                                                Map.of()))),
+                        List.of(untold(TRIED)));
+        return UnknownOutcomes.judge(
+                save,
+                board(titled("porelo-store#7", TITLE, made)),
+                TRIED.plus(UnknownOutcomes.WAIT),
+                untold(TRIED),
+                Map.of(
+                        save.commands().getFirst().id(),
+                        new org.fuin.porelo.planner.store.Sought(false, false, List.of(), alike)));
+    }
+
+    @Test
+    void anItemOfTheTitleWhoseTextAPersonEditedHoldsTheCreate() {
+        // Harm: a person edits the new item's text before the look, and the planner makes the item
+        // a second time.
+        final UnknownOutcomes.Judgment judged = lookedUp(java.util.Set.of(), TRIED.minusSeconds(2));
+
+        assertThat(judged.verdict()).isEqualTo(UnknownOutcomes.Verdict.HELD);
+        assertThat(judged.cause()).isEqualTo(UnknownOutcomes.Cause.ALIKE);
+        assertThat(judged.matches()).containsExactly("porelo-store#7");
+    }
+
+    @Test
+    void anOlderItemOfTheTitleWithAnotherTextHoldsNoCreate() {
+        // Harm: a save waits for a person for good because of an item made long before it.
+        assertThat(lookedUp(java.util.Set.of(), TRIED.minus(Duration.ofDays(1))).verdict())
+                .isEqualTo(UnknownOutcomes.Verdict.NOT_WRITTEN);
+    }
+
+    /** A command of a lost save on the item, judged on the version the item stood at then. */
+    private static CommandOutbox.Told onItem(
+            final int at, final String kind, final CommandOutbox.Changes changes) {
+        return new CommandOutbox.Told(
+                SAVE + "/" + at,
+                kind,
+                "porelo-store#1",
+                CommandOutbox.State.HELD,
+                new SaveFailure(PARTLY, REPOSITORY, List.of()),
+                List.of(),
+                changes,
+                Map.of("porelo-store#1", "the version judged"));
+    }
+
+    private static CommandOutbox.Changes setting(
+            final Map<String, String> states,
+            final Map<String, String> priorities,
+            final Map<String, Writes.Reason> reasons,
+            final Map<String, String> values) {
+        return new CommandOutbox.Changes(
+                states,
+                Map.of(),
+                Map.of(),
+                priorities,
+                reasons,
+                Map.of(),
+                values,
+                Map.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                "",
+                List.of());
+    }
+
+    private static UnknownOutcomes.Judgment looked(
+            final List<CommandOutbox.Told> commands,
+            final Map<String, org.fuin.porelo.planner.store.Sought> looks) {
+        return UnknownOutcomes.judge(
+                new CommandOutbox.Group(OWN, SAVE, commands, false, "", List.of(untold(TRIED))),
+                board(issue("porelo-store#1", "Implementing")),
+                TRIED.plus(UnknownOutcomes.WAIT),
+                untold(TRIED),
+                looks);
+    }
+
+    private static org.fuin.porelo.planner.store.Sought shown(
+            final boolean stands, final boolean unfinished) {
+        return new org.fuin.porelo.planner.store.Sought(
+                stands, unfinished, List.of(), java.util.Set.of());
+    }
+
+    @Test
+    void aMissingChangeOfAnItemTheSaveItselfMovedIsHeldForThePerson() {
+        // Harm: the save's own move hides that a person changed the title since, and the planner's
+        // resend writes over it.
+        final UnknownOutcomes.Judgment judged =
+                looked(
+                        List.of(
+                                onItem(
+                                        0,
+                                        "write",
+                                        changes(
+                                                Map.of("porelo-store#1", "Implementing"),
+                                                List.of())),
+                                onItem(
+                                        1,
+                                        "text",
+                                        setting(
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of("kind", "ISSUE", "title", "New")))),
+                        Map.of(SAVE + "/0", shown(true, false), SAVE + "/1", shown(false, false)));
+
+        assertThat(judged.verdict()).isEqualTo(UnknownOutcomes.Verdict.HELD);
+        assertThat(judged.cause()).isEqualTo(UnknownOutcomes.Cause.CHANGED);
+    }
+
+    @Test
+    void aWriteThatStandsInPartIsHeldWhereItsRestWouldWriteOverAValue() {
+        // Harm: one write that stands in part is finished over the priority a person set since.
+        final UnknownOutcomes.Judgment judged =
+                looked(
+                        List.of(
+                                onItem(
+                                        0,
+                                        "write",
+                                        setting(
+                                                Map.of("porelo-store#1", "Implementing"),
+                                                Map.of("porelo-store#1", "High"),
+                                                Map.of(),
+                                                Map.of()))),
+                        Map.of(SAVE + "/0", shown(false, true)));
+
+        assertThat(judged.cause()).isEqualTo(UnknownOutcomes.Cause.CHANGED);
+    }
+
+    @Test
+    void aMoveThatLacksItsReasonAloneIsFinishedWithoutThePerson() {
+        // Harm: a save whose rest writes over nothing waits for a person for good.
+        final UnknownOutcomes.Judgment judged =
+                looked(
+                        List.of(
+                                onItem(
+                                        0,
+                                        "write",
+                                        setting(
+                                                Map.of("porelo-store#1", "Implementing"),
+                                                Map.of(),
+                                                Map.of(
+                                                        "porelo-store#1",
+                                                        new Writes.Reason(
+                                                                "Implementing", "Because.")),
+                                                Map.of()))),
+                        Map.of(SAVE + "/0", shown(false, true)));
+
+        assertThat(judged.verdict()).isEqualTo(UnknownOutcomes.Verdict.NOT_WRITTEN);
+    }
+
     @Test
     void ofACreateFoundBesideAWriteNotMadeOnlyTheWriteIsSentAgain() {
         // Harm: a save made its issue and not its move; it waits for the person for good, or is

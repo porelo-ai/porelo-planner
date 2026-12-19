@@ -2237,9 +2237,51 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     at,
                     entry.to(State.IN_FLIGHT, Why.NONE)
                             .from(statesOf(entry, before.getOrDefault(id, Map.of())))
-                            .begun(now));
+                            .begun(begins(entry, now)));
         }
         replaceEach(begun, false);
+    }
+
+    /**
+     * When the write of a command about to be sent began: now, but for one a part of which may
+     * stand from a write that ended in no try, as one the tracker's limit cut off: that write's
+     * begin is kept, so what it made is still known by its making. A create keeps it unknown where
+     * nobody kept it.
+     */
+    private Instant begins(final Entry entry, final Instant now) {
+        if (!entry.resumed()) {
+            return now;
+        }
+        if (!entry.begun().equals(NOW)) {
+            return entry.begun();
+        }
+        return HeldSaveLines.makes(entry.kind()) && NOW.equals(since(entry.id())) ? NOW : now;
+    }
+
+    /**
+     * When the earliest earlier write of a command that may have made something began, by the
+     * planner's clock.
+     *
+     * @param id the command's id
+     * @return the time; {@link #NOW} when it is not known, null when no such write was sent
+     */
+    synchronized @Nullable Instant since(final String id) {
+        final Entry entry = entries.get(at(id));
+        final List<Instant> begun = new ArrayList<>();
+        for (final Entry each : group(entry.group())) {
+            for (final Try tried : each.tries()) {
+                // A try of several commands is kept on the first of them, with each one's outcome.
+                if (tried.outcomes().isEmpty()
+                        ? each == entry && tried.result() == State.HELD
+                        : tried.outcomes().get(id) == State.HELD) {
+                    begun.add(tried.begun());
+                }
+            }
+        }
+        if (entry.resumed() && (begun.isEmpty() || !entry.begun().equals(NOW))) {
+            begun.add(entry.begun());
+        }
+        return begun.stream().min(Instant::compareTo).orElse(null);
     }
 
     /**
@@ -2910,11 +2952,13 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         for (final String id : ids) {
             final int at = inFlight(id);
             final Entry entry = entries.get(at);
+            final boolean again = entry.resumed() || partly.contains(id);
             waiting.put(
                     at,
                     entry.to(State.QUEUED, Why.NONE)
                             .until(until)
-                            .resumed(entry.resumed() || partly.contains(id)));
+                            .begun(again ? entry.begun() : NOW)
+                            .resumed(again));
         }
         replaceEach(waiting, false);
         // Judged already, and a part of it stands: its rule would refuse what it did itself.

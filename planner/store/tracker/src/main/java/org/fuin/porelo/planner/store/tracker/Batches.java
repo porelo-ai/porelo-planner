@@ -12,7 +12,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.Command.AddComment;
 import org.fuin.porelo.issues.api.command.Command.Close;
@@ -115,12 +114,15 @@ final class Batches {
      *     another version than the window saw: none of them is sent, each is a conflict
      * @param taken the parts a person wrote since a result was judged, by the planner's id of the
      *     command that would write over them: it is not sent, and is a conflict at them
+     * @param named what a create that takes an item of an earlier try comes to, by its id: the item
+     *     first, then its issues, each by its reference or the local id it is made under
      */
     record Plan(
             List<Planned> batches,
             List<String> unchanged,
             List<String> stale,
-            Map<String, List<String>> taken) {
+            Map<String, List<String>> taken,
+            Map<String, List<IssueId>> named) {
 
         /**
          * What the commands become when none of them stands on an issue changed since it was seen.
@@ -129,17 +131,32 @@ final class Batches {
          * @param unchanged the planner's ids of the commands that write nothing
          */
         Plan(final List<Planned> batches, final List<String> unchanged) {
-            this(batches, unchanged, List.of(), Map.of());
+            this(batches, unchanged, List.of(), Map.of(), Map.of());
         }
     }
 
-    /** What one planner command comes to before it is joined with others. */
+    /**
+     * What one planner command comes to before it is joined with others, with what it names of an
+     * item it takes from an earlier try, as {@link Plan#named} tells it.
+     */
     private record Translated(
             String id,
             String primary,
             List<org.fuin.porelo.issues.api.command.Command> commands,
             Map<IssueRef, Set<Part>> extra,
-            org.fuin.porelo.planner.store.Recheck recheck) {}
+            org.fuin.porelo.planner.store.Recheck recheck,
+            List<IssueId> named) {
+
+        /** A command that takes nothing an earlier try left. */
+        Translated(
+                final String id,
+                final String primary,
+                final List<org.fuin.porelo.issues.api.command.Command> commands,
+                final Map<IssueRef, Set<Part>> extra,
+                final org.fuin.porelo.planner.store.Recheck recheck) {
+            this(id, primary, commands, extra, recheck, List.of());
+        }
+    }
 
     /** Why a plan's mark is refused on a board without the field {@code Plan}. */
     static final String NO_PLAN_FIELD =
@@ -287,6 +304,7 @@ final class Batches {
         final List<@Nullable String> raises = new ArrayList<>();
         final Set<String> staleAsks = new LinkedHashSet<>();
         final Map<String, List<String>> taken = new LinkedHashMap<>();
+        final Map<String, List<IssueId>> named = new LinkedHashMap<>();
         for (final Command command : commands) {
             final List<String> theirs = taken(command, board);
             if (!theirs.isEmpty()) {
@@ -295,6 +313,9 @@ final class Batches {
                 continue;
             }
             final Translated each = translate(command, board);
+            if (!each.named().isEmpty()) {
+                named.put(command.id(), each.named());
+            }
             if (each.commands().isEmpty()) {
                 unchanged.add(command.id());
                 continue;
@@ -369,7 +390,8 @@ final class Batches {
                 List.copyOf(batches),
                 List.copyOf(unchanged),
                 List.copyOf(stale),
-                Map.copyOf(taken));
+                Map.copyOf(taken),
+                Map.copyOf(named));
     }
 
     /**
@@ -1109,13 +1131,26 @@ final class Batches {
                         Objects.requireNonNullElse(issue.priority(), "Medium"),
                         story == null ? null : story.ref(),
                         board,
-                        new HashSet<>());
-        if (story != null) {
+                        new HashSet<>(),
+                        command.since());
+        if (story != null && !closed(made)) {
             hang(out, id(command.id(), "story"), story, made);
             // A story closed since the window saw it takes no new issue.
             Guards.add(extra, story.ref(), Part.Own.OPEN);
         }
-        return new Translated(command.id(), "new:" + command.id(), out, extra, command.recheck());
+        return new Translated(
+                command.id(),
+                "new:" + command.id(),
+                out,
+                extra,
+                command.recheck(),
+                made instanceof IssueRef ? List.of(made) : List.of());
+    }
+
+    /** Whether an issue is one that stands and that a person closed. */
+    private boolean closed(final IssueId issue) {
+        return issue instanceof IssueRef ref
+                && !seen.issue(Objects.requireNonNull(seen.idOf(ref))).open();
     }
 
     /** Hangs an issue under a story, unless it hangs there already. */
@@ -1132,8 +1167,10 @@ final class Batches {
 
     /**
      * One issue to make: the issue, its labels, its place on the board and its fields; or the issue
-     * an earlier try of the same command left, finished with what it lacks.
+     * an earlier try of the same command left, finished with what it lacks; a value that stands on
+     * it is never changed, and one closed since gets nothing.
      *
+     * @param since when the earliest such try began, or null when there was none
      * @return the issue the later commands name: its local id, or the reference of the one left
      */
     private IssueId newIssue(
@@ -1145,7 +1182,8 @@ final class Batches {
             final String priority,
             final @Nullable IssueRef parent,
             final Board board,
-            final Set<IssueRef> taken) {
+            final Set<IssueRef> taken,
+            final @Nullable Instant since) {
         final String repository = issue.repository();
         if (board.repositories().stream().noneMatch(named -> named.name().equals(repository))) {
             throw new StoreException.NotSavable(
@@ -1159,16 +1197,7 @@ final class Batches {
         final String title = issue.title().strip();
         final String body = longest(NewItemTexts.issueBody(issue));
         final ScopeRef scope = scopes.apply(repository);
-        final Issue left =
-                madeBefore(
-                        scope,
-                        repository,
-                        title,
-                        body,
-                        false,
-                        parent,
-                        taken,
-                        item -> !complete(item, issue, priority));
+        final Issue left = madeBefore(scope, repository, title, body, false, parent, taken, since);
         final IssueId target;
         if (left == null) {
             out.add(
@@ -1184,6 +1213,9 @@ final class Batches {
             target = local;
         } else {
             taken.add(left.ref());
+            if (!left.open()) {
+                return left.ref();
+            }
             final List<String> missing =
                     issue.labels().stream().filter(l -> !left.labels().contains(l)).toList();
             if (!missing.isEmpty()) {
@@ -1198,7 +1230,11 @@ final class Batches {
         if (left == null || !left.onBoard()) {
             out.add(new PutOnBoard(id(command, prefix + "board"), target));
         }
-        if (left == null || !state.equals(left.column())) {
+        if (left == null
+                || !left.onBoard()
+                || left.column() == null
+                || workflow.states().getFirst().equals(left.column())
+                        && !state.equals(left.column())) {
             out.add(new MoveTo(id(command, prefix + "move"), target, state));
         }
         final String size = issue.size();
@@ -1236,43 +1272,9 @@ final class Batches {
         return target;
     }
 
-    /** The values a new issue is given on the board, but its rank. */
-    private static Map<FieldName, FieldValue> values(final NewIssue issue, final String priority) {
-        final Map<FieldName, FieldValue> values = new LinkedHashMap<>();
-        final String size = issue.size();
-        if (size != null) {
-            values.put(new FieldName(FieldNames.SIZE), new FieldValue.Option(size));
-        }
-        final Integer estimate = issue.estimateMinutes();
-        if (estimate != null) {
-            values.put(new FieldName(FieldNames.ESTIMATE), number(estimate));
-        }
-        values.put(
-                new FieldName(FieldNames.WORKER),
-                new FieldValue.Option(issue.worker() == Worker.MANUAL ? "Manual" : "Agent"));
-        values.put(
-                new FieldName(FieldNames.PRIORITY),
-                new FieldValue.Option(IssuePriority.option("", priority)));
-        return values;
-    }
-
     /**
-     * Whether an issue holds all a creation writes: on the board in the state planned, with every
-     * value planned and a rank. One that does is a person's own, never an earlier try's leftover.
-     */
-    private boolean complete(final Issue item, final NewIssue issue, final String priority) {
-        final String state = issue.state() == null ? workflow.states().getFirst() : issue.state();
-        return item.onBoard()
-                && state.equals(item.column())
-                && item.fields().get(new FieldName(FieldNames.RANK)) != null
-                && values(issue, priority).entrySet().stream()
-                        .allMatch(
-                                e -> FieldValues.same(e.getValue(), item.fields().get(e.getKey())));
-    }
-
-    /**
-     * Sets a field of an issue made or taken: always on one made, on one taken unless it holds the
-     * value already, or for the rank, any rank.
+     * Sets a field of an issue made or taken: always on one made, on one taken only where it holds
+     * no value, since one that stands may be a person's.
      */
     private static void value(
             final List<org.fuin.porelo.issues.api.command.Command> out,
@@ -1283,9 +1285,7 @@ final class Batches {
             final String name,
             final FieldValue value) {
         final FieldName field = new FieldName(name);
-        if (left != null
-                && (FieldValues.same(left.fields().get(field), value)
-                        || (FieldNames.RANK.equals(name) && left.fields().get(field) != null))) {
+        if (left != null && left.fields().get(field) != null) {
             return;
         }
         out.add(new SetField(id(command, prefix + "field-" + name), issue, field, value));
@@ -1301,14 +1301,14 @@ final class Batches {
     }
 
     /**
-     * The issue an earlier try of a creation left, which a resend after an unknown outcome takes
-     * rather than make it again: an open issue the window saw of the repository, title, plain body
-     * and kind planned, that stands as such a try leaves one - for an issue under a parent, under
-     * that parent or none; for one under none, under none and short of what the creation writes;
-     * for a story, short of it. Null when there is none.
+     * The issue an earlier try of a creation left, which a resend takes rather than make it again:
+     * one the window saw of the repository, title, plain body and kind planned that was made since
+     * that try began; an issue planned under a parent stands under that parent or none. Null when
+     * there is none, or no earlier try. An issue made before is a person's own, whatever it lacks.
      *
-     * @throws StoreException.NotSavable when several stand so, since none of them is surely the
-     *     try's
+     * @param since when the earliest earlier try began, null for none
+     * @throws StoreException.NotSavable when several stand so, or the tracker or the planner does
+     *     not know the time that tells, since none of them is surely the try's
      */
     private @Nullable Issue madeBefore(
             final ScopeRef scope,
@@ -1318,45 +1318,44 @@ final class Batches {
             final boolean story,
             final @Nullable IssueRef parent,
             final Set<IssueRef> taken,
-            final Predicate<Issue> incomplete) {
+            final @Nullable Instant since) {
+        if (since == null) {
+            return null;
+        }
         final List<Issue> same = new ArrayList<>();
+        boolean undated = false;
         for (final String id : new TreeSet<>(seen.ids())) {
             final Issue item = seen.issue(id);
-            if (item.open()
-                    && scope.equals(item.scope())
-                    && title.equals(item.title())
-                    && plain(body).equals(plain(item.body()))
-                    && STORY_TYPE.equals(item.type()) == story
-                    && !taken.contains(item.ref())
-                    && left(item, story, parent, incomplete)) {
+            if (!scope.equals(item.scope())
+                    || !title.equals(item.title())
+                    || !plain(body).equals(plain(item.body()))
+                    || STORY_TYPE.equals(item.type()) != story
+                    || taken.contains(item.ref())
+                    || parent != null && item.parent() != null && !parent.equals(item.parent())) {
+                continue;
+            }
+            final Instant created = item.created();
+            if (created == null || since.equals(Command.Create.UNKNOWN)) {
+                if (item.open()) {
+                    undated = true;
+                    same.add(item);
+                }
+            } else if (!created.isBefore(since)) {
                 same.add(item);
             }
         }
-        if (same.size() > 1) {
+        if (undated || same.size() > 1) {
             throw new StoreException.NotSavable(
                     "",
                     "the person holds "
                             + same.size()
-                            + " open issues with the title and body of a new one in "
+                            + (same.size() == 1 ? " issue" : " issues")
+                            + " with the title and body of a new one in "
                             + repository
+                            + (undated ? ", and when the save made it is not known" : "")
                             + ", so none of them is taken as an earlier try's");
         }
         return same.isEmpty() ? null : same.getFirst();
-    }
-
-    private static boolean left(
-            final Issue item,
-            final boolean story,
-            final @Nullable IssueRef parent,
-            final Predicate<Issue> incomplete) {
-        if (story) {
-            return incomplete.test(item);
-        }
-        final IssueRef held = item.parent();
-        if (parent != null) {
-            return parent.equals(held) || held == null;
-        }
-        return held == null && incomplete.test(item);
     }
 
     /** The title of the item a create makes, as it is written; empty for any other command. */
@@ -1375,10 +1374,9 @@ final class Batches {
 
     /**
      * A story to make, of the issue type Story and with its priority and rank, on the board; or,
-     * where {@code under} is given, the story an earlier try of the same command left.
+     * the story an earlier try of the same command left.
      *
-     * @param under the issues planned under it, by which a story left is known; null to make one
-     *     whatever stands
+     * @param since when the earliest such try began; null to make one whatever stands
      * @return the story the later commands name: its local id, or the reference of the one left
      */
     private IssueId newStory(
@@ -1386,23 +1384,14 @@ final class Batches {
             final String command,
             final NewIdea idea,
             final String marker,
-            final @Nullable List<NewIssue> under,
-            final Set<IssueRef> taken) {
+            final Set<IssueRef> taken,
+            final @Nullable Instant since) {
         final LocalId local = storyLocal(command);
         final String title = idea.title().strip();
         final String body = longest(NewItemTexts.storyBody(idea, marker));
         final Issue left =
-                under == null
-                        ? null
-                        : madeBefore(
-                                own,
-                                "the project's own repository",
-                                title,
-                                body,
-                                true,
-                                null,
-                                taken,
-                                item -> !storyComplete(item, idea, under));
+                madeBefore(
+                        own, "the project's own repository", title, body, true, null, taken, since);
         final IssueId target;
         if (left == null) {
             out.add(
@@ -1411,6 +1400,9 @@ final class Batches {
             target = local;
         } else {
             taken.add(left.ref());
+            if (!left.open()) {
+                return left.ref();
+            }
             target = left.ref();
         }
         if (left == null || !left.onBoard()) {
@@ -1435,43 +1427,6 @@ final class Batches {
         return target;
     }
 
-    /**
-     * Whether a story holds all an idea's creation writes: on the board with its priority and a
-     * rank, and a complete issue alike under it for each planned.
-     */
-    private boolean storyComplete(
-            final Issue item, final NewIdea idea, final List<NewIssue> under) {
-        return item.onBoard()
-                && item.fields().get(new FieldName(FieldNames.RANK)) != null
-                && FieldValues.same(
-                        new FieldValue.Option(IssuePriority.option("", idea.priority())),
-                        item.fields().get(new FieldName(FieldNames.PRIORITY)))
-                && !cutOff(item, under, idea.priority());
-    }
-
-    /** Whether an issue planned under a story has no complete issue alike under it. */
-    private boolean cutOff(final Issue story, final List<NewIssue> under, final String priority) {
-        for (final NewIssue planned : under) {
-            final String title = planned.title().strip();
-            final String body = plain(NewItemTexts.issueBody(planned));
-            boolean there = false;
-            for (final String id : seen.ids()) {
-                final Issue item = seen.issue(id);
-                if (story.ref().equals(item.parent())
-                        && complete(item, planned, priority)
-                        && title.equals(item.title())
-                        && body.equals(plain(item.body()))) {
-                    there = true;
-                    break;
-                }
-            }
-            if (!there) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private Translated createIdea(final Command.CreateIdea command, final Board board) {
         final NewIdea idea = command.idea();
         final Set<String> named = new HashSet<>();
@@ -1483,7 +1438,17 @@ final class Batches {
         }
         final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
         final Set<IssueRef> taken = new HashSet<>();
-        final IssueId story = newStory(out, command.id(), idea, "", idea.issues(), taken);
+        final IssueId story = newStory(out, command.id(), idea, "", taken, command.since());
+        if (closed(story)) {
+            // A person closed the idea the earlier try made: it is named and left as it is.
+            return new Translated(
+                    command.id(),
+                    "new:" + command.id(),
+                    out,
+                    Map.of(),
+                    command.recheck(),
+                    List.of(story));
+        }
         final IssueRef storyRef = story instanceof IssueRef ref ? ref : null;
         final List<IssueId> children = new ArrayList<>();
         int index = 0;
@@ -1498,7 +1463,9 @@ final class Batches {
                             idea.priority(),
                             storyRef,
                             board,
-                            taken));
+                            taken,
+                            // The story is made first, so without it none of its issues stands.
+                            storyRef == null ? null : command.since()));
             index++;
         }
         if (storyRef == null) {
@@ -1526,8 +1493,13 @@ final class Batches {
                                 new Members.Changed<>(added, List.of())));
             }
         }
+        final List<IssueId> names = new ArrayList<>();
+        if (storyRef != null) {
+            names.add(storyRef);
+            names.addAll(children);
+        }
         return new Translated(
-                command.id(), "new:" + command.id(), out, Map.of(), command.recheck());
+                command.id(), "new:" + command.id(), out, Map.of(), command.recheck(), names);
     }
 
     /** The open story the window saw whose body carries the request's marker, or null. */
@@ -1586,8 +1558,8 @@ final class Batches {
                     new NewIdea(
                             story.title(), story.gain(), story.test(), story.priority(), List.of()),
                     story.marker(),
-                    null,
-                    new HashSet<>());
+                    new HashSet<>(),
+                    null);
             out.add(
                     new SetChildren(
                             id(command.id(), "children"),
@@ -1615,9 +1587,16 @@ final class Batches {
                     marked,
                     FieldNames.RANK,
                     number(ranker.next(true, story.priority())));
-            final List<IssueId> wanted = new ArrayList<>(children);
-            marked.children().stream().filter(c -> !wanted.contains(c)).forEach(wanted::add);
-            if (!wanted.equals(List.copyOf(marked.children()))) {
+            final List<IssueId> added =
+                    children.stream()
+                            .filter(
+                                    c ->
+                                            !(c instanceof IssueRef ref
+                                                    && marked.children().contains(ref)))
+                            .toList();
+            if (!added.isEmpty()) {
+                final List<IssueId> wanted = new ArrayList<>(marked.children());
+                wanted.addAll(added);
                 out.add(
                         new SetChildren(
                                 id(command.id(), "children"),
@@ -1625,7 +1604,13 @@ final class Batches {
                                 new Members.Exactly<>(wanted)));
             }
         }
-        return new Translated(command.id(), "new:" + command.id(), out, extra, command.recheck());
+        return new Translated(
+                command.id(),
+                "new:" + command.id(),
+                out,
+                extra,
+                command.recheck(),
+                marked == null ? List.of() : List.of(marked.ref()));
     }
 
     private Translated addUnlisted(final Command.AddUnlisted command, final Board board) {

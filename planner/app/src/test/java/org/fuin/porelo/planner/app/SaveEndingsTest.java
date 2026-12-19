@@ -90,6 +90,9 @@ class SaveEndingsTest {
     private final AtomicReference<@Nullable Function<List<Batch>, List<BatchResult>>> next =
             new AtomicReference<>();
 
+    /** Whether the tracker answers no read, as while it is away. */
+    private volatile boolean away;
+
     /** How many writes the tracker was sent. */
     private int writes;
 
@@ -133,6 +136,10 @@ class SaveEndingsTest {
                 new IssueTracker() {
                     @Override
                     public <R> R read(final View<R> view, final Progress progress) {
+                        if (away) {
+                            throw new org.fuin.porelo.issues.api.TrackerException(
+                                    new Failure.Unreachable("No answer."));
+                        }
                         return memory.read(view, progress);
                     }
 
@@ -822,12 +829,13 @@ class SaveEndingsTest {
     void aTasksQueuedSaveThatMayBeWrittenStaysWithThePerson() {
         // Harm: an agent's save that may stand leaves unseen, or is told to the agent as refused,
         // and is made twice.
-        losesTheAnswer(0);
+        losesTheAnswerAndGoesAway();
         final CommandGroup save =
                 moving(new Writes(Map.of(id(0), "Backlog"), Map.of())).by("task:alpha:coder");
         outbox.enqueue(save);
         restart();
         runner.resume(outbox.waiting(), NO_LOCK);
+        away = false;
 
         assertThat(outbox.pending()).hasSize(1);
         assertThat(state(save).ending()).isEqualTo(SaveEnding.UNKNOWN);
@@ -871,12 +879,13 @@ class SaveEndingsTest {
     void aMoveWhoseAnswerWasLostIsToldAsPerhapsWrittenAndAlikeEverywhere() {
         // Harm: a move that may stand is told as not saved, so it is made again by hand or by the
         // agent that sent it.
-        losesTheAnswer(0);
+        losesTheAnswerAndGoesAway();
         final CommandGroup save =
                 moving(new Writes(Map.of(id(0), "Backlog"), Map.of())).from("window-1");
         outbox.enqueue(save);
         restart();
         runner.resume(outbox.waiting(), NO_LOCK);
+        away = false;
 
         assertThat(state(save).ending()).isEqualTo(SaveEnding.UNKNOWN);
         assertThat(state(save).reason())
@@ -1648,6 +1657,285 @@ class SaveEndingsTest {
                         .orElseThrow();
         assertThat(made.column).as("its place on the board").isNotNull();
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+    }
+
+    @Test
+    void theBeginOfACreateCutOffTwiceStaysTheFirstOnesAlsoAfterARestart() {
+        // Harm: an issue made by the first of two tries the limit cut off passes for an older one
+        // of a person's, and is made a second time.
+        final CommandGroup save = one(Kind.CREATE_ISSUE);
+        final String create = save.commands().getFirst().id();
+        outbox.enqueue(save);
+        assertThat(outbox.since(create)).as("never sent").isNull();
+        final java.time.Instant first = clock.instant();
+        outbox.begin(create);
+        assertThat(outbox.since(create)).as("its first try").isNull();
+        for (int at = 0; at < 2; at++) {
+            clock.pass(Duration.ofMinutes(1));
+            outbox.waitFor(List.of(create), WAIT, java.util.Set.of(create));
+            restart();
+            assertThat(outbox.since(create)).as("waiting").isEqualTo(first);
+            clock.pass(WAIT);
+            outbox.begin(create);
+            assertThat(outbox.since(create)).as("sent again").isEqualTo(first);
+        }
+    }
+
+    @Test
+    void anIssueOfALostCreateWhoseTextAPersonEditedIsNotMadeAgain() {
+        // Harm: a person edits the new issue's text before the look, and the issue stands twice.
+        losesTheAnswer(0);
+        final CommandGroup save = one(Kind.CREATE_ISSUE);
+        runner.submit(save);
+        final IssueRef made =
+                memory.refs().stream()
+                        .filter(ref -> memory.copyOf(ref).title.equals("The new issue"))
+                        .findFirst()
+                        .orElseThrow();
+        memory.asPerson(made, entry -> entry.body = "The person's words.");
+
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(titled("The new issue")).isEqualTo(1);
+        assertThat(outbox.pending()).as("the person decides").hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anIssueCutOffByTheLimitAndMovedOnByAPersonIsFinishedOnceAndKeepsItsState(
+            final boolean restarted) {
+        // Harm: the rest of a create the tracker limited makes the issue a second time, or sets a
+        // person's state back.
+        next.set(
+                batches -> {
+                    final Batch batch = batches.getFirst();
+                    final BatchResult.Written made =
+                            (BatchResult.Written)
+                                    memory.execute(
+                                                    List.of(
+                                                            new Batch(
+                                                                    batch.id(),
+                                                                    batch.commands()
+                                                                            .subList(0, 3))),
+                                                    WAIT)
+                                            .getFirst();
+                    final List<CommandResult> results = new ArrayList<>(made.commands());
+                    for (int at = 3; at < batch.commands().size(); at++) {
+                        results.add(
+                                at == 3
+                                        ? new CommandResult.Failed(
+                                                batch.commands().get(at).id(), LIMITED)
+                                        : new CommandResult.NotSent(batch.commands().get(at).id()));
+                    }
+                    return List.of(
+                            new BatchResult.Written(
+                                    batch.id(),
+                                    results,
+                                    made.created(),
+                                    made.comments(),
+                                    made.issues()));
+                });
+        final CommandGroup save = one(Kind.CREATE_ISSUE);
+        runner.submit(save);
+        final IssueRef made =
+                memory.refs().stream()
+                        .filter(ref -> memory.copyOf(ref).title.equals("The new issue"))
+                        .findFirst()
+                        .orElseThrow();
+        memory.asPerson(made, entry -> entry.column = "Building");
+        if (restarted) {
+            restart();
+            runner.resume(outbox.waiting(), NO_LOCK);
+        }
+        store.refresh();
+        clock.pass(WAIT);
+        // The person sends what is missing again; the planner never does so by itself.
+        runner.resend(save.id());
+
+        assertThat(titled("The new issue")).isEqualTo(1);
+        assertThat(memory.copyOf(made).column).as("the person's state").isEqualTo("Building");
+        assertThat(memory.copyOf(made).fields)
+                .as("what the limit kept back")
+                .containsKey(new org.fuin.porelo.issues.api.model.FieldName("Rank"));
+        assertThat(outbox.pending()).isEmpty();
+    }
+
+    /** Takes the next write whole, and answers neither it nor a read until it is back. */
+    private void losesTheAnswerAndGoesAway() {
+        goesAwayAfter(Integer.MAX_VALUE);
+    }
+
+    /** Takes the first steps of each batch of the next write, then answers nothing. */
+    private void goesAwayAfter(final int steps) {
+        next.set(
+                batches -> {
+                    final List<BatchResult> results = new ArrayList<>();
+                    for (final Batch batch : batches) {
+                        final int taken = Math.min(steps, batch.commands().size());
+                        if (taken > 0) {
+                            memory.execute(
+                                    List.of(
+                                            new Batch(
+                                                    batch.id(),
+                                                    batch.commands().subList(0, taken))),
+                                    WAIT);
+                        }
+                        results.add(
+                                new BatchResult.Written(
+                                        batch.id(),
+                                        batch.commands().stream()
+                                                .<CommandResult>map(
+                                                        each ->
+                                                                new CommandResult.Unknown(
+                                                                        each.id(),
+                                                                        new Failure.Unreachable(
+                                                                                "No answer.")))
+                                                .toList(),
+                                        Map.of(),
+                                        Map.of(),
+                                        List.of()));
+                    }
+                    away = true;
+                    return results;
+                });
+    }
+
+    /**
+     * Sends a save whose first steps the tracker takes before it goes away: neither the write nor
+     * the look right after it is answered. It is back once this returns.
+     */
+    private void submitAsTheTrackerGoesAway(final CommandGroup save, final int steps) {
+        goesAwayAfter(steps);
+        runner.submit(save);
+        away = false;
+        assertThat(outbox.pending()).as("nobody can tell yet").hasSize(1);
+    }
+
+    /** The ended saves that moved the first issue, which the plan's events are written from. */
+    private List<org.fuin.porelo.planner.store.EndedSave> movesOfTheFirst() {
+        return outbox.since(0).saves().stream()
+                .filter(each -> each.after().containsKey(id(0)))
+                .toList();
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "false,false",
+        "false,true",
+        "true,false",
+        "true,true"
+    })
+    void aMoveThatLandedAsTheTrackerWentAwayIsToldSavedOnceItIsBack(
+            final boolean retitled, final boolean restarted) {
+        // Harm: a move that stands waits for a person for good, since the tracker answered neither
+        // it nor the look right after it.
+        final CommandGroup save = one(Kind.MOVE);
+        submitAsTheTrackerGoesAway(save, Integer.MAX_VALUE);
+        if (retitled) {
+            memory.asPerson(refs.get(0), entry -> entry.title = "The person's title");
+        }
+        if (restarted) {
+            restart();
+        }
+
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(outbox.pending()).as("nothing in the held saves").isEmpty();
+        assertThat(held()).isEmpty();
+        assertThat(writes).as("written once").isEqualTo(1);
+        assertThat(movesOfTheFirst())
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.before()).containsEntry(id(0), "Idea");
+                            assertThat(each.after()).containsEntry(id(0), "Backlog");
+                        });
+        if (retitled) {
+            assertThat(memory.copyOf(refs.get(0)).title).isEqualTo("The person's title");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Building", "Finished", "Rejected"})
+    void aMoveThatLandedAsTheTrackerWentAwayAndWasMovedOnByAPersonIsHeld(final String to) {
+        // Harm: the planner takes back a person's move, or tells a state saved that stands no more.
+        final CommandGroup save = one(Kind.MOVE);
+        submitAsTheTrackerGoesAway(save, Integer.MAX_VALUE);
+        memory.asPerson(refs.get(0), entry -> entry.column = to);
+
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(column(0)).as("the person's state").isEqualTo(to);
+        assertThat(writes).as("nothing sent again").isEqualTo(1);
+        assertThat(outbox.pending()).as("the person decides").hasSize(1);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "MOVE,true", "MOVE,false",
+        "CLOSE_WITH_REASON,true", "CLOSE_WITH_REASON,false",
+        "TITLE,true", "TITLE,false",
+        "BLOCKERS,true", "BLOCKERS,false",
+        "COMMENT,true", "COMMENT,false",
+        "CREATE_ISSUE,true", "CREATE_ISSUE,false",
+        "CREATE_IDEA,true", "CREATE_IDEA,false"
+    })
+    void aSaveSentAsTheTrackerWentAwayStandsOnceAndIsToldSaved(
+            final Kind kind, final boolean written) {
+        // Harm: a save of any kind waits for a person for good, or is written twice, since the
+        // tracker answered neither it nor the look right after it.
+        final CommandGroup save = one(kind);
+        submitAsTheTrackerGoesAway(save, written ? Integer.MAX_VALUE : 0);
+
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(stands(kind)).as("written once").isEqualTo(1);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(outbox.pending()).as("nobody is asked").isEmpty();
+    }
+
+    @Test
+    void aTitleAPersonChangedBesideTheSavesOwnLandedMoveIsNotWrittenOver() {
+        // Harm: the save's own move hides that a person changed the title since, and the rest of
+        // the save is written over it.
+        final Basis seen = Basis.of(store.board());
+        final CommandGroup save =
+                new CommandGroup(
+                                SAVE,
+                                List.of(
+                                        new Command.Write(
+                                                SAVE + "/0",
+                                                id(0),
+                                                new Writes(Map.of(id(0), "Backlog"), Map.of()),
+                                                seen,
+                                                Recheck.none()),
+                                        new Command.SetText(
+                                                SAVE + "/1",
+                                                id(0),
+                                                new org.fuin.porelo.planner.store.TextEdit(
+                                                        org.fuin.porelo.planner.store.TextEdit.Kind
+                                                                .ISSUE,
+                                                        "A new title",
+                                                        Map.of(),
+                                                        java.util.Set.of()),
+                                                seen,
+                                                Recheck.none())))
+                        .from("window-1");
+        submitAsTheTrackerGoesAway(save, 1);
+        assertThat(column(0)).as("the save's own move").isEqualTo("Backlog");
+        memory.asPerson(refs.get(0), entry -> entry.title = "The person's title");
+
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(memory.copyOf(refs.get(0)).title).isEqualTo("The person's title");
+        assertThat(outbox.pending()).as("the person decides").hasSize(1);
     }
 
     /** Takes the next write whole, and answers its first issue as it stood before it. */

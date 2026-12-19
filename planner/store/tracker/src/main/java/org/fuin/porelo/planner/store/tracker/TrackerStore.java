@@ -1376,8 +1376,19 @@ public final class TrackerStore implements PlanningStore {
     /** A save's batches as planned on the board held, with what the planning saw. */
     private record Planned(Snapshot held, Seen seen, Batches.Plan plan) {}
 
-    /** Plans the commands on the board held now. */
+    /** Plans the commands on the board held now, each one's rule checked again. */
     private Planned planned(final TrackerBoardReader reader, final List<Command> commands) {
+        return planned(reader, commands, true);
+    }
+
+    /**
+     * Plans the commands on the board held now.
+     *
+     * @param checked whether each one's rule is checked again, as before a write; a look for what
+     *     stands checks none, since a rule may refuse what the command itself moved on
+     */
+    private Planned planned(
+            final TrackerBoardReader reader, final List<Command> commands, final boolean checked) {
         final Snapshot held = current();
         final ProjectConfig now = held.config();
         final Seen shown = reader.seenRead(held);
@@ -1402,8 +1413,10 @@ public final class TrackerStore implements PlanningStore {
                                                 Map.of(), List.of()));
         final ReadDependencies dependencies =
                 new ReadDependencies(board, ruled, seen, now.workflow(), parts.storyStates());
-        for (final Recheck recheck : rechecks) {
-            recheck.rule().accept(dependencies);
+        if (checked) {
+            for (final Recheck recheck : rechecks) {
+                recheck.rule().accept(dependencies);
+            }
         }
         final Batches batches = batches(held, seen, dependencies);
         // A reason a comment holds already is never posted again, so its issue's comments are read;
@@ -1502,6 +1515,7 @@ public final class TrackerStore implements PlanningStore {
         final Snapshot held = first.held();
         final ProjectConfig now = held.config();
         final Batches.Plan plan = first.plan();
+        final Seen window = first.seen();
         final SaveMark mark = beginSave();
         StoreException.@Nullable RateLimited limited = null;
         try {
@@ -1519,8 +1533,7 @@ public final class TrackerStore implements PlanningStore {
             final MadeReads.Completed completed =
                     MadeReads.of(reader, now, held, ran, commands, this::madeUnread);
             reader.filledIn(completed.filled());
-            final Shown shown =
-                    shown(reader, now, first.seen(), moves(commands, completed), completed);
+            final Shown shown = shown(reader, now, window, moves(commands, completed), completed);
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
             shown.commands()
@@ -1528,7 +1541,7 @@ public final class TrackerStore implements PlanningStore {
                             each ->
                                     byId.put(
                                             each.command(),
-                                            told(now, shown.issues(), ran.made(), each)));
+                                            told(now, window, shown.issues(), ran.made(), each)));
             final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
             for (final Command command : commands) {
                 final org.fuin.porelo.planner.store.CommandWritten each =
@@ -1697,7 +1710,8 @@ public final class TrackerStore implements PlanningStore {
 
     /**
      * Reads the items a command names afresh and plans it on them: what the plan leaves out stands,
-     * so a save in doubt is told by the same rules that would write it.
+     * so a save in doubt is told by the same plan that would write it. It is told by the values it
+     * wants standing, never by the versions it was judged on, which its own write moved on.
      */
     @Override
     public org.fuin.porelo.planner.store.@Nullable Sought sought(final Command command) {
@@ -1755,7 +1769,8 @@ public final class TrackerStore implements PlanningStore {
             planned =
                     planned(
                             reader,
-                            List.of(org.fuin.porelo.planner.store.Rebasing.of(command, now)));
+                            List.of(org.fuin.porelo.planner.store.Rebasing.of(command, now)),
+                            false);
         } catch (final StoreException refused) {
             // It could not be written now, so nothing says that it stands.
             return new org.fuin.porelo.planner.store.Sought(false, false, List.of(), alike);
@@ -1765,8 +1780,8 @@ public final class TrackerStore implements PlanningStore {
             return new org.fuin.porelo.planner.store.Sought(
                     nothing, !nothing && moved(read, command), List.of(), Set.of());
         }
-        // A create finds what an earlier try left unfinished and finishes it; it makes a new item
-        // only beside one that lacks nothing.
+        // A create takes what an earlier try of it made and finishes it; it makes a new item only
+        // beside ones made before that try.
         final boolean anew =
                 planned.plan().batches().stream()
                         .flatMap(each -> each.batch().commands().stream())
@@ -2079,6 +2094,7 @@ public final class TrackerStore implements PlanningStore {
     /** A command's outcome with an issue it made named by the planner's id, never the reference. */
     private static org.fuin.porelo.planner.store.CommandWritten told(
             final ProjectConfig config,
+            final Seen seen,
             final List<org.fuin.porelo.issues.api.model.Issue> answered,
             final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
             final org.fuin.porelo.planner.store.CommandWritten written) {
@@ -2087,6 +2103,7 @@ public final class TrackerStore implements PlanningStore {
             // What stands of a create is named as a whole one's is, so nobody makes it again.
             return told(
                                     config,
+                                    seen,
                                     answered,
                                     made,
                                     new org.fuin.porelo.planner.store.CommandWritten.Done(
@@ -2099,10 +2116,10 @@ public final class TrackerStore implements PlanningStore {
         if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Done done
                 && done.created() != null) {
             final CommandOutcome.Created created = done.created();
-            final String item = idOf(config, answered, made, created.item());
+            final String item = idOf(config, seen, answered, made, created.item());
             final List<String> issues = new ArrayList<>();
             for (final String ref : created.issues()) {
-                final String id = idOf(config, answered, made, ref);
+                final String id = idOf(config, seen, answered, made, ref);
                 if (id == null) {
                     issues.clear();
                     break;
@@ -2127,7 +2144,7 @@ public final class TrackerStore implements PlanningStore {
             // alone, lowercased, and its number; the tracker's reference would be no item at all.
             final Set<String> items = new LinkedHashSet<>();
             for (final String ref : conflict.items()) {
-                final @Nullable String id = idOf(config, answered, made, ref);
+                final @Nullable String id = idOf(config, seen, answered, made, ref);
                 items.add(
                         id != null
                                 ? id
@@ -2143,10 +2160,11 @@ public final class TrackerStore implements PlanningStore {
     /**
      * The planner's id of an issue the tracker named by its reference, repository#number, as the
      * board names it: from the answer or a read by name, else from the scope the batch made it in
-     * and the number its reference ends in; null when neither tells it.
+     * and the number its reference ends in, else as the window saw it; null when none tells it.
      */
     private static @Nullable String idOf(
             final ProjectConfig config,
+            final Seen seen,
             final List<org.fuin.porelo.issues.api.model.Issue> answered,
             final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
             final String reference) {
@@ -2161,7 +2179,8 @@ public final class TrackerStore implements PlanningStore {
         if (batch != null && hash >= 0 && reference.substring(hash + 1).matches("[0-9]{1,18}")) {
             return boardId(config, batch.scope(), Long.parseLong(reference.substring(hash + 1)));
         }
-        return null;
+        // One an earlier try made is answered by nothing when nothing was left to write on it.
+        return seen.idOf(new org.fuin.porelo.issues.api.model.IssueRef(reference));
     }
 
     /** As the board names an issue: its repository's name alone, lowercased, and its number. */

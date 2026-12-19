@@ -841,6 +841,135 @@ class TrackerStoreCreatesTest {
         assertThat(boards.memory.refs()).as("both beside the seeded two").hasSize(4);
     }
 
+    private static final java.time.Instant BEGAN = java.time.Instant.parse("2026-01-02T03:04:05Z");
+
+    /** The create a person sent whose answer was lost, sent again by the planner. */
+    private static Command.CreateIssue again(final String id) {
+        final Command.CreateIssue first = alike(id);
+        return new Command.CreateIssue(
+                id, first.issue(), first.basis(), first.recheck(), BEGAN.minusSeconds(210));
+    }
+
+    /** An issue with the title and text of the create, made at the time given. */
+    private IssueRef twin(final java.time.Instant made, final String column) {
+        boards.memory.dated(() -> made);
+        final IssueRef ref = boards.memory.seed("Make it", column);
+        boards.memory.asPerson(
+                ref,
+                entry ->
+                        entry.body =
+                                org.fuin.porelo.planner.store.issues.NewItemTexts.issueBody(
+                                        alike("twin").issue()));
+        return ref;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void fiveCreatesAlikeFiveOlderIssuesEachMakeTheirOwnAndMoveNone(final boolean resent) {
+        // Harm: a create takes a person's older issue of the same words, sets its state back and
+        // is answered as failed, so nothing new stands and five issues lost their state.
+        final List<IssueRef> older = new java.util.ArrayList<>();
+        for (int at = 0; at < 5; at++) {
+            older.add(twin(BEGAN.minusSeconds(86_400), "Backlog"));
+            final int number = at;
+            boards.memory.asPerson(
+                    older.get(at),
+                    entry -> entry.title = number == 0 ? "Make it" : "Make it " + number);
+        }
+        store.board();
+        for (int at = 0; at < 5; at++) {
+            final String title = at == 0 ? "Make it" : "Make it " + at;
+            final NewIssue asked =
+                    new NewIssue("example-project", title, "It works.", "S", Worker.AGENT);
+            final GroupWritten written =
+                    save(
+                            new Command.CreateIssue(
+                                    "new" + at,
+                                    asked,
+                                    Basis.none(),
+                                    Recheck.none(),
+                                    resent ? BEGAN.minusSeconds(210) : null));
+
+            assertThat(made(written).item())
+                    .as("the new issue's own id")
+                    .isEqualTo("example-project#" + (8 + at));
+        }
+        assertThat(older)
+                .as("the older issues' states")
+                .allSatisfy(
+                        ref -> {
+                            assertThat(boards.memory.copyOf(ref).column).isEqualTo("Backlog");
+                            assertThat(boards.memory.copyOf(ref).fields).isEmpty();
+                        });
+        assertThat(boards.memory.refs()).as("five more issues").hasSize(12);
+    }
+
+    @Test
+    void anIssueAPersonMovedOnIsCompletedAndNamedAndKeepsWhatThePersonSet() {
+        // Harm: the resend sets a person's state and priority back, makes a second issue, or is
+        // answered as failed though the issue stands.
+        final IssueRef left = twin(BEGAN.plusSeconds(1), "Finished");
+        final org.fuin.porelo.issues.api.model.FieldValue low =
+                new org.fuin.porelo.issues.api.model.FieldValue.Option("Low");
+        boards.memory.asPerson(left, entry -> entry.fields.put(PRIORITY, low));
+        store.board();
+
+        final GroupWritten written = save(again("new"));
+
+        assertThat(made(written).item()).as("the issue taken").isEqualTo(NEXT_ID);
+        final MemoryTracker.Entry now = boards.memory.copyOf(left);
+        assertThat(now.column).as("the person's state").isEqualTo("Finished");
+        assertThat(now.fields.get(PRIORITY)).as("the person's priority").isEqualTo(low);
+        assertThat(now.fields)
+                .as("the rank the earlier try left out")
+                .containsKey(new org.fuin.porelo.issues.api.model.FieldName("Rank"));
+        assertThat(boards.memory.refs()).as("no issue made again").hasSize(3);
+    }
+
+    @Test
+    void anIssueAnEarlierTryMadeWholeIsNamedAndNotMadeAgain() {
+        // Harm: the resend of a create that stands whole makes a second issue.
+        boards.memory.dated(() -> BEGAN.plusSeconds(1));
+        store.board();
+        final String first = made(save(alike("first"))).item();
+
+        final GroupWritten written = save(again("first"));
+
+        assertThat(made(written).item()).as("the issue that stands").isEqualTo(first);
+        assertThat(boards.memory.refs()).hasSize(3);
+    }
+
+    @Test
+    void anIssueAnEarlierTryMadeThatAPersonClosedIsNamedAndNotMadeAgain() {
+        // Harm: a person rejects the issue a lost call made, and the resend makes it anew.
+        final IssueRef left = twin(BEGAN.plusSeconds(1), "Rejected");
+        boards.memory.asPerson(
+                left,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.NOT_PLANNED;
+                });
+        store.board();
+
+        final GroupWritten written = save(again("new"));
+
+        assertThat(made(written).item()).isEqualTo(NEXT_ID);
+        assertThat(boards.memory.copyOf(left).fields).as("nothing written on it").isEmpty();
+        assertThat(boards.memory.refs()).hasSize(3);
+    }
+
+    @Test
+    void aFirstTryBesideAnUnfinishedOlderTwinMakesItsOwn() {
+        // Harm: an unfinished issue of a person's passes for an earlier try's, and is written on.
+        final IssueRef older = twin(BEGAN.minusSeconds(86_400), "Idea");
+        store.board();
+
+        final GroupWritten written = save(alike("new"));
+
+        assertThat(made(written).item()).isEqualTo("example-project#4");
+        assertThat(boards.memory.copyOf(older).fields).as("the older twin untouched").isEmpty();
+    }
+
     @Test
     void aFilledInIssueWhosePriorityComesBackAsTextStillTakesAWrite() {
         // Harm: a move right after the create is refused as changed though nobody changed it.

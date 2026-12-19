@@ -96,6 +96,26 @@ final class HeldChanges {
     }
 
     /**
+     * Whether an issue a command moves stands in a state past the one it would write. Of a write
+     * the tracker did not tell that says nothing: the issue may have passed the state by that write
+     * and a later move, or never have stood in it.
+     *
+     * @param told the command with its changes
+     * @param board the board held now
+     * @param readAt when that board was read, or empty when the store tells no time
+     * @return true when one of its issues has passed its state
+     */
+    static boolean passed(
+            final CommandOutbox.Told told, final Board board, final Optional<Instant> readAt) {
+        if (!told.kind().equals("write")) {
+            return false;
+        }
+        final HeldChanges of = new HeldChanges(board, readAt);
+        of.add(told);
+        return of.verdicts.contains(HeldValues.Verdict.PASSED);
+    }
+
+    /**
      * Whether a setting of an issue's blockers has nothing left to do: they stand as it sets them,
      * or the issue moved since and what it would still change is done or overtaken. Any blocker it
      * does not name that still stands keeps it held, unless its own save only took others away.

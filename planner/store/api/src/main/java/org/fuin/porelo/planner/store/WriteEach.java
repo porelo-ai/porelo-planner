@@ -253,11 +253,14 @@ final class WriteEach {
                             told,
                             save.stood());
             case Command.CreateIssue create ->
-                    new Command.CreateIssue(create.id(), create.issue(), create.basis(), told);
+                    new Command.CreateIssue(
+                            create.id(), create.issue(), create.basis(), told, create.since());
             case Command.CreateIdea create ->
-                    new Command.CreateIdea(create.id(), create.idea(), create.basis(), told);
+                    new Command.CreateIdea(
+                            create.id(), create.idea(), create.basis(), told, create.since());
             case Command.CreateStory create ->
-                    new Command.CreateStory(create.id(), create.story(), create.basis(), told);
+                    new Command.CreateStory(
+                            create.id(), create.story(), create.basis(), told, create.since());
             case Command.AddUnlisted add ->
                     new Command.AddUnlisted(add.id(), add.issue(), add.basis(), told);
             default -> command;
