@@ -307,8 +307,8 @@ class SavesBesideTheRecordTest {
         save.run();
 
         assertThat(seen.get()).as("the edit that came after the mark").isEqualTo(StandingSave.TURN);
-        assertThat(rig.heldSaves()).as("the saves left to the person").isEmpty();
         edited.get(20, TimeUnit.SECONDS);
+        assertThat(rig.heldSaves()).as("the saves left to the person").isEmpty();
     }
 
     /** Runs a step while another thread holds the project's work record. */
