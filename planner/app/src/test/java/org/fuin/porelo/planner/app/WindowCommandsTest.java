@@ -159,9 +159,13 @@ class WindowCommandsTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         // A queue that writes on the call keeps how each group ended, as the app's does for a store
-        // that keeps no outbox, so a queued move's end is read by getSave.
+        // that keeps no outbox, so a queued move's end is read by getSave. One for the project.
         final CommandQueues queues =
                 (project, given) -> {
+                    final @Nullable DirectSaves had = ends;
+                    if (had != null) {
+                        return had;
+                    }
                     final DirectSaves kept =
                             new DirectSaves(
                                     project,
