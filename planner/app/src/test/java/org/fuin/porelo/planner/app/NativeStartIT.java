@@ -543,6 +543,69 @@ class NativeStartIT {
         return false;
     }
 
+    @Test
+    void theNativeExecutableWaitsOnSocketsWithPollersThatNeverPark(@TempDir final Path dir)
+            throws Exception {
+        // Harm: a virtual thread reading porelod's stream of projects or tasks, or the start of a
+        // task, never wakes, and the planner shows none of them until it is started anew. That
+        // happens only where the JDK's pollers are virtual threads, under one MasterPoller.
+        final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
+        final Path runtime = RuntimeDirectories.create();
+        final Path output = Files.createTempFile("porelo-planner-pollers", ".log");
+        try (FixtureProject project = FixtureProject.serve(dir);
+                ProjectsStandIn projects =
+                        ProjectsStandIn.serve(runtime, "alpha", project.source())) {
+            final ProcessBuilder builder =
+                    new ProcessBuilder(executable.toString())
+                            .redirectErrorStream(true)
+                            .redirectOutput(output.toFile());
+            builder.environment().clear();
+            builder.environment().putAll(project.environment());
+            builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
+            final Process planner = builder.start();
+            try {
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
+                assertThat(planned(address, "alpha"))
+                        .as("the project planned; the planner wrote:%n%s", Files.readString(output))
+                        .isTrue();
+                // The followed list waits for its next reply, which starts the pollers.
+                final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                List<String> threads = threads(planner);
+                while (!threads.contains("Read-Poller")
+                        && !threads.contains("MasterPoller")
+                        && System.nanoTime() < deadline) {
+                    Thread.sleep(100);
+                    threads = threads(planner);
+                }
+                assertThat(threads)
+                        .as("the planner's threads while it follows porelod's projects")
+                        .contains("Read-Poller")
+                        .doesNotContain("MasterPoller");
+            } finally {
+                stop(planner);
+            }
+        } finally {
+            Files.deleteIfExists(output);
+            RuntimeDirectories.delete(runtime);
+        }
+    }
+
+    /** The names the kernel holds of a process's threads; one ended meanwhile is left out. */
+    private static List<String> threads(final Process process) throws Exception {
+        final List<String> names = new ArrayList<>();
+        try (java.nio.file.DirectoryStream<Path> tasks =
+                Files.newDirectoryStream(Path.of("/proc", Long.toString(process.pid()), "task"))) {
+            for (final Path task : tasks) {
+                try {
+                    names.add(Files.readString(task.resolve("comm")).strip());
+                } catch (final java.io.IOException ended) {
+                    // The thread ended between the listing and the read.
+                }
+            }
+        }
+        return names;
+    }
+
     /** The image binds both the complete baseline and a sparse change through Spring MVC. */
     @Test
     void theNativeExecutableStreamsAChangeMadeElsewhere(@TempDir final Path dir) throws Exception {

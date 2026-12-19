@@ -21,6 +21,9 @@ import org.springframework.context.annotation.ImportRuntimeHints;
 @ImportRuntimeHints(AnswerArrays.class)
 public class PlannerApplication {
 
+    /** The JDK's property for who wakes virtual threads on sockets; 1 is ordinary threads. */
+    private static final String POLLER_MODE = "jdk.pollerMode";
+
     /** The argument that serves the window's mock board instead of the person's stores. */
     public static final String MOCK = "--mock";
 
@@ -146,6 +149,13 @@ public class PlannerApplication {
      *     {@code --planner.runtime-directory=...}, and {@code --mock} for the mock mode
      */
     public static void main(final String[] args) {
+        // First, since the JDK reads it once, at a virtual thread's first wait on a socket. Its
+        // default pollers are virtual threads, which in a native image can miss their one wake-up
+        // while they start (oracle/graal#15051); porelod's streams then wait for good.
+        // Remove it once the pinned GraalVM has that repaired.
+        if (System.getProperty(POLLER_MODE) == null) {
+            System.setProperty(POLLER_MODE, "1");
+        }
         // Before Spring: a refused line or a repository's check starts no server and reads no
         // planner configuration.
         final OptionalInt worked = work(args, System.out, System.err);

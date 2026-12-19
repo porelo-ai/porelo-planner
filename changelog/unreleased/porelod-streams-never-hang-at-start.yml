@@ -1,0 +1,2 @@
+title: The planner no longer stops following Porelo's projects and tasks, or hangs while it starts a task, until it is restarted.
+type: fixed
