@@ -80,6 +80,19 @@ class ResultPartsTest {
     }
 
     @Test
+    void aPartThatAppearedInAnIssueJudgedWithNoneIsNamed() {
+        // Harm: an issue judged with no part at all reads as one nobody knows anything of, so a
+        // person's first words there are written over.
+        final Map<String, String> none = ResultParts.stood(issue("", null, null));
+
+        assertThat(none).as("each part is kept as not there").isNotEmpty();
+        assertThat(none.values()).containsOnly("");
+        assertThat(ResultParts.taken(issue("", null, null), RESULT, none)).isEmpty();
+        assertThat(ResultParts.taken(issue("## Plan\n\nTheirs.\n", "XL", 30.0), RESULT, none))
+                .containsExactly("Plan", "Size", "Estimate");
+    }
+
+    @Test
     void whatStandsAsJudgedOrAsTheResultWritesItAndAnyOtherPartNamesNone() {
         // Harm: an edit of another part, or a try before that landed in part, refuses the finished
         // work.

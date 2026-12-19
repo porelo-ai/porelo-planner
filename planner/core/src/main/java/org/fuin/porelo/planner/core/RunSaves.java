@@ -430,6 +430,11 @@ final class RunSaves {
         return record.latest();
     }
 
+    /** Reads the record as it stands, with the marks of the saves in flight, without waiting. */
+    Snapshot standing() {
+        return record.standing();
+    }
+
     /** Returns recorded active task names, never names inferred from board states. */
     List<String> active(final String story) {
         return StartAcceptance.running(record.latest(), Set.of()).tasks(story);
@@ -1552,17 +1557,10 @@ final class RunSaves {
      * @throws WorkRefusal WorkRunning, naming the story and its tasks, while such a task works
      */
     static Snapshot withoutGoneRuns(final Snapshot snapshot, final Board board) {
-        final java.util.Set<String> shown =
-                board.stories().stream()
-                        .map(org.fuin.porelo.planner.store.Story::id)
-                        .collect(java.util.stream.Collectors.toSet());
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
-        for (final Run run : snapshot.runs().values()) {
-            // A run whose save is in flight is settled by that save alone. A run of an issue of no
-            // story is keyed by its issue, which no story holds: it stays while the issue does.
-            if (shown.contains(run.story())
-                    || run.pending() != null
-                    || run.ofNoStory() && board.issue(run.story()).isPresent()) {
+        for (final Run run : gone(snapshot, board)) {
+            // A run whose save is in flight is settled by that save alone.
+            if (run.pending() != null) {
                 continue;
             }
             final List<String> working =
@@ -1583,6 +1581,39 @@ final class RunSaves {
         return runs.equals(snapshot.runs())
                 ? snapshot
                 : snapshot.withRuns(snapshot.generation(), runs);
+    }
+
+    /**
+     * The save in flight of a run whose story is gone, which {@link #withoutGoneRuns} cannot drop
+     * before that save ended.
+     *
+     * @param snapshot the record with the marks of the saves in flight
+     * @param board the board as read now
+     * @return the save's id, empty for a mark written before saves were named; null for none
+     */
+    static @Nullable String goneInFlight(final Snapshot snapshot, final Board board) {
+        for (final Run run : gone(snapshot, board)) {
+            final PendingSave pending = run.pending();
+            if (pending != null) {
+                return pending.id();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The runs whose story is no longer on the board. A run of an issue of no story is keyed by its
+     * issue, which no story holds: it is gone once the issue is.
+     */
+    private static List<Run> gone(final Snapshot snapshot, final Board board) {
+        final java.util.Set<String> shown =
+                board.stories().stream()
+                        .map(org.fuin.porelo.planner.store.Story::id)
+                        .collect(java.util.stream.Collectors.toSet());
+        return snapshot.runs().values().stream()
+                .filter(run -> !shown.contains(run.story()))
+                .filter(run -> !run.ofNoStory() || board.issue(run.story()).isEmpty())
+                .toList();
     }
 
     /**

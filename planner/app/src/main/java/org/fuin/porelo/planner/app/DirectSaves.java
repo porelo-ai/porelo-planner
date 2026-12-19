@@ -99,12 +99,14 @@ final class DirectSaves implements CommandQueue, HeldSaves {
      *
      * @param saved the group as written whole, or null when it was stopped
      * @param stopped why it was stopped, or null when it was written whole
-     * @param items the items it writes
+     * @param items the items it writes; of one stopped with a part written, those that stand
+     * @param stands whether a write of it stands
      */
     private record Ended(
             CommandOutbox.@Nullable Saved saved,
             @Nullable SaveFailure stopped,
-            List<String> items) {}
+            List<String> items,
+            boolean stands) {}
 
     /**
      * Keeps the ends of the groups the given queue writes.
@@ -240,8 +242,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     /** Keeps how a group ended, so its state is read by its id and by its caller's key. */
     private CommandOutcome kept(final CommandGroup group, final CommandOutcome outcome) {
-        final List<String> items =
-                group.commands().stream().map(Rebasing::target).distinct().toList();
+        final List<String> items = targets(group.commands());
         final Ended end =
                 switch (outcome) {
                     case CommandOutcome.Done done ->
@@ -256,19 +257,22 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                                             items,
                                             Map.of()),
                                     null,
-                                    items);
+                                    items,
+                                    true);
                     case CommandOutcome.Refused refused ->
                             new Ended(
                                     null,
                                     refused.cause() instanceof RuntimeException cause
                                             ? SaveFailure.of(cause)
                                             : new SaveFailure("SaveFailed", "", List.of()),
-                                    items);
+                                    refused.done().isEmpty() ? items : targets(refused.done()),
+                                    !refused.done().isEmpty());
                     case CommandOutcome.Held held ->
                             new Ended(
                                     null,
                                     new SaveFailure("SaveHeld", held.why(), List.of()),
-                                    items);
+                                    items,
+                                    !held.done().isEmpty());
                 };
         final CommandOutbox.@Nullable Saved saved = end.saved();
         if (saved != null) {
@@ -280,6 +284,11 @@ final class DirectSaves implements CommandQueue, HeldSaves {
         }
         keep(group.id(), end);
         return outcome;
+    }
+
+    /** The items the commands write, each once, in their order. */
+    private static List<String> targets(final List<Command> commands) {
+        return commands.stream().map(Rebasing::target).distinct().toList();
     }
 
     /** Keeps how a group ended, the newest {@link #MOST_KEPT} kept. */
@@ -311,7 +320,8 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                                 : new CommandOutbox.Saved(
                                         group, "", clock.instant(), revision, each, Map.of()),
                         stopped,
-                        each));
+                        each,
+                        !each.isEmpty()));
         return true;
     }
 
@@ -351,7 +361,9 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                 return Optional.empty();
             }
             final @Nullable SaveFailure why = end.stopped();
-            return why == null ? Optional.empty() : Optional.of(new Stopped(why, end.items()));
+            return why == null
+                    ? Optional.empty()
+                    : Optional.of(Stopped.onCall(why, end.items(), end.stands()));
         }
     }
 

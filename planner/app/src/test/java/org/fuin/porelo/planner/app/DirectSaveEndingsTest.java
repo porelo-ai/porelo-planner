@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.app.answers.SaveState;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.DirectQueue;
@@ -22,6 +23,7 @@ import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StageMetrics;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -138,9 +140,49 @@ class DirectSaveEndingsTest {
 
         final SaveState state = service.state("alpha", late.id());
         assertThat(state.state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state.ending())
+                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveEnding.REFUSED);
         assertThat(state.reason()).isNotBlank();
         assertThat(store.issue(issue).state()).as("the newer change stays").isEqualTo("Backlog");
         assertThat(saves.groups()).as("the saves that wait for a person").isEmpty();
+    }
+
+    @Test
+    void aSaveStoppedOnItsCallIsToldRefusedOnlyWhereNothingOfItStands() {
+        // Harm: an agent is told that nothing was written though a part stands, and sends the
+        // whole anew.
+        final String staged = java.util.UUID.randomUUID().toString();
+        final StoreException changed = new StoreException.Changed(List.of(issue));
+        saves.wroteOnCall(
+                staged,
+                "r3",
+                List.of(issue),
+                org.fuin.porelo.planner.core.work.SaveFailure.of(changed));
+        assertThat(service.state("alpha", staged).ending()).as("a stage stands").isNull();
+
+        final CommandGroup first = moving(store.board(), "Backlog");
+        final Command written = first.commands().getFirst();
+        final Command refused =
+                new Command.Write(
+                        first.id() + "/1",
+                        "engine#99",
+                        new Writes(Map.of("engine#99", "Done"), Map.of()),
+                        Basis.none(),
+                        Recheck.none());
+        final CommandGroup group = new CommandGroup(first.id(), List.of(written, refused));
+        saves =
+                new DirectSaves(
+                        "alpha",
+                        each ->
+                                new CommandOutcome.Refused(
+                                        refused, changed, false, List.of(written), List.of()),
+                        CLOCK,
+                        store::board);
+        saves.submit(group);
+
+        final SaveState state = service.state("alpha", group.id());
+        assertThat(state.ending()).as("its first command stands").isNull();
+        assertThat(state.items()).as("what stands").containsExactly(issue);
     }
 
     @Test

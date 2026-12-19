@@ -85,15 +85,15 @@ interface HeldSaves {
      * A group written on the call that the store stopped, with nothing kept to send again.
      *
      * @param why why it was stopped
-     * @param items the items it writes
+     * @param items the items of it that stand, or those it would have written where none does
      * @param thrown the class of a failure the planner did not foresee, empty for any other
      * @param sure whether surely nothing of what was stopped was written
      */
     record Stopped(SaveFailure why, List<String> items, String thrown, boolean sure) {
 
         /**
-         * The refusals made before anything is written. Any other one, as a tracker that did not
-         * answer or a save written in part, may have left more than the items name.
+         * The refusals made before the refused call writes anything. Any other one, as a tracker
+         * that did not answer or a save written in part, may have left more than the items name.
          */
         private static final java.util.Set<String> BEFORE_WRITING =
                 java.util.Set.of(
@@ -116,9 +116,18 @@ interface HeldSaves {
             items = List.copyOf(items);
         }
 
-        /** One stopped on its call, of which only the reason tells whether more may stand. */
-        Stopped(final SaveFailure why, final List<String> items) {
-            this(why, items, "", BEFORE_WRITING.contains(why.name()));
+        /**
+         * One stopped on its call. Where a write of it stands the reason tells nothing of the
+         * whole: a later stage is refused before it writes though an earlier one was written.
+         *
+         * @param why why it was stopped
+         * @param items the items of it that stand, or those it would have written
+         * @param stands whether a write of it stands
+         * @return the stopped save
+         */
+        static Stopped onCall(
+                final SaveFailure why, final List<String> items, final boolean stands) {
+            return new Stopped(why, items, "", !stands && BEFORE_WRITING.contains(why.name()));
         }
     }
 

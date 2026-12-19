@@ -686,6 +686,9 @@ class SaveEndingsTest {
                 each.assertThat(told.state()).as(kind).isEqualTo(SaveState.StateEnum.HELD);
                 each.assertThat(told.reason()).as(kind).isNotBlank();
                 each.assertThat(told.items()).as(kind).containsExactly(id(0));
+                each.assertThat(told.ending())
+                        .as(kind + " after a stage that stands is no refusal before any write")
+                        .isNull();
             } catch (final WorkRefusal closed) {
                 each.fail("%s closes the outbox: %s", kind, closed.getMessage());
                 try {
@@ -833,19 +836,25 @@ class SaveEndingsTest {
     @Test
     void aSaveStoppedOnItsCallThatMayStandInPartIsNotToldAsRefused() {
         // Harm: an agent is told that nothing of what stopped was written, sends it anew, and what
-        // stands is made twice.
+        // stands is made twice. The items a save stopped on its call names are those that stand.
         final String unsure = java.util.UUID.randomUUID().toString();
+        final String stands = java.util.UUID.randomUUID().toString();
         final String sure = java.util.UUID.randomUUID().toString();
         outbox.keepStopped(
                 unsure,
                 "",
                 List.of(id(0)),
                 new CommandOutbox.Why("PartlySaved", "example-project", ""));
-        outbox.keepStopped(sure, "", List.of(id(0)), new CommandOutbox.Why("Changed", id(1), ""));
+        outbox.keepStopped(stands, "", List.of(id(0)), new CommandOutbox.Why("Changed", id(1), ""));
+        outbox.keepStopped(sure, "", List.of(), new CommandOutbox.Why("Changed", id(1), ""));
 
         assertThat(service.state("alpha", unsure).ending()).isNull();
         assertThat(service.state("alpha", unsure).reason()).contains("may have been written");
-        assertThat(service.state("alpha", sure).ending()).isEqualTo(SaveEnding.REFUSED);
+        assertThat(service.state("alpha", stands).ending()).isNull();
+        assertThat(service.state("alpha", stands).items()).containsExactly(id(0));
+        assertThat(service.state("alpha", sure).ending())
+                .as("one of which nothing stands")
+                .isEqualTo(SaveEnding.REFUSED);
     }
 
     /** The held saves as the person reads them. */

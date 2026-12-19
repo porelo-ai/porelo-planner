@@ -72,7 +72,10 @@ final class RunGuards {
 
     /**
      * As {@link #owners}, with the run beside them whose save in flight writes one of the issues or
-     * stories or whose run owns one: its task may be about to start.
+     * stories or whose run owns one: its task may be about to start. Such a save shows only in the
+     * record as it stands, never in the last settled one a reader is given.
+     *
+     * @param snapshot the record with the marks of the saves in flight
      */
     static MovePreview.Running atWork(final Snapshot snapshot) {
         final MovePreview.Running started = owners(snapshot);

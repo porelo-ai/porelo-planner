@@ -704,6 +704,11 @@ class PlanEventsTest {
         }
 
         @Override
+        public Snapshot standing() {
+            return record.standing();
+        }
+
+        @Override
         public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
             mutex.lock();
             try {

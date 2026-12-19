@@ -935,6 +935,18 @@ public final class WorkRecord implements AutoCloseable {
         }
 
         /**
+         * Answers the last written generation from memory as {@link #latest} does, with the marks
+         * of the saves in flight, for a caller that must not pass one of them.
+         */
+        @Override
+        public Snapshot standing() {
+            if (closed) {
+                throw unavailable(project, "The work record of " + project + " was closed.");
+            }
+            return stored;
+        }
+
+        /**
          * Reads the record from the disk, once, when it opens; a record of another repository or
          * branch is held as empty and replaced on the disk by the first write. A record that cannot
          * be read lets the file guard go again, so the project can be opened once it is mended.

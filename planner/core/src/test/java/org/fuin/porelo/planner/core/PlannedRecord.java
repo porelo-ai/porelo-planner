@@ -57,6 +57,11 @@ final class PlannedRecord implements WorkRun.Record {
     }
 
     @Override
+    public Snapshot standing() {
+        return record.standing();
+    }
+
+    @Override
     public <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
         return record.locked(
                 session ->

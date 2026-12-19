@@ -1673,6 +1673,13 @@ abstract class WorkRunSupport {
 
     static final class Memory implements WorkRun.Record {
         volatile Snapshot value = new Snapshot(0, Map.of());
+
+        /**
+         * What a reader is answered while a save's mark stands, as the durable record answers the
+         * runs as they were last settled; null for the record as it stands.
+         */
+        volatile @Nullable Snapshot shown;
+
         boolean refuseReaders;
         boolean held;
         int writes;
@@ -1706,6 +1713,12 @@ abstract class WorkRunSupport {
         /** Publishes the last complete generation without entering the writer's monitor. */
         @Override
         public Snapshot latest() {
+            final Snapshot settled = shown;
+            return settled != null ? settled : value;
+        }
+
+        @Override
+        public Snapshot standing() {
             return value;
         }
 

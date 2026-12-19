@@ -824,6 +824,85 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void aNewStoryWaitsForTheSaveOfAGoneStorysRunAndThenDropsIt() throws Exception {
+        // Harm: the gone story's run cannot be dropped while its save flies, so the new story asks
+        // the board again and again without a pause, or is saved beside the old run.
+        final Fixture f = new Fixture();
+        f.order();
+        final Run idle = f.run.work("ST1");
+        withoutStories(f);
+        final PendingSave pending = pendingMark();
+        f.record.shown = f.record.value;
+        final WorkRun.Mark mark =
+                f.record.mark(pending.id(), s -> withRun(s, marked(idle, pending)));
+        final var checks = new java.util.concurrent.atomic.AtomicInteger();
+
+        final var saving =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () ->
+                                f.run.gate()
+                                        .<Board, Map<String, Run>>newStory(
+                                                board -> judgedAtMostTenTimes(board, checks),
+                                                (board, checked) -> f.record.value.runs()));
+        java.util.concurrent.CompletableFuture.anyOf(
+                        saving,
+                        java.util.concurrent.CompletableFuture.runAsync(
+                                () -> awaited(f.record.awaiting)))
+                .get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(saving).as("the new story waits for the save in flight").isNotDone();
+        f.record.shown = null;
+        f.record.outcome(mark, s -> withRun(s, idle));
+
+        assertThat(saving.get(20, java.util.concurrent.TimeUnit.SECONDS))
+                .as("the runs the record holds while the story is saved")
+                .isEmpty();
+    }
+
+    @Test
+    void aNewStoryBesideAGoneRunWhoseMarkNoSaveHoldsIsAnsweredBusyAndNotSaved() {
+        // Harm: a mark left by a save whose outcome could not be recorded stands until the next
+        // start, and every new story meanwhile keeps a thread busy for good.
+        final Fixture f = new Fixture();
+        f.order();
+        final Run idle = f.run.work("ST1");
+        withoutStories(f);
+        f.record.shown = f.record.value;
+        f.record.value = withRun(f.record.value, marked(idle, pendingMark()));
+        final var checks = new java.util.concurrent.atomic.AtomicInteger();
+        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.gate()
+                                        .newStory(
+                                                board -> judgedAtMostTenTimes(board, checks),
+                                                (board, checked) -> {
+                                                    saved.set(true);
+                                                    return board;
+                                                }))
+                .isInstanceOf(StoreException.Busy.class);
+        assertThat(saved).as("the story saved beside the old run").isFalse();
+    }
+
+    /** The board as a new story's check answers it; fails a save that asks without an end. */
+    private static Board judgedAtMostTenTimes(
+            final Board board, final java.util.concurrent.atomic.AtomicInteger checks) {
+        if (checks.incrementAndGet() > 10) {
+            throw new IllegalStateException("The new story is judged again without an end.");
+        }
+        return board;
+    }
+
+    /** Waits until a caller waits for a mark. */
+    private static void awaited(final java.util.concurrent.CountDownLatch waits) {
+        try {
+            waits.await(20, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
     void aNewStoryIsRefusedWhileATaskOfAStoryThatIsGoneWorks() {
         // Harm: a new story takes the gone one's id while its task works, so the task's result
         // lands in a story it was not started for.
@@ -2871,6 +2950,8 @@ class WorkRunTest extends WorkRunSupport {
         f.order();
         final PendingSave pending =
                 new PendingSave(java.util.UUID.randomUUID().toString(), List.of("ST1"));
+        // A reader of the durable record is answered the run as it was before its save's mark.
+        f.record.shown = f.record.value;
         f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
 
         assertThat(

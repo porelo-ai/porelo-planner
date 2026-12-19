@@ -96,9 +96,12 @@ final class OutboxHeldSaves implements HeldSaves {
                         saved ->
                                 // A queued save leaves as refused only when nothing of it is
                                 // uncertain, and names its refused commands; one stopped on its
-                                // call names none.
+                                // call names none, and its items are those that stand.
                                 saved.refused().isEmpty()
-                                        ? new Stopped(saved.why().failure(), saved.items())
+                                        ? Stopped.onCall(
+                                                saved.why().failure(),
+                                                saved.items(),
+                                                !saved.items().isEmpty())
                                         : new Stopped(
                                                 saved.why().failure(),
                                                 saved.items(),

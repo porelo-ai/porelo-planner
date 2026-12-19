@@ -62,6 +62,11 @@ final class PlanRecording implements WorkRun.Record {
         this.clock = clock;
     }
 
+    @Override
+    public Snapshot standing() {
+        return record.standing();
+    }
+
     /**
      * The project's newest running plan, else its newest ended plan, of those that can be read: a
      * damaged plan is told and passed over, and refuses only when no other plan can be read.

@@ -293,7 +293,9 @@ public final class WorkRecordGate {
      * first, and writes it only once no run of a story that is gone is left, so a story saved under
      * a gone story's id never takes its run over, also when the planner stops right after the save.
      * The record is locked for dropping such a run alone, never while the store writes, and not at
-     * all when there is none; a story the check refuses drops nothing.
+     * all when there is none; a story the check refuses drops nothing. While a save of such a run
+     * is in flight the run cannot be dropped, so the new story waits for that save to end, at most
+     * the record's own bound.
      *
      * @param check checks the story against the board and answers what the save takes; asked again
      *     when a run was dropped
@@ -301,6 +303,7 @@ public final class WorkRecordGate {
      * @param <C> what the check answers
      * @param <T> what the write answers
      * @return what the write answered
+     * @throws StoreException.Busy when a save of a gone story's run still flies after the wait
      * @throws WorkRefusal {@code WorkRunning} while a task of a gone story's run still works
      */
     public <C, T> T newStory(final Function<Board, C> check, final BiFunction<Board, C, T> save) {
@@ -319,6 +322,7 @@ public final class WorkRecordGate {
      * @param <C> what the check answers
      * @param <T> what the write answers
      * @return what the write answered
+     * @throws StoreException.Busy when a save of a gone story's run still flies after the wait
      * @throws WorkRefusal {@code WorkRunning} while a started task works an issue taken, naming the
      *     issue, or a task of a gone story's run still works
      */
@@ -327,7 +331,9 @@ public final class WorkRecordGate {
             final Function<Board, C> check,
             final BiFunction<Board, C, T> save) {
         issues.forEach(Ids::issue);
+        @Nullable String waited = null;
         while (true) {
+            final List<String> flying = new ArrayList<>(1);
             final List<T> saved =
                     record.free(
                             () -> {
@@ -341,12 +347,29 @@ public final class WorkRecordGate {
                                             Set.of(),
                                             issue);
                                 }
-                                return withoutGone(snapshot, board) == snapshot
-                                        ? List.of(save.apply(board, checked))
-                                        : List.of();
+                                // A run's own save hides its mark from the snapshot above, and
+                                // such a run cannot be dropped before that save ended.
+                                final Snapshot standing = run.standing();
+                                if (withoutGone(standing, board) != standing) {
+                                    return List.of();
+                                }
+                                final String flies = RunSaves.goneInFlight(standing, board);
+                                if (flies != null) {
+                                    flying.add(flies);
+                                    return List.of();
+                                }
+                                return List.of(save.apply(board, checked));
                             });
             if (!saved.isEmpty()) {
                 return saved.getFirst();
+            }
+            if (!flying.isEmpty()) {
+                final String id = flying.getFirst();
+                if (id.isEmpty() || id.equals(waited) || !record.awaitEnded(id)) {
+                    throw new StoreException.Busy("");
+                }
+                waited = id;
+                continue;
             }
             // The save's turn is given back first: whoever holds the record may wait for a save.
             dropGone();
@@ -452,12 +475,12 @@ public final class WorkRecordGate {
      * by its version. The runs it is given tell whether one works an issue that would leave its
      * story, with a started task or by a save in flight.
      *
-     * @param save the judging and the save, given the running work as the record was last written
+     * @param save the judging and the save, given the running work as the record stands
      * @param <T> what the save answers
      * @return what the save answered
      */
     public <T> T joining(final Function<MovePreview.Running, T> save) {
-        return record.free(() -> save.apply(RunGuards.atWork(run.snapshot())));
+        return record.free(() -> save.apply(RunGuards.atWork(run.standing())));
     }
 
     /**

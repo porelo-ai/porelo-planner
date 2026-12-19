@@ -3524,6 +3524,25 @@ class WorkRecordTest {
     }
 
     @Test
+    void aMarkShowsInTheRecordAsItStandsAndNotInWhatAReaderIsAnswered() {
+        // Harm: a call that must not pass a save in flight asks the record a reader is answered,
+        // which never shows one, and passes it.
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        try (WorkRecord records = new WorkRecord(environment, false, Duration.ofSeconds(10))) {
+            final WorkRecord.Entry record = entry(records);
+            final WorkRecord.Mark mark = record.mark("save-1", with(run("ST1", true)));
+
+            assertThat(record.latest().runs()).as("a reader's answer").doesNotContainKey("ST1");
+            assertThat(record.standing().runs().get("ST1").pending())
+                    .as("the mark of the save in flight")
+                    .isNotNull();
+
+            record.outcome(mark, with(run("ST1", false)));
+            assertThat(record.standing().runs().get("ST1").pending()).as("ended").isNull();
+        }
+    }
+
+    @Test
     void aCloseWaitsForOpenMarksAndRefusesNewOnes() throws Exception {
         // Prevents a save between its steps being cut off by the close, its outcome lost.
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());

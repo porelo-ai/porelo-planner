@@ -372,6 +372,14 @@ public final class WorkRun implements RefusedEventResave {
          */
         Snapshot latest();
 
+        /**
+         * Reads the record as it stands now without waiting for a writer: a run whose save is in
+         * flight carries that save's mark, where {@link #latest} answers it as it was last settled.
+         *
+         * @return the record with the marks of the saves in flight
+         */
+        Snapshot standing();
+
         /** Refuses competing writers rather than waiting on a different planner. */
         <T extends @Nullable Object> T locked(Action<T> action);
 

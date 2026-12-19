@@ -2122,7 +2122,8 @@ paths:
         `ending` says what comes next. After REFUSED nothing of what was refused was written, and of an agent's save no
         person is asked: its caller reads the board, corrects the save and sends what is missing anew, with a new
         `requestKey`. UNKNOWN may have been written and HELD waits for a person: its caller sends neither again. HELD
-        without `ending` is a save stopped on its call that may stand in part: its caller reads the board first.
+        without `ending` is a save stopped on its call that stands or may stand in part: its caller reads the board
+        first.
         It is how an agent, which cannot follow the changes stream, learns how its queued moves ended. A written
         save is kept to be read, the newest 1000 of the project. For a save it does not hold the answer says which it
         is: NeverTaken (404), it surely never came and may be sent; NoLongerKept (410), it was taken and has left;
@@ -6459,7 +6460,8 @@ components:
             sends what is missing anew with a new `requestKey`, since the old key answers as the first call did.
             UNKNOWN may have been written and the planner looks it up, so it is read again later; HELD waits for a
             person. Its caller sends neither again. Absent while it waits for its
-            turn or is written, and for a save stopped part way on its call that may stand further than `items` names.
+            turn or is written, and for a save stopped on its call of which a write stands, as `items` then names, or
+            may stand.
         revision:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: The revision the save left; present exactly when SAVED.
