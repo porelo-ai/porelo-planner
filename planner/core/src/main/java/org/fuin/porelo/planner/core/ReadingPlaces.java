@@ -665,7 +665,7 @@ final class ReadingPlaces {
         while (true) {
             final String[] told = new String[1];
             final PlaceStep step =
-                    record.locked(session -> placeStep(session, story, issue, found, told));
+                    parts.saves.locked(session -> placeStep(session, story, issue, found, told));
             final String why = told[0];
             if (why != null) {
                 try {

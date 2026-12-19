@@ -69,7 +69,7 @@ final class ReportIntake {
         boolean retried = false;
         @Nullable String waited = null;
         while (true) {
-            final Step step = record.locked(session -> reportStep(session, task, report));
+            final Step step = parts.saves.locked(session -> reportStep(session, task, report));
             switch (step) {
                 case Answered answered -> {
                     return answered.answer();
@@ -397,7 +397,7 @@ final class ReportIntake {
             // The kept event is found by its group anew at each step, so one a repeated report or
             // an earlier resave saved meanwhile is refused, never saved a second time.
             final Step step =
-                    record.locked(
+                    parts.saves.locked(
                             session -> {
                                 final Run run = parts.saves.read(session).runs().get(story);
                                 if (run == null) {

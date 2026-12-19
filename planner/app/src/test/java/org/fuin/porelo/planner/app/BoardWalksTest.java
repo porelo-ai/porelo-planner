@@ -49,7 +49,7 @@ class BoardWalksTest {
                             "looks a held create up by its title over all items, only for a held"
                                     + " save whose write the tracker did not tell, past the lag:"
                                     + " once per judgment and once per such save in an answer"),
-                    entry("app.WorkService", "filters the stories once for the stories' page"),
+                    entry("app.BoardItemReads", "filters the stories once for the stories' page"),
                     entry("app.BoardAnswers", "the board answer's own one walk"),
                     entry(
                             "app.WorkingIssues",

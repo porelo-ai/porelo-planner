@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -169,7 +170,7 @@ class WorkServiceTest {
                     .extracting(Offer::id)
                     .containsExactly(offer);
             assertThat(store.saves).as("an offer changes no planning state").isEqualTo(1);
-            assertThat(announced(window).work().runs())
+            assertThat(((Snapshot) announced(window).work()).runs())
                     .as("the offered run reaches the window")
                     .containsKey("ST1");
         }
@@ -381,7 +382,7 @@ class WorkServiceTest {
         try (var window = changes.subscribe("project")) {
             service.stopStoryWork(
                     "project", "ST1", new ShownRun(run.id(), null, null), given -> Set.of());
-            assertThat(announced(window).work().runs().get("ST1").stopped())
+            assertThat(((Snapshot) announced(window).work()).runs().get("ST1").stopped())
                     .as("the stop reaches other windows even at the same board revision")
                     .isTrue();
         }

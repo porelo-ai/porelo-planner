@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.planner.core.Blockers;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.NextStep;
@@ -15,7 +16,6 @@ import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
-import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Query;
@@ -114,7 +114,7 @@ class ViewsTest {
         for (final var row : rows("SELECT id, minutesLeft, openBlocker FROM issues")) {
             final String id = (String) row.get(0);
             assertThat(row.get(1)).as("minutes left of " + id).isEqualTo(left.get(id));
-            final var blockers = WorkProposal.openBlockers(board, board.issue(id).orElseThrow());
+            final var blockers = Blockers.openBlockers(board, board.issue(id).orElseThrow());
             assertThat(row.get(2))
                     .as("first open blocker of " + id)
                     .isEqualTo(blockers.isEmpty() ? null : blockers.getFirst());

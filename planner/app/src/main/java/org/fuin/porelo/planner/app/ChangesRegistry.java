@@ -9,7 +9,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
@@ -32,7 +31,7 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     static final Duration LONGEST_WAIT = Duration.ofDays(1);
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final Duration interval;
 
@@ -223,7 +222,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param scheduler times the polls; closed with the registry
      */
     public ChangesRegistry(
-            final Projects projects,
+            final BoardProjects projects,
             final Duration interval,
             final ScheduledExecutorService scheduler) {
         this(projects, interval, interval, scheduler);
@@ -239,7 +238,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param scheduler times the polls; closed with the registry
      */
     public ChangesRegistry(
-            final Projects projects,
+            final BoardProjects projects,
             final Duration interval,
             final Duration probed,
             final ScheduledExecutorService scheduler) {
@@ -257,7 +256,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param longestWait the longest wait between two polls of a project, whatever its store names
      */
     public ChangesRegistry(
-            final Projects projects,
+            final BoardProjects projects,
             final Duration interval,
             final Duration probed,
             final ScheduledExecutorService scheduler,
@@ -277,7 +276,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param held gives each project the saves its outbox keeps
      */
     ChangesRegistry(
-            final Projects projects,
+            final BoardProjects projects,
             final Duration interval,
             final Duration probed,
             final ScheduledExecutorService scheduler,
@@ -292,15 +291,6 @@ public final class ChangesRegistry implements AutoCloseable {
         projects.onRetired(this::drop);
         projects.onSaved(this::saved);
         projects.onChanged(this::changedAside);
-    }
-
-    /**
-     * Answers the projects the planner plans.
-     *
-     * @return the projects
-     */
-    public Projects projects() {
-        return projects;
     }
 
     /**
@@ -385,12 +375,12 @@ public final class ChangesRegistry implements AutoCloseable {
      * The changes of a given project, telling its board with the saves its outbox keeps beside it.
      */
     private Changes changes(final String project) {
-        final Projects.Given given = projects.given(project);
+        final BoardProjects.Given given = projects.given(project);
         final PlanningStore store = given.store();
         return new Changes(
                 store,
                 () -> idle(project),
-                given.work(),
+                given.beside(),
                 board -> {
                     // The held saves, then the saves of the queue not yet ended: the board's answer
                     // takes the pending ones, and the stream tells the held ones by event saves.
@@ -545,7 +535,7 @@ public final class ChangesRegistry implements AutoCloseable {
      * @param project the project's checked name
      * @param given the project as the save found it
      */
-    public void saved(final String project, final Projects.Given given) {
+    public void saved(final String project, final BoardProjects.Given given) {
         savedOn(project, given.store());
     }
 
@@ -614,7 +604,7 @@ public final class ChangesRegistry implements AutoCloseable {
     private void noteSaved(final String project) {
         try {
             // First what the runs do about the moves, so a window told of the save finds it done.
-            projects.work(project).savesEnded();
+            projects.savesEnded(project);
         } catch (final RuntimeException e) {
             LOG.warn(
                     "The runs of project {} did not look at a save: {}",
@@ -622,7 +612,7 @@ public final class ChangesRegistry implements AutoCloseable {
                     LogText.of(String.valueOf(e.getMessage())));
         }
         try {
-            projects.work(project).allPlans().forEach(Plans::saved);
+            projects.planNotesSaved(project);
         } catch (final RuntimeException e) {
             LOG.warn(
                     "The plan of project {} did not note a save: {}",
@@ -639,7 +629,7 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     private Board polled(final String project, final Board board) {
         try {
-            projects.work(project).allPlans().forEach(plans -> plans.polled(board));
+            projects.planNotesRead(project, board);
         } catch (final RuntimeException e) {
             LOG.warn(
                     "The plan of project {} did not note a read: {}",

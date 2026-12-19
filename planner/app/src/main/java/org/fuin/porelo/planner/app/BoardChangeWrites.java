@@ -105,7 +105,7 @@ final class BoardChangeWrites {
     }
 
     private final String project;
-    private final Projects.Given given;
+    private final BoardProjects.Given given;
     private final PlanningStore store;
     private final CommandQueue queue;
     private final PlanningStore.Reads reads;
@@ -124,7 +124,7 @@ final class BoardChangeWrites {
 
     BoardChangeWrites(
             final String project,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final CommandQueue queue,
             final PlanningStore.Reads reads,
             final Set<String> targets,

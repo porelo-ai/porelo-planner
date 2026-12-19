@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import org.fuin.porelo.planner.core.RefusedEventResave;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.OwnerResave;
+import org.fuin.porelo.planner.core.SaveOwners;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -166,8 +166,8 @@ final class RunnerQueues implements ProjectQueues {
         /** The saves of runs and results among them whose marks in the record still stand. */
         private final Set<String> marked = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-        /** The project's work, once its resume began: it settles the saves a stop left marked. */
-        private volatile @Nullable WorkRun work;
+        /** The owners of the saves a stop left marked, once the resume began: they settle them. */
+        private volatile @Nullable SaveOwners owners;
 
         /** When the next run of the saves held back is set for, or null for none. */
         private @Nullable Instant setFor;
@@ -215,9 +215,9 @@ final class RunnerQueues implements ProjectQueues {
          * sooner than a pause after the last such run; a run set earlier stays.
          */
         private void set() {
-            final WorkRun now = work;
+            final SaveOwners now = owners;
             if (now == null) {
-                // Before the resume began: it sets the run once the project's work is had.
+                // Before the resume began: it sets the run once the owners are had.
                 return;
             }
             final java.util.Optional<Instant> next = outbox.nextWait();
@@ -351,15 +351,15 @@ final class RunnerQueues implements ProjectQueues {
          * taken, until the queue drains. After each group either ran, the windows are told.
          */
         @Override
-        public Thread resumeAside(final WorkRun work) {
+        public Thread resumeAside(final SaveOwners owners) {
             return Thread.ofPlatform()
                     .name("planner-command-resume")
                     .daemon(true)
                     .start(
                             () -> {
-                                this.work = work;
+                                this.owners = owners;
                                 try {
-                                    resumed(work);
+                                    resumed(owners);
                                 } finally {
                                     // Saves the tracker held back, those kept across a restart
                                     // among them, run once its wait has passed.
@@ -383,7 +383,7 @@ final class RunnerQueues implements ProjectQueues {
          * waits for it.
          */
         private void settled(final String group) {
-            final @Nullable WorkRun now = work;
+            final @Nullable SaveOwners now = owners;
             if (now == null || !marked.contains(group)) {
                 return;
             }
@@ -438,7 +438,7 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         /** Runs the groups waiting at open, then tells the windows what it wrote. */
-        private void resumed(final WorkRun work) {
+        private void resumed(final SaveOwners owners) {
             final boolean ended;
             try {
                 ended = runner.resume(atOpen);
@@ -450,7 +450,7 @@ final class RunnerQueues implements ProjectQueues {
                 return;
             }
             // After the groups that waited: a mark among them is written before it is cleared.
-            work.settleMarks();
+            owners.settleMarks();
             if (ended) {
                 saved.run();
             }
@@ -480,8 +480,8 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
-        public HeldSaves held(final RefusedEventResave runs) {
-            return new OutboxHeldSaves(outbox, runner, new OutboxResave(runs, outbox), keys);
+        public HeldSaves held(final Function<CommandOutbox, OwnerResave> resave) {
+            return new OutboxHeldSaves(outbox, runner, resave.apply(outbox), keys);
         }
     }
 }

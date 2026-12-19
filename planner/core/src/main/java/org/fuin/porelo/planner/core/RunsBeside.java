@@ -36,6 +36,15 @@ public interface RunsBeside {
     void refuseWorked(Set<String> issues, @Nullable String named);
 
     /**
+     * The board a story is read on: when the id names a run of an issue of no story, with the story
+     * of that one issue the run is worked under; else the store's own.
+     *
+     * @param story the story, or the issue of no story a run is keyed by
+     * @return the board
+     */
+    Board boardOf(String story);
+
+    /**
      * Where the building of an issue ends under the project's work rules as they stand now.
      *
      * @param board the board the save is judged on

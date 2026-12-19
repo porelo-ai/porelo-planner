@@ -884,7 +884,7 @@ public class StoreConfiguration {
                 git,
                 new WorkRecord(Map.of(), true),
                 LimitFactors.DEFAULT,
-                Projects.Velocities.NONE,
+                PlanVelocities.NONE,
                 Installation.READY,
                 // Only tests open projects so, each registry naming a host of its own.
                 java.util.UUID.randomUUID().toString(),
@@ -895,7 +895,7 @@ public class StoreConfiguration {
             final GitProjects git,
             final WorkRecord records,
             final LimitFactors limits,
-            final Projects.Velocities velocities,
+            final PlanVelocities velocities,
             final Installation installation,
             final String host,
             final FeatureHolder features) {

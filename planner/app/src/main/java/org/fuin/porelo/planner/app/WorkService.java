@@ -8,20 +8,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
-import org.fuin.porelo.planner.app.answers.IssueList;
-import org.fuin.porelo.planner.app.answers.IssueReply;
-import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.MovesOverWork;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.RunAtWork;
-import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
 import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
 import org.fuin.porelo.planner.app.answers.StoryWorkReply;
 import org.fuin.porelo.planner.app.answers.TaskEventReply;
-import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.MinutesLeft;
@@ -32,7 +27,6 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunOverMoves;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.ShownRun;
-import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
@@ -65,7 +59,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class WorkService {
     private static final Logger LOG = LoggerFactory.getLogger(WorkService.class);
-    private final Projects projects;
+    private final WorkProjects projects;
     private final ChangesRegistry changes;
     private final ReportReading reading;
     private final TaskHelds helds;
@@ -84,13 +78,13 @@ public class WorkService {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Makes the use cases over the supplied projects and announcements. */
-    public WorkService(final Projects projects, final ChangesRegistry changes) {
+    public WorkService(final WorkProjects projects, final ChangesRegistry changes) {
         this(projects, changes, ReportReading.idle(), new TaskHelds());
     }
 
     /** Makes the use cases with task report reading and held task counts, stopping no task. */
     public WorkService(
-            final Projects projects,
+            final WorkProjects projects,
             final ChangesRegistry changes,
             final ReportReading reading,
             final TaskHelds helds) {
@@ -99,7 +93,7 @@ public class WorkService {
 
     /** Makes the use cases with the stop of the tasks a run started. */
     public WorkService(
-            final Projects projects,
+            final WorkProjects projects,
             final ChangesRegistry changes,
             final ReportReading reading,
             final TaskHelds helds,
@@ -110,7 +104,7 @@ public class WorkService {
     /** Makes the use cases with the key stocks the person certified ahead, read for each run. */
     @Autowired
     public WorkService(
-            final Projects projects,
+            final WorkProjects projects,
             final ChangesRegistry changes,
             final ReportReading reading,
             final TaskHelds helds,
@@ -212,7 +206,7 @@ public class WorkService {
          * @return the versions after the write, the issue's and its story's among them
          */
         BoardService.Saved write(
-                Projects.Given given,
+                WorkProjects.Given given,
                 String project,
                 String issue,
                 Basis seen,
@@ -237,7 +231,7 @@ public class WorkService {
             final String story,
             final Supplier<StartBody> body,
             final FindingsWrite findings) {
-        final Projects.Given given = projects.given(project);
+        final WorkProjects.Given given = projects.given(project);
         final Board board = given.store().board();
         BoardViews.found(board, story);
         final StartBody start = body.get();
@@ -322,7 +316,7 @@ public class WorkService {
      * @return the versions seen, with those each write answered
      */
     private static Basis findingsWritten(
-            final Projects.Given given,
+            final WorkProjects.Given given,
             final String project,
             final String story,
             final String to,
@@ -356,68 +350,6 @@ public class WorkService {
         return seen;
     }
 
-    /** The stories and their board for HTTP pagination against the same revision. */
-    public record Stories(
-            Board board,
-            List<org.fuin.porelo.planner.store.Story> stories,
-            java.util.function.Function<
-                            org.fuin.porelo.planner.store.Story,
-                            org.fuin.porelo.planner.app.answers.Story>
-                    mapped) {}
-
-    /** The unassigned issues and their board for HTTP pagination. */
-    public record Issues(Board board, List<org.fuin.porelo.planner.app.answers.Issue> issues) {}
-
-    /** Answers the workflow and the store's supported features. */
-    public org.fuin.porelo.planner.app.answers.Workflow workflow(final String project) {
-        final PlanningStore store = projects.store(project);
-        final Board board = store.board();
-        return BoardAnswers.workflowOf(
-                board,
-                store.keepsReasons(),
-                store.tracker(),
-                BoardAnswers.Freshness.of(store, board));
-    }
-
-    /**
-     * Reads the store's release selection without involving live work or a store's format.
-     *
-     * @param project the checked project name
-     * @param after the excluded UTC day
-     * @return the completed stories in release order
-     */
-    public List<org.fuin.porelo.planner.app.answers.FinishedStory> finishedStories(
-            final String project, final java.time.LocalDate after) {
-        final List<org.fuin.porelo.planner.store.FinishedStory> stories;
-        try {
-            stories = projects.store(project).finishedStories(after);
-        } catch (final UnsupportedOperationException unsupported) {
-            throw WorkRefusal.notOffered(
-                    project, "This store cannot provide every completed story's close time.");
-        }
-        return stories.stream()
-                .map(
-                        story ->
-                                new org.fuin.porelo.planner.app.answers.FinishedStory(
-                                        story.id(),
-                                        story.title(),
-                                        story.link(),
-                                        story.closedAt().toString()))
-                .toList();
-    }
-
-    /** Reads the selected stories from one board. */
-    public Stories stories(final String project, final AgentReads.Filters filters) {
-        final Board board = projects.store(project).board();
-        final Map<String, Double> minutes = MinutesLeft.of(board);
-        final Map<String, String> least = StoryRules.leastPriorities(board);
-        // Only the stories a page takes are mapped, never the whole list.
-        return new Stories(
-                board,
-                board.stories().stream().filter(story -> filters.matches(board, story)).toList(),
-                story -> BoardViews.story(board, story, minutes, least.get(story.id())));
-    }
-
     /** What an answer of the project says of its work beside its board, as both stand now. */
     private WorkViews.Beside beside(final String project) {
         return WorkViews.Beside.of(helds.in(project), projects.work(project));
@@ -428,69 +360,9 @@ public class WorkService {
      * workflow of the board.
      */
     public org.fuin.porelo.planner.app.answers.WorkRules workRules(final String project) {
-        final Projects.Given given = projects.given(project);
+        final WorkProjects.Given given = projects.given(project);
         return WorkViews.workRules(
                 given.store().board().workflow(), given.work().rules().current());
-    }
-
-    /** Reads a story's details. */
-    public StoryReply story(final String project, final String story) {
-        final Projects.Given given = projects.given(project);
-        final String format = given.store().textFormat().name();
-        // A run of an issue of no story is read as the story of that one issue it is worked under.
-        return given.work()
-                .view(story, (board, snapshot) -> BoardViews.storyDetail(board, story, format));
-    }
-
-    /** Reads exactly the issues of one story. */
-    public IssueList storyIssues(final String project, final String story) {
-        return projects.work(project)
-                .view(
-                        story,
-                        (board, snapshot) ->
-                                new IssueList(
-                                        board.revision().value(),
-                                        BoardViews.issues(
-                                                board,
-                                                BoardViews.found(board, story),
-                                                MinutesLeft.of(board)),
-                                        null));
-    }
-
-    /** Reads selected issues that belong to no story. */
-    public Issues issues(final String project, final AgentReads.Filters filters) {
-        final Board board = projects.store(project).board();
-        return new Issues(
-                board, BoardViews.noStory(board, MinutesLeft.of(board), filters::matches));
-    }
-
-    /** Reads an issue's details. */
-    public IssueReply issue(final String project, final String issue) {
-        final PlanningStore store = projects.store(project);
-        return BoardViews.issueDetail(store.board(), issue, store.textFormat().name());
-    }
-
-    /**
-     * Reads an item as {@link #story} or {@link #issue} does, after its refresh from the tracker.
-     *
-     * @param project the project's name
-     * @param item the story's or the issue's id
-     * @return the item as the board holds it now
-     */
-    public ItemRefreshed refreshed(final String project, final String item) {
-        final PlanningStore store = projects.store(project);
-        final String format = store.textFormat().name();
-        final Board board = store.board();
-        if (board.story(item).isPresent()) {
-            return new ItemRefreshed(
-                    board.revision().value(),
-                    BoardViews.storyDetail(board, item, format).story(),
-                    null);
-        }
-        return new ItemRefreshed(
-                board.revision().value(),
-                null,
-                BoardViews.issueDetail(board, item, format).issue());
     }
 
     /**
@@ -510,7 +382,7 @@ public class WorkService {
             final boolean confirm,
             final @Nullable String agent,
             final @Nullable String model) {
-        final Projects.Given given = projects.given(project);
+        final WorkProjects.Given given = projects.given(project);
         final IdeaDiscussion discussion =
                 IdeaDiscussion.offer(
                         given.store().board(), given.work().rules().current(), idea, agent, model);
@@ -591,7 +463,8 @@ public class WorkService {
                             handIn,
                             board ->
                                     BoardTextChecks.judge(
-                                            BoardTextChecks.result(board, handIn.result()), false));
+                                            ResultTextChecks.result(board, handIn.result()),
+                                            false));
             LOG.info(
                     "Task {} of project {} handed in its result: {}",
                     LogText.of(task),
@@ -878,7 +751,7 @@ public class WorkService {
      * @return the runs
      */
     public MovesOverWork movesOverWork(final String project, final List<Moves.Move> moves) {
-        final Projects.Given given = projects.given(project);
+        final WorkProjects.Given given = projects.given(project);
         MoveService.refuseReasons(given.store(), moves);
         final List<RunOverMoves> runs;
         try {
@@ -918,8 +791,8 @@ public class WorkService {
             final String project,
             final String checked,
             final ShownRun shown,
-            final java.util.function.Function<Projects.Given, Set<String>> judged) {
-        final Projects.Given given = projects.given(project);
+            final java.util.function.Function<WorkProjects.Given, Set<String>> judged) {
+        final WorkProjects.Given given = projects.given(project);
         try {
             Run stopped = given.work().stop(checked, shown, () -> judged.apply(given));
             if (stopped != null) {
@@ -1177,8 +1050,8 @@ public class WorkService {
     }
 
     /** Makes a service for a stream adapter from its existing dependencies. */
-    WorkService(final ChangesRegistry changes, final TaskHelds helds) {
-        this(changes.projects(), changes, ReportReading.idle(), helds);
+    WorkService(final WorkProjects projects, final ChangesRegistry changes, final TaskHelds helds) {
+        this(projects, changes, ReportReading.idle(), helds);
     }
 
     /** Captures the project's store identity before a stream subscribes asynchronously. */
@@ -1258,7 +1131,8 @@ public class WorkService {
             final String revision = frame.board().revision().value();
             final org.fuin.porelo.planner.app.answers.Installation installation =
                     WorkViews.installation(projects.installation());
-            final @Nullable Snapshot snapshot = frame.work();
+            // The runs' state is the only one the planner tells beside a board.
+            final @Nullable Snapshot snapshot = (Snapshot) frame.work();
             if (snapshot == null) {
                 return new WorkFrames.Read(
                         revision,

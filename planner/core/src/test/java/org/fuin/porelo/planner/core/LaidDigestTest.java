@@ -60,26 +60,28 @@ class LaidDigestTest extends WorkRunSupport {
         f.store.current = versioned(NextStepTest.board("Backlog", "Backlog"), "AA1", "v1");
         final WindowSaves saves = new WindowSaves();
         saves.pending.add("AA1");
-        final MovePreview preview = f.run.preview(MOVES, saves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(MOVES, saves);
         final String digest = preview.digest(REPOSITORY, null, saves);
 
         f.store.current = versioned(f.store.current, "AA1", "v2");
         saves.landed("AA1", "v2");
 
         final String saved =
-                f.run.moves(
-                        MOVES,
-                        // The versions the window saw with its own save's lifted, as the
-                        // queue's seenBy answers them.
-                        Basis.of(f.store.board()),
-                        digest,
-                        REPOSITORY,
-                        null,
-                        saves,
-                        (board, held) -> {
-                            throw new AssertionError("a move that changes nothing");
-                        },
-                        runs -> "saved");
+                f.run.itemSaves()
+                        .batches()
+                        .moves(
+                                MOVES,
+                                // The versions the window saw with its own save's lifted, as the
+                                // queue's seenBy answers them.
+                                Basis.of(f.store.board()),
+                                digest,
+                                REPOSITORY,
+                                null,
+                                saves,
+                                (board, held) -> {
+                                    throw new AssertionError("a move that changes nothing");
+                                },
+                                runs -> "saved");
 
         assertThat(saved).as("the save goes on").isEqualTo("saved");
     }
@@ -92,7 +94,7 @@ class LaidDigestTest extends WorkRunSupport {
         f.store.current = versioned(NextStepTest.board("Backlog", "Backlog"), "AA1", "v1");
         final WindowSaves saves = new WindowSaves();
         saves.pending.add("AA1");
-        final MovePreview preview = f.run.preview(MOVES, saves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(MOVES, saves);
         final String digest = preview.digest(REPOSITORY, null, saves);
         f.store.current = versioned(f.store.current, "AA1", "v2");
         saves.landed("AA1", "v2");
@@ -104,18 +106,22 @@ class LaidDigestTest extends WorkRunSupport {
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.moves(
-                                        MOVES,
-                                        // The versions as they stand, so only the digest judges.
-                                        Basis.of(f.store.board()),
-                                        digest,
-                                        REPOSITORY,
-                                        null,
-                                        saves,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
+                                f.run.itemSaves()
+                                        .batches()
+                                        .moves(
+                                                MOVES,
+                                                // The versions as they stand, so only the digest
+                                                // judges.
+                                                Basis.of(f.store.board()),
+                                                digest,
+                                                REPOSITORY,
+                                                null,
+                                                saves,
+                                                (board, held) -> {
+                                                    throw new AssertionError(
+                                                            "a move that changes nothing");
+                                                },
+                                                runs -> saved.getAndSet(true)));
 
         assertThat(conflictOf(refused)).as("refused").isEqualTo("PreviewChanged");
         assertThat(saved).as("nothing reaches the store").isFalse();

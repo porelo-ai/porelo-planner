@@ -105,7 +105,10 @@ class GitHubShortLookStreamTest {
                     MockMvcBuilders.standaloneSetup(
                                     new BoardController(projects, changes),
                                     new EventsController(
-                                            changes, Duration.ofSeconds(15), new TaskHelds()))
+                                            projects,
+                                            changes,
+                                            Duration.ofSeconds(15),
+                                            new TaskHelds()))
                             .setControllerAdvice(new Problems(projects))
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);

@@ -25,8 +25,21 @@ import org.jspecify.annotations.Nullable;
 final class DurableFile {
 
     private final PrivateFiles files;
-    private final WorkRecord.Replace replace;
+    private final Replace replace;
     private final DirectorySync sync;
+
+    /** Puts a written file in place of the one before. */
+    interface Replace {
+
+        /**
+         * Puts it there.
+         *
+         * @param written the new file
+         * @param target where the file is kept
+         * @throws IOException when it is refused
+         */
+        void move(Path written, Path target) throws IOException;
+    }
 
     /** Syncs a directory, so a move in it is durable. */
     @FunctionalInterface
@@ -54,13 +67,12 @@ final class DurableFile {
     }
 
     /** Keeps files with the given private files, replacing a file as told. */
-    DurableFile(final PrivateFiles files, final WorkRecord.Replace replace) {
+    DurableFile(final PrivateFiles files, final Replace replace) {
         this(files, replace, DurableFile::synced);
     }
 
     /** Keeps files with the given private files, replacing and syncing as told. */
-    DurableFile(
-            final PrivateFiles files, final WorkRecord.Replace replace, final DirectorySync sync) {
+    DurableFile(final PrivateFiles files, final Replace replace, final DirectorySync sync) {
         this.files = files;
         this.replace = replace;
         this.sync = sync;

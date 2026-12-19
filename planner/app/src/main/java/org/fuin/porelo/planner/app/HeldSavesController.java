@@ -27,7 +27,7 @@ public class HeldSavesController {
      * @param held gives each project the saves its outbox keeps
      */
     public HeldSavesController(
-            final Projects projects, final ChangesRegistry changes, final HeldSavesOf held) {
+            final BoardProjects projects, final ChangesRegistry changes, final HeldSavesOf held) {
         this(new HeldSavesService(projects, changes, held));
     }
 

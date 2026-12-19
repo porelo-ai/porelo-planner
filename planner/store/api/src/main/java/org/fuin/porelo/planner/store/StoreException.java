@@ -781,10 +781,6 @@ public abstract sealed class StoreException extends RuntimeException
     public static final class Fault extends StoreException {
         private static final long serialVersionUID = 1L;
 
-        /** The words told for every fault, which name nothing of it. */
-        public static final String WORDS =
-                "The planner failed on this call; its log names the cause.";
-
         /**
          * Names the repository and keeps the fault as the cause.
          *
@@ -793,7 +789,7 @@ public abstract sealed class StoreException extends RuntimeException
          * @param fault what the planner threw
          */
         public Fault(final String repository, final Throwable fault) {
-            super(Ids.name(repository), WORDS);
+            super(Ids.name(repository), FaultWords.TEXT);
             initCause(fault);
         }
     }

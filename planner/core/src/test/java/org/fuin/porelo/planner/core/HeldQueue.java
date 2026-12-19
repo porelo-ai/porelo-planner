@@ -68,8 +68,18 @@ final class HeldQueue implements CommandQueue {
         return known.getOrDefault(group, new Known.Untold());
     }
 
+    /** The groups that have their place and were neither submitted nor given up. */
+    final java.util.Set<String> places = new java.util.HashSet<>();
+
+    @Override
+    public Placed place(final CommandGroup group) {
+        places.add(group.id());
+        return () -> places.remove(group.id());
+    }
+
     @Override
     public CommandOutcome submit(final CommandGroup group) {
+        places.remove(group.id());
         synchronized (groups) {
             groups.add(group);
         }

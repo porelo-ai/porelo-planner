@@ -196,7 +196,7 @@ class ChangeFrameGrowthTest {
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor());
             subscription = changes.subscribe(PROJECT);
-            follow = new WorkService(changes, new TaskHelds()).follow(PROJECT);
+            follow = new WorkService(projects, changes, new TaskHelds()).follow(PROJECT);
             // The whole first board is outside the measured runs, as on a stream's first event.
             final Changes.Frame first = subscription.firstFrame();
             final FrameAnswers.Answer answer = follow.board(first);

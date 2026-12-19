@@ -399,7 +399,7 @@ public final class AccessFilter implements Filter {
             final Map<String, String> parameters)
             throws IOException {
         final Map<String, Object> problem = new LinkedHashMap<>();
-        problem.put("type", Problems.TYPE + name);
+        problem.put("type", RefusalAnswers.TYPE + name);
         problem.put("title", name);
         problem.put("status", status);
         problem.put("detail", detail);

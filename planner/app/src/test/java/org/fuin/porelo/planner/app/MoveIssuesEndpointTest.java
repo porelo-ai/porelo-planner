@@ -95,6 +95,8 @@ class MoveIssuesEndpointTest {
 
     private ChangesRegistry changes;
 
+    private Projects projects;
+
     private static Map<String, String> initialStates() {
         final Map<String, String> states = new LinkedHashMap<>();
         states.put("AB1", "Backlog");
@@ -255,7 +257,7 @@ class MoveIssuesEndpointTest {
                                 : PlanningStore.super.tracker();
                     }
                 };
-        final Projects projects = new Projects(Openers.ruled(() -> store, () -> work));
+        projects = new Projects(Openers.ruled(() -> store, () -> work));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -279,7 +281,7 @@ class MoveIssuesEndpointTest {
         if (records != null) {
             // Its worker ends first, as at the planner's stop, so it writes no file after the
             // close.
-            changes.projects().forgetAll();
+            projects.forgetAll();
             records.close();
         }
     }
@@ -295,7 +297,7 @@ class MoveIssuesEndpointTest {
         changes.close();
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         final PlanningStore served = store;
-        final Projects projects =
+        projects =
                 new Projects(Openers.ruled(() -> served, () -> work), records, new RunnerQueues());
         changes =
                 new ChangesRegistry(

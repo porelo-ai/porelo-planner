@@ -36,7 +36,7 @@ public class HeldSavesService {
     /** Why the held saves cannot be told yet: they are told against a board. */
     private static final String NOT_READ = "the project's board is not read yet";
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -50,7 +50,7 @@ public class HeldSavesService {
      * @param held gives each project the saves its outbox keeps
      */
     public HeldSavesService(
-            final Projects projects, final ChangesRegistry changes, final HeldSavesOf held) {
+            final BoardProjects projects, final ChangesRegistry changes, final HeldSavesOf held) {
         this.projects = projects;
         this.changes = changes;
         this.held = held;
@@ -89,7 +89,7 @@ public class HeldSavesService {
      * @return the board's revision once the group is written, and the versions it vouches for
      */
     public EditSaved resend(final String name, final String id) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         final PlanningStore store = given.store();
         final HeldSaves saves = held.of(name);
         try {

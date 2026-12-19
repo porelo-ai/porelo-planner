@@ -42,7 +42,7 @@ final class TaskFollower implements AutoCloseable {
     /** How often a stopped task's result is asked for again when Porelo gives no answer. */
     static final int MOST_NO_ANSWERS = 5;
 
-    private final Projects projects;
+    private final WorkProjects projects;
 
     private final int mostNoAnswers;
 
@@ -83,7 +83,7 @@ final class TaskFollower implements AutoCloseable {
      * @param taking takes a stage task's result before its end is taken
      */
     TaskFollower(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloTaskLook look,
             final ResultTaking taking) {
@@ -100,7 +100,7 @@ final class TaskFollower implements AutoCloseable {
      * @param limits the factors of the limits
      */
     TaskFollower(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloTaskLook look,
             final ResultTaking taking,
@@ -119,7 +119,7 @@ final class TaskFollower implements AutoCloseable {
      *     again
      */
     TaskFollower(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloTaskLook look,
             final ResultTaking taking,
@@ -139,7 +139,7 @@ final class TaskFollower implements AutoCloseable {
      * @param limits the factors of the limits
      */
     TaskFollower(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloTaskLook look,
             final ResultTaking taking,

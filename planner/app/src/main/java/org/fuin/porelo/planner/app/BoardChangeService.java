@@ -41,7 +41,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class BoardChangeService {
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -62,7 +62,7 @@ public class BoardChangeService {
      * @param budget the time a change may spend before it starts no further item
      */
     public BoardChangeService(
-            final Projects projects,
+            final BoardProjects projects,
             final ChangesRegistry changes,
             final BoardService edits,
             final BoardService.ItemProblems problems,
@@ -92,7 +92,7 @@ public class BoardChangeService {
             final Function<Supplier<Board>, BoardChangeRequests.Change> change,
             final Caller caller) {
         final CallBudget.Started started = budget.start();
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         final BoardChangeRequests.Change asked = change.apply(() -> given.store().board());
         try {
             return ScopedValue.where(CallBudget.CALL, started)
@@ -110,7 +110,7 @@ public class BoardChangeService {
 
     private BatchSaved applied(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final BoardChangeRequests.Change change,
             final Caller caller,
             final CallBudget.Started started) {
@@ -314,7 +314,7 @@ public class BoardChangeService {
     /** Makes one new issue in its story and state with all its parts, in one save. */
     private void create(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final BoardChangeRequests.NewItem item,
             final Outcome outcome) {
         final PlanningStore store = given.store();
@@ -360,7 +360,7 @@ public class BoardChangeService {
     /** Writes the blockers of the new issues in one save. */
     private void finished(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<BoardChangeRequests.NewItem> items,
             final List<Outcome> outcomes,
             final Map<String, String> made) {
@@ -421,7 +421,7 @@ public class BoardChangeService {
      */
     private void updates(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<BoardChangeRequests.Update> items,
             final List<Outcome> outcomes,
             final Map<String, String> made,
@@ -671,7 +671,7 @@ public class BoardChangeService {
      */
     private void move(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final BoardChangeRequests.Update item,
             final @Nullable String from,
             final Outcome outcome) {

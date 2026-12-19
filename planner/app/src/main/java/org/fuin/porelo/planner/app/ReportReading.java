@@ -73,7 +73,7 @@ public final class ReportReading implements AutoCloseable {
      * @param every how often a followed project is read
      */
     ReportReading(
-            final Projects projects,
+            final WorkProjects projects,
             final ChangesRegistry changes,
             final TaskRecords records,
             final TaskReports reports,

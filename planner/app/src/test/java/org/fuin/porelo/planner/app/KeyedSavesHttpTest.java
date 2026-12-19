@@ -117,7 +117,7 @@ class KeyedSavesHttpTest {
     private void restart() {
         changes.close();
         // Its worker ends first, as at the planner's stop, so it writes no file after the close.
-        changes.projects().forgetAll();
+        projects.forgetAll();
         records.close();
         open();
     }
@@ -126,7 +126,7 @@ class KeyedSavesHttpTest {
     void close() {
         changes.close();
         // Its worker ends first, as at the planner's stop, so it writes no file after the close.
-        changes.projects().forgetAll();
+        projects.forgetAll();
         records.close();
     }
 
@@ -391,7 +391,7 @@ class KeyedSavesHttpTest {
         create(KEY, "An idea", "");
         changes.close();
         // Its worker ends first, as at the planner's stop, so it writes no file after the close.
-        changes.projects().forgetAll();
+        projects.forgetAll();
         records.close();
         try (var files = Files.walk(state)) {
             for (final Path file :

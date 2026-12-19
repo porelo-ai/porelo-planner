@@ -55,11 +55,17 @@ class WritePathsWholeTest {
         // are the lock, not a user of it.
         return Set.of("locked", "tryLocked").contains(access.getTarget().getName())
                 && lock(access.getTargetOwner())
-                && !lock(access.getOrigin().getOwner());
+                && !record(access.getOrigin().getOwner())
+                && !(access.getOrigin().getName().equals("locked")
+                        && lock(access.getOrigin().getOwner()));
     }
 
-    /** Whether a class is the record. */
+    /** Whether a class is the record, or the runs' own door to it. */
     private static boolean lock(final com.tngtech.archunit.core.domain.JavaClass type) {
+        return record(type) || type.getName().equals("org.fuin.porelo.planner.core.RunSaves");
+    }
+
+    private static boolean record(final com.tngtech.archunit.core.domain.JavaClass type) {
         return type.isAssignableTo(WorkRun.Record.class);
     }
 

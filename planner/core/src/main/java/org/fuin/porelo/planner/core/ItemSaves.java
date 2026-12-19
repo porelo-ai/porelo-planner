@@ -94,6 +94,15 @@ public final class ItemSaves {
     }
 
     /**
+     * The person's batches of moves, previewed and judged beside the runs.
+     *
+     * @return the moves
+     */
+    public MoveSaves batches() {
+        return new MoveSaves(store, runs::holding);
+    }
+
+    /**
      * Makes a save that is written while its caller waits: it takes its place behind every save
      * that came before, waits there while one of those touches what it touches, and is then judged
      * and written. All that the call writes through what is handed to it is one save in the order,
@@ -116,6 +125,17 @@ public final class ItemSaves {
         try (SaveTurns.Turn turn = turns.admit(now.get())) {
             return save.apply(new ItemSaves(runs, store, queue, new InTurn(turn, now)));
         }
+    }
+
+    /**
+     * The board a story is read on, which carries the story a run of an issue of no story is worked
+     * under when the id names such a run.
+     *
+     * @param story the story, or the issue of no story a run is keyed by
+     * @return the board
+     */
+    public Board boardOf(final String story) {
+        return runs.boardOf(story);
     }
 
     /**

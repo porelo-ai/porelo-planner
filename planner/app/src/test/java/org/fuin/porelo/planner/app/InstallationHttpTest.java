@@ -118,7 +118,7 @@ class InstallationHttpTest {
                         },
                         new WorkRecord(Map.of(), true),
                         new RunnerQueues(),
-                        Projects.Velocities.NONE,
+                        PlanVelocities.NONE,
                         installation::get);
         final ChangesRegistry changes =
                 new ChangesRegistry(

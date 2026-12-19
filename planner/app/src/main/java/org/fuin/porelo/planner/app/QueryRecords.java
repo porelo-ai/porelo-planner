@@ -48,7 +48,7 @@ final class QueryRecords {
      * @param every how old a project's samples may grow before they are read anew
      * @return makes a project's samples as it is opened
      */
-    Projects.Velocities velocities(final Duration every) {
+    PlanVelocities velocities(final Duration every) {
         return (project, store) ->
                 new VelocitySamples(
                         of(project)::read,

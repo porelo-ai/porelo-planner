@@ -13,6 +13,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.TaskEventReply;
+import org.fuin.porelo.planner.core.BoardHolds;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.ReportTaking;
@@ -39,9 +40,6 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
-import tools.jackson.core.StreamReadFeature;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Owns the private, bounded work record and refuses writers from another planner process. */
@@ -56,16 +54,7 @@ public final class WorkRecord implements AutoCloseable {
     private static final int END_RESERVE = 2 * 1024 * 1024;
 
     /** The work record's JSON, held strict, which the executable's own check also writes. */
-    static final JsonMapper JSON =
-            JsonMapper.builder()
-                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                    .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                    .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
-                    .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                    .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                    .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-                    .build();
+    static final JsonMapper JSON = StateJson.MAPPER;
 
     private final Map<String, String> environment;
 
@@ -74,7 +63,7 @@ public final class WorkRecord implements AutoCloseable {
 
     private final PrivateFiles files;
     private final boolean memory;
-    private final Replace replace;
+    private final DurableFile.Replace replace;
     private final LocalPaths paths;
     private final Duration drain;
 
@@ -111,19 +100,6 @@ public final class WorkRecord implements AutoCloseable {
     private static Duration drain(final LimitFactors limits) {
         final Duration scaled = limits.services(DRAIN);
         return scaled.compareTo(DRAIN) < 0 ? scaled : DRAIN;
-    }
-
-    /** Puts a written record in place of the one before. */
-    interface Replace {
-
-        /**
-         * Puts it there.
-         *
-         * @param written the new record
-         * @param target where the record is kept
-         * @throws IOException when it is refused
-         */
-        void move(Path written, Path target) throws IOException;
     }
 
     /** Keeps mock records in memory and resolves real state paths only when a project is used. */
@@ -186,7 +162,7 @@ public final class WorkRecord implements AutoCloseable {
             final Map<String, String> environment,
             final boolean memory,
             final PrivateFiles files,
-            final Replace replace) {
+            final DurableFile.Replace replace) {
         this(environment, memory, files, replace, LimitFactors.DEFAULT);
     }
 
@@ -195,7 +171,7 @@ public final class WorkRecord implements AutoCloseable {
             final Map<String, String> environment,
             final boolean memory,
             final PrivateFiles files,
-            final Replace replace,
+            final DurableFile.Replace replace,
             final LimitFactors limits) {
         this(environment, memory, files, replace, drain(limits));
     }
@@ -205,7 +181,7 @@ public final class WorkRecord implements AutoCloseable {
             final Map<String, String> environment,
             final boolean memory,
             final PrivateFiles files,
-            final Replace replace,
+            final DurableFile.Replace replace,
             final Duration drain) {
         this(environment, memory, files, replace, drain, System::nanoTime, "");
     }
@@ -219,7 +195,7 @@ public final class WorkRecord implements AutoCloseable {
             final Map<String, String> environment,
             final boolean memory,
             final PrivateFiles files,
-            final Replace replace,
+            final DurableFile.Replace replace,
             final Duration drain,
             final LongSupplier nanos,
             final String base) {
@@ -1221,7 +1197,7 @@ public final class WorkRecord implements AutoCloseable {
         @Override
         public void preflightIssue(final Snapshot snapshot, final Board board, final String issue) {
             preflight(snapshot);
-            WorkRefusal.unlessFree(board, issue, "", "");
+            BoardHolds.unlessFree(board, issue, "", "");
             final var found = board.issue(issue).orElseThrow();
             try {
                 for (final Run run : snapshot.runs().values()) {

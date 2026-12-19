@@ -5,12 +5,11 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.fuin.porelo.planner.store.FinishedStory;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.GitFailure;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,13 +24,25 @@ final class ReleaseNotes {
             "release-notes --after <yyyy-mm-dd> --project <name> --repository <clone-url>"
                     + " [--branch <branch>]";
 
-    /** The variable that holds a GitHub token, which is used instead of Porelo's lent login. */
-    static final String TOKEN = "GH_TOKEN";
-
     private static final java.util.Set<String> OPTIONS =
             java.util.Set.of("--after", "--project", "--repository", "--branch");
 
     private ReleaseNotes() {}
+
+    /** Opens the store of the project whose notes are read. */
+    @FunctionalInterface
+    interface StoreOpener {
+
+        /**
+         * Opens the store.
+         *
+         * @param project the project's name
+         * @param repository its own repository's clone URL
+         * @param branch the own repository's branch, or null for the remote's default
+         * @return the store
+         */
+        PlanningStore open(String project, String repository, @Nullable String branch);
+    }
 
     /**
      * Runs the command against the real stores, in a cache directory of its own that is removed
@@ -41,7 +52,7 @@ final class ReleaseNotes {
      * @param out where the Markdown goes
      * @param err where the reason of a failure goes
      * @param environment the process's environment
-     * @param limits the factors the reads' waits and tries and Porelo's login follow
+     * @param opener makes the opener of the real stores from the environment with that directory
      * @return the exit code
      */
     static int runReal(
@@ -49,19 +60,19 @@ final class ReleaseNotes {
             final PrintStream out,
             final PrintStream err,
             final Map<String, String> environment,
-            final LimitFactors limits) {
+            final Function<Map<String, String>, StoreOpener> opener) {
         final java.nio.file.Path cache;
         try {
             cache = ownCache(environment);
         } catch (final java.io.IOException | RuntimeException failure) {
             err.println("no cache directory of its own could be made");
-            return WorkCommands.UNANSWERED;
+            return ToolAnswers.UNANSWERED;
         }
         // Ctrl-C ends the JVM without the finally below.
         final Thread cleanup = new Thread(() -> remove(cache, err));
         Runtime.getRuntime().addShutdownHook(cleanup);
         try {
-            return run(rest, out, err, opener(withCache(environment, cache), limits));
+            return run(rest, out, err, opener.apply(withCache(environment, cache)));
         } finally {
             remove(cache, err);
             try {
@@ -135,13 +146,13 @@ final class ReleaseNotes {
      * @param out where the Markdown goes
      * @param err where the reason of a failure goes
      * @param opener opens the project's store; the real one reads from Git with the person's login
-     * @return 0 when the notes are printed, {@value WorkCommands#UNANSWERED} otherwise
+     * @return 0 when the notes are printed, {@value ToolAnswers#UNANSWERED} otherwise
      */
     static int run(
             final List<String> rest,
             final PrintStream out,
             final PrintStream err,
-            final Projects.Opener opener) {
+            final StoreOpener opener) {
         final Map<String, String> given = new java.util.HashMap<>();
         for (int i = 0; i < rest.size(); i += 2) {
             final String name = rest.get(i);
@@ -150,7 +161,7 @@ final class ReleaseNotes {
             }
             if (given.put(name, rest.get(i + 1)) != null) {
                 err.println(name + " is given twice");
-                return WorkCommands.UNANSWERED;
+                return ToolAnswers.UNANSWERED;
             }
         }
         final String after = given.get("--after");
@@ -168,7 +179,7 @@ final class ReleaseNotes {
             day = LocalDate.parse(after);
         } catch (final DateTimeParseException invalid) {
             err.println("--after must be one day as yyyy-mm-dd");
-            return WorkCommands.UNANSWERED;
+            return ToolAnswers.UNANSWERED;
         }
         final List<FinishedStory> stories;
         try {
@@ -177,49 +188,28 @@ final class ReleaseNotes {
         } catch (final UnsupportedOperationException unsupported) {
             err.println(
                     "this project's store cannot list every completed story with its close time: "
-                            + WorkCommands.shown(String.valueOf(unsupported.getMessage())));
-            return WorkCommands.UNANSWERED;
+                            + ToolAnswers.shown(String.valueOf(unsupported.getMessage())));
+            return ToolAnswers.UNANSWERED;
         } catch (final StoreException | GitFailure refused) {
             // The store's own words, which never hold a token.
             err.println(
                     "the release notes could not be read: "
-                            + WorkCommands.shown(String.valueOf(refused.getMessage())));
-            return WorkCommands.UNANSWERED;
+                            + ToolAnswers.shown(String.valueOf(refused.getMessage())));
+            return ToolAnswers.UNANSWERED;
         } catch (final IllegalArgumentException invalid) {
             err.println("the repository is not a clone URL the planner takes");
-            return WorkCommands.UNANSWERED;
+            return ToolAnswers.UNANSWERED;
         } catch (final RuntimeException failure) {
             // Its message may quote what was read, so only the kind of failure is said.
             err.println(
                     "the release notes could not be read: unexpected failure "
                             + failure.getClass().getSimpleName());
-            return WorkCommands.UNANSWERED;
+            return ToolAnswers.UNANSWERED;
         }
         for (final FinishedStory story : stories) {
             out.println(line(story));
         }
         return 0;
-    }
-
-    /** The real opener: the planner's own Git opening, with the environment's login. */
-    static Projects.Opener opener(
-            final Map<String, String> environment, final LimitFactors limits) {
-        // A present GH_TOKEN, even an empty one, is the only login: Porelo is never asked instead.
-        final boolean chosen = environment.containsKey(TOKEN);
-        return (project, repository, branch) -> {
-            final org.fuin.porelo.planner.store.git.GitProjects projects;
-            try {
-                projects =
-                        chosen
-                                ? StoreConfiguration.gitProjectsWithToken(
-                                        environment, TOKEN, limits)
-                                : StoreConfiguration.gitProjects(environment, limits);
-            } catch (final IllegalArgumentException refused) {
-                // The message names the variable, never its value.
-                throw new GitFailure(GitFailure.Kind.FAILED, String.valueOf(refused.getMessage()));
-            }
-            return projects.open(project, new CloneUrl(repository), branch);
-        };
     }
 
     /** One list item: the title as plain text, then the id as a link when the store knows one. */
@@ -246,6 +236,6 @@ final class ReleaseNotes {
 
     private static int usage(final PrintStream err) {
         err.println("usage: " + USAGE);
-        return WorkCommands.UNANSWERED;
+        return ToolAnswers.UNANSWERED;
     }
 }

@@ -22,7 +22,7 @@ class ReleaseNotesTest {
 
     private final ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-    private int run(final Projects.Opener opener, final String... args) {
+    private int run(final ReleaseNotes.StoreOpener opener, final String... args) {
         final List<String> line = new ArrayList<>(List.of("release-notes"));
         line.addAll(List.of(args));
         return WorkCommands.run(
@@ -47,7 +47,7 @@ class ReleaseNotesTest {
                         });
     }
 
-    private static Projects.Opener storeAnswering(final List<FinishedStory> stories) {
+    private static ReleaseNotes.StoreOpener storeAnswering(final List<FinishedStory> stories) {
         return (project, repository, branch) ->
                 store(after -> after.equals(LocalDate.of(2026, 1, 2)) ? stories : List.of());
     }
@@ -228,7 +228,7 @@ class ReleaseNotesTest {
                         new PrintStream(out, true, StandardCharsets.UTF_8),
                         new PrintStream(err, true, StandardCharsets.UTF_8),
                         environment,
-                        LimitFactors.DEFAULT);
+                        own -> WorkCommands.opener(own, LimitFactors.DEFAULT));
 
         assertThat(code).as("exit code").isEqualTo(2);
         assertThat(err.toString(StandardCharsets.UTF_8))
@@ -265,7 +265,7 @@ class ReleaseNotesTest {
                         new PrintStream(out, true, StandardCharsets.UTF_8),
                         new PrintStream(err, true, StandardCharsets.UTF_8),
                         environment,
-                        LimitFactors.DEFAULT);
+                        own -> WorkCommands.opener(own, LimitFactors.DEFAULT));
 
         assertThat(code).as("exit code").isEqualTo(2);
         assertThat(err.toString(StandardCharsets.UTF_8))

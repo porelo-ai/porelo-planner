@@ -28,7 +28,7 @@ public class CorrectionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(CorrectionService.class);
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -38,7 +38,7 @@ public class CorrectionService {
      * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      */
-    public CorrectionService(final Projects projects, final ChangesRegistry changes) {
+    public CorrectionService(final BoardProjects projects, final ChangesRegistry changes) {
         this.projects = projects;
         this.changes = changes;
     }
@@ -51,7 +51,7 @@ public class CorrectionService {
      * @return the preview with its digest
      */
     public CorrectionPreview previewCorrection(final String name, final Corrections.Asked asked) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         final Corrections.Preview preview;
         try {
             preview = given.saves().correctionPreview(asked);
@@ -87,7 +87,7 @@ public class CorrectionService {
             final Corrections.Asked asked,
             final Basis basis,
             final String digest) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         try {
             final BoardService.Saved saved =
                     given.saves()
@@ -140,7 +140,7 @@ public class CorrectionService {
      * @return the preview with its digest
      */
     public CorrectionPreview previewLabels(final String name, final Corrections.Repository asked) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         final Corrections.Labels preview;
         try {
             preview = given.saves().labelsPreview(asked);
@@ -171,7 +171,7 @@ public class CorrectionService {
      */
     public CorrectionSaved saveLabels(
             final String name, final Corrections.Repository asked, final String digest) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         try {
             final Board saved =
                     given.saves()

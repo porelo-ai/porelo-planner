@@ -11,7 +11,6 @@ import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -242,7 +241,7 @@ public record WorkProposal(
             final @Nullable List<String> picked) {
         final Story story = story(board, id);
         // A story held back offers none of its issues.
-        WorkRefusal.unlessFree(board, story.id(), story.state(), to);
+        BoardHolds.unlessFree(board, story.id(), story.state(), to);
         final WorkRule rule =
                 picked == null ? rule(board, work, story, to) : target(board, work, story, to);
         bounded(story, to, rule.order());
@@ -528,61 +527,6 @@ public record WorkProposal(
     }
 
     /**
-     * What holds an issue back from work, in a person's words: each blocker on the board that
-     * stands neither in the review state, where its builder calls it finished, nor in a closed
-     * state, or that the board lacks, and each wait outside the board not known to be done; empty
-     * when nothing does. A blocker sent back from review to rework holds again.
-     *
-     * @param board the board
-     * @param issue the issue
-     * @return what it waits on, the board's blockers first
-     */
-    public static List<String> openBlockers(final Board board, final Issue issue) {
-        final Set<String> done = doneStates(board);
-        return openBlockers(issue, id -> board.issue(id).orElse(null), done);
-    }
-
-    /**
-     * The open blockers of an issue as {@link #openBlockers(Board, Issue)} lists them, for a caller
-     * that has indexed the board's issues and the done states once.
-     *
-     * @param issue the issue
-     * @param find finds an issue of the board by id, or null
-     * @param done the states of a blocker that is done, as {@link #doneStates(Board)} answers
-     * @return the blockers not done, as the board's ids and the waits' words
-     */
-    public static List<String> openBlockers(
-            final Issue issue,
-            final java.util.function.Function<String, @Nullable Issue> find,
-            final Set<String> done) {
-        final List<String> held = new ArrayList<>();
-        for (final String blocker : issue.blockedBy()) {
-            final Issue found = find.apply(blocker);
-            if (found == null || !done.contains(found.state())) {
-                held.add(blocker);
-            }
-        }
-        for (final Wait wait : issue.waitsOn()) {
-            if (wait.holds()) {
-                held.add(wait.spoken());
-            }
-        }
-        return held;
-    }
-
-    /**
-     * The states a blocker stands in once it is done: the closed ones and the review state.
-     *
-     * @param board the board
-     * @return the states
-     */
-    public static Set<String> doneStates(final Board board) {
-        final Set<String> done = new java.util.HashSet<>(board.workflow().closed());
-        StoryState.of(board.workflow(), List.of()).ifPresent(rule -> done.add(rule.review()));
-        return done;
-    }
-
-    /**
      * Whether blockers hold issues back from the work of the working state {@code to}: only from
      * the building rule, the one that builds and pushes (no result, no reading) and takes work from
      * the workflow's backlog state. Analysis, estimation and every other work take a blocked issue
@@ -620,7 +564,7 @@ public record WorkProposal(
      * @return true when it holds nothing back
      */
     public static boolean blockerDone(final Board board, final Issue blocker) {
-        return doneStates(board).contains(blocker.state());
+        return Blockers.doneStates(board).contains(blocker.state());
     }
 
     /**
@@ -635,7 +579,7 @@ public record WorkProposal(
         final List<String> named =
                 issues.stream()
                         .limit(MOST_NAMED)
-                        .map(i -> i.id() + " waits on " + spoken(openBlockers(board, i)))
+                        .map(i -> i.id() + " waits on " + spoken(Blockers.openBlockers(board, i)))
                         .toList();
         final String more =
                 issues.size() > MOST_NAMED ? " and " + (issues.size() - MOST_NAMED) + " more" : "";
@@ -702,7 +646,9 @@ public record WorkProposal(
                             .or(() -> board.holdsWork(issue.id()))
                             .or(
                                     () ->
-                                            !blockers || openBlockers(board, issue).isEmpty()
+                                            !blockers
+                                                            || Blockers.openBlockers(board, issue)
+                                                                    .isEmpty()
                                                     ? java.util.Optional.empty()
                                                     : java.util.Optional.of(
                                                             waiting(board, List.of(issue))));

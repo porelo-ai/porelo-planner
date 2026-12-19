@@ -102,7 +102,7 @@ final class StageResults {
         }
         HandedResults.offer(offer);
         final HandedResults.@Nullable Handed readFor = readAnew(task, offer);
-        return record.<Supplier<HandedResults.Answer>>locked(
+        return saves.<Supplier<HandedResults.Answer>>locked(
                         session -> {
                             final Snapshot snapshot = saves.read(session);
                             final HandedResults.Handed known = snapshot.results().get(offer);
@@ -432,7 +432,7 @@ final class StageResults {
         }
         session.preflight(HandedResults.pending(snapshot, offer, task, asked, save, stood));
         final CommandQueue.Placed place =
-                saves.queue().place(group(save, result, stood, asked, board, false));
+                saves.place(group(save, result, stood, asked, board, false));
         final Mark mark =
                 RunSaves.markedIn(
                         place,

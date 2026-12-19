@@ -41,6 +41,11 @@ final class StandingRuns implements RunsBeside {
     }
 
     @Override
+    public Board boardOf(final String story) {
+        return saves.view(story, (board, snapshot) -> board);
+    }
+
+    @Override
     public Map<String, Set<String>> buildingEnds(final Board board) {
         return saves.buildingEnds(board);
     }

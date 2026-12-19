@@ -25,7 +25,7 @@ public class BoardChangeController {
      *     blockers, story and state
      */
     public BoardChangeController(
-            final Projects projects, final ChangesRegistry changes, final BoardService edits) {
+            final BoardProjects projects, final ChangesRegistry changes, final BoardService edits) {
         this(new BoardChangeService(projects, changes, edits, Problems.ITEMS, CallBudget.DEFAULT));
     }
 

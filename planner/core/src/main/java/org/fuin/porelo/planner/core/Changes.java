@@ -7,7 +7,6 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
@@ -19,9 +18,12 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Changes {
 
+    /** The work of a project that has none. */
+    private static final WorkBeside.State NO_WORK = () -> 0;
+
     private final PlanningStore store;
 
-    private final @Nullable WorkRun work;
+    private final @Nullable WorkBeside work;
 
     private final Object fetching = new Object();
 
@@ -43,7 +45,7 @@ public final class Changes {
 
     /** Publishes work generations together with the board they decorate. */
     public Changes(
-            final PlanningStore store, final Runnable whenIdle, final @Nullable WorkRun work) {
+            final PlanningStore store, final Runnable whenIdle, final @Nullable WorkBeside work) {
         this(store, whenIdle, work, board -> List.of());
     }
 
@@ -60,7 +62,7 @@ public final class Changes {
     public Changes(
             final PlanningStore store,
             final Runnable whenIdle,
-            final @Nullable WorkRun work,
+            final @Nullable WorkBeside work,
             final Function<Board, List<?>> held) {
         this.store = store;
         this.whenIdle = whenIdle;
@@ -83,7 +85,7 @@ public final class Changes {
      */
     public record Frame(
             Board board,
-            @Nullable Snapshot work,
+            WorkBeside.@Nullable State work,
             @Nullable String unread,
             boolean reasons,
             List<?> held,
@@ -96,11 +98,11 @@ public final class Changes {
     }
 
     private Frame frame() {
-        final WorkRun run = work;
+        final WorkBeside run = work;
         if (run == null) {
-            return frame(store.board(), new Snapshot(0, java.util.Map.of()), null);
+            return frame(store.board(), NO_WORK, null);
         }
-        final Snapshot snapshot;
+        final WorkBeside.State snapshot;
         try {
             snapshot = run.snapshot();
         } catch (final WorkRefusal unread) {
@@ -115,8 +117,10 @@ public final class Changes {
 
     /** The frame of a board, its held saves told against that same board. */
     private Frame frame(
-            final Board board, final @Nullable Snapshot snapshot, final @Nullable String unread) {
-        final WorkRun run = work;
+            final Board board,
+            final WorkBeside.@Nullable State snapshot,
+            final @Nullable String unread) {
+        final WorkBeside run = work;
         return new Frame(
                 board,
                 snapshot,
@@ -315,7 +319,7 @@ public final class Changes {
          * edited while the revision stays.
          */
         private static String identity(final Frame frame) {
-            final Snapshot work = frame.work();
+            final WorkBeside.State work = frame.work();
             return frame.board().revision().value()
                     + "/"
                     + (work == null ? "unread " + frame.unread() : work.generation())

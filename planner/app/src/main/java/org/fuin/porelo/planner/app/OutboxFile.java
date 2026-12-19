@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.ForgeAnswer;
+import org.fuin.porelo.planner.store.TaskName;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -89,7 +90,7 @@ final class OutboxFile {
     private Document document(final byte[] bytes) {
         final JsonNode tree;
         try {
-            tree = WorkRecord.JSON.readTree(bytes);
+            tree = StateJson.MAPPER.readTree(bytes);
         } catch (final JacksonException invalid) {
             throw unavailable("The outbox is not readable JSON.");
         }
@@ -119,7 +120,7 @@ final class OutboxFile {
         }
         final Document document;
         try {
-            document = WorkRecord.JSON.treeToValue(tree, Document.class);
+            document = StateJson.MAPPER.treeToValue(tree, Document.class);
         } catch (final JacksonException | IllegalArgumentException invalid) {
             throw unavailable("The outbox does not have its form.");
         }
@@ -200,7 +201,7 @@ final class OutboxFile {
                     continue;
                 }
                 // A form before the tracker's wait sent every command waiting at once.
-                command.set("notBefore", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
+                command.set("notBefore", StateJson.MAPPER.valueToTree(CommandOutbox.NOW));
                 if (format == 1) {
                     if (command.has("tries")) {
                         return false;
@@ -305,7 +306,7 @@ final class OutboxFile {
                             || tried.has("untold")) {
                         return false;
                     }
-                    tried.set("begun", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
+                    tried.set("begun", StateJson.MAPPER.valueToTree(CommandOutbox.NOW));
                     tried.put("untold", false);
                 }
             }
@@ -355,7 +356,7 @@ final class OutboxFile {
             }
             saved.put("number", 0L);
             saved.put("caller", "");
-            saved.set("why", WorkRecord.JSON.valueToTree(Why.NONE));
+            saved.set("why", StateJson.MAPPER.valueToTree(Why.NONE));
             saved.putObject("before");
             saved.putObject("after");
             saved.putArray("refused");
@@ -381,7 +382,7 @@ final class OutboxFile {
                         || command.get("tries") == null) {
                     return false;
                 }
-                command.set("begun", WorkRecord.JSON.valueToTree(CommandOutbox.NOW));
+                command.set("begun", StateJson.MAPPER.valueToTree(CommandOutbox.NOW));
                 final List<JsonNode> before =
                         groups.computeIfAbsent(command.get("group"), id -> new ArrayList<>());
                 command.putArray("needs").addAll(before);
@@ -476,7 +477,7 @@ final class OutboxFile {
             if (!(each instanceof ObjectNode tried) || tried.has("answer")) {
                 return false;
             }
-            tried.set("answer", WorkRecord.JSON.valueToTree(Answer.NONE));
+            tried.set("answer", StateJson.MAPPER.valueToTree(Answer.NONE));
         }
         return true;
     }
@@ -587,7 +588,7 @@ final class OutboxFile {
                         "a group kept written with no number of its own");
             }
             if (!each.caller().isEmpty()) {
-                CommandGroup.task(each.caller());
+                TaskName.checked(each.caller());
             }
             if (each.stopped() ? !each.why().sound() : !each.refused().isEmpty()) {
                 throw new IllegalArgumentException("a reason out of place");
@@ -685,7 +686,7 @@ final class OutboxFile {
             }
             final Command command = OutboxStates.command(entry);
             if (!entry.caller().isEmpty()) {
-                CommandGroup.task(entry.caller());
+                TaskName.checked(entry.caller());
             }
             if (!entry.window().isEmpty()) {
                 CommandGroup.window(entry.window());
@@ -751,7 +752,7 @@ final class OutboxFile {
 
     /** The bytes a group kept as ended takes in the file. */
     static int size(final CommandOutbox.Saved saved) {
-        return WorkRecord.JSON.writeValueAsString(saved).getBytes(StandardCharsets.UTF_8).length;
+        return StateJson.MAPPER.writeValueAsString(saved).getBytes(StandardCharsets.UTF_8).length;
     }
 
     /**
@@ -822,7 +823,7 @@ final class OutboxFile {
     }
 
     private static byte[] bytes(final Document document) {
-        return WorkRecord.JSON.writeValueAsString(document).getBytes(StandardCharsets.UTF_8);
+        return StateJson.MAPPER.writeValueAsString(document).getBytes(StandardCharsets.UTF_8);
     }
 
     WorkRefusal unavailable(final String why) {

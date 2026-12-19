@@ -60,14 +60,18 @@ public class EventsController {
     /**
      * Makes the controller.
      *
+     * @param projects the projects the planner plans
      * @param changes the projects followed
      * @param keepAlive how long the stream may be silent before it sends a keep-alive comment;
      *     refused when it is zero or less
      * @param helds the held items of the tasks, as the place watch read them
      */
     public EventsController(
-            final ChangesRegistry changes, final Duration keepAlive, final TaskHelds helds) {
-        this(new WorkService(changes, helds), keepAlive);
+            final WorkProjects projects,
+            final ChangesRegistry changes,
+            final Duration keepAlive,
+            final TaskHelds helds) {
+        this(new WorkService(projects, changes, helds), keepAlive);
     }
 
     /** Makes the SSE adapter with the application's work service. */

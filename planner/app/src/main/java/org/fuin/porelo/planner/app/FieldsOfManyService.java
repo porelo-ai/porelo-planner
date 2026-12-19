@@ -42,7 +42,7 @@ public class FieldsOfManyService {
 
     private static final Logger LOG = LoggerFactory.getLogger(FieldsOfManyService.class);
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -60,7 +60,7 @@ public class FieldsOfManyService {
      */
     @Autowired
     public FieldsOfManyService(
-            final Projects projects,
+            final BoardProjects projects,
             final ChangesRegistry changes,
             final CommandQueues queues,
             final BoardService.ItemProblems items) {
@@ -85,7 +85,7 @@ public class FieldsOfManyService {
             final String name,
             final List<FieldsOfMany.IssueAsk> issues,
             final List<FieldsOfMany.StoryAsk> stories) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         try {
             return given.saves()
                     .inTurn(

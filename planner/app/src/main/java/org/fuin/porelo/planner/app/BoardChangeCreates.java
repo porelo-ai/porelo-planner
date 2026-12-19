@@ -72,13 +72,13 @@ final class BoardChangeCreates {
         void refused(int index, RuntimeException why);
     }
 
-    private final Projects.Given given;
+    private final BoardProjects.Given given;
     private final PlanningStore store;
     private final CommandQueue queue;
     private final Progress progress;
 
     BoardChangeCreates(
-            final Projects.Given given, final CommandQueue queue, final Progress progress) {
+            final BoardProjects.Given given, final CommandQueue queue, final Progress progress) {
         this.given = given;
         this.store = given.store();
         this.queue = queue;

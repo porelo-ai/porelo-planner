@@ -55,7 +55,7 @@ public class PlanService {
     /** The characters a page holds besides its events: its members and the longest next. */
     private static final int ENVELOPE = "{\"events\":[],\"next\":}".length() + 20;
 
-    private final Projects projects;
+    private final WorkProjects projects;
     private final ChangesRegistry changes;
 
     private JsonMapper json = JsonMapper.builder().build();
@@ -68,7 +68,7 @@ public class PlanService {
      * @param projects the projects the planner plans
      * @param changes the projects' change streams, told when the person ends a plan
      */
-    public PlanService(final Projects projects, final ChangesRegistry changes) {
+    public PlanService(final WorkProjects projects, final ChangesRegistry changes) {
         this.projects = projects;
         this.changes = changes;
     }

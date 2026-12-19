@@ -66,7 +66,7 @@ public class PlanListService {
         List<TaskRecord> since(String project, Instant since);
     }
 
-    private final Projects projects;
+    private final WorkProjects projects;
     private final Records records;
     private final Clock clock;
 
@@ -79,7 +79,7 @@ public class PlanListService {
      * @param records Porelo's task records, which the tokens a plan used are summed from
      */
     @Autowired
-    public PlanListService(final Projects projects, final Records records) {
+    public PlanListService(final WorkProjects projects, final Records records) {
         this(projects, records, Clock.systemUTC());
     }
 
@@ -90,7 +90,7 @@ public class PlanListService {
      * @param records Porelo's task records
      * @param clock the time source
      */
-    PlanListService(final Projects projects, final Records records, final Clock clock) {
+    PlanListService(final WorkProjects projects, final Records records, final Clock clock) {
         this.projects = projects;
         this.records = records;
         this.clock = clock;

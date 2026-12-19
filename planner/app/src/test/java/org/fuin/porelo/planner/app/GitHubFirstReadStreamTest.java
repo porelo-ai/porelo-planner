@@ -108,7 +108,10 @@ class GitHubFirstReadStreamTest {
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(
                                     new EventsController(
-                                            changes, Duration.ofSeconds(15), new TaskHelds()))
+                                            projects,
+                                            changes,
+                                            Duration.ofSeconds(15),
+                                            new TaskHelds()))
                             .setControllerAdvice(new Problems(projects))
                             .addFilters(new BoardWaits())
                             .build();

@@ -45,7 +45,7 @@ public class ItemEditService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ItemEditService.class);
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -59,7 +59,9 @@ public class ItemEditService {
      * @param queues gives each project's edits the queue that writes their commands
      */
     public ItemEditService(
-            final Projects projects, final ChangesRegistry changes, final CommandQueues queues) {
+            final BoardProjects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues) {
         this.projects = projects;
         this.changes = changes;
         this.queues = queues;
@@ -163,7 +165,7 @@ public class ItemEditService {
             final NewIdeas.Idea idea,
             final List<String> shape,
             final boolean confirm) {
-        final Projects.Given given = projects.given(project);
+        final BoardProjects.Given given = projects.given(project);
         try {
             final Added added =
                     given.saves()
@@ -262,7 +264,7 @@ public class ItemEditService {
             final List<String> existing,
             final List<String> shape,
             final boolean confirm) {
-        final Projects.Given given = projects.given(project);
+        final BoardProjects.Given given = projects.given(project);
         try {
             final Added added =
                     given.saves()
@@ -359,7 +361,7 @@ public class ItemEditService {
      * @return the saved board and versions
      */
     public Saved setFields(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String issue,
             final Basis seen,
@@ -444,7 +446,7 @@ public class ItemEditService {
      * @return the saved board and versions
      */
     public Saved setStoryIssues(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String story,
             final Basis seen,
@@ -555,7 +557,7 @@ public class ItemEditService {
      * @return the saved board and versions
      */
     public Saved setBlockedBy(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String issue,
             final Basis seen,
@@ -658,7 +660,7 @@ public class ItemEditService {
      * @return the saved board and versions
      */
     public Saved setText(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String id,
             final Basis seen,
@@ -758,7 +760,7 @@ public class ItemEditService {
      *     could not hold once added
      */
     public Saved addUnlistedIssue(final String project, final String issue, final Basis seen) {
-        final Projects.Given given = projects.given(project);
+        final BoardProjects.Given given = projects.given(project);
         try {
             return given.saves()
                     .inTurn(
@@ -838,7 +840,7 @@ public class ItemEditService {
      * @param text the comment's text
      */
     public void comment(final String project, final String issue, final String text) {
-        final Projects.Given given = projects.given(project);
+        final BoardProjects.Given given = projects.given(project);
         final Caller caller = Caller.current();
         given.saves()
                 .inTurn(
@@ -914,7 +916,7 @@ public class ItemEditService {
     public PrioritySaved setPriority(
             final String name, final String story, final TrackerRequests.PriorityRequest body) {
         try {
-            final Projects.Given given = projects.given(name);
+            final BoardProjects.Given given = projects.given(name);
             return given.saves()
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(story)),
@@ -950,7 +952,7 @@ public class ItemEditService {
      */
     BoardService.Saved workerOf(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String issue,
             final TrackerRequests.WorkerRequest body) {
         return given.saves()

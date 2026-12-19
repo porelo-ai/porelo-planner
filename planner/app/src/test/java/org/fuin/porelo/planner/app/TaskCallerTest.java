@@ -69,6 +69,8 @@ class TaskCallerTest {
 
     private ChangesRegistry changes;
 
+    private Projects projects;
+
     private @Nullable WorkRecord records;
 
     private MockMvc mvc;
@@ -148,7 +150,7 @@ class TaskCallerTest {
                         return onGitHub ? Tracker.GITHUB : PlanningStore.super.tracker();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
                         projects,
@@ -179,7 +181,7 @@ class TaskCallerTest {
         if (records != null) {
             // Its worker ends first, as at the planner's stop, so it writes no file after the
             // close.
-            changes.projects().forgetAll();
+            projects.forgetAll();
             records.close();
         }
         logger.detachAppender(lines);
@@ -192,7 +194,7 @@ class TaskCallerTest {
         changes.close();
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         final PlanningStore served = store;
-        final Projects projects =
+        projects =
                 new Projects((project, repository, branch) -> served, records, new RunnerQueues());
         changes =
                 new ChangesRegistry(

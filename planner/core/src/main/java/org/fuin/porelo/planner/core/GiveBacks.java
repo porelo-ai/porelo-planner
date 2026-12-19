@@ -119,7 +119,7 @@ final class GiveBacks {
     private boolean giveBack(final String story, final String offer) {
         boolean changed = false;
         for (int attempt = 1; ; attempt++) {
-            final Step step = record.locked(session -> step(session, story, offer));
+            final Step step = parts.saves.locked(session -> step(session, story, offer));
             switch (step) {
                 case Done done -> {
                     return changed || done.changed();

@@ -1411,7 +1411,7 @@ class WorkRunHttpTest {
             assertThat(next.orElseThrow().board().revision().value())
                     .as("the store revision is unchanged")
                     .isEqualTo("r1");
-            assertThat(next.orElseThrow().work().runs())
+            assertThat(((Snapshot) next.orElseThrow().work()).runs())
                     .as("the event carries its exact work generation")
                     .containsKey("ST1");
         }

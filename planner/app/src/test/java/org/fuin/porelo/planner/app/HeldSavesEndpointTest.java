@@ -275,7 +275,7 @@ class HeldSavesEndpointTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
                                 new EventsController(
-                                        changes, Duration.ofSeconds(1), new TaskHelds()),
+                                        projects, changes, Duration.ofSeconds(1), new TaskHelds()),
                                 new HeldSavesController(projects, changes, held))
                         .setControllerAdvice(new Problems(projects))
                         .build();

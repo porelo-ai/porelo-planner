@@ -160,7 +160,7 @@ class StagedMovesOverTrackerTest {
     void close() {
         changes.close();
         // Its worker ends first, as at the planner's stop, so it writes no file after the close.
-        changes.projects().forgetAll();
+        projects.forgetAll();
         records.close();
     }
 

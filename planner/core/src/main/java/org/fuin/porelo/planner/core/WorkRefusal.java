@@ -13,8 +13,7 @@ public final class WorkRefusal extends RuntimeException {
     private final String name;
     private final Map<String, Object> parameters;
 
-    private WorkRefusal(
-            final String name, final String detail, final Map<String, Object> parameters) {
+    WorkRefusal(final String name, final String detail, final Map<String, Object> parameters) {
         super(detail);
         this.name = name;
         this.parameters = Map.copyOf(parameters);
@@ -279,27 +278,6 @@ public final class WorkRefusal extends RuntimeException {
                 "WorkNotAllowed", reason, Map.of("from", from, "to", to, "reason", reason));
     }
 
-    /**
-     * Refuses work on an item the board holds back: its id names two items, or a warning about its
-     * state, parent, waits or id stands on it.
-     *
-     * @param board the board
-     * @param id the story's or the issue's id
-     * @param from the state the work would start from, or empty
-     * @param to the working state
-     * @throws WorkRefusal when the board holds the item back
-     */
-    public static void unlessFree(
-            final org.fuin.porelo.planner.store.Board board,
-            final String id,
-            final String from,
-            final String to) {
-        final java.util.Optional<String> held = board.holdsWork(id);
-        if (held.isPresent()) {
-            throw notAllowed(from, to, held.get());
-        }
-    }
-
     /** Refuses an offer not issued by this project's current run. */
     public static WorkRefusal taskNotAnswered(final String task, final String offer) {
         return new WorkRefusal(
@@ -507,41 +485,6 @@ public final class WorkRefusal extends RuntimeException {
                 "DraftEmpty",
                 "The draft holds no issue; put issues in before the release.",
                 Map.of("project", project));
-    }
-
-    /**
-     * Refuses the release of a draft while a check of it is open.
-     *
-     * @param project the project's name
-     * @param checks the open checks, each with its kind, its issue, what it names and how it is
-     *     settled
-     * @return the refusal
-     */
-    public static WorkRefusal draftNotReady(
-            final String project,
-            final java.util.List<org.fuin.porelo.planner.core.plan.DraftCheck.Check> checks) {
-        final java.util.List<Map<String, Object>> named = new java.util.ArrayList<>();
-        for (final org.fuin.porelo.planner.core.plan.DraftCheck.Check check : checks) {
-            final Map<String, Object> one = new java.util.LinkedHashMap<>();
-            one.put("kind", check.kind().name());
-            one.put("issue", check.issue());
-            final @org.jspecify.annotations.Nullable String names = check.names();
-            if (names != null) {
-                one.put("names", names);
-            }
-            one.put("settles", check.settles().stream().map(Enum::name).toList());
-            named.add(java.util.Collections.unmodifiableMap(one));
-        }
-        return new WorkRefusal(
-                "DraftNotReady",
-                "The draft has "
-                        + checks.size()
-                        + " open check"
-                        + (checks.size() == 1 ? "" : "s")
-                        + "; settle "
-                        + (checks.size() == 1 ? "it" : "each")
-                        + " before the release.",
-                Map.of("project", project, "checks", java.util.List.copyOf(named)));
     }
 
     /**

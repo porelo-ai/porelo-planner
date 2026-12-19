@@ -35,10 +35,6 @@ public record CommandGroup(
     /** A window's id: letters, digits, dots, dashes and underscores. */
     private static final Pattern WINDOW = Pattern.compile("[A-Za-z0-9._-]{1," + MOST_WINDOW + "}");
 
-    /** A task's name as its certificate's principal gives it: two names after {@code task:}. */
-    private static final Pattern TASK =
-            Pattern.compile("task:[A-Za-z0-9._-]{1,100}:[A-Za-z0-9._-]{1,100}");
-
     /**
      * A window's save.
      *
@@ -110,7 +106,7 @@ public record CommandGroup(
             window(window);
         }
         if (!caller.isEmpty()) {
-            task(caller);
+            TaskName.checked(caller);
         }
         if (id.isBlank()) {
             throw new IllegalArgumentException("A command group is named by an id.");
@@ -131,20 +127,6 @@ public record CommandGroup(
                 throw new IllegalArgumentException("A command id is named twice in a group.");
             }
         }
-    }
-
-    /**
-     * Checks a task's name, {@code task:<project>:<task>}, before it is written anywhere.
-     *
-     * @param name the name
-     * @return the name
-     * @throws IllegalArgumentException for a name that is no task's, which is never shown
-     */
-    public static String task(final String name) {
-        if (!TASK.matcher(name).matches()) {
-            throw new IllegalArgumentException("A caller is a task's name.");
-        }
-        return name;
     }
 
     /**

@@ -23,7 +23,7 @@ public class FieldsOfManyController {
      * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      */
-    public FieldsOfManyController(final Projects projects, final ChangesRegistry changes) {
+    public FieldsOfManyController(final BoardProjects projects, final ChangesRegistry changes) {
         this(projects, changes, CommandQueues.DIRECT);
     }
 
@@ -35,7 +35,9 @@ public class FieldsOfManyController {
      * @param queues gives each project's saves the queue that writes their commands
      */
     public FieldsOfManyController(
-            final Projects projects, final ChangesRegistry changes, final CommandQueues queues) {
+            final BoardProjects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues) {
         this(new FieldsOfManyService(projects, changes, queues, Problems.ITEMS));
     }
 

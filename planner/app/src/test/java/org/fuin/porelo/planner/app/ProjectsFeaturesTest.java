@@ -107,7 +107,7 @@ class ProjectsFeaturesTest {
                                 () -> PlanDraftHttpTest.RULES),
                         records,
                         new RunnerQueues(),
-                        Projects.Velocities.NONE,
+                        PlanVelocities.NONE,
                         Installation.READY,
                         host,
                         new FeatureHolder(

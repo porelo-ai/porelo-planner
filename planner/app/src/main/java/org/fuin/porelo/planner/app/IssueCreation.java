@@ -41,7 +41,7 @@ public class IssueCreation {
 
     private static final Logger LOG = LoggerFactory.getLogger(IssueCreation.class);
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -55,7 +55,9 @@ public class IssueCreation {
      * @param queues gives each project's edits the queue that writes their commands
      */
     public IssueCreation(
-            final Projects projects, final ChangesRegistry changes, final CommandQueues queues) {
+            final BoardProjects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues) {
         this.projects = projects;
         this.changes = changes;
         this.queues = queues;
@@ -123,7 +125,7 @@ public class IssueCreation {
      */
     AddedIssue addIssue(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final TrackerRequests.IssueRequest body,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,

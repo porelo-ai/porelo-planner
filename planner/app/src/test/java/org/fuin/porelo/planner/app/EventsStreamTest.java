@@ -70,8 +70,8 @@ class EventsStreamTest {
     void aWindowGetsTheBoardAndThenAChangeMadeElsewhere() throws Exception {
         // A window that never hears of a change shows a board that is no longer true.
         try (FixtureProject project = FixtureProject.serve(dir);
-                ChangesRegistry changes = registry(project)) {
-            final MockMvc mvc = mvc(project, changes);
+                Followed followed = Followed.of(project)) {
+            final MockMvc mvc = mvc(project, followed.projects(), followed.changes());
             final MvcResult stream = mvc.perform(get("/projects/alpha/events")).andReturn();
             final MockHttpServletResponse events = stream.getResponse();
             within(() -> boards(events) >= 1, "the first board", events);
@@ -129,7 +129,7 @@ class EventsStreamTest {
 
             // Ended at once, not at the next keep-alive: a window gone must not hold its stream.
             stream.getRequest().getAsyncContext().complete();
-            assertThat(changes.followedProjects())
+            assertThat(followed.changes().followedProjects())
                     .as("the project polled once its last window went")
                     .isZero();
         }
@@ -139,8 +139,8 @@ class EventsStreamTest {
     void anUnknownProjectIsRefusedBeforeAnyStreamStarts() throws Exception {
         // A stream that starts and stays silent would look like a board that never changes.
         try (FixtureProject project = FixtureProject.serve(dir);
-                ChangesRegistry changes = registry(project)) {
-            final MockMvc mvc = mvc(project, changes);
+                Followed followed = Followed.of(project)) {
+            final MockMvc mvc = mvc(project, followed.projects(), followed.changes());
             mvc.perform(get("/projects/beta/events").accept(MediaType.TEXT_EVENT_STREAM))
                     .andExpect(status().isNotFound())
                     .andExpect(
@@ -150,7 +150,7 @@ class EventsStreamTest {
             mvc.perform(post("/projects/beta/refresh"))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchProject"));
-            assertThat(changes.followedProjects()).as("nothing followed").isZero();
+            assertThat(followed.changes().followedProjects()).as("nothing followed").isZero();
         }
     }
 
@@ -508,7 +508,10 @@ class EventsStreamTest {
                     MockMvcBuilders.standaloneSetup(
                                     new BoardController(projects, changes),
                                     new EventsController(
-                                            changes, Duration.ofHours(1), new TaskHelds()))
+                                            projects,
+                                            changes,
+                                            Duration.ofHours(1),
+                                            new TaskHelds()))
                             .setControllerAdvice(new Problems(projects))
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);
@@ -760,7 +763,7 @@ class EventsStreamTest {
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects, changes),
-                                new EventsController(changes, keepAlive, new TaskHelds()))
+                                new EventsController(projects, changes, keepAlive, new TaskHelds()))
                         .setControllerAdvice(new Problems(projects))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -1068,23 +1071,38 @@ class EventsStreamTest {
         }
     }
 
-    private static ChangesRegistry registry(final FixtureProject project) {
-        return new ChangesRegistry(
-                StoreConfiguration.fromGit(StoreConfiguration.gitProjects(project.environment())),
-                Duration.ofHours(1),
-                Executors.newSingleThreadScheduledExecutor());
+    /** A project's real store with the registry that follows it, closed with the test. */
+    private record Followed(Projects projects, ChangesRegistry changes) implements AutoCloseable {
+
+        static Followed of(final FixtureProject project) {
+            final Projects projects =
+                    StoreConfiguration.fromGit(
+                            StoreConfiguration.gitProjects(project.environment()));
+            return new Followed(
+                    projects,
+                    new ChangesRegistry(
+                            projects,
+                            Duration.ofHours(1),
+                            Executors.newSingleThreadScheduledExecutor()));
+        }
+
+        @Override
+        public void close() {
+            changes.close();
+        }
     }
 
-    private static MockMvc mvc(final FixtureProject project, final ChangesRegistry changes)
+    private static MockMvc mvc(
+            final FixtureProject project, final Projects projects, final ChangesRegistry changes)
             throws Exception {
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(changes.projects(), changes),
+                                new BoardController(projects, changes),
                                 new EventsController(
-                                        changes, Duration.ofSeconds(2), new TaskHelds()))
-                        .setControllerAdvice(new Problems(changes.projects()))
+                                        projects, changes, Duration.ofSeconds(2), new TaskHelds()))
+                        .setControllerAdvice(new Problems(projects))
                         .build();
-        GivenInTests.give(changes.projects(), "alpha", project.source());
+        GivenInTests.give(projects, "alpha", project.source());
         return mvc;
     }
 

@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import org.fuin.porelo.planner.core.RefusedEventResave;
-import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.OwnerResave;
+import org.fuin.porelo.planner.core.SaveOwners;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandQueue;
@@ -49,7 +49,7 @@ interface ProjectQueue extends CommandQueue {
     /**
      * Names the groups waiting at open that the work record marks as a run's or a result's save.
      * Each runs by {@link #resumeAside} as the others do, and its run or result is settled by
-     * {@link WorkRun#saveEnded} once it ended.
+     * {@link SaveOwners#saveEnded} once it ended.
      *
      * @param groups the groups' ids
      */
@@ -73,10 +73,10 @@ interface ProjectQueue extends CommandQueue {
      * <p>Once they ran, it starts the project's worker on a thread of its own and ends: the worker
      * runs each group {@link #queue} takes, in the order taken, the same way, until {@link #drain}.
      *
-     * @param work the project's work, which settles the runs and results whose saves waited
+     * @param owners settle the runs and results whose saves waited
      * @return the thread that runs the groups left waiting, which ends once they ran
      */
-    Thread resumeAside(WorkRun work);
+    Thread resumeAside(SaveOwners owners);
 
     /**
      * Begins no other group: one waiting, or queued from now on, stays in the outbox for the next
@@ -97,10 +97,10 @@ interface ProjectQueue extends CommandQueue {
 
     /**
      * Answers the saves the outbox keeps for the owner account, a run's refused event saved again
-     * through the given runs.
+     * by its owner.
      *
-     * @param runs the project's runs, which save a refused event again
+     * @param resave makes what saves a refused event again, from the project's outbox, open
      * @return the held saves
      */
-    HeldSaves held(RefusedEventResave runs);
+    HeldSaves held(Function<CommandOutbox, OwnerResave> resave);
 }

@@ -101,7 +101,7 @@ class ProjectWorkHttpTest {
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT),
-                                        service),
+                                        new BoardItemReads(projects)),
                                 new StoryWorkController(
                                         BoardService.of(
                                                 projects,

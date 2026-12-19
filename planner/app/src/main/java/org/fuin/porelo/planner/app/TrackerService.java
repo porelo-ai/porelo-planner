@@ -23,7 +23,7 @@ public class TrackerService {
 
     private static final Logger LOG = LoggerFactory.getLogger(TrackerService.class);
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ItemsDirectories directories;
 
@@ -33,7 +33,7 @@ public class TrackerService {
      * @param projects the projects the planner plans
      * @param directories the directories the person chose, by project
      */
-    public TrackerService(final Projects projects, final ItemsDirectories directories) {
+    public TrackerService(final BoardProjects projects, final ItemsDirectories directories) {
         this.projects = projects;
         this.directories = directories;
     }

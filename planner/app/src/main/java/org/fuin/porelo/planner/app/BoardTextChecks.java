@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.fuin.porelo.planner.core.BoardTextCheck;
-import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
@@ -194,46 +193,36 @@ final class BoardTextChecks {
     }
 
     /**
-     * The findings of a stage's result: each issue's plan, its lines to be checked where an
-     * analysis writes them, and its findings, against the parts the board holds; the lines are
-     * checked as the store writes them, a list as bullets.
+     * The findings of the parts a stage writes into one issue, against the parts the board holds;
+     * the lines are checked as the store writes them, a list as bullets.
      *
-     * @param board the board the result is judged against
-     * @param file the result file, or null when it is missing
-     * @return the findings, in the result's order
+     * @param id the issue's id
+     * @param issue the issue as the board holds it
+     * @param plan its plan, or null for none
+     * @param toBeChecked its lines to be checked, or null for none
+     * @param found its findings, or null for none
+     * @return the findings of the check, in the parts' order
      */
-    static List<BoardTextCheck.Finding> result(
-            final Board board, final HandedResults.@Nullable File file) {
+    static List<BoardTextCheck.Finding> parts(
+            final String id,
+            final Issue issue,
+            final @Nullable String plan,
+            final @Nullable List<String> toBeChecked,
+            final @Nullable List<String> found) {
         final List<BoardTextCheck.Finding> findings = new ArrayList<>();
-        final @Nullable List<HandedResults.@Nullable Entry> entries =
-                file == null ? null : file.issues();
-        if (file == null || entries == null) {
-            return findings;
+        if (plan != null) {
+            findings.addAll(
+                    BoardTextCheck.check(
+                            id,
+                            TextEdit.Part.PLAN.heading(),
+                            IssueTextSplit.part(issue.text(), TextEdit.Part.PLAN),
+                            plan));
         }
-        for (final HandedResults.@Nullable Entry entry : entries) {
-            final @Nullable String id = entry == null ? null : entry.id();
-            final @Nullable Issue issue = id == null ? null : board.issue(id).orElse(null);
-            if (entry == null || id == null || issue == null) {
-                // An entry naming no issue of the board is refused by the result's own check.
-                continue;
-            }
-            final @Nullable String plan = entry.plan();
-            if (plan != null) {
-                findings.addAll(
-                        BoardTextCheck.check(
-                                id,
-                                TextEdit.Part.PLAN.heading(),
-                                IssueTextSplit.part(issue.text(), TextEdit.Part.PLAN),
-                                plan));
-            }
-            final @Nullable List<String> toBeChecked = entry.toBeChecked();
-            if ("ANALYSIS".equals(file.kind()) && toBeChecked != null) {
-                findings.addAll(bullets(id, issue, TextEdit.Part.TO_BE_CHECKED, toBeChecked));
-            }
-            final @Nullable List<String> found = entry.findings();
-            if (found != null) {
-                findings.addAll(bullets(id, issue, TextEdit.Part.FINDINGS, found));
-            }
+        if (toBeChecked != null) {
+            findings.addAll(bullets(id, issue, TextEdit.Part.TO_BE_CHECKED, toBeChecked));
+        }
+        if (found != null) {
+            findings.addAll(bullets(id, issue, TextEdit.Part.FINDINGS, found));
         }
         return findings;
     }

@@ -138,11 +138,14 @@ class WorkRunTest extends WorkRunSupport {
                                                 java.util.Objects.requireNonNull(f.run.work("ST1")),
                                                 f.run.active("ST1"),
                                                 f.run.view((board, snapshot) -> snapshot),
-                                                f.run.preview(
-                                                        List.of(
-                                                                new Moves.Move(
-                                                                        false, "AA1",
-                                                                        "Backlog")))));
+                                                f.run.itemSaves()
+                                                        .batches()
+                                                        .preview(
+                                                                List.of(
+                                                                        new Moves.Move(
+                                                                                false, "AA1",
+                                                                                "Backlog")),
+                                                                LaidBoard.NONE)));
                 assertThat(answers.get(2, TimeUnit.SECONDS))
                         .as("every answer given while the save holds the record")
                         .hasSize(5);
@@ -187,7 +190,9 @@ class WorkRunTest extends WorkRunSupport {
         f.run.work("ST1");
         f.run.active("ST1");
         f.run.view((board, snapshot) -> snapshot);
-        f.run.preview(List.of(new Moves.Move(false, "AA1", "Backlog")));
+        f.run.itemSaves()
+                .batches()
+                .preview(List.of(new Moves.Move(false, "AA1", "Backlog")), LaidBoard.NONE);
 
         assertThat(f.run.work("ST1").pending()).as("still the save's own mark").isNotNull();
         assertThat(f.run.work("ST1").halted()).as("not halted").isFalse();
@@ -927,6 +932,41 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(held).as("the record held at each look at the board").contains(false);
         assertThat(held).as("the record held at each look at the board").doesNotContain(true);
         assertThat(f.run.snapshot().runs()).as("the gone story's run").doesNotContainKey("ST1");
+    }
+
+    @Test
+    void aSaveMarkedInAStepOfTheRecordThatFailsGivesUpItsPlace() {
+        // Harm: the place of a run's save that is never sent stands until the planner starts
+        // again, and every later save of its issues waits behind it.
+        final Fixture f = new Fixture();
+        final Offered offer = f.order().tasks().getFirst();
+        f.record.refuseEnd = new IllegalStateException("The record was not let go.");
+
+        assertThatThrownBy(() -> f.start(offer)).hasMessage("The record was not let go.");
+
+        assertThat(f.record.marks).as("the save was marked").isNotEmpty();
+        assertThat(f.queue.places).as("the places left").isEmpty();
+    }
+
+    @Test
+    void aReportIsJudgedOnABoardReadBeforeTheRecordIsLocked() {
+        // Harm: the first report after a start waits for the whole read of the tracker with the
+        // record locked, and every other report and order of the project with it.
+        final Fixture f = new Fixture();
+        final Offered offer = f.order().tasks().getFirst();
+        f.store.holdsNone = true;
+        final List<Boolean> held = new java.util.ArrayList<>();
+        f.store.looks =
+                () -> {
+                    if (f.store.holdsNone) {
+                        held.add(f.record.held);
+                        f.store.holdsNone = false;
+                    }
+                };
+
+        f.start(offer);
+
+        assertThat(held).as("the record held as the first board was read").containsExactly(false);
     }
 
     @Test
@@ -3625,19 +3665,22 @@ class WorkRunTest extends WorkRunSupport {
         final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
         final int before = f.record.locks;
 
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final String answered =
-                f.run.moves(
-                        moves,
-                        preview.basis(),
-                        preview.digest("https://example.org/own.git", null),
-                        "https://example.org/own.git",
-                        null,
-                        LaidBoard.NONE,
-                        (board, held) -> "answered",
-                        runs -> {
-                            throw new AssertionError("a save reached by a move to the same state");
-                        });
+                f.run.itemSaves()
+                        .batches()
+                        .moves(
+                                moves,
+                                preview.basis(),
+                                preview.digest("https://example.org/own.git", null),
+                                "https://example.org/own.git",
+                                null,
+                                LaidBoard.NONE,
+                                (board, held) -> "answered",
+                                runs -> {
+                                    throw new AssertionError(
+                                            "a save reached by a move to the same state");
+                                });
 
         assertThat(answered).as("the move is answered").isEqualTo("answered");
         assertThat(f.record.locks).as("neither preview nor save took the lock").isEqualTo(before);
@@ -3650,22 +3693,25 @@ class WorkRunTest extends WorkRunSupport {
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
         final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
 
         assertThatThrownBy(
                         () ->
-                                f.run.moves(
-                                        moves,
-                                        Basis.none().with("AA1", Version.of("older")),
-                                        preview.digest("https://example.org/own.git", null),
-                                        "https://example.org/own.git",
-                                        null,
-                                        LaidBoard.NONE,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)))
+                                f.run.itemSaves()
+                                        .batches()
+                                        .moves(
+                                                moves,
+                                                Basis.none().with("AA1", Version.of("older")),
+                                                preview.digest("https://example.org/own.git", null),
+                                                "https://example.org/own.git",
+                                                null,
+                                                LaidBoard.NONE,
+                                                (board, held) -> {
+                                                    throw new AssertionError(
+                                                            "a move that changes nothing");
+                                                },
+                                                runs -> saved.getAndSet(true)))
                 .as("a version the item no longer has")
                 .isInstanceOf(StoreException.Changed.class);
         assertThat(saved).as("nothing reaches the store").isFalse();
@@ -3677,22 +3723,25 @@ class WorkRunTest extends WorkRunSupport {
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
         final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
 
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.moves(
-                                        moves,
-                                        preview.basis(),
-                                        preview.digest("https://example.org/old.git", null),
-                                        "https://example.org/new.git",
-                                        null,
-                                        LaidBoard.NONE,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> true));
+                                f.run.itemSaves()
+                                        .batches()
+                                        .moves(
+                                                moves,
+                                                preview.basis(),
+                                                preview.digest("https://example.org/old.git", null),
+                                                "https://example.org/new.git",
+                                                null,
+                                                LaidBoard.NONE,
+                                                (board, held) -> {
+                                                    throw new AssertionError(
+                                                            "a move that changes nothing");
+                                                },
+                                                runs -> true));
 
         assertThat(conflictOf(refused)).as("refused").isEqualTo("PreviewChanged");
     }
@@ -3702,23 +3751,26 @@ class WorkRunTest extends WorkRunSupport {
         // Harm: a move written to a repository it was never shown for, after a rebind.
         final Fixture f = new Fixture();
         final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
 
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.moves(
-                                        moves,
-                                        preview.basis(),
-                                        preview.digest("https://example.org/old.git", null),
-                                        "https://example.org/new.git",
-                                        null,
-                                        LaidBoard.NONE,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
+                                f.run.itemSaves()
+                                        .batches()
+                                        .moves(
+                                                moves,
+                                                preview.basis(),
+                                                preview.digest("https://example.org/old.git", null),
+                                                "https://example.org/new.git",
+                                                null,
+                                                LaidBoard.NONE,
+                                                (board, held) -> {
+                                                    throw new AssertionError(
+                                                            "a move that changes nothing");
+                                                },
+                                                runs -> saved.getAndSet(true)));
 
         assertThat(refused).as("refused").isInstanceOf(WorkRefusal.class);
         assertThat(conflictOf(refused)).isEqualTo("PreviewChanged");
@@ -3905,23 +3957,26 @@ class WorkRunTest extends WorkRunSupport {
         // would not read the board again before asking anew.
         final Fixture f = new Fixture();
         final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
 
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.moves(
-                                        moves,
-                                        Basis.none().with("AA1", Version.of("another")),
-                                        preview.digest("https://example.org/own.git", null),
-                                        "https://example.org/own.git",
-                                        null,
-                                        LaidBoard.NONE,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
+                                f.run.itemSaves()
+                                        .batches()
+                                        .moves(
+                                                moves,
+                                                Basis.none().with("AA1", Version.of("another")),
+                                                preview.digest("https://example.org/own.git", null),
+                                                "https://example.org/own.git",
+                                                null,
+                                                LaidBoard.NONE,
+                                                (board, held) -> {
+                                                    throw new AssertionError(
+                                                            "a move that changes nothing");
+                                                },
+                                                runs -> saved.getAndSet(true)));
 
         assertThat(refused).isInstanceOf(StoreException.Changed.class);
         assertThat(saved).as("nothing reaches the store").isFalse();

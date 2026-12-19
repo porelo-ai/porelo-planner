@@ -52,7 +52,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     /** How long an order's answer waits for the first pass over its offers. */
     private static final Duration FIRST_PASS = Duration.ofSeconds(60);
 
-    private final Projects projects;
+    private final WorkProjects projects;
 
     private final WorkService service;
 
@@ -118,7 +118,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      *     account's task records; a running plan starts nothing before
      */
     OfferStarter(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloStarts starts,
             final TaskLookup lookup,
@@ -153,7 +153,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      * @param retry how long an offer Porelo holds back waits before it is asked again
      */
     OfferStarter(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloStarts starts,
             final TaskLookup lookup,
@@ -192,7 +192,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      *     account's task records; a running plan starts nothing before
      */
     OfferStarter(
-            final Projects projects,
+            final WorkProjects projects,
             final WorkService service,
             final PoreloStarts starts,
             final TaskLookup lookup,

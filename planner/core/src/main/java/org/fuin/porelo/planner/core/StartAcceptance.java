@@ -322,7 +322,7 @@ final class StartAcceptance {
                         issue ->
                                 rule.from().contains(issue.state())
                                         && issue.worker() != Worker.MANUAL
-                                        && !WorkProposal.openBlockers(board, issue).isEmpty())
+                                        && !Blockers.openBlockers(board, issue).isEmpty())
                 .map(Issue::id)
                 .distinct()
                 .toList();

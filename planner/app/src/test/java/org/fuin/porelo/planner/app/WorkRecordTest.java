@@ -66,7 +66,7 @@ class WorkRecordTest {
         final var replace = new CompletableFuture<Void>();
         final var release = new CompletableFuture<Void>();
         final var replacements = new AtomicInteger();
-        final WorkRecord.Replace paused =
+        final DurableFile.Replace paused =
                 (written, target) -> {
                     if (replacements.incrementAndGet() == 2) {
                         replacing.countDown();
@@ -3750,7 +3750,7 @@ class WorkRecordTest {
         // lost on the disk but taken as ended.
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         final AtomicInteger moves = new AtomicInteger();
-        final WorkRecord.Replace failsThird =
+        final DurableFile.Replace failsThird =
                 (written, target) -> {
                     if (moves.incrementAndGet() == 3) {
                         throw new java.io.IOException("the disk is full");
@@ -4019,7 +4019,7 @@ class WorkRecordTest {
         // made and lost at the next start.
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         final AtomicInteger moves = new AtomicInteger();
-        final WorkRecord.Replace failsSecond =
+        final DurableFile.Replace failsSecond =
                 (written, target) -> {
                     if (moves.incrementAndGet() == 2) {
                         throw new java.io.IOException("the disk is full");

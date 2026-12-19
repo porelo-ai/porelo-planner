@@ -414,7 +414,7 @@ class MoveReactionsTest extends WorkRunSupport {
         final Fixture f = new Fixture();
         f.start(role(f.order().tasks(), "MAIN"));
         final var moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final String run = work(f.run).id();
 
         assertThatThrownBy(
@@ -423,15 +423,17 @@ class MoveReactionsTest extends WorkRunSupport {
                                         "ST1",
                                         new ShownRun(run, null, null),
                                         () ->
-                                                f.run.judged(
-                                                        moves,
-                                                        preview.basis(),
-                                                        preview.digest(
-                                                                "https://example.org/old.git",
-                                                                null),
-                                                        "https://example.org/new.git",
-                                                        null,
-                                                        LaidBoard.NONE)))
+                                                f.run.itemSaves()
+                                                        .batches()
+                                                        .judged(
+                                                                moves,
+                                                                preview.basis(),
+                                                                preview.digest(
+                                                                        "https://example.org/old.git",
+                                                                        null),
+                                                                "https://example.org/new.git",
+                                                                null,
+                                                                LaidBoard.NONE)))
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
                         refused -> assertThat(refused.name()).isEqualTo("PreviewChanged"));

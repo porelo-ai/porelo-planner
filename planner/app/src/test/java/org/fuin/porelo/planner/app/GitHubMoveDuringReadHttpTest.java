@@ -62,6 +62,8 @@ class GitHubMoveDuringReadHttpTest {
 
     private ChangesRegistry changes;
 
+    private Projects projects;
+
     private WorkRecord records;
 
     private MockMvc serve() throws Exception {
@@ -95,7 +97,7 @@ class GitHubMoveDuringReadHttpTest {
         // Durable records, as the planner keeps them: a tracked board's saves go through the
         // outbox.
         records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
-        final Projects projects = new Projects((name, repository, branch) -> store, records);
+        projects = new Projects((name, repository, branch) -> store, records);
         changes =
                 new ChangesRegistry(
                         projects,
@@ -123,7 +125,7 @@ class GitHubMoveDuringReadHttpTest {
         if (records != null) {
             // Its worker ends first, as at the planner's stop, so it writes no file after the
             // close.
-            changes.projects().forgetAll();
+            projects.forgetAll();
             records.close();
         }
     }

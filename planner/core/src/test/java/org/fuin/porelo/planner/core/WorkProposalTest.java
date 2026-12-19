@@ -1411,12 +1411,12 @@ class WorkProposalTest {
         final Board board = reviewed(waiting(board(), "BB1", List.of("AA1"), List.of()));
 
         for (final String state : List.of("Review", "Finished")) {
-            assertThat(WorkProposal.openBlockers(with(board, Map.of("AA1", state)), issue(board)))
+            assertThat(Blockers.openBlockers(with(board, Map.of("AA1", state)), issue(board)))
                     .as("a blocker in %s holds nothing back", state)
                     .isEmpty();
         }
         for (final String state : List.of("Rework", "Building", "Backlog")) {
-            assertThat(WorkProposal.openBlockers(with(board, Map.of("AA1", state)), issue(board)))
+            assertThat(Blockers.openBlockers(with(board, Map.of("AA1", state)), issue(board)))
                     .as("a blocker in %s still holds the issue", state)
                     .containsExactly("AA1");
         }
@@ -1436,7 +1436,7 @@ class WorkProposalTest {
         // Harm: a workflow that names no review state frees an issue by a state's name alone.
         final Board board = waiting(board(), "BB1", List.of("AA1"), List.of());
 
-        assertThat(WorkProposal.openBlockers(with(board, Map.of("AA1", "Review")), issue(board)))
+        assertThat(Blockers.openBlockers(with(board, Map.of("AA1", "Review")), issue(board)))
                 .as("only a closed state counts without a review rule")
                 .containsExactly("AA1");
     }

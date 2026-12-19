@@ -11,7 +11,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.ItemSaves;
+import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.ProjectRules;
+import org.fuin.porelo.planner.core.WorkBeside;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
@@ -19,6 +21,7 @@ import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.DirectQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -31,7 +34,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
 /** The projects the planner plans, each with its store, while the planner runs. */
-public final class Projects {
+public final class Projects implements WorkProjects {
 
     private static final Logger LOG = LoggerFactory.getLogger(Projects.class);
 
@@ -115,25 +118,6 @@ public final class Projects {
      */
     public record Opened(PlanningStore store, ProjectRules rules) {}
 
-    /** Makes the velocity samples a project's plan reads, read outside the work record's lock. */
-    @FunctionalInterface
-    interface Velocities {
-
-        /** No samples, so every 80th percentile end stays absent. */
-        Velocities NONE = (project, store) -> Map::of;
-
-        /**
-         * The samples of a project as it is opened.
-         *
-         * @param project the project's name
-         * @param store its store
-         * @return answers the samples by repository, then size, without waiting; null while none
-         *     was read yet
-         */
-        Supplier<@Nullable Map<String, Map<String, List<Double>>>> of(
-                String project, PlanningStore store);
-    }
-
     private record Source(String repository, @Nullable String branch) {}
 
     /**
@@ -179,7 +163,7 @@ public final class Projects {
 
     private final WorkRecord records;
 
-    private final Velocities velocities;
+    private final PlanVelocities velocities;
     private final Installation installation;
 
     /** The planner's own host id, which its plans' issues carry in their field Plan. */
@@ -221,7 +205,7 @@ public final class Projects {
      * @param queues makes the queue of a project whose saves are kept in an outbox
      */
     Projects(final Opener opener, final WorkRecord records, final ProjectQueues queues) {
-        this(opener, records, queues, Velocities.NONE);
+        this(opener, records, queues, PlanVelocities.NONE);
     }
 
     /**
@@ -236,7 +220,7 @@ public final class Projects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final Velocities velocities) {
+            final PlanVelocities velocities) {
         this(opener, records, queues, velocities, Installation.READY);
     }
 
@@ -248,7 +232,7 @@ public final class Projects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final Velocities velocities,
+            final PlanVelocities velocities,
             final Installation installation) {
         this(opener, records, queues, velocities, installation, UUID.randomUUID().toString());
     }
@@ -268,7 +252,7 @@ public final class Projects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final Velocities velocities,
+            final PlanVelocities velocities,
             final Installation installation,
             final String host) {
         this(opener, records, queues, velocities, installation, host, FeatureHolder.none());
@@ -289,7 +273,7 @@ public final class Projects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final Velocities velocities,
+            final PlanVelocities velocities,
             final Installation installation,
             final String host,
             final FeatureHolder features) {
@@ -308,7 +292,8 @@ public final class Projects {
      *
      * @return the host id
      */
-    String host() {
+    @Override
+    public String host() {
         return host;
     }
 
@@ -352,6 +337,7 @@ public final class Projects {
      *
      * @return the fact, including a reason when unreadable
      */
+    @Override
     public Installation.Fact installation() {
         return installation.read();
     }
@@ -361,6 +347,7 @@ public final class Projects {
      *
      * @return the fact
      */
+    @Override
     public Installation.Fact installationForPlans() {
         return installation.readForPlans();
     }
@@ -445,6 +432,7 @@ public final class Projects {
      * @param project the project's name
      * @return true when it is given
      */
+    @Override
     public boolean known(final String project) {
         return projects.containsKey(project);
     }
@@ -454,6 +442,7 @@ public final class Projects {
      *
      * @return the names
      */
+    @Override
     public java.util.List<String> names() {
         return projects.keySet().stream().sorted().toList();
     }
@@ -469,6 +458,7 @@ public final class Projects {
      *     the project as it was
      * @throws Refusal {@code NoSuchProject} when the planner does not plan it
      */
+    @Override
     public void reopen(final String project, final Runnable change) {
         synchronized (locks.computeIfAbsent(project, any -> new Object())) {
             final Entry known = projects.get(project);
@@ -953,6 +943,7 @@ public final class Projects {
      *
      * @param listener takes the project's name
      */
+    @Override
     public void onRetired(final Consumer<String> listener) {
         retired.add(listener);
     }
@@ -963,6 +954,7 @@ public final class Projects {
      *
      * @param listener takes the project's name
      */
+    @Override
     public void onSaved(final Consumer<String> listener) {
         saved.add(listener);
     }
@@ -973,6 +965,7 @@ public final class Projects {
      *
      * @param listener takes the project's name
      */
+    @Override
     public void onChanged(final Consumer<String> listener) {
         changed.add(listener);
     }
@@ -984,14 +977,15 @@ public final class Projects {
      * @param project the project's name
      * @return its held saves
      */
-    HeldSaves held(final String project) {
+    @Override
+    public HeldSaves held(final String project) {
         final Entry entry = projects.get(project);
         if (entry == null) {
             return HeldSaves.NONE;
         }
         final @Nullable ProjectQueue kept = entry.kept();
         if (kept != null) {
-            return kept.held(entry.work());
+            return kept.held(outbox -> new OutboxResave(entry.work(), outbox));
         }
         return entry.queue() instanceof DirectSaves direct ? direct : HeldSaves.NONE;
     }
@@ -1050,7 +1044,19 @@ public final class Projects {
             @Nullable String branch,
             PlanningStore store,
             ItemSaves saves,
-            WorkRun work) {}
+            WorkRun work)
+            implements WorkProjects.Given {
+
+        /**
+         * The work its board is told with.
+         *
+         * @return the work
+         */
+        @Override
+        public WorkBeside beside() {
+            return work;
+        }
+    }
 
     /**
      * Makes the registry open a project it is asked for and does not plan, from one source: the
@@ -1080,6 +1086,7 @@ public final class Projects {
      * @return the project as given
      * @throws Refusal {@code NoSuchProject} when the planner does not plan it
      */
+    @Override
     public Given given(final String project) {
         final Entry entry = entry(project);
         if (entry == null) {
@@ -1111,7 +1118,26 @@ public final class Projects {
         }
     }
 
+    /** Has a project's runs answer the moves of the saves that ended. */
+    @Override
+    public void savesEnded(final String project) {
+        work(project).savesEnded();
+    }
+
+    /** Has a project's plans note the board a save of the planner left. */
+    @Override
+    public void planNotesSaved(final String project) {
+        work(project).allPlans().forEach(Plans::saved);
+    }
+
+    /** Has a project's plans note the board a read of the tracker found. */
+    @Override
+    public void planNotesRead(final String project, final Board board) {
+        work(project).allPlans().forEach(plans -> plans.polled(board));
+    }
+
     /** Answers a known project's work service with the same lifetime as its store. */
+    @Override
     public WorkRun work(final String project) {
         final Entry entry = entry(project);
         if (entry == null) {
@@ -1127,6 +1153,7 @@ public final class Projects {
      * @param project the project's name
      * @return its store
      */
+    @Override
     public PlanningStore store(final String project) {
         final Entry entry = entry(project);
         if (entry == null) {

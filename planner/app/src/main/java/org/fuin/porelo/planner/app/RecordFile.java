@@ -31,7 +31,7 @@ final class RecordFile {
     private final Map<String, String> environment;
     private final String base;
     private final PrivateFiles files;
-    private final WorkRecord.Replace replace;
+    private final DurableFile.Replace replace;
 
     private @Nullable FileChannel lockChannel;
     private @Nullable FileLock fileLock;
@@ -53,7 +53,7 @@ final class RecordFile {
             final Map<String, String> environment,
             final String base,
             final PrivateFiles files,
-            final WorkRecord.Replace replace) {
+            final DurableFile.Replace replace) {
         this.owner = owner;
         this.project = project;
         this.environment = environment;

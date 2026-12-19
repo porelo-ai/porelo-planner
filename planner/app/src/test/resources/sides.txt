@@ -6,7 +6,7 @@
 app.AccessConfiguration wiring
 app.AccessFilter neutral
 app.AdapterTrackers tracker
-app.AgentOperations wiring
+app.AgentOperations neutral
 app.AgentReadsController tracker
 app.AlreadyRunsReporter wiring
 app.AnswerArrays neutral
@@ -18,7 +18,9 @@ app.BoardChangeService tracker
 app.BoardChangeWrites tracker
 app.BoardChanges tracker
 app.BoardController tracker
+app.BoardItemReads tracker
 app.BoardLog tracker
+app.BoardProjects tracker
 app.BoardReads tracker
 app.BoardSaves tracker
 app.BoardService tracker
@@ -29,8 +31,9 @@ app.BoundTypes wiring
 app.CallBudget neutral
 app.CallLog neutral
 app.Caller neutral
-app.CallerMakers neutral
+app.CallerMakers planner
 app.CallerQueue tracker
+app.ChangedItems neutral
 app.ChangesRegistry tracker
 app.CommandGroups tracker
 app.CommandOutbox tracker
@@ -87,9 +90,9 @@ app.OutboxHeldSaves tracker
 app.OutboxRecovery tracker
 app.OutboxResave planner
 app.OutboxStates tracker
-app.PageReads neutral
+app.PageReads tracker
 app.PendingBoard tracker
-app.PersonOnly neutral
+app.PersonOnly tracker
 app.PlaceWatch planner
 app.PlanController planner
 app.PlanFileCodec planner
@@ -100,6 +103,7 @@ app.PlanQueries planner
 app.PlanQueryController planner
 app.PlanRequests planner
 app.PlanService planner
+app.PlanVelocities planner
 app.PlannedProjects wiring
 app.PlannedProjectsConfiguration wiring
 app.PlannerApplication wiring
@@ -109,14 +113,15 @@ app.PlannerRun neutral
 app.PlannerSocket neutral
 app.PoreloCalls planner
 app.PoreloConfiguration wiring
-app.PoreloConnection neutral
+app.PoreloConnection planner
 app.PoreloPlaces planner
 app.PoreloReviewOpen planner
 app.PoreloTaskRecords planner
 app.PoreloTaskReports planner
-app.PoreloTaskVerifier neutral
-app.Problems neutral
+app.PoreloTaskVerifier planner
+app.Problems tracker
 app.ProjectFollow planner
+app.ProjectName neutral
 app.ProjectQueue tracker
 app.ProjectQueues tracker
 app.ProjectWorks planner
@@ -129,13 +134,15 @@ app.RecordFile planner
 app.RecordLock planner
 app.RecordValidation planner
 app.Refusal neutral
+app.RefusalAnswers neutral
 app.ReleaseNotes tracker
 app.ReportReading planner
 app.RequestBodies neutral
+app.ResultTextChecks planner
 app.ResultValues tracker
 app.RunController wiring
 app.RunnerQueues tracker
-app.SaveHolds neutral
+app.SaveHolds tracker
 app.SaveNames tracker
 app.SeenNonces neutral
 app.SerializationCheck wiring
@@ -146,6 +153,7 @@ app.SocketMark neutral
 app.SocketProtocol neutral
 app.StartLock neutral
 app.StartSteps neutral
+app.StateJson neutral
 app.StoreConfiguration wiring
 app.StoryWorkController planner
 app.TaskCertificate neutral
@@ -155,6 +163,7 @@ app.TaskPrincipal neutral
 app.TaskSignature neutral
 app.TaskVerifier neutral
 app.TaskWatch planner
+app.ToolAnswers neutral
 app.TrackerController tracker
 app.TrackerQueryController tracker
 app.TrackerRequests tracker
@@ -167,6 +176,7 @@ app.WorkAnswers planner
 app.WorkCommands wiring
 app.WorkFacts planner
 app.WorkFrames planner
+app.WorkProjects planner
 app.WorkReader planner
 app.WorkRecord planner
 app.WorkService planner
@@ -184,12 +194,15 @@ client.PlannerClient wiring
 client.PlannerSignature neutral
 client.PlannerSockets wiring
 core.AgentReads tracker
+core.Blockers tracker
 core.BoardChanges tracker
+core.BoardHolds tracker
 core.BoardTextCheck tracker
 core.Changes tracker
 core.Choice planner
 core.Corrections tracker
 core.Draft planner
+core.DraftRefusals planner
 core.Edits tracker
 core.FieldsOfMany tracker
 core.FreedBlockers tracker
@@ -244,6 +257,7 @@ core.RunSaves planner
 core.RunStops planner
 core.RunsBeside tracker
 core.SaveOutcomes tracker
+core.SaveOwners tracker
 core.SearchIndex tracker
 core.ShownRun planner
 core.StageOrder planner
@@ -265,6 +279,7 @@ core.TaskReports planner
 core.Velocity planner
 core.VelocitySamples planner
 core.Work planner
+core.WorkBeside tracker
 core.WorkEnds planner
 core.WorkOrder planner
 core.WorkProposal planner
@@ -318,6 +333,7 @@ store.Dependencies tracker
 store.DirectQueue tracker
 store.EndedSave tracker
 store.EndedSaves tracker
+store.FaultWords neutral
 store.Fields tracker
 store.FinishedStory tracker
 store.ForgeAnswer tracker
@@ -349,6 +365,7 @@ store.StatesBefore tracker
 store.StoreException tracker
 store.Story tracker
 store.StoryFromIssues tracker
+store.TaskName neutral
 store.TextEdit tracker
 store.TextFormat tracker
 store.TokenHold tracker

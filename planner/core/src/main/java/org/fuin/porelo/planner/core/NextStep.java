@@ -230,9 +230,9 @@ public final class NextStep {
 
     /** Plans entry to an offered state; only STARTED calls this. */
     public static Writes started(final Board board, final Binding binding) {
-        WorkRefusal.unlessFree(board, binding.story(), "", binding.state());
+        BoardHolds.unlessFree(board, binding.story(), "", binding.state());
         for (final String id : binding.issues()) {
-            WorkRefusal.unlessFree(board, id, "", binding.state());
+            BoardHolds.unlessFree(board, id, "", binding.state());
         }
         if (!owns(board, binding)) {
             throw WorkRefusal.notAllowed(

@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class BoardReads {
-    private final Projects projects;
+    private final BoardProjects projects;
     private final AgentReads.Splitter splitter;
     private final ConcurrentMap<String, SearchIndex> indexes = new ConcurrentHashMap<>();
 
@@ -38,12 +38,12 @@ public class BoardReads {
      * @param projects the projects the planner plans
      */
     @Autowired
-    public BoardReads(final Projects projects) {
+    public BoardReads(final BoardProjects projects) {
         this(projects, IssueTextSplit.INSTANCE);
     }
 
     /** Makes agent reads with the supplied search splitter. */
-    BoardReads(final Projects projects, final AgentReads.Splitter splitter) {
+    BoardReads(final BoardProjects projects, final AgentReads.Splitter splitter) {
         this.projects = projects;
         this.splitter = splitter;
         // A project retired or given anew keeps no index, so the indexes held are one for each

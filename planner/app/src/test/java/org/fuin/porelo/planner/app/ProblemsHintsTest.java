@@ -24,6 +24,30 @@ class ProblemsHintsTest {
     }
 
     @Test
+    void theNativeImageFindsEveryHandlerOfARefusal() {
+        // Harm: a handler the served class inherits is not seen in the native executable, so its
+        // refusal reaches the window as an empty 500 while every test on the JVM passes.
+        final RuntimeHints hints = new RuntimeHints();
+        new ReflectiveRuntimeHintsRegistrar().registerRuntimeHints(hints, Problems.class);
+
+        final java.util.List<java.lang.reflect.Method> handlers =
+                java.util.stream.Stream.of(Problems.class, RefusalAnswers.class)
+                        .flatMap(type -> java.util.Arrays.stream(type.getDeclaredMethods()))
+                        .filter(
+                                method ->
+                                        method.isAnnotationPresent(
+                                                org.springframework.web.bind.annotation
+                                                        .ExceptionHandler.class))
+                        .toList();
+        assertThat(handlers).as("the handlers of every refusal").hasSize(6);
+        for (final java.lang.reflect.Method handler : handlers) {
+            assertThat(RuntimeHintsPredicates.reflection().onMethodInvocation(handler).test(hints))
+                    .as("%s can be called", handler)
+                    .isTrue();
+        }
+    }
+
+    @Test
     void theNativeImageKeepsTheParametersOfTextAndBoardChangeRefusals() throws Exception {
         // Harm: a refusal loses the part to repair or new item's key in the native executable.
         final RuntimeHints hints = new RuntimeHints();

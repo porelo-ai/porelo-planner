@@ -1282,7 +1282,7 @@ abstract class WorkRunSupport {
             final Fixture f,
             final List<Moves.Move> moves,
             final java.util.function.Supplier<T> save) {
-        final MovePreview preview = f.run.preview(moves);
+        final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final Board before = f.store.current;
         final T saved = saved(f, moves, preview, runs -> save.get());
         f.queue.saves.moved(before, f.store.current);
@@ -1296,17 +1296,19 @@ abstract class WorkRunSupport {
             final List<Moves.Move> moves,
             final MovePreview preview,
             final java.util.function.Function<Moves.Runs, T> save) {
-        return f.run.moves(
-                moves,
-                preview.basis(),
-                preview.digest("https://example.org/own.git", null),
-                "https://example.org/own.git",
-                null,
-                LaidBoard.NONE,
-                (board, held) -> {
-                    throw new AssertionError("a move that changes nothing");
-                },
-                save);
+        return f.run.itemSaves()
+                .batches()
+                .moves(
+                        moves,
+                        preview.basis(),
+                        preview.digest("https://example.org/own.git", null),
+                        "https://example.org/own.git",
+                        null,
+                        LaidBoard.NONE,
+                        (board, held) -> {
+                            throw new AssertionError("a move that changes nothing");
+                        },
+                        save);
     }
 
     /** Checks the fixture's saves by items, as GitHub's store does, with these issues added. */
@@ -1706,6 +1708,9 @@ abstract class WorkRunSupport {
         /** Runs once when the lock is next taken, as another call's change right before it. */
         @Nullable Runnable onLock;
 
+        /** Thrown once as the lock is let go after a step that marked a save. */
+        @Nullable RuntimeException refuseEnd;
+
         @Nullable Board checkedBoard;
 
         /** Whether a write reused or lowered a generation already written. */
@@ -1862,7 +1867,13 @@ abstract class WorkRunSupport {
             }
             held = true;
             try {
-                return apply(action);
+                final T answered = apply(action);
+                final RuntimeException refused = refuseEnd;
+                if (refused != null && !marks.isEmpty()) {
+                    refuseEnd = null;
+                    throw refused;
+                }
+                return answered;
             } finally {
                 held = false;
             }
@@ -2091,6 +2102,14 @@ abstract class WorkRunSupport {
         /** The board reads asked for. */
         int boardReads;
 
+        /** Whether the store holds no board yet, as a tracker's store after a start. */
+        boolean holdsNone;
+
+        @Override
+        public boolean reloadsAlone() {
+            return true;
+        }
+
         /** What each read of the board does first, as a store that looks at its files then. */
         Runnable looks = () -> {};
 
@@ -2130,7 +2149,9 @@ abstract class WorkRunSupport {
 
         @Override
         public java.util.Optional<Revision> held() {
-            return dropped ? java.util.Optional.empty() : java.util.Optional.of(current.revision());
+            return dropped || holdsNone
+                    ? java.util.Optional.empty()
+                    : java.util.Optional.of(current.revision());
         }
 
         /** The whole reads asked for. */

@@ -19,14 +19,14 @@ public final class PlanNoteHolds implements Filter {
 
     private static final String PROJECTS = "/projects/";
 
-    private final Projects projects;
+    private final WorkProjects projects;
 
     /**
      * Makes the filter.
      *
      * @param projects the planned projects
      */
-    PlanNoteHolds(final Projects projects) {
+    PlanNoteHolds(final WorkProjects projects) {
         this.projects = projects;
     }
 

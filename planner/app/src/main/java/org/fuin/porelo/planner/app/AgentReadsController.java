@@ -47,7 +47,7 @@ public class AgentReadsController {
      *
      * @param projects the projects the planner plans
      */
-    public AgentReadsController(final Projects projects) {
+    public AgentReadsController(final BoardProjects projects) {
         this(projects, IssueTextSplit.INSTANCE);
     }
 
@@ -57,7 +57,7 @@ public class AgentReadsController {
      * @param projects the projects the planner plans
      * @param splitter splits an issue's text
      */
-    AgentReadsController(final Projects projects, final AgentReads.Splitter splitter) {
+    AgentReadsController(final BoardProjects projects, final AgentReads.Splitter splitter) {
         this(new BoardReads(projects, splitter));
     }
 

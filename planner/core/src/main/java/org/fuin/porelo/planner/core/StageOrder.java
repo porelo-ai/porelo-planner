@@ -94,7 +94,7 @@ public final class StageOrder {
         final List<WorkOrder.Given> given = new ArrayList<>();
         int all = 0;
         for (final String id : owned) {
-            WorkRefusal.unlessFree(board, id, "", to);
+            BoardHolds.unlessFree(board, id, "", to);
             final Issue issue = board.issue(id).orElseThrow();
             final String text =
                     result == StageResult.Kind.READINESS

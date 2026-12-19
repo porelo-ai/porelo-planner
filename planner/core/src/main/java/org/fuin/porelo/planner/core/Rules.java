@@ -26,7 +26,7 @@ public final class Rules {
      */
     public static List<String> openBlockers(final Dependencies dependencies, final String issue) {
         final Board board = dependencies.board();
-        return WorkProposal.openBlockers(board, issue(board, issue));
+        return Blockers.openBlockers(board, issue(board, issue));
     }
 
     /** Checks blocker eligibility, the limit and cycles against the live blocker graph. */

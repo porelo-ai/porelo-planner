@@ -219,7 +219,7 @@ public final class PlanReleases {
         final List<DraftCheck.Check> open =
                 DraftCheck.check(judged, board, host, store.keepsPlanMarks());
         if (!open.isEmpty()) {
-            throw WorkRefusal.draftNotReady(project, open);
+            throw DraftRefusals.draftNotReady(project, open);
         }
         final Plan plan = own.released(judged, board, () -> draft.release(seen, board, project));
         return new Released(plan, order(draft, plan, plan.scope().runs(), project));

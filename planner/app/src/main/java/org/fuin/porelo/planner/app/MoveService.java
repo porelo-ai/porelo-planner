@@ -54,7 +54,7 @@ public class MoveService {
     /** A preview's digest as the planner answers it. */
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -74,7 +74,7 @@ public class MoveService {
      * @param budget the time a batch of moves may spend before it starts no further move
      */
     public MoveService(
-            final Projects projects,
+            final BoardProjects projects,
             final ChangesRegistry changes,
             final CommandQueues queues,
             final BoardService.ItemProblems items,
@@ -95,14 +95,14 @@ public class MoveService {
      */
     public org.fuin.porelo.planner.app.answers.MovePreview previewMoves(
             final String name, final List<Moves.Move> moves) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         refuseReasons(given.store(), moves);
         final MovePreview preview;
         // On the board the person sees: the window's saves still to be written laid on it.
         final org.fuin.porelo.planner.core.LaidBoard laid =
                 PendingBoard.of(projects.held(name), WINDOW);
         try {
-            preview = given.work().preview(moves, laid);
+            preview = given.saves().batches().preview(moves, laid);
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
@@ -144,12 +144,13 @@ public class MoveService {
             final Basis basis,
             final @Nullable String digest,
             final boolean confirm) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         final Confirmed batch = confirmed(name, given, moves, basis, digest, confirm);
         final CommandQueue queue = queues.queue(name, given.store());
         try {
             final Queued queued =
-                    given.work()
+                    given.saves()
+                            .batches()
                             .moves(
                                     moves,
                                     batch.seen(),
@@ -198,7 +199,7 @@ public class MoveService {
 
     private Confirmed confirmed(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<Moves.Move> moves,
             final Basis basis,
             final @Nullable String digest,
@@ -216,7 +217,8 @@ public class MoveService {
             judged =
                     digest != null
                             ? digest
-                            : given.work()
+                            : given.saves()
+                                    .batches()
                                     .preview(moves, laid)
                                     .digest(given.repository(), given.branch(), laid);
         } catch (final UnsupportedOperationException e) {
@@ -236,12 +238,13 @@ public class MoveService {
      * @param batch the checked batch
      * @return the issues it moves
      */
-    Set<String> judged(final String name, final Projects.Given given, final Batch batch) {
+    Set<String> judged(final String name, final BoardProjects.Given given, final Batch batch) {
         final Confirmed confirmed =
                 confirmed(
                         name, given, batch.moves(), batch.seen(), batch.digest(), batch.confirm());
         try {
-            return given.work()
+            return given.saves()
+                    .batches()
                     .judged(
                             batch.moves(),
                             confirmed.seen(),
@@ -354,7 +357,7 @@ public class MoveService {
     public org.fuin.porelo.planner.app.answers.MovesQueued moveIssues(
             final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
         try {
-            final Projects.Given given = projects.given(name);
+            final BoardProjects.Given given = projects.given(name);
             final Map<Integer, Refusal> personOnly = new LinkedHashMap<>();
             final List<MoveIssues.Ask> allowed = new ArrayList<>();
             if (caller.principal() == null) {
@@ -410,7 +413,7 @@ public class MoveService {
      */
     private org.fuin.porelo.planner.app.answers.MovesQueued queuedIssues(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<MoveIssues.Ask> asks,
             final Caller caller) {
         final PlanningStore store = given.store();
@@ -604,7 +607,7 @@ public class MoveService {
      * wrote nothing names no save.
      */
     private org.fuin.porelo.planner.app.answers.MovesQueued stagedNow(
-            final String name, final Projects.Given given, final List<MoveIssues.Ask> asks) {
+            final String name, final BoardProjects.Given given, final List<MoveIssues.Ask> asks) {
         final SavedMoves saved = moveMany(name, given, asks, Map.of());
         final List<org.fuin.porelo.planner.app.answers.MoveQueued> answered =
                 saved.answer().results().stream().map(MoveService::queued).toList();
@@ -672,17 +675,17 @@ public class MoveService {
      */
     SavedMoves moveMany(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<MoveIssues.Ask> asks,
             final Map<String, List<String>> written) {
         return moveMany(name, given, asks, written, CallBudget.Started.NEVER);
     }
 
     /**
-     * Moves many issues as {@link #moveMany(String, Projects.Given, List, Map)} does within the
-     * call's time: the batch is judged as one, so the time is checked once, in the save's turn and
-     * before the first save; spent, nothing is written and every move is answered CallTimeSpent,
-     * otherwise the whole batch is saved as judged.
+     * Moves many issues as {@link #moveMany(String, BoardProjects.Given, List, Map)} does within
+     * the call's time: the batch is judged as one, so the time is checked once, in the save's turn
+     * and before the first save; spent, nothing is written and every move is answered
+     * CallTimeSpent, otherwise the whole batch is saved as judged.
      *
      * @param name the project's checked name
      * @param given the project's entry
@@ -693,7 +696,7 @@ public class MoveService {
      */
     private SavedMoves moveMany(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<MoveIssues.Ask> asks,
             final Map<String, List<String>> written,
             final CallBudget.Started started) {

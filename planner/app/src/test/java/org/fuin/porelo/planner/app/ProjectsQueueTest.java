@@ -660,13 +660,13 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Thread resumeAside(final WorkRun work) {
+        public Thread resumeAside(final org.fuin.porelo.planner.core.SaveOwners owners) {
             return Thread.ofPlatform()
                     .start(
                             () -> {
                                 try {
                                     begin.await(10, TimeUnit.SECONDS);
-                                    if (!queue.resumeAside(work)
+                                    if (!queue.resumeAside(owners)
                                             .join(java.time.Duration.ofSeconds(30))) {
                                         throw new IllegalStateException(
                                                 "the work set aside did not end within 30 s");
@@ -688,8 +688,11 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public HeldSaves held(final org.fuin.porelo.planner.core.RefusedEventResave runs) {
-            return queue.held(runs);
+        public HeldSaves held(
+                final java.util.function.Function<
+                                CommandOutbox, org.fuin.porelo.planner.core.OwnerResave>
+                        resave) {
+            return queue.held(resave);
         }
     }
 
@@ -1182,7 +1185,7 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Thread resumeAside(final WorkRun work) {
+        public Thread resumeAside(final org.fuin.porelo.planner.core.SaveOwners owners) {
             events.add("resume " + repository);
             final Projects given = current;
             resumedGiven = given != null && catchThrowable(() -> given.store("alpha")) == null;
@@ -1190,7 +1193,10 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public HeldSaves held(final org.fuin.porelo.planner.core.RefusedEventResave runs) {
+        public HeldSaves held(
+                final java.util.function.Function<
+                                CommandOutbox, org.fuin.porelo.planner.core.OwnerResave>
+                        resave) {
             return HeldSaves.NONE;
         }
 

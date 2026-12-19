@@ -431,7 +431,7 @@ public final class Plans {
                                         readingFrom(started.event(), ended.get())
                                                 .withRevision(revision);
                                 case PlanDrafts.DraftNotReady open ->
-                                        throw WorkRefusal.draftNotReady(project, open.checks());
+                                        throw DraftRefusals.draftNotReady(project, open.checks());
                                 case PlanDrafts.NotADraft none -> throw notADraft(project);
                                 case PlanDrafts.EmptyDraft empty ->
                                         throw WorkRefusal.draftEmpty(project);

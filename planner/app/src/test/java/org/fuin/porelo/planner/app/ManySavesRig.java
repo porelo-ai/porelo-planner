@@ -64,7 +64,8 @@ final class ManySavesRig implements AutoCloseable {
                                                 Problems.ITEMS,
                                                 budget)),
                                 new HeldSavesController(projects, changes, projects::held),
-                                new EventsController(changes, Duration.ofHours(1), new TaskHelds()))
+                                new EventsController(
+                                        projects, changes, Duration.ofHours(1), new TaskHelds()))
                         .setControllerAdvice(new Problems(projects))
                         .addFilters(holds, keys)
                         .build();

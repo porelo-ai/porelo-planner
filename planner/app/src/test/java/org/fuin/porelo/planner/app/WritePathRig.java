@@ -272,7 +272,8 @@ final class WritePathRig implements AutoCloseable {
                                                 Problems.ITEMS,
                                                 budget)),
                                 new HeldSavesController(projects, changes, projects::held),
-                                new EventsController(changes, Duration.ofHours(1), new TaskHelds()),
+                                new EventsController(
+                                        projects, changes, Duration.ofHours(1), new TaskHelds()),
                                 new AgentReadsController(projects),
                                 new TrackerQueryController(new BoardReads(projects)),
                                 new PlanQueryController(

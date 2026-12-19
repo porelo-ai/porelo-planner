@@ -63,7 +63,7 @@ public class BoardController {
 
     private final BoardService boardService;
 
-    private final WorkService work;
+    private final BoardItemReads reads;
 
     private PageReads pages = PageReads.plain();
 
@@ -79,7 +79,7 @@ public class BoardController {
      * @param projects the projects the planner plans
      * @param changes tells a followed project's windows of a save
      */
-    public BoardController(final Projects projects, final ChangesRegistry changes) {
+    public BoardController(final BoardProjects projects, final ChangesRegistry changes) {
         this(projects, changes, CommandQueues.DIRECT);
     }
 
@@ -91,22 +91,24 @@ public class BoardController {
      * @param queues gives each project's saves the queue that writes their commands
      */
     public BoardController(
-            final Projects projects, final ChangesRegistry changes, final CommandQueues queues) {
+            final BoardProjects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues) {
         this(
                 BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
-                new WorkService(projects, changes));
+                new BoardItemReads(projects));
     }
 
     /**
      * Makes the controller.
      *
      * @param boardService the board's write use cases
-     * @param work the board's reads
+     * @param reads the board's reads
      */
     @Autowired
-    public BoardController(final BoardService boardService, final WorkService work) {
+    public BoardController(final BoardService boardService, final BoardItemReads reads) {
         this.boardService = boardService;
-        this.work = work;
+        this.reads = reads;
     }
 
     /**
@@ -530,7 +532,7 @@ public class BoardController {
     @GetMapping("/projects/{project}/workflow")
     public org.fuin.porelo.planner.app.answers.Workflow workflow(
             @PathVariable("project") final String project) {
-        return work.workflow(name(project));
+        return reads.workflow(name(project));
     }
 
     /**
@@ -608,7 +610,7 @@ public class BoardController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final AgentReads.Filters filters = PageReads.filters(request, true, name);
-        final WorkService.Stories read = work.stories(name, filters);
+        final BoardItemReads.Stories read = reads.stories(name, filters);
         return pages.read(
                 read.board(),
                 name,
@@ -647,7 +649,7 @@ public class BoardController {
         } catch (final java.time.format.DateTimeParseException invalid) {
             throw invalidAfter(name);
         }
-        return work.finishedStories(name, after);
+        return reads.finishedStories(name, after);
     }
 
     /** Names the repair without echoing the caller's untrusted date. */
@@ -670,7 +672,7 @@ public class BoardController {
     public StoryReply story(
             @PathVariable("project") final String project, @PathVariable("story") final String id) {
         final String checked = storyId(project, id);
-        return work.story(name(project), checked);
+        return reads.story(name(project), checked);
     }
 
     /**
@@ -684,7 +686,7 @@ public class BoardController {
     public IssueList storyIssues(
             @PathVariable("project") final String project, @PathVariable("story") final String id) {
         final String checked = storyId(project, id);
-        return work.storyIssues(name(project), checked);
+        return reads.storyIssues(name(project), checked);
     }
 
     /**
@@ -706,7 +708,7 @@ public class BoardController {
                     "The story query parameter must be none.", Map.of("project", name));
         }
         final AgentReads.Filters filters = PageReads.filters(request, false, name);
-        final WorkService.Issues read = work.issues(name, filters);
+        final BoardItemReads.Issues read = reads.issues(name, filters);
         return pages.read(
                 read.board(),
                 name,
@@ -729,7 +731,7 @@ public class BoardController {
     public IssueReply issue(
             @PathVariable("project") final String project, @PathVariable("issue") final String id) {
         final String checked = checked(project, () -> Ids.issue(id), "issue");
-        return work.issue(name(project), checked);
+        return reads.issue(name(project), checked);
     }
 
     /**
@@ -746,7 +748,7 @@ public class BoardController {
         final String checked = checked(project, () -> Ids.issue(id), "item");
         final String name = name(project);
         boardService.refreshItem(name, checked);
-        return work.refreshed(name, checked);
+        return reads.refreshed(name, checked);
     }
 
     /**
@@ -757,11 +759,7 @@ public class BoardController {
      * @throws Refusal {@code InvalidName} for a name the planner does not take
      */
     static String name(final String project) {
-        try {
-            return Ids.name(project);
-        } catch (final IllegalArgumentException e) {
-            throw Refusal.invalidName("The project " + e.getMessage(), Map.of());
-        }
+        return ProjectName.checked(project);
     }
 
     static String storyId(final String project, final String id) {

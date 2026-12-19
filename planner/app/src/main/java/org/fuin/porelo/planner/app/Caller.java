@@ -1,7 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.TaskName;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -30,7 +30,7 @@ public record Caller(@Nullable String principal) {
     public Caller {
         if (principal != null) {
             // Checked as a group checks it, before it reaches a log line or the tracker.
-            CommandGroup.task(principal);
+            TaskName.checked(principal);
         }
     }
 

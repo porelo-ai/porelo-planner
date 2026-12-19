@@ -41,7 +41,7 @@ public class BoardService {
 
     private final IssueCreation creation;
 
-    private final Projects projects;
+    private final BoardProjects projects;
 
     private final ChangesRegistry changes;
 
@@ -63,7 +63,7 @@ public class BoardService {
             final MoveService moves,
             final CorrectionService corrections,
             final IssueCreation creation,
-            final Projects projects,
+            final BoardProjects projects,
             final ChangesRegistry changes,
             final CommandQueues queues) {
         this.edits = edits;
@@ -87,7 +87,7 @@ public class BoardService {
      * @return the service
      */
     public static BoardService of(
-            final Projects projects,
+            final BoardProjects projects,
             final ChangesRegistry changes,
             final CommandQueues queues,
             final ItemProblems items,
@@ -313,7 +313,7 @@ public class BoardService {
      * @return the saved board and versions
      */
     public Saved setFields(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String issue,
             final Basis seen,
@@ -344,7 +344,7 @@ public class BoardService {
      * @return the saved board and versions
      */
     public Saved setStoryIssues(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String story,
             final Basis seen,
@@ -379,7 +379,7 @@ public class BoardService {
      * @return the saved board and versions
      */
     public Saved setBlockedBy(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String issue,
             final Basis seen,
@@ -422,7 +422,7 @@ public class BoardService {
      * @return the saved board and versions
      */
     public Saved setText(
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final String project,
             final String id,
             final Basis seen,
@@ -510,7 +510,7 @@ public class BoardService {
      * @return the issues it moves
      */
     Set<String> judged(
-            final String name, final Projects.Given given, final MoveService.Batch batch) {
+            final String name, final BoardProjects.Given given, final MoveService.Batch batch) {
         return moves.judged(name, given, batch);
     }
 
@@ -614,7 +614,7 @@ public class BoardService {
      * @param item the issue's or story's checked id
      */
     public void refreshItem(final String name, final String item) {
-        final Projects.Given given = projects.given(name);
+        final BoardProjects.Given given = projects.given(name);
         try {
             given.store().refreshItem(item);
         } catch (final UnsupportedOperationException e) {
@@ -665,7 +665,7 @@ public class BoardService {
      */
     SavedMoves moveMany(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final List<MoveIssues.Ask> asks,
             final Map<String, List<String>> written) {
         return moves.moveMany(name, given, asks, written);
@@ -698,7 +698,7 @@ public class BoardService {
      */
     AddedIssue addIssue(
             final String name,
-            final Projects.Given given,
+            final BoardProjects.Given given,
             final TrackerRequests.IssueRequest body,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,

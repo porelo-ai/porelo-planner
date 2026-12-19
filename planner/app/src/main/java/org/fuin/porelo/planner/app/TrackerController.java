@@ -44,7 +44,7 @@ public class TrackerController {
      * @param projects the projects the planner plans
      * @param directories the directories the person chose, by project
      */
-    public TrackerController(final Projects projects, final ItemsDirectories directories) {
+    public TrackerController(final BoardProjects projects, final ItemsDirectories directories) {
         this(new TrackerService(projects, directories));
     }
 

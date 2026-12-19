@@ -70,6 +70,65 @@ final class RunSaves {
         this.queue = queue;
     }
 
+    /**
+     * The places taken by the saves this thread marks in a step of the record; none outside one.
+     */
+    private final ThreadLocal<java.util.@Nullable List<CommandQueue.Placed>> places =
+            new ThreadLocal<>();
+
+    /**
+     * Runs a step of the record that may mark a save, to be landed once the lock is let go. A step
+     * that fails after the mark lands nothing, so its saves give up their places, which would else
+     * hold every later save of their items. A store that holds no board yet reads it first, so that
+     * nobody waits for the tracker with the record locked.
+     *
+     * @param action the step
+     * @param <T> what it answers
+     * @return what it answered
+     */
+    <T extends @Nullable Object> T locked(final WorkRun.Action<T> action) {
+        if (places.get() != null) {
+            return record.locked(action);
+        }
+        boardBefore();
+        final List<CommandQueue.Placed> taken = new ArrayList<>();
+        places.set(taken);
+        boolean ended = false;
+        try {
+            final T answered = record.locked(action);
+            ended = true;
+            return answered;
+        } finally {
+            places.remove();
+            if (!ended) {
+                taken.forEach(CommandQueue.Placed::close);
+            }
+        }
+    }
+
+    /** Has a store that holds no board read it. */
+    private void boardBefore() {
+        if (!store.reloadsAlone() || store.held().isPresent()) {
+            return;
+        }
+        try {
+            store.board();
+        } catch (final RuntimeException unread) {
+            // A step that needs the board refuses with this itself; one that does not, such as a
+            // resent report's, is answered without it.
+        }
+    }
+
+    /** Takes a save's place among the saves, given up when the step that marks it fails. */
+    CommandQueue.Placed place(final CommandGroup group) {
+        final CommandQueue.Placed place = queue.place(group);
+        final List<CommandQueue.Placed> taken = places.get();
+        if (taken != null) {
+            taken.add(place);
+        }
+        return place;
+    }
+
     /** The runs with tasks at work over what a batch of moves touches. */
     List<RunOverMoves> over(final List<Moves.Move> moves, final LaidBoard laid) {
         return RunGuards.over(snapshot(), laid.apply(store.board()), moves);
@@ -157,7 +216,7 @@ final class RunSaves {
         @Nullable String waited = null;
         while (true) {
             final ReportIntake.Step step =
-                    record.locked(session -> parts.places.landedStep(session, task, report));
+                    locked(session -> parts.places.landedStep(session, task, report));
             if (step instanceof ReportIntake.Answered answered) {
                 return answered.answer();
             }
@@ -861,7 +920,7 @@ final class RunSaves {
         draft.pending = pending;
         final Run marked = draft.freeze();
         preflight(session, replace(snapshot, marked), planned, issue);
-        final CommandQueue.Placed place = queue.place(group);
+        final CommandQueue.Placed place = place(group);
         final Mark mark =
                 markedIn(place, () -> record.mark(group.id(), now -> replace(now, marked)));
         draft.pending = null;

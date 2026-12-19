@@ -6,9 +6,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.core.Blockers;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryState;
-import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
@@ -97,15 +97,15 @@ final class Lookup {
     /** The issue's open blockers by the code's rule. */
     List<String> openBlockers(final Issue issue) {
         if (done == null) {
-            done = WorkProposal.doneStates(board);
+            done = Blockers.doneStates(board);
         }
-        return WorkProposal.openBlockers(issue, issues()::get, done);
+        return Blockers.openBlockers(issue, issues()::get, done);
     }
 
     /** Whether a blocker the board holds is done by the code's rule. */
     boolean blockerDone(final Issue blocker) {
         if (done == null) {
-            done = WorkProposal.doneStates(board);
+            done = Blockers.doneStates(board);
         }
         return done.contains(blocker.state());
     }

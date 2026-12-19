@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
@@ -30,17 +29,11 @@ final class ReadingChoices {
 
     private final PlanningStore store;
     private final ProjectRules rules;
-    private final Record record;
     private final RunSaves saves;
 
-    ReadingChoices(
-            final PlanningStore store,
-            final ProjectRules rules,
-            final Record record,
-            final RunSaves saves) {
+    ReadingChoices(final PlanningStore store, final ProjectRules rules, final RunSaves saves) {
         this.store = store;
         this.rules = rules;
-        this.record = record;
         this.saves = saves;
     }
 
@@ -72,7 +65,7 @@ final class ReadingChoices {
             throw WorkRefusal.invalidSettings();
         }
         final Chosen chosen =
-                record.locked(
+                saves.locked(
                         session -> {
                             final Snapshot snapshot = saves.read(session);
                             RunGuards.refuseInFlight(
@@ -81,8 +74,8 @@ final class ReadingChoices {
                                     NoStoryRuns.with(store.board(), snapshot.runs().values());
                             final Work work = rules.current();
                             final Story found = WorkProposal.story(board, story);
-                            WorkRefusal.unlessFree(board, story, found.state(), "");
-                            WorkRefusal.unlessFree(board, issueId, "", "");
+                            BoardHolds.unlessFree(board, story, found.state(), "");
+                            BoardHolds.unlessFree(board, issueId, "", "");
                             final Issue issue =
                                     board.issue(issueId)
                                             .orElseThrow(
