@@ -758,8 +758,8 @@ class ManySavesAtOnceTest {
     private void besideOthers(final ManySavesRig rig, final Random random) throws Exception {
         final List<String> changed = issuesOf(rig, 60).subList(0, 4);
         final String large = sizes(changed);
-        // One of each kind, each on an issue or a story of its own. The worker writes one queued
-        // save after another, so there is one move.
+        // One of each kind, each on an issue or a story of its own, and two more moves, since moves
+        // are queued and have to go on beside each other too.
         final List<Save> saves = new ArrayList<>();
         for (final Kind kind : Kind.values()) {
             if (kind != Kind.STAGES) {
@@ -781,7 +781,14 @@ class ManySavesAtOnceTest {
                 saves.add(new Save(kind.ordinal(), kind, item, value, Fate.READ));
             }
         }
+        for (int more = 0; more < 2; more++) {
+            final int number = Kind.values().length + more;
+            final String story = StandInBoard.story(FIRST_STORY + number);
+            final String item = rig.tracker.childrenOf(story).getFirst();
+            saves.add(new Save(number, Kind.STATE, item, "Analyzed", Fate.READ));
+        }
         Collections.shuffle(saves, random);
+        int moves = 0;
         final String result = resultOffered(rig);
         final List<String> resultIssues = issuesOf(rig, RESULT_STORY);
         final List<Caller> callers = new ArrayList<>();
@@ -797,13 +804,22 @@ class ManySavesAtOnceTest {
                                                 .as("how %s ended", save)
                                                 .isEqualTo(End.STANDS));
                 callers.add(caller);
-                // A queued move waits with the planner's worker, after its call was answered.
+                if (save.kind() == Kind.STATE) {
+                    moves++;
+                }
+                final int queued = moves;
+                // A queued move waits on a thread of its own, after its call was answered.
                 awaited(
                         save + " waits for the turn under way and for nothing else",
                         () ->
                                 caller.ended()
                                         || (save.kind() == Kind.STATE
-                                                ? workers().anyMatch(StandingSave::waitsForTheBoard)
+                                                ? queuedSaves()
+                                                                .filter(
+                                                                        StandingSave
+                                                                                ::waitsForTheBoard)
+                                                                .count()
+                                                        == queued
                                                 : StandingSave.waitsForTheBoard(caller.thread)));
                 assertThat(caller.ended()).as("whether %s ended beside a turn", save).isFalse();
             }
@@ -877,9 +893,10 @@ class ManySavesAtOnceTest {
         return body.toString();
     }
 
-    private static Stream<Thread> workers() {
+    /** The threads that write the queued saves. */
+    private static Stream<Thread> queuedSaves() {
         return Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().equals("planner-command-worker"));
+                .filter(thread -> thread.getName().startsWith(CommandRunner.SAVE_THREAD));
     }
 
     // ---- callers and waits ----

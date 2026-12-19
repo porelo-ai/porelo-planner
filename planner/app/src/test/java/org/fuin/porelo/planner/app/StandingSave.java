@@ -12,14 +12,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * One save stopped on its way to the tracker, and what another call does beside it. A call that
  * waits is seen at what its own thread waits for, never by time, and a queued save at what the
- * project's worker waits for. The limits here only end a broken test.
+ * thread that writes it waits for. The limits here only end a broken test.
  */
 final class StandingSave implements AutoCloseable {
 
     static final String GOES_ON = "goes on";
     static final String RECORD = "waits for the work record";
     static final String SAVE = "waits for the save in flight";
-    static final String WORKER = "waits for the worker's save";
     static final String CALL = "waits for the board's call under way";
 
     /** What a save waits for that comes after another of its names. */
@@ -43,7 +42,6 @@ final class StandingSave implements AutoCloseable {
     private final CountDownLatch reached = new CountDownLatch(1);
     private final CountDownLatch released = new CountDownLatch(1);
     private final CompletableFuture<Void> ended = new CompletableFuture<>();
-    private volatile @Nullable Thread holder;
     private volatile String method = "";
 
     /**
@@ -88,7 +86,6 @@ final class StandingSave implements AutoCloseable {
     }
 
     private void stand() {
-        holder = Thread.currentThread();
         reached.countDown();
         try {
             if (!released.await(LIMIT_SECONDS, TimeUnit.SECONDS)) {
@@ -96,8 +93,6 @@ final class StandingSave implements AutoCloseable {
             }
         } catch (final InterruptedException e) {
             throw new AssertionError(e);
-        } finally {
-            holder = null;
         }
     }
 
@@ -131,7 +126,7 @@ final class StandingSave implements AutoCloseable {
         final CompletableFuture<Void> done = new CompletableFuture<>();
         final Thread thread = started(call, done);
         thread.start();
-        final String seen = seen(rig, thread, done, this);
+        final String seen = seen(rig, thread, done);
         if (!seen.equals(GOES_ON)) {
             close();
         }
@@ -151,14 +146,10 @@ final class StandingSave implements AutoCloseable {
      * @param rig the rig
      * @param thread the thread the call runs on
      * @param done completed at the call's end
-     * @param standing the save held beside it, or null for none
      * @return what it does
      */
     static String seen(
-            final WritePathRig rig,
-            final Thread thread,
-            final CompletableFuture<Void> done,
-            final @Nullable StandingSave standing)
+            final WritePathRig rig, final Thread thread, final CompletableFuture<Void> done)
             throws Exception {
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(EACH_SECONDS);
         while (true) {
@@ -167,11 +158,22 @@ final class StandingSave implements AutoCloseable {
             }
             Thread writes = thread;
             if (inside(thread, ".WritePathRig", "ended")) {
-                // The call was answered; its save is the worker's.
-                writes = rig.worker();
-                if (standing != null && writes.equals(standing.holder)) {
-                    return WORKER;
+                // The call was answered; its save has a thread of its own once its turn came. Asked
+                // in this order: while the worker sleeps the save has its thread, waits for its
+                // turn or was written, which left it saved.
+                final boolean asleep = inside(rig.worker(), ".CommandRunner", "claimed");
+                final Thread saving = rig.saving();
+                if (saving == null) {
+                    if (asleep && rig.queuedStill()) {
+                        return TURN;
+                    }
+                    if (System.nanoTime() > end) {
+                        throw new AssertionError("The queued save neither ended nor waits");
+                    }
+                    Thread.sleep(1);
+                    continue;
                 }
+                writes = saving;
             }
             final String waits = at(rig, writes);
             if (waits != null) {
@@ -196,12 +198,7 @@ final class StandingSave implements AutoCloseable {
         if (inside(thread, ".WorkRecord$", "awaitEnded")) {
             return SAVE;
         }
-        if (waitsForItsTurn(thread)) {
-            return TURN;
-        }
-        // The worker sleeps beside a group in its queue only while the group may not start. It is
-        // asked in this order: one that wrote the group and sleeps again left it saved.
-        return inside(thread, ".CommandRunner", "work") && rig.queuedStill() ? TURN : null;
+        return waitsForItsTurn(thread) ? TURN : null;
     }
 
     /** Whether a thread waits for the one turn of the board that is under way. */

@@ -349,10 +349,14 @@ look, while what the person asks for, a reload or a start, is asked at once.
 A person's batch of moves and an agent's are taken into the project's queue as soon as their names, rules, preview
 digest and confirmations are judged against the board as it stands, and answered as queued; nothing waits for the
 tracker. The queue is the project's outbox, and one worker per project, started with the project and ended with its
-retire, writes its groups one after another in the order taken, whether a window is open or not; a restart resumes
-them from the outbox. A confirmed batch stops the runs at work over what it moves before it is queued, so the window
-learns them in the answer. Each save is judged by the tracker on the versions its caller saw, or, for an item an
-earlier pending save of the same window writes, on the version that save left as the board held it after its write,
+retire, has each group run on a thread of its own, a few at a time, whether a window is open or not. A group waits for
+every earlier save that writes what it writes or reads, and for an earlier one of the same window that writes an item
+it was judged on; so a move the tracker does not answer holds up only those that touch the same, while the tracker
+still writes one save of a board at a time. A save put back after a failed try or a rate limit keeps every later one
+of its window behind it until it ended. A restart resumes them from the outbox. A confirmed batch stops the runs at
+work over what it moves before it is queued, so the window learns them in the answer. Each save is judged by the
+tracker on the versions its caller saw, or, for an item an earlier pending save of the same window writes, on the
+version that save left as the board held it after its write,
 so a person's own moves never refuse one another while a change by anyone else is still refused; a version that may
 carry another writer's change is no ground for this. The board carries the saves not yet ended as `pendingSaves`; one
 written leaves them, and one refused or held moves to `heldSaves`. The outbox keeps the newest 1000 groups written

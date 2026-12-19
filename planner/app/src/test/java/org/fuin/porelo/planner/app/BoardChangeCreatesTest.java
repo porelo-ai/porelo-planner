@@ -315,7 +315,7 @@ class BoardChangeCreatesTest {
             rig.call("POST", "/states", List.of(), WritePaths.moves(List.of(blocker)));
             final Thread call = StandingSave.started(() -> results[0] = applied(body), done);
             call.start();
-            assertThat(StandingSave.seen(rig, call, done, null))
+            assertThat(StandingSave.seen(rig, call, done))
                     .as("the link waits for the blocker's save")
                     .isEqualTo(StandingSave.TURN);
         } finally {

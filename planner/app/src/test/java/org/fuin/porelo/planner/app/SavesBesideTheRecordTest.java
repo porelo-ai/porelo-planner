@@ -298,7 +298,7 @@ class SavesBesideTheRecordTest {
                                     () -> rig.call("PUT", "/fields", List.of(), body), edited);
                     edit.start();
                     try {
-                        seen.set(StandingSave.seen(rig, edit, edited, null));
+                        seen.set(StandingSave.seen(rig, edit, edited));
                     } catch (final Exception e) {
                         throw new IllegalStateException(e);
                     }

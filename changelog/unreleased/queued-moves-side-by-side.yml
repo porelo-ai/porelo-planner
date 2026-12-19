@@ -1,0 +1,2 @@
+title: Queued moves of different stories and issues are judged and saved beside each other, so one the tracker is slow to answer no longer holds up the others.
+type: fixed

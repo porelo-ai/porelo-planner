@@ -244,7 +244,12 @@ final class WritePathRig implements AutoCloseable {
                         submitting(
                                 new RunnerQueues(clock, LimitFactors.DEFAULT, this::later)
                                         .timedBy(clock::nanos)
-                                        .takingTurns(turns.writeLock())));
+                                        .takingTurns(
+                                                // Beside each other, the queued saves too; only
+                                                // a test that holds the worker keeps them out.
+                                                sideBySide
+                                                        ? turns.readLock()
+                                                        : turns.writeLock())));
         changes =
                 new ChangesRegistry(
                         projects,
@@ -486,7 +491,16 @@ final class WritePathRig implements AutoCloseable {
         board();
     }
 
-    /** The thread that writes this project's queued saves, once it started. */
+    /** The thread that writes the queued save a call waits for in {@link #ended}, or null. */
+    @Nullable Thread saving() {
+        final String name = CommandRunner.SAVE_THREAD + waitedFor;
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> thread.getName().equals(name))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** The thread that hands out this project's queued saves, once it started. */
     Thread worker() throws InterruptedException {
         final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (true) {
@@ -514,12 +528,12 @@ final class WritePathRig implements AutoCloseable {
 
     /** Keeps the worker from beginning a queued save, which waits in the queue, until released. */
     void holdWorker() {
-        turns.readLock().lock();
+        (sideBySide ? turns.writeLock() : turns.readLock()).lock();
     }
 
     /** Lets the worker begin; called by the thread that held it. */
     void releaseWorker() {
-        turns.readLock().unlock();
+        (sideBySide ? turns.writeLock() : turns.readLock()).unlock();
     }
 
     // ---- the calls ----

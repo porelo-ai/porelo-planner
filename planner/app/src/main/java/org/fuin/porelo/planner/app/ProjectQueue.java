@@ -57,7 +57,7 @@ interface ProjectQueue extends CommandQueue {
 
     /**
      * Takes a group into the outbox and hands it to the project's worker, which writes it after
-     * every group queued before it; nothing of it is sent on the caller's thread.
+     * every earlier save of what it touches; nothing of it is sent on the caller's thread.
      *
      * @param group the group
      * @return null: the group waits its turn
@@ -71,7 +71,8 @@ interface ProjectQueue extends CommandQueue {
      * are written before it. One that cannot run now is logged and tried again by the worker.
      *
      * <p>Once they ran, it starts the project's worker on a thread of its own and ends: the worker
-     * runs each group {@link #queue} takes, in the order taken, the same way, until {@link #drain}.
+     * runs each group {@link #queue} takes, the same way, those of different items at once, until
+     * {@link #drain}.
      *
      * @param owners settle the runs and results whose saves waited
      * @return the thread that runs the groups left waiting, which ends once they ran

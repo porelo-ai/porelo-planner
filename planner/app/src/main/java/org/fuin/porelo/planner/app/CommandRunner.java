@@ -64,6 +64,19 @@ final class CommandRunner implements CommandQueue {
     /** How often the pause before a group's next try doubles: to about a minute. */
     private static final int MOST_DOUBLINGS = 6;
 
+    /**
+     * How many queued saves are under way at once. The tracker writes one save of a board at a
+     * time, so one is written while the next are judged and wait for the board's turn; more would
+     * only wait there, and a stop waits for each of them.
+     */
+    static final int MOST_AT_ONCE = 4;
+
+    /** How the thread of a queued group is named, before the group's id. */
+    static final String SAVE_THREAD = "planner-command-save ";
+
+    /** Opens the names a window's saves are put in order by; no issue's id holds a colon. */
+    private static final String WINDOW = "window:";
+
     private static final Logger LOG = LoggerFactory.getLogger(CommandRunner.class);
 
     private final CommandOutbox outbox;
@@ -102,15 +115,16 @@ final class CommandRunner implements CommandQueue {
     /** The groups queued for the project's worker, in the order taken; guarded by the gate. */
     private final java.util.ArrayDeque<String> queued = new java.util.ArrayDeque<>();
 
-    /** The queued group the worker runs now, or null; guarded by {@code gate}. */
-    private @Nullable String working;
+    /** One thread's claim on a queued group, told from a later claim on it by its identity. */
+    private static final class Claim {
+        /** The group's items, once its thread read them; guarded by {@code gate}. */
+        private List<String> items = List.of();
+    }
 
-    /**
-     * The items of the group the worker runs now; set once it is taken, guarded by {@code gate}.
-     */
-    private List<String> workingItems = List.of();
+    /** The queued groups under way, each claimed for one thread; guarded by {@code gate}. */
+    private final Map<String, Claim> working = new HashMap<>();
 
-    /** Told when the worker's group is marked begun, so its windows see it saving. */
+    /** Told when a queued group is marked begun, so its windows see it saving. */
     private volatile Runnable begun = () -> {};
 
     /** Told each group the worker or a resume tried, once no thread runs it any more. */
@@ -246,7 +260,7 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Takes a group into the outbox, every command waiting, and hands it to the project's worker,
-     * which runs it after every group queued before it; nothing of it is sent here.
+     * which runs it after every earlier save of what it touches; nothing of it is sent here.
      *
      * @param group the group
      * @throws StoreException.Busy while the runner drains; nothing is queued
@@ -323,117 +337,209 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * The project's worker: runs the groups handed to it one after another, each the first whose
-     * turn it is, as a resumed group runs, taken first, until the runner drains. A group whose end
-     * is refused or held is kept for the owner account as any run's is; a group another thread
-     * runs, as a resend, is passed over; a group that could not run keeps its place and is tried
-     * again, and only groups that touch nothing of it run before.
+     * The project's worker: has each group handed to it run once its turn came, as a resumed group
+     * runs, until the runner drains; those whose turn it is run beside each other, each on a thread
+     * of its own, at most {@link #MOST_AT_ONCE}. A group whose end is refused or held is kept for
+     * the owner account as any run's is; a group another thread runs, as a resend, is passed over;
+     * a group that could not run keeps its place and is tried again, and only groups that touch
+     * nothing of it run before. It ends once the groups under way ended.
      *
-     * @param written run after each group that had its turn, whatever became of it
+     * @param written run after each group that had its turn, whatever became of it; by several
+     *     threads at once
      */
     void work(final Runnable written) {
-        while (true) {
-            final String next;
-            synchronized (gate) {
-                @Nullable String found = null;
-                while (!stopping && (found = startable()) == null) {
-                    try {
-                        TimeUnit.NANOSECONDS.timedWait(gate, untilRetry());
-                    } catch (final InterruptedException stopped) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    }
-                }
-                if (stopping || found == null) {
+        try {
+            while (true) {
+                final String next = claimed();
+                if (next == null) {
                     return;
                 }
-                next = found;
-                working = next;
-                workingItems = List.of();
+                try {
+                    starter.accept(
+                            Thread.ofPlatform()
+                                    .name(SAVE_THREAD + LogText.of(next))
+                                    .daemon(true)
+                                    .unstarted(() -> claimedRun(next, written)));
+                } catch (final RuntimeException | Error none) {
+                    // The system gives no thread now: the group keeps its place and is tried again
+                    // after a pause. Nothing of it was tried, so its window goes on meanwhile.
+                    try {
+                        LOG.warn(
+                                "Group {} has no thread to run on now: {}",
+                                LogText.of(next),
+                                cause(none));
+                        again(next, true, false);
+                    } finally {
+                        unclaimed(next, claim(next));
+                        leave();
+                    }
+                }
             }
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Waits for the next group that may run and claims it, so no other thread picks it.
+     *
+     * @return the group, counted as under way; null once the runner stops and none is under way
+     */
+    private @Nullable String claimed() throws InterruptedException {
+        synchronized (gate) {
+            while (true) {
+                final @Nullable String next = stopping ? null : startable();
+                if (next != null) {
+                    working.put(next, new Claim());
+                    // Counted as it is claimed, so a stop that comes now waits for its thread.
+                    active++;
+                    return next;
+                }
+                if (stopping && working.isEmpty()) {
+                    return null;
+                }
+                TimeUnit.NANOSECONDS.timedWait(gate, untilRetry());
+            }
+        }
+    }
+
+    private Claim claim(final String group) {
+        synchronized (gate) {
+            return Objects.requireNonNull(working.get(group));
+        }
+    }
+
+    /** Gives a claim back; a second time changes nothing, nor does it touch a later claim. */
+    private void unclaimed(final String group, final Claim claim) {
+        synchronized (gate) {
+            if (working.remove(group, claim)) {
+                gate.notifyAll();
+            }
+        }
+    }
+
+    /** Runs a claimed group on the caller's thread and gives its claim back, whatever it met. */
+    private void claimedRun(final String group, final Runnable written) {
+        final Claim claim = claim(group);
+        try {
             final List<String> items = new ArrayList<>();
             try {
-                outbox.told(next).forEach(told -> items.add(told.target()));
+                outbox.told(group).forEach(told -> items.add(told.target()));
             } catch (final RuntimeException gone) {
                 // Dropped or ended meanwhile: its run below finds it so.
             }
             synchronized (gate) {
-                if (next.equals(working)) {
-                    workingItems = items.stream().distinct().toList();
-                }
-            }
-            try {
-                enter();
-            } catch (final StoreException.Busy drained) {
-                return;
+                claim.items = items.stream().distinct().toList();
             }
             final java.util.concurrent.locks.@Nullable Lock alone = turn;
-            if (alone != null) {
-                alone.lock();
+            if (alone == null) {
+                timedRun(group, claim, written);
+                return;
             }
-            // The worker's write is no call's, so it has a line of its own, timed as a call's is.
-            final org.fuin.porelo.planner.store.CallPhases phases =
-                    org.fuin.porelo.planner.store.CallPhases.open(nanos);
-            boolean stopped = false;
+            alone.lock();
             try {
-                if (!aside(List.of(next), written, true)) {
-                    stopped = true;
-                    return;
+                timedRun(group, claim, written);
+            } finally {
+                alone.unlock();
+            }
+        } finally {
+            unclaimed(group, claim);
+            leave();
+        }
+    }
+
+    /** Runs a claimed group and writes its line; it leaves the queue unless it is tried again. */
+    private void timedRun(final String group, final Claim claim, final Runnable written) {
+        // The write is no call's, so it has a line of its own, timed as a call's is.
+        final org.fuin.porelo.planner.store.CallPhases phases =
+                org.fuin.porelo.planner.store.CallPhases.open(nanos);
+        boolean stopped = false;
+        boolean ended = false;
+        try {
+            stopped = !aside(List.of(group), written, true);
+            ended = true;
+        } finally {
+            final String spent = phases.end();
+            try {
+                // An Error before it was taken: it keeps its place and is tried again, as one that
+                // met an Error later was put back already.
+                final boolean back;
+                synchronized (gate) {
+                    back = retries.containsKey(group);
+                }
+                if (!ended && !back && order.holds(group) && !unsettled(group)) {
+                    again(group, true);
                 }
             } finally {
-                final String spent = phases.end();
                 final boolean waits;
                 synchronized (gate) {
-                    waits = stopped || retries.containsKey(next);
+                    waits = stopped || retries.containsKey(group);
                     if (!waits) {
-                        queued.remove(next);
+                        queued.remove(group);
                     }
-                    working = null;
-                    workingItems = List.of();
+                    unclaimed(group, claim);
                 }
                 if (!waits) {
                     LOG.info(
                             "Wrote queued group {} of project {}: {}",
-                            LogText.of(next),
+                            LogText.of(group),
                             LogText.of(outbox.project()),
                             spent);
                 }
-                if (alone != null) {
-                    alone.unlock();
-                }
-                leave();
             }
         }
     }
 
     /**
-     * The items of a group while the worker writes it, kept written or not yet.
+     * The items of a queued group while it is written, kept written or not yet.
      *
      * @param group the group's id
-     * @return its items, or empty when the worker does not run it now
+     * @return its items, or empty when no thread of the worker runs it now
      */
     java.util.Optional<List<String>> working(final String group) {
         synchronized (gate) {
-            return group.equals(working)
-                    ? java.util.Optional.of(workingItems)
-                    : java.util.Optional.empty();
+            return java.util.Optional.ofNullable(working.get(group)).map(claim -> claim.items);
         }
     }
 
     /**
-     * A turn the worker takes for each group it runs, from before its line is opened until the
-     * group left the queue; none in the planner. Whoever shares the clock the lines are timed by
-     * and must not run beside a group's write takes it too.
+     * A turn each queued group's thread takes, from before its line is opened until the group left
+     * the queue; none in the planner. Whoever shares the clock the lines are timed by and must not
+     * run beside a group's write takes it too.
      */
     private volatile java.util.concurrent.locks.@Nullable Lock turn;
 
     /**
-     * Has the worker take the turn given for each group it runs.
+     * Has the thread of each queued group take the turn given.
      *
      * @param taken the turn
      */
     void takesTurns(final java.util.concurrent.locks.Lock taken) {
         turn = taken;
+    }
+
+    /** Told each group of the worker or a resume whose turn began, before its run. */
+    private volatile java.util.function.Consumer<String> began = group -> {};
+
+    /**
+     * Tells each group of the worker or a resume whose turn began, before its run.
+     *
+     * @param told takes the group's id
+     */
+    void onTurn(final java.util.function.Consumer<String> told) {
+        began = told;
+    }
+
+    /** Starts the thread of each queued group. */
+    private volatile java.util.function.Consumer<Thread> starter = Thread::start;
+
+    /**
+     * Has the thread of each queued group started by the one given.
+     *
+     * @param starts starts the thread, or throws when the system gives none
+     */
+    void startsBy(final java.util.function.Consumer<Thread> starts) {
+        starter = starts;
     }
 
     /** The clock each line of a group the worker wrote is timed by. */
@@ -449,7 +555,7 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * Has the given tell run each time the worker marks the group it runs begun.
+     * Has the given tell run each time a queued group is marked begun.
      *
      * @param told what tells the windows
      */
@@ -471,7 +577,7 @@ final class CommandRunner implements CommandQueue {
     private void tellBegun(final String group) {
         final boolean worked;
         synchronized (gate) {
-            worked = group.equals(working);
+            worked = working.containsKey(group);
         }
         if (!worked) {
             return;
@@ -559,7 +665,14 @@ final class CommandRunner implements CommandQueue {
                 }
                 // One group's failure never keeps the next from its run.
                 LOG.warn("Group {} could not be run now: {}", LogText.of(group), cause(failed));
-                again(group, true);
+                failed(group);
+            } catch (final Error failed) {
+                // Nothing of it was sent: it keeps its place, so a later save of its items is not
+                // written before it, and the worker tries it again. One cut in its write does not.
+                if (order.holds(group) && !unsettled(group)) {
+                    failed(group);
+                }
+                throw failed;
             } finally {
                 hand(group);
                 tried.accept(group);
@@ -571,8 +684,8 @@ final class CommandRunner implements CommandQueue {
     /**
      * Runs one group taken for the resume if its turn came. For a group queued for the worker, an
      * {@link Error} the store's call threw goes on once the group is left begun on disk, as it went
-     * on to the caller when the caller wrote it: the worker dies as a planner that dies, and the
-     * next open settles the group against what the tracker holds.
+     * on to the caller when the caller wrote it: the group's thread dies of it and no other, and
+     * the next open settles the group against what the tracker holds.
      */
     private Resumed resumed(final String group, final Runnable written, final boolean queuedWork) {
         if (outbox.resultCutOff(group)) {
@@ -585,6 +698,7 @@ final class CommandRunner implements CommandQueue {
         if (!turn(group)) {
             return Resumed.WAITS;
         }
+        began.accept(group);
         final CommandOutcome outcome = inTurn(group, false, true, true);
         if (queuedWork
                 && outcome instanceof CommandOutcome.Refused refused
@@ -674,7 +788,7 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * Begins no other group, and waits for nothing: the worker ends after the group it runs, each
+     * Begins no other group, and waits for nothing: the worker ends after the groups it runs, each
      * group whose turn has not come stays waiting in the outbox for the next open, and a save on
      * the call that waits for its turn is told it was not sent. A running save still sends its
      * groups. A second call changes nothing, so no thread is woken twice.
@@ -1059,7 +1173,7 @@ final class CommandRunner implements CommandQueue {
      */
     void left(final String group) {
         synchronized (gate) {
-            order.finished(group);
+            finished(group);
             retries.remove(group);
             gate.notifyAll();
         }
@@ -1084,9 +1198,15 @@ final class CommandRunner implements CommandQueue {
     private void admitted(final String group) {
         if (!order.holds(group)) {
             final SaveOrder.Names names = toSend(group);
+            final String window = outbox.window(group);
+            // The tracker's wait began before a restart: it was put back then.
+            final boolean waits = outbox.waitsUntil(group).isPresent();
             synchronized (gate) {
                 if (!order.holds(group)) {
                     order.admitKept(group, names);
+                    if (waits) {
+                        putsBack(group, window);
+                    }
                 }
             }
         }
@@ -1094,7 +1214,9 @@ final class CommandRunner implements CommandQueue {
 
     /** What a group touches on the board as it stands; what it still has to write alone. */
     private SaveOrder.Names names(final String group) {
-        return names(outbox.left(group, true), outbox.left(group, false), outbox.window(group));
+        return putBack(
+                group,
+                names(outbox.left(group, true), outbox.left(group, false), outbox.window(group)));
     }
 
     /**
@@ -1102,15 +1224,82 @@ final class CommandRunner implements CommandQueue {
      * of it refused or held is the person's, and a later save of its item never waits for one.
      */
     private SaveOrder.Names toSend(final String group) {
-        return names(
-                outbox.leftToSend(group, true),
-                outbox.leftToSend(group, false),
-                outbox.window(group));
+        return putBack(
+                group,
+                names(
+                        outbox.leftToSend(group, true),
+                        outbox.leftToSend(group, false),
+                        outbox.window(group)));
     }
 
     /**
-     * What commands touch, and the window that sent them: its saves stay in the order it sent them,
-     * since each may rest on the one before.
+     * The groups of a window whose try failed and that keep their place: every later save of the
+     * window waits behind one until it ended, whatever it touches. Guarded by the gate.
+     */
+    private final Set<String> putBack = new HashSet<>();
+
+    /**
+     * The groups an Error cut in their write, whose end nobody knows: each stays in the order as
+     * running, so nothing that touches its items is sent before the next open settles it. Guarded
+     * by the gate.
+     */
+    private final Set<String> unsettled = new HashSet<>();
+
+    private boolean unsettled(final String group) {
+        synchronized (gate) {
+            return unsettled.contains(group);
+        }
+    }
+
+    /**
+     * Refuses a save whose caller waits for it behind a write whose end only the next open settles:
+     * it would wait until then. Called under the gate.
+     */
+    private void settles(final String save) {
+        if (order.meetsAny(save, unsettled)) {
+            throw new StoreException.Busy(outbox.source().repository());
+        }
+    }
+
+    /** The name every save of a window reads, and one put back writes. */
+    private static String ofWindow(final String window) {
+        return WINDOW + window;
+    }
+
+    /** The names of a group, with its window's when it was put back. */
+    private SaveOrder.Names putBack(final String group, final SaveOrder.Names names) {
+        synchronized (gate) {
+            if (!putBack.contains(group)) {
+                return names;
+            }
+        }
+        final Set<String> written = new HashSet<>(names.written());
+        written.add(ofWindow(outbox.window(group)));
+        return new SaveOrder.Names(written, names.read());
+    }
+
+    /** Notes that a group's try failed and that it keeps its place. Called under the gate. */
+    private void putsBack(final String group, final String window) {
+        if (!window.isEmpty()) {
+            putBack.add(group);
+            order.writesToo(group, ofWindow(window));
+        }
+    }
+
+    /** Takes a group out of the order. Called under the gate. */
+    private void finished(final String group) {
+        if (unsettled.contains(group)) {
+            return;
+        }
+        order.finished(group);
+        putBack.remove(group);
+    }
+
+    /**
+     * What commands touch, and what their window's saves are put in order by: a later save of the
+     * window is judged on the versions an earlier one left of any item it was judged on, so it
+     * waits for that one though none of its own rules reads the item. Those names carry the window,
+     * since nobody else's save is judged so.
      */
     private SaveOrder.Names names(
             final List<Command> queued, final List<Command> restored, final String window) {
@@ -1136,7 +1325,14 @@ final class CommandRunner implements CommandQueue {
             }
         }
         if (!window.isEmpty()) {
-            written.add("window:" + window);
+            final String own = ofWindow(window);
+            List.copyOf(written).forEach(item -> written.add(own + "/" + item));
+            for (final List<Command> commands : List.of(queued, restored)) {
+                for (final Command command : commands) {
+                    command.basis().items().keySet().forEach(item -> read.add(own + "/" + item));
+                }
+            }
+            read.add(own);
         }
         return new SaveOrder.Names(written, read);
     }
@@ -1211,6 +1407,7 @@ final class CommandRunner implements CommandQueue {
                     synchronized (gate) {
                         runs = has ? goesOn(within != null) : begins(group, names, within != null);
                         if (!runs) {
+                            settles(group);
                             try {
                                 gate.wait();
                             } catch (final InterruptedException later) {
@@ -1258,7 +1455,7 @@ final class CommandRunner implements CommandQueue {
         final List<String> missing =
                 order.unnamed(within, names).stream()
                         // The window orders its own saves and is nothing they write.
-                        .filter(name -> !name.startsWith("window:"))
+                        .filter(name -> !name.startsWith(WINDOW))
                         .filter(excused.get()::add)
                         .sorted()
                         .toList();
@@ -1370,6 +1567,7 @@ final class CommandRunner implements CommandQueue {
         try {
             synchronized (gate) {
                 while (!order.ready(id, outbox.clock().instant())) {
+                    settles(id);
                     final long left = until - System.nanoTime();
                     if (stopping || left <= 0) {
                         LOG.info(
@@ -1407,7 +1605,11 @@ final class CommandRunner implements CommandQueue {
             final boolean triedAgain) {
         java.time.@Nullable Instant until = null;
         boolean keeps = false;
+        String window = "";
+        // Until it is known else, also when finding that out meets an Error itself.
+        boolean cut = triedAgain;
         try {
+            window = outbox.window(group);
             if (outbox.resultCutOff(group)) {
                 judgedAnew(group);
             }
@@ -1415,23 +1617,46 @@ final class CommandRunner implements CommandQueue {
             // Asked of the outbox, not of the answer: a save refused in one command may have the
             // others waiting, which keep its place as well as a whole save that waits.
             until = outbox.waitsUntil(group).orElse(null);
+            cut =
+                    triedAgain
+                            && outcome instanceof CommandOutcome.Refused refused
+                            && refused.cause() instanceof Error
+                            && outbox.cutInWrite(group);
             return outcome;
         } catch (final RuntimeException failed) {
+            cut = false;
             keeps = triedAgain && outbox.toSend().contains(group);
+            throw failed;
+        } catch (final Error failed) {
+            final boolean begun = triedAgain && outbox.cutInWrite(group);
+            keeps = triedAgain && !begun && outbox.toSend().contains(group);
+            cut = begun;
             throw failed;
         } finally {
             synchronized (gate) {
-                if (keeps) {
+                if (cut) {
+                    unsettled.add(group);
+                    retries.remove(group);
+                } else if (keeps) {
+                    putsBack(group, window);
                     order.paused(group);
                 } else {
                     if (until != null) {
+                        putsBack(group, window);
                         order.limited(group, until, null);
                     } else {
-                        order.finished(group);
+                        finished(group);
                     }
                     retries.remove(group);
                 }
                 gate.notifyAll();
+            }
+            if (cut) {
+                LOG.warn(
+                        "The write of group {} of project {} was cut by an error: no save of"
+                                + " what it touches is sent until the project is opened again",
+                        LogText.of(group),
+                        LogText.of(outbox.project()));
             }
         }
     }
@@ -1442,18 +1667,45 @@ final class CommandRunner implements CommandQueue {
      * that grows.
      */
     private void again(final String group, final boolean failed) {
+        again(group, failed, failed);
+    }
+
+    /**
+     * Has the worker try a group again that this thread took and whose try failed, its turn ended
+     * if the failure came between the start of the turn and the run, as nobody else would end it.
+     */
+    private void failed(final String group) {
+        synchronized (gate) {
+            if (order.holds(group) && !order.waits(group)) {
+                order.paused(group);
+            }
+        }
+        again(group, true);
+    }
+
+    /**
+     * Has the worker try a group again.
+     *
+     * @param pauses whether it is tried after a pause
+     * @param failed whether a try of it failed, which keeps its window's later saves behind it
+     */
+    private void again(final String group, final boolean pauses, final boolean failed) {
         final boolean gone = !outbox.toSend().contains(group);
+        final String window = gone ? "" : outbox.window(group);
         synchronized (gate) {
             if (gone) {
-                order.finished(group);
+                finished(group);
                 retries.remove(group);
                 gate.notifyAll();
                 return;
             }
+            if (failed) {
+                putsBack(group, window);
+            }
             final @Nullable Retry before = retries.get(group);
-            final int tries = !failed ? 0 : before == null ? 1 : before.tries() + 1;
+            final int tries = !pauses ? 0 : before == null ? 1 : before.tries() + 1;
             final long pause =
-                    failed ? shortestWait.toNanos() << Math.min(tries - 1, MOST_DOUBLINGS) : 0;
+                    pauses ? shortestWait.toNanos() << Math.min(tries - 1, MOST_DOUBLINGS) : 0;
             retries.put(group, new Retry(System.nanoTime() + pause, tries));
             if (!queued.contains(group)) {
                 queued.addLast(group);
@@ -1462,21 +1714,37 @@ final class CommandRunner implements CommandQueue {
         }
     }
 
-    /** The first group handed to the worker whose turn it is and whose pause passed, or null. */
+    /**
+     * The first group handed to the worker that no thread runs, whose turn it is and whose pause
+     * passed; null when there is none or as many as may run are under way.
+     */
     private @Nullable String startable() {
-        if (queued.isEmpty()) {
+        if (queued.isEmpty() || working.size() >= MOST_AT_ONCE) {
             return null;
         }
         final java.time.Instant instant = outbox.clock().instant();
         final long now = System.nanoTime();
         for (final String group : queued) {
+            if (working.containsKey(group)) {
+                continue;
+            }
             final @Nullable Retry retry = retries.get(group);
             if ((retry == null || retry.at() - now <= 0)
-                    && (order.ready(group, instant) || !order.holds(group))) {
+                    && (order.ready(group, instant) || !order.holds(group))
+                    && !settling(group, instant)) {
                 return group;
             }
         }
         return null;
+    }
+
+    /**
+     * Whether a group is a stage's result a stop cut off whose wait has not passed: the tracker may
+     * still show less than it wrote, so it is sent by the run set for that time, never before.
+     */
+    private boolean settling(final String group, final java.time.Instant now) {
+        return outbox.resultCutOff(group)
+                && outbox.waitsUntil(group).filter(now::isBefore).isPresent();
     }
 
     /** How long the worker waits at most for the next pause to pass; until it is told else. */

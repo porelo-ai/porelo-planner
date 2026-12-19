@@ -318,6 +318,213 @@ class QueuedSavesTest {
         assertThat(again.waiting()).as("a file that opens").containsExactly("g2");
     }
 
+    /** How a first save of a window changes a story that a later one of it raises. */
+    private enum SharedStory {
+        RAISED {
+            @Override
+            List<Command> first(final Basis seen) {
+                return raising("g1", "AB2", "High", seen);
+            }
+        },
+        LIST_CHANGED {
+            @Override
+            List<Command> first(final Basis seen) {
+                return List.of(
+                        new Command.SetStoryIssues(
+                                "g1/0", "ST1", List.of("AA1"), own(seen, "ST1"), Recheck.none()));
+            }
+        };
+
+        /** The first save, which shares the story alone with the later one. */
+        abstract List<Command> first(Basis seen);
+    }
+
+    private static Basis own(final Basis seen, final String item) {
+        return new Basis(Map.of(item, java.util.Objects.requireNonNull(seen.of(item))));
+    }
+
+    /** A move of an issue that raises its story, as the planner queues one. */
+    private static List<Command> raising(
+            final String group, final String issue, final String priority, final Basis seen) {
+        return List.of(
+                new Command.Write(
+                        group + "/0",
+                        issue,
+                        new org.fuin.porelo.planner.store.Writes(
+                                Map.of(issue, "Building"), Map.of()),
+                        own(seen, issue),
+                        Recheck.none()),
+                new Command.Write(
+                        group + "/1",
+                        "ST1",
+                        new org.fuin.porelo.planner.store.Writes(
+                                Map.of(), Map.of(), Map.of(), Map.of("ST1", priority)),
+                        own(seen, "ST1"),
+                        Recheck.none()));
+    }
+
+    /** A tracker of one story of two issues that refuses a write judged on an older version. */
+    private static final class OneStory implements PlanningStore {
+
+        final Map<String, String> live =
+                new ConcurrentHashMap<>(Map.of("AA1", "a0", "AB2", "b0", "ST1", "s0"));
+
+        final List<String> written = Collections.synchronizedList(new ArrayList<>());
+
+        final java.util.concurrent.CountDownLatch inside =
+                new java.util.concurrent.CountDownLatch(1);
+
+        final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+
+        private volatile List<String> issues = List.of("AA1", "AB2");
+
+        private volatile Board board = made();
+
+        private Board made() {
+            return new Board(
+                    new Revision("r" + written.size()),
+                    new Workflow(
+                                    List.of("Ready", "Building", "Review", "Done"),
+                                    List.of(),
+                                    List.of())
+                            .marked(List.of("Building"), "Review"),
+                    List.of(
+                            new org.fuin.porelo.planner.store.Story(
+                                    "ST1",
+                                    "A story",
+                                    "Ready",
+                                    "Medium",
+                                    null,
+                                    issues,
+                                    "",
+                                    null,
+                                    true,
+                                    null,
+                                    List.of(),
+                                    Version.of(live.get("ST1")),
+                                    List.of())),
+                    List.of(
+                            QueuedSavesTest.issue("AA1", live.get("AA1")),
+                            QueuedSavesTest.issue("AB2", live.get("AB2"))));
+        }
+
+        @Override
+        public Board board() {
+            return board;
+        }
+
+        @Override
+        public Board refresh() {
+            return board;
+        }
+
+        @Override
+        public Board readAfter(final Set<String> items) {
+            return board;
+        }
+
+        @Override
+        public void judge(final CommandGroup group) {}
+
+        @Override
+        public org.fuin.porelo.planner.store.GroupWritten write(
+                final org.fuin.porelo.planner.store.Judgment judged, final List<Command> commands) {
+            if (commands.getFirst().id().startsWith("g1/")) {
+                inside.countDown();
+                try {
+                    if (!go.await(30, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("never let go");
+                    }
+                } catch (final InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            synchronized (this) {
+                for (final Command command : commands) {
+                    final String target = org.fuin.porelo.planner.store.Rebasing.target(command);
+                    if (!Version.of(live.get(target)).equals(command.basis().of(target))) {
+                        throw new StoreException.Changed(List.of(target));
+                    }
+                }
+                for (final Command command : commands) {
+                    live.put(
+                            org.fuin.porelo.planner.store.Rebasing.target(command),
+                            "after-" + command.id());
+                    if (command instanceof Command.SetStoryIssues set) {
+                        issues = set.issues();
+                    }
+                    written.add(command.id());
+                }
+                board = made();
+                return new org.fuin.porelo.planner.store.GroupWritten(
+                        commands.stream()
+                                .map(
+                                        each ->
+                                                (org.fuin.porelo.planner.store.CommandWritten)
+                                                        new org.fuin.porelo.planner.store
+                                                                .CommandWritten.Done(
+                                                                each.id(), null))
+                                .toList(),
+                        board);
+            }
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(SharedStory.class)
+    void withAFullOutboxASaveThatSharesOnlyAStoryWithAnEarlierOneOfItsWindowStandsOnWhatItLeft(
+            final SharedStory how) throws Exception {
+        // Harm: a person moves two issues of one story, and the second move is refused because
+        // their own first save changed the story.
+        final OneStory tracker = new OneStory();
+        final Basis seen = Basis.of(tracker.board());
+        final CommandOutbox outbox =
+                new CommandOutbox(
+                        Map.of("XDG_STATE_HOME", directory.toString()),
+                        directory,
+                        "planning",
+                        "porelo-lib",
+                        "main",
+                        PrivateFiles.ofSystem());
+        outbox.open(ids -> tracker.board());
+        final List<String> many =
+                java.util.stream.IntStream.range(0, 40000)
+                        .mapToObj(each -> "a-repository-of-a-name#" + (100000 + each))
+                        .toList();
+        for (int each = 0; each < 60; each++) {
+            outbox.keep("x" + each, "", "r" + each, many, Map.of());
+        }
+        assertThat(outbox.saved("x0")).as("the outbox is full").isEmpty();
+        final CommandRunner runner = new CommandRunner(outbox, tracker);
+        runner.queue(new CommandGroup("g1", how.first(seen)).from("w1"));
+        runner.queue(new CommandGroup("g2", raising("g2", "AA1", "Highest", seen)).from("w1"));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
+        try {
+            assertThat(tracker.inside.await(10, TimeUnit.SECONDS)).as("the first sent").isTrue();
+            Thread.sleep(200);
+            assertThat(runner.working("g2")).as("the second waits for the first").isEmpty();
+            tracker.go.countDown();
+            final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (runner.ordered() > 0 && System.nanoTime() < end) {
+                Thread.sleep(5);
+            }
+        } finally {
+            tracker.go.countDown();
+            assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+            worker.join(TimeUnit.SECONDS.toMillis(5));
+        }
+
+        assertThat(tracker.written)
+                .as("both, the later one last")
+                .containsExactlyElementsOf(
+                        java.util.stream.Stream.concat(
+                                        how.first(seen).stream().map(Command::id),
+                                        java.util.stream.Stream.of("g2/0", "g2/1"))
+                                .toList());
+        assertThat(outbox.saved("g2")).as("not refused for their own save").isPresent();
+        assertThat(outbox.pending()).as("nothing refused or held").isEmpty();
+    }
+
     @Test
     void aThousandLaterSavesNeverTakeWhatAWaitingSaveStandsOn() {
         // Harm: while a person's second move waits for the tracker, other saves push out what

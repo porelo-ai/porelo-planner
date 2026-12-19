@@ -1465,21 +1465,21 @@ final class WritePaths {
 
     /** Sends a task's save, whose planner stops once its worker sends the comment naming it. */
     private static void stoppedNaming(final WritePathRig rig, final int n) throws Exception {
-        final Thread worker = rig.worker();
-        worker.setUncaughtExceptionHandler(
-                (thread, stopped) -> {
-                    if (!(stopped instanceof Stopped)) {
-                        throw new AssertionError("The worker ended otherwise", stopped);
-                    }
-                });
+        final java.util.concurrent.CompletableFuture<Thread> names =
+                new java.util.concurrent.CompletableFuture<>();
         rig.tracker.gate(
                 request -> {
                     if (request.sends("AddComment")) {
+                        final Thread writes = Thread.currentThread();
+                        // It dies of the stop, which is told nowhere.
+                        writes.setUncaughtExceptionHandler((thread, stopped) -> {});
+                        names.complete(writes);
                         throw new Stopped();
                     }
                 });
         rig.send("PUT", "/fields", List.of(), sizes(frees(n)), new Caller("task:walk:coord"));
-        if (!worker.join(java.time.Duration.ofSeconds(30))) {
+        final Thread writes = names.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        if (!writes.join(java.time.Duration.ofSeconds(30))) {
             throw new AssertionError("The planner was not stopped");
         }
         rig.tracker.gate(null);

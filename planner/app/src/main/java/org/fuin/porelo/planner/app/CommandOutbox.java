@@ -3081,6 +3081,17 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         return next().stream().map(Entry::group).toList();
     }
 
+    /**
+     * Whether a command of a group is begun and its end is not known.
+     *
+     * @param group the group's id
+     * @return true while one of it stands begun in the file
+     */
+    synchronized boolean cutInWrite(final String group) {
+        return entries.stream()
+                .anyMatch(e -> e.group().equals(group) && e.state() == State.IN_FLIGHT);
+    }
+
     /** Each group's next command that waits, unless one of it is under way, in the file's order. */
     private List<Entry> next() {
         final Set<String> begun = new HashSet<>();

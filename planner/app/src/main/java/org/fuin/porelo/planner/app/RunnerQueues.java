@@ -352,8 +352,9 @@ final class RunnerQueues implements ProjectQueues {
 
         /**
          * Runs what waited at open on a thread of its own, each group in its turn, then starts the
-         * project's worker on another and ends: the worker runs each group queued, in the order
-         * taken, until the queue drains. After each group either ran, the windows are told.
+         * project's worker on another and ends: the worker has each group queued run in its turn,
+         * those of different items at once, until the queue drains. After each group either ran,
+         * the windows are told.
          */
         @Override
         public Thread resumeAside(final SaveOwners owners) {

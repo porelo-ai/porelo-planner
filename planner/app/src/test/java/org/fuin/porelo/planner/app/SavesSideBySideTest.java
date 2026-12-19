@@ -78,6 +78,87 @@ class SavesSideBySideTest {
     }
 
     @Test
+    void savesOfOtherIssuesEndOnceTheTimeLimitOfAHangingCallIsOver() throws Exception {
+        // Harm: one call the tracker never answers holds up the saves of everybody else for longer
+        // than that call may take.
+        try (WritePathRig rig = rig("hangs")) {
+            final WritePathRig.Call hangs = SaveKind.EDIT.prepare(rig, 0);
+            final String hanging = rig.issuesOf(11).getFirst();
+            final String agents = rig.issuesOf(13).getFirst();
+            final Map<String, WritePathRig.Call> others = new LinkedHashMap<>();
+            others.put("the window's edit", SaveKind.EDIT.prepare(rig, 1));
+            others.put(
+                    "the agent's edit",
+                    () -> {
+                        final int status =
+                                rig.send(
+                                                "PUT",
+                                                "/issues/{id}/fields",
+                                                List.of(agents),
+                                                "{\"size\":\"L\",\"seen\":"
+                                                        + rig.seen(List.of(agents))
+                                                        + "}",
+                                                new Caller("task:walk:coord"))
+                                        .getStatus();
+                        assertThat(status).as("what the agent is answered").isEqualTo(200);
+                    });
+            others.put("a queued move", SaveKind.MOVE.prepare(rig, 0));
+            others.put("another queued move", SaveKind.MOVE.prepare(rig, 1));
+            final java.util.concurrent.CountDownLatch stands =
+                    new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.CountDownLatch limit =
+                    new java.util.concurrent.CountDownLatch(1);
+            rig.tracker.gate(
+                    request -> {
+                        if (request.sends("SetField " + hanging) && stands.getCount() > 0) {
+                            stands.countDown();
+                            reached(limit);
+                            throw new org.fuin.porelo.issues.api.TrackerException(
+                                    new org.fuin.porelo.issues.api.Failure.Unreachable(
+                                            "The call's time limit is over"));
+                        }
+                    });
+            final CompletableFuture<Void> hung = new CompletableFuture<>();
+            StandingSave.started(hangs, hung).start();
+            reached(stands);
+            rig.tracker.take();
+
+            final Map<String, CompletableFuture<Void>> ends = new LinkedHashMap<>();
+            for (final Map.Entry<String, WritePathRig.Call> other : others.entrySet()) {
+                final CompletableFuture<Void> end = new CompletableFuture<>();
+                final Thread thread = StandingSave.started(other.getValue(), end);
+                thread.start();
+                assertThat(StandingSave.seen(rig, thread, end))
+                        .as("what %s waits for", other.getKey())
+                        .isEqualTo(StandingSave.CALL);
+                ends.put(other.getKey(), end);
+            }
+            limit.countDown();
+            for (final Map.Entry<String, CompletableFuture<Void>> end : ends.entrySet()) {
+                assertThat(end.getValue())
+                        .as("the end of %s", end.getKey())
+                        .succeedsWithin(15, TimeUnit.SECONDS);
+            }
+
+            final List<StandInTracker.Request> asked = rig.tracker.take();
+            assertThat(asked.stream().filter(StandInTracker.Request::write).limit(4))
+                    .as("the writes after the hanging one, each another save's")
+                    .hasSize(4)
+                    .noneMatch(request -> request.sends("SetField " + hanging));
+        }
+    }
+
+    private static void reached(final java.util.concurrent.CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new AssertionError("Not reached in time");
+            }
+        } catch (final InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
     void anEditBesideAReportsIdeaUnderWayWaitsForNoRecord() throws Exception {
         // Harm: a person's edit hangs for as long as the tracker takes over a task's idea.
         try (WritePathRig rig = rig("idea")) {
@@ -121,7 +202,7 @@ class SavesSideBySideTest {
                 queued = rig.call("POST", "/states", List.of(), move);
                 final Thread thread = StandingSave.started(edit, edited);
                 thread.start();
-                does = StandingSave.seen(rig, thread, edited, null);
+                does = StandingSave.seen(rig, thread, edited);
             } finally {
                 rig.releaseWorker();
             }

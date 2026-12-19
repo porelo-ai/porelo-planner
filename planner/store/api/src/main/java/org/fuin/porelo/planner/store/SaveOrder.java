@@ -300,6 +300,39 @@ public final class SaveOrder {
     }
 
     /**
+     * Whether a save touches what one of the others given touches.
+     *
+     * @param save the save's id
+     * @param others the ids of other saves
+     * @return true when it meets one of them that is in the table
+     */
+    public synchronized boolean meetsAny(final String save, final Set<String> others) {
+        final Entry entry = saves.get(save);
+        return entry != null
+                && others.stream()
+                        .filter(other -> !other.equals(save))
+                        .map(saves::get)
+                        .anyMatch(other -> other != null && other.names.meets(entry.names));
+    }
+
+    /**
+     * Has a save write one more name from now on, such as one that keeps its place after a failed
+     * try, so the saves that read the name wait behind it. A later start gives its names anew.
+     *
+     * @param save the save's id
+     * @param name the name
+     */
+    public synchronized void writesToo(final String save, final String name) {
+        final Entry entry = saves.get(save);
+        if (entry == null) {
+            return;
+        }
+        final Set<String> written = new java.util.HashSet<>(entry.names.written);
+        written.add(name);
+        entry.names = new Names(written, entry.names.read);
+    }
+
+    /**
      * Stops a running save the tracker turned away for its rate before it wrote anything: it keeps
      * its place, so no later save of its names passes it, and starts no earlier than told.
      *

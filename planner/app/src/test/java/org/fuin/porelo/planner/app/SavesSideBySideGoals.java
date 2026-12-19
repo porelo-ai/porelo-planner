@@ -8,7 +8,6 @@ import static org.fuin.porelo.planner.app.SaveKind.STAGE_RESULT;
 import static org.fuin.porelo.planner.app.StandingSave.CALL;
 import static org.fuin.porelo.planner.app.StandingSave.GOES_ON;
 import static org.fuin.porelo.planner.app.StandingSave.TURN;
-import static org.fuin.porelo.planner.app.StandingSave.WORKER;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,14 +36,14 @@ final class SavesSideBySideGoals {
                     table(
                             besides(EDIT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
                             besides(CREATE, GOES_ON, TURN, GOES_ON, GOES_ON, GOES_ON),
-                            besides(MOVE, GOES_ON, GOES_ON, WORKER, GOES_ON, GOES_ON),
+                            besides(MOVE, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
                             besides(STAGE_RESULT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
                             besides(CORRECTION, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON)),
                     StandingSave.Hold.AT_ITS_CALL,
                     table(
                             besides(EDIT, CALL, CALL, CALL, CALL, CALL),
                             besides(CREATE, CALL, TURN, CALL, CALL, CALL),
-                            besides(MOVE, CALL, CALL, WORKER, CALL, CALL),
+                            besides(MOVE, CALL, CALL, CALL, CALL, CALL),
                             besides(STAGE_RESULT, CALL, CALL, CALL, CALL, CALL),
                             besides(CORRECTION, CALL, CALL, CALL, CALL, CALL)));
 

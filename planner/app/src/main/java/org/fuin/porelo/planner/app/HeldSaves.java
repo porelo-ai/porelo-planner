@@ -162,11 +162,11 @@ interface HeldSaves {
     }
 
     /**
-     * The items of the group the project's worker writes now, while it is no longer pending in the
-     * outbox and not yet kept written: a save in that gap is still saving.
+     * The items of a queued group written now, while it is no longer pending in the outbox and not
+     * yet kept written: a save in that gap is still saving.
      *
      * @param group the group's id
-     * @return its items, or empty when the worker does not write it now
+     * @return its items, or empty when no thread of the worker writes it now
      */
     default java.util.Optional<List<String>> working(final String group) {
         return java.util.Optional.empty();

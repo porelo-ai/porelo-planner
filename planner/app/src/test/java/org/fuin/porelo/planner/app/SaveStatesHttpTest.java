@@ -225,13 +225,14 @@ class SaveStatesHttpTest {
      * Queues both moves while a save of every issue stands before them, so the worker takes neither
      * before both wait.
      */
-    private List<String> queuedTogether(final String first, final String second) throws Exception {
+    private List<String> queuedTogether(final List<String> first, final List<String> second)
+            throws Exception {
         final List<String> saves = new ArrayList<>();
         whileTheirTurnIsTaken(
                 () -> {
                     try {
-                        saves.add(saveOf(move(first, "Review")));
-                        saves.add(saveOf(move(second, "Review")));
+                        saves.add(saveOf(move(first.get(0), first.get(1))));
+                        saves.add(saveOf(move(second.get(0), second.get(1))));
                         for (final String save : saves) {
                             assertThat(state(save).path("state").asString())
                                     .as("a save the worker has not taken")
@@ -278,7 +279,8 @@ class SaveStatesHttpTest {
         // Harm: an agent that follows no stream cannot tell a save still waiting from one being
         // written or one that stood, so it moves the same issue again or works on a stale board.
         gated = true;
-        final List<String> saves = queuedTogether("AB1", "AB4");
+        final List<String> saves =
+                queuedTogether(List.of("AB1", "Building"), List.of("AB1", "Review"));
         final String first = saves.get(0);
         final String second = saves.get(1);
         assertThat(entered.await(10, TimeUnit.SECONDS)).as("the first save at the store").isTrue();
@@ -299,7 +301,7 @@ class SaveStatesHttpTest {
                 .isEqualTo("r2");
         assertThat(SaveEnds.ended(mvc, "alpha", second).path("state").asString())
                 .isEqualTo("SAVED");
-        assertThat(states).containsEntry("AB1", "Review").containsEntry("AB4", "Review");
+        assertThat(states).containsEntry("AB1", "Review").containsEntry("AB4", "Backlog");
     }
 
     @Test
@@ -427,7 +429,8 @@ class SaveStatesHttpTest {
         final Changes.Subscription stream = changes.subscribe("alpha");
         assertThat(pending(stream.firstFrame())).as("nothing pending at first").isEmpty();
         gated = true;
-        final List<String> saves = queuedTogether("AB1", "AB4");
+        final List<String> saves =
+                queuedTogether(List.of("AB1", "Building"), List.of("AB1", "Review"));
         final String first = saves.get(0);
         final String second = saves.get(1);
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
@@ -452,7 +455,7 @@ class SaveStatesHttpTest {
 
         release.countDown();
         until(stream, frame -> pending(frame).isEmpty(), "with nothing pending");
-        assertThat(states).containsEntry("AB1", "Review").containsEntry("AB4", "Review");
+        assertThat(states).containsEntry("AB1", "Review").containsEntry("AB4", "Backlog");
     }
 
     @Test
