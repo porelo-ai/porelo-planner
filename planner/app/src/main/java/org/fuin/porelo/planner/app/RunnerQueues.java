@@ -358,24 +358,33 @@ final class RunnerQueues implements ProjectQueues {
          */
         @Override
         public Thread resumeAside(final SaveOwners owners) {
-            return Thread.ofPlatform()
-                    .name("planner-command-resume")
-                    .daemon(true)
-                    .start(
-                            () -> {
-                                this.owners = owners;
-                                try {
-                                    resumed(owners);
-                                } finally {
-                                    // Saves the tracker held back, those kept across a restart
-                                    // among them, run once its wait has passed.
-                                    set();
-                                }
-                                Thread.ofPlatform()
-                                        .name("planner-command-worker")
-                                        .daemon(true)
-                                        .start(this::worked);
-                            });
+            final Thread resume =
+                    Thread.ofPlatform()
+                            .name("planner-command-resume")
+                            .daemon(true)
+                            .unstarted(
+                                    () -> {
+                                        this.owners = owners;
+                                        try {
+                                            resumed(owners);
+                                        } finally {
+                                            // Saves the tracker held back, also before a restart,
+                                            // run once its wait has passed.
+                                            set();
+                                        }
+                                        Thread.ofPlatform()
+                                                .name("planner-command-worker")
+                                                .daemon(true)
+                                                .start(this::worked);
+                                    });
+            try {
+                resume.start();
+            } catch (final Error none) {
+                // The system gives no thread: new saves must not wait for one that never runs.
+                runner.owesNothing();
+                throw none;
+            }
+            return resume;
         }
 
         @Override

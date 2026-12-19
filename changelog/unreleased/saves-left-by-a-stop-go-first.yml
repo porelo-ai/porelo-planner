@@ -1,0 +1,2 @@
+title: After a restart, the saves still waiting when the planner stopped are sent before any new save of the project.
+type: changed

@@ -1733,15 +1733,18 @@ class CommandRunnerTest {
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
         runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
         final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
-        until(() -> writes(store, "c3") == 1);
-        assertThat(writes(store, "c2")).as("not before the one from before").isZero();
+        until(() -> worker.getState() == Thread.State.TIMED_WAITING);
+        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")))
+                .as("none before the one from before")
+                .isEmpty();
         runner.resume(atOpen);
-        until(() -> writes(store, "c2") == 1);
+        until(() -> writes(store, "c2") == 1 && writes(store, "c3") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
 
         assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
-                .containsExactly("write c3", "write c1", "write c2");
+                .startsWith("write c1")
+                .containsExactlyInAnyOrder("write c1", "write c2", "write c3");
     }
 
     @Test

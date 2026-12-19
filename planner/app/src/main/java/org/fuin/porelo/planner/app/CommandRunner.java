@@ -604,8 +604,19 @@ final class CommandRunner implements CommandQueue {
      * @return false when the runner began to drain before every group was run
      */
     boolean resume(final java.util.Collection<String> atOpen) {
+        try {
+            return resumedAll(atOpen);
+        } finally {
+            owesNothing();
+        }
+    }
+
+    private boolean resumedAll(final java.util.Collection<String> atOpen) {
         enter();
         try {
+            synchronized (gate) {
+                settler = Thread.currentThread();
+            }
             // Writes whose record was due at the open were cut off before their comments were
             // queued.
             for (final CommandOutbox.Unnamed found : outbox.unnamed()) {
@@ -616,8 +627,17 @@ final class CommandRunner implements CommandQueue {
                         List.of(found.command()),
                         made == null ? Map.of() : Map.of(found.command().id(), made));
             }
+            // What new saves wait for first: no read of a result cut off delays it.
+            final List<String> first = owed();
+            final List<String> waiting =
+                    outbox.waiting().stream().filter(atOpen::contains).toList();
             return aside(
-                    outbox.waiting().stream().filter(atOpen::contains).toList(), () -> {}, false);
+                    java.util.stream.Stream.concat(
+                                    waiting.stream().filter(first::contains),
+                                    waiting.stream().filter(group -> !first.contains(group)))
+                            .toList(),
+                    () -> {},
+                    false);
         } finally {
             leave();
         }
@@ -675,6 +695,7 @@ final class CommandRunner implements CommandQueue {
                 throw failed;
             } finally {
                 hand(group);
+                owesNoMore(List.of(group));
                 tried.accept(group);
             }
         }
@@ -1161,9 +1182,60 @@ final class CommandRunner implements CommandQueue {
      * later save waits for it.
      */
     void opened() {
-        outbox.toSend().stream()
-                .filter(group -> !outbox.resultCutOff(group))
-                .forEach(this::admitted);
+        final List<String> admitted =
+                outbox.toSend().stream().filter(group -> !outbox.resultCutOff(group)).toList();
+        admitted.forEach(this::admitted);
+        final Set<String> ready = new HashSet<>(outbox.untried());
+        synchronized (gate) {
+            final Set<String> held = new HashSet<>();
+            for (final String group : admitted) {
+                if (ready.contains(group) && !order.meetsAny(group, held)) {
+                    owed.add(group);
+                } else {
+                    held.add(group);
+                }
+            }
+            settler = Thread.currentThread();
+        }
+    }
+
+    /**
+     * The groups a stop left waiting that are ready to go and were not tried since: no new save
+     * begins before each had its first try, whatever it touches. One begun before the stop, one
+     * that waits for the tracker and one behind either is none of them, so no new save waits for a
+     * look at the tracker or for its time. Guarded by the gate.
+     */
+    private final Set<String> owed = new java.util.LinkedHashSet<>();
+
+    /**
+     * The thread that opens the project and then the one that runs what is owed: what it saves
+     * itself waits for nothing owed, since nobody else would run that. Guarded by the gate.
+     */
+    private @Nullable Thread settler;
+
+    /** Whether a new save of this thread waits for what a stop left. Called under the gate. */
+    private boolean waitsForOwed(final String group) {
+        return !owed.isEmpty() && !owed.contains(group) && Thread.currentThread() != settler;
+    }
+
+    /** Ends the wait for groups a stop left, tried or given up. */
+    private void owesNoMore(final java.util.Collection<String> groups) {
+        synchronized (gate) {
+            if (owed.removeAll(groups)) {
+                gate.notifyAll();
+            }
+        }
+    }
+
+    /** Ends every wait for what a stop left, as when nothing can run it any more. */
+    void owesNothing() {
+        owesNoMore(owed());
+    }
+
+    private List<String> owed() {
+        synchronized (gate) {
+            return List.copyOf(owed);
+        }
     }
 
     /**
@@ -1356,6 +1428,9 @@ final class CommandRunner implements CommandQueue {
     private boolean begins(final String group, final SaveOrder.Names names, final boolean step) {
         if (stopping && !step) {
             throw new StoreException.Busy(outbox.source().repository());
+        }
+        if (!step && waitsForOwed(group)) {
+            return false;
         }
         return order.start(group, names, outbox.clock().instant()) == SaveOrder.Answer.RUNNING;
     }
@@ -1566,7 +1641,7 @@ final class CommandRunner implements CommandQueue {
         boolean waited = false;
         try {
             synchronized (gate) {
-                while (!order.ready(id, outbox.clock().instant())) {
+                while (waitsForOwed(id) || !order.ready(id, outbox.clock().instant())) {
                     settles(id);
                     final long left = until - System.nanoTime();
                     if (stopping || left <= 0) {
@@ -1725,7 +1800,7 @@ final class CommandRunner implements CommandQueue {
         final java.time.Instant instant = outbox.clock().instant();
         final long now = System.nanoTime();
         for (final String group : queued) {
-            if (working.containsKey(group)) {
+            if (working.containsKey(group) || waitsForOwed(group)) {
                 continue;
             }
             final @Nullable Retry retry = retries.get(group);

@@ -3092,6 +3092,17 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 .anyMatch(e -> e.group().equals(group) && e.state() == State.IN_FLIGHT);
     }
 
+    /**
+     * The groups of {@link #waiting} of which nothing was begun before, so none may stand already.
+     *
+     * @return their ids, in order
+     */
+    synchronized List<String> untried() {
+        final Set<String> begun = new HashSet<>();
+        entries.stream().filter(Entry::resumed).forEach(e -> begun.add(e.group()));
+        return waiting().stream().filter(group -> !begun.contains(group)).toList();
+    }
+
     /** Each group's next command that waits, unless one of it is under way, in the file's order. */
     private List<Entry> next() {
         final Set<String> begun = new HashSet<>();

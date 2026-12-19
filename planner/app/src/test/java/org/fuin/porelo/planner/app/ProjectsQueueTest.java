@@ -507,6 +507,85 @@ class ProjectsQueueTest {
                 .containsExactly("resumed", "new save");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest(name = "in its order {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void theSavesAStopLeftWaitingAreEachWrittenOnceBeforeANewSaveOfAnotherIssue(
+            final boolean inTurn) throws Exception {
+        // Harm: what a person saved before a restart is written after what came since, or never.
+        final String first = "00000000-0000-0000-0000-0000000000d1";
+        final String second = "00000000-0000-0000-0000-0000000000d2";
+        opening = staging();
+        queuedBefore(
+                new CommandGroup(first, List.of(stage(first, "AA1", "Ready"))),
+                new CommandGroup(second, List.of(stage(second, "AB2", "Ready"))));
+        final WorkRecord records = durable(Duration.ofSeconds(10));
+        final CountDownLatch begin = new CountDownLatch(1);
+        final Projects projects = resumedAfter(records, begin);
+        projects.put("alpha", A, null);
+        final List<String> order = Collections.synchronizedList(new ArrayList<>());
+        stores.getLast().onWrite = command -> order.add(command.id());
+        final CompletableFuture<?> save = saveOfAnother(projects, inTurn, order);
+
+        assertThatThrownBy(() -> save.get(500, TimeUnit.MILLISECONDS))
+                .as("the new save before those left by the stop")
+                .isInstanceOf(java.util.concurrent.TimeoutException.class);
+        begin.countDown();
+        save.get(10, TimeUnit.SECONDS);
+
+        assertThat(order)
+                .as("what the stop left, each once, then the new save")
+                .containsExactly(first + "/0", second + "/0", "new/0");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "in its order {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void aSaveLeftBegunOrWaitingForTheTrackerDelaysNoNewSaveOfAnotherIssue(final boolean inTurn)
+            throws Exception {
+        // Harm: after a restart every save of the project waits for a look-up or for the
+        // tracker's wait of one other save.
+        final String begun = "00000000-0000-0000-0000-0000000000d3";
+        final String limited = "00000000-0000-0000-0000-0000000000d4";
+        final String behind = "00000000-0000-0000-0000-0000000000d5";
+        opening = staging();
+        leftBefore(
+                outbox -> {
+                    outbox.enqueue(new CommandGroup(begun, List.of(stage(begun, "AA1", "Ready"))));
+                    outbox.begin(begun + "/0");
+                    outbox.enqueue(
+                            new CommandGroup(limited, List.of(stage(limited, "AB2", "Ready"))));
+                    outbox.begin(limited + "/0");
+                    outbox.waitFor(List.of(limited + "/0"), Duration.ofHours(1));
+                    outbox.enqueue(
+                            new CommandGroup(behind, List.of(stage(behind, "AB2", "Building"))));
+                });
+        final Projects projects =
+                resumedAfter(durable(Duration.ofSeconds(10)), new CountDownLatch(1));
+        projects.put("alpha", A, null);
+        final List<String> order = Collections.synchronizedList(new ArrayList<>());
+        stores.getLast().onWrite = command -> order.add(command.id());
+
+        saveOfAnother(projects, inTurn, order).get(5, TimeUnit.SECONDS);
+
+        assertThat(order).as("the new save alone").containsExactly("new/0");
+    }
+
+    /** Saves the issue nothing left by a stop is on, in its order or as a group of one command. */
+    private static CompletableFuture<?> saveOfAnother(
+            final Projects projects, final boolean inTurn, final List<String> order) {
+        if (inTurn) {
+            return newSave(projects, "AC3", () -> order.add("new/0"));
+        }
+        return CompletableFuture.supplyAsync(
+                () ->
+                        projects.queue("alpha", projects.store("alpha"))
+                                .submit(
+                                        new CommandGroup(
+                                                "new",
+                                                List.of(
+                                                        new Command.Comment(
+                                                                "new/0", "AC3", "x")))));
+    }
+
     /** Starts a new save of an issue, which waits for its turn behind the saves left by a stop. */
     private static CompletableFuture<Boolean> newSave(
             final Projects projects, final String issue, final Runnable written) {
@@ -528,6 +607,16 @@ class ProjectsQueueTest {
      * Leaves the groups waiting in the project's outbox, as a stop before their run leaves them.
      */
     private void queuedBefore(final CommandGroup... groups) {
+        leftBefore(
+                outbox -> {
+                    for (final CommandGroup group : groups) {
+                        outbox.enqueue(group);
+                    }
+                });
+    }
+
+    /** Leaves in the project's outbox what a planner put there before it stopped. */
+    private void leftBefore(final java.util.function.Consumer<CommandOutbox> fills) {
         final WorkRecord before = durable();
         before.open("alpha", A, null);
         final ProjectQueues.Place place = before.place("alpha");
@@ -540,9 +629,7 @@ class ProjectsQueueTest {
                         place.branch(),
                         place.files());
         outbox.open(ids -> opening);
-        for (final CommandGroup group : groups) {
-            outbox.enqueue(group);
-        }
+        fills.accept(outbox);
         outbox.close();
         before.close();
     }
@@ -563,7 +650,7 @@ class ProjectsQueueTest {
                                         new RunnerQueues().queue(at, store, saved), begin)));
     }
 
-    /** A board of two issues, AA1 and AB2, in the first state of a workflow of stages. */
+    /** A board of three issues, AA1, AB2 and AC3, in the first state of a workflow of stages. */
     private static Board staging() {
         return new Board(
                 new Revision("r1"),
@@ -588,6 +675,16 @@ class ProjectsQueueTest {
                                 "AB2",
                                 "porelo-store",
                                 "Issue AB2",
+                                "Idea",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                ""),
+                        new org.fuin.porelo.planner.store.Issue(
+                                "AC3",
+                                "porelo-store",
+                                "Issue AC3",
                                 "Idea",
                                 null,
                                 List.of(),
